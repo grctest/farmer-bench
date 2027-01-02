@@ -88,3 +88,26 @@ All non-test Markdown files directly under `lat.md/` (excluding `lat.md/tests/**
 - 5 anchors are module-private or tool-name-only (TMR-F15).
 - Fixed-seed dispatcher probe: not performed (blocker: requires explicit operator authorization).
 - Runtime success is therefore **not** claimed.
+
+## Implementation verification (2026-01-02)
+
+Targeted checks run after implementing every finding. No test was weakened to
+pass; all changes are in `src/` plus the regression file
+`tests/unit/entity-readiness/equipment-tmr-mixer.test.ts` (TM-11..TM-19 added).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-tmr-mixer.test.ts` | **33 pass, 0 fail** (131 expects) |
+| `bun test tests/unit/fuel-reserve-gating-farmer.test.ts tests/unit/entity-readiness/input-tmr-ration.test.ts` | **21 pass, 0 fail** |
+| `bun test tests/unit/engine/wear-breakdown-capacity-readiness.test.ts` | **5 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` | **49 pass, 0 fail** |
+| export probe for `applyCalibrationConsequences`, `runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineOdometer` | all four are exported functions |
+
+Unrelated failures observed on the shared concurrent tree (outside this report):
+`tests/unit/runner/cold-start-lens.test.ts` (NAV delta equality),
+`tests/unit/tools/registry-inventory.test.ts` (canonical tool union),
+`tests/unit/agent-readiness-v6-ration-fcr-farmer.test.ts` RF-08,
+`tests/unit/equipfixes-machinery.test.ts` (cold exposure / `optionIds`).
+
+Fixed-seed 365-day dispatcher probe: still **not performed** (requires explicit
+operator authorization); economic viability remains unclaimed.

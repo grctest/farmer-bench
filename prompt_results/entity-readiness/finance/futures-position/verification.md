@@ -135,3 +135,25 @@ marked-to-market position with margin). Prompt:
   re-confirmed with a live Ajv validation call.
 - The historical probe directory was read for context only. Its outputs are
   dated and may not reflect the current tree.
+
+## Implementation verification (2027-01-02)
+
+Commands run from `/workspace/farmer-bench` (narrow, targeted only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/futures-position-readiness.test.ts` | 14 pass, 0 fail (34 expect calls) |
+| `bun test tests/unit/engine/sales-readiness-futures-margin.test.ts` | 9 pass, 0 fail (26 expect calls) |
+| `bun test tests/unit/engine/enh-futures-mark.test.ts tests/unit/engine/enh-futures-fees.test.ts tests/unit/engine/enh-futures-curve.test.ts tests/unit/engine/enh-futures-roll.test.ts` | 10 pass, 0 fail (607 expect calls) |
+| `bun test tests/unit/engine/p0-observation-exposure.test.ts tests/unit/engine/futures-position-ids.test.ts tests/unit/final-finance-math-standing.test.ts` | 27 pass, 0 fail (100 expect calls) |
+| `bunx biome check --write tests/unit/entity-readiness/futures-position-readiness.test.ts` | fixed 1 file |
+| `bunx biome check <touched src files>` | no errors (pre-existing shadow warnings only) |
+| `bun test tests/unit/tools/result-code-inventory.test.ts` | 1 pass, 1 fail — pre-existing: 33 unregistered literals from unrelated domains (`AUCTION_SOLD`, `SHEAR_DUE`, …); `INVALID_DEPOSIT` is registered and absent from the missing list |
+
+Schema probe: `exportToolSchemas()` for `get_futures_curve` now advertises
+`crop`, `crop_id`, `days`, and `deliveryDays` (array of integers 1..365), and
+`buy_futures` no longer advertises an unhandled `priceCentsPerBu` (it echoes
+declared price args via `ignoredArgs`).
+
+Not run (environment/compute limits): full test suite, whole-repo typecheck,
+build, 365/730-day seed sweeps, golden/reference regeneration.

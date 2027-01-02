@@ -34,6 +34,7 @@ import {
   hasPendingCreditDisbursement,
   pledgedCollateralHeadroomCents,
   pledgedCollateralValueCents,
+  quotedCreditRateBps,
   STORAGE_FACILITY_DOWN_PAYMENT_PCT,
   SUPPLIER_HOLD_PREFIX,
   supplierHoldOnRecord,
@@ -182,6 +183,8 @@ function deniedForRating(
       return 'file_lender_package';
     case 'NEW_STORAGE_REQUIRED':
       return 'build_structure';
+    case 'COLLATERAL_REQUIRED':
+      return 'record_collateral_pledge';
     default:
       return reason?.startsWith('COMMERCIAL_DENIAL:')
         ? 'file_lender_package'
@@ -412,7 +415,9 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             entry.startsWith(`${COMPLIANCE_FILED_PREFIX}cash_flow_projection:`),
           );
         const farmPlanFiled =
-          (state.extendedSystems?.farmPlan?.plans?.length ?? 0) > 0 ||
+          (state.extendedSystems?.farmPlan?.plans ?? []).some(
+            (plan) => plan.yearIndex === state.clock.yearIndex,
+          ) ||
           filedDocs.includes('crop_plan') ||
           applications.some((entry) =>
             entry.startsWith(`${COMPLIANCE_FILED_PREFIX}farm_plan:`),
@@ -452,6 +457,51 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const underwriting = underwritingInputsFromState(state, navCents);
         const screen = commercialDenialReason(underwriting);
         const fallbackProduct = fsaFallbackProduct(underwriting);
+        const collateralId =
+          stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
+        if (
+          collateralId.length > 0 &&
+          resolveCollateralValueCents(state, collateralId) === null
+        ) {
+          // An un-receipted stored-grain lot is a specific, actionable
+          // refusal: the asset exists but lacks the warehouse receipt that
+          // makes it pledgeable.
+          const collateralLot = state.inventory.find(
+            (candidate) => candidate.id === collateralId,
+          );
+          const unReceiptedGrainLot =
+            collateralLot !== undefined &&
+            collateralLot.quantity > 0 &&
+            isStoredGrainLot(collateralLot) &&
+            !hasWarehouseReceipt(
+              state.programsState?.applications ?? [],
+              collateralId,
+            );
+          if (unReceiptedGrainLot) {
+            return {
+              state,
+              code: 'INELIGIBLE_COLLATERAL',
+              data: {
+                code: 'INELIGIBLE_COLLATERAL',
+                collateralId,
+                reason:
+                  'the collateral lot has no warehouse receipt; record_warehouse_receipt first',
+                enablingTool: 'record_warehouse_receipt',
+              },
+            };
+          }
+          return {
+            state,
+            code: 'UNKNOWN_COLLATERAL',
+            data: {
+              code: 'UNKNOWN_COLLATERAL',
+              collateralId,
+              reason:
+                'collateralId does not resolve to a pledgeable asset; use pledge_collateral or record_warehouse_receipt first',
+              enablingTools: ['pledge_collateral', 'record_warehouse_receipt'],
+            },
+          };
+        }
         const prerequisites = {
           commercialDenialOnRecord: denialOnRecord,
           commercialDenialScreen: screen,
@@ -461,12 +511,31 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           newStorage,
           promotionalRateOffered,
           supplierHold: holdOnRecord,
+          collateralOnOffer: collateralId.length > 0,
         };
         const availability = creditProductAvailable(
           product as RequestableCreditProduct,
           ratingRaw,
           prerequisites,
         );
+        if (
+          availability.available &&
+          product === 'equipment_term' &&
+          CALIBRATED_LENDERS.equipmentTerm.purchaseMoneySecurityInterest ===
+            true &&
+          collateralId.length === 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              code: 'VALIDATION_ERROR',
+              reason: 'COLLATERAL_REQUIRED',
+              product,
+              enablingTool: 'record_collateral_pledge',
+            },
+          };
+        }
         const decision =
           ratingRaw === 'D'
             ? deniedForRating(product, amountCents)
@@ -593,6 +662,17 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 baseRateBps,
               });
         const rateBps = guarantee?.effectiveRateBps ?? baseRateBps;
+        // The disbursement applies the persisted lender standing factor when
+        // the Night pass issues the term loan, so the quote the agent reads
+        // must include it while the stored disbursement rate stays the
+        // pre-standing rate to avoid applying the factor twice.
+        const quotedRateBps =
+          quotedCreditRateBps(
+            state,
+            product as RequestableCreditProduct,
+            ratingRaw as 'A' | 'B' | 'C',
+            primePct,
+          ) ?? rateBps;
         // The guarantee is a term (fee plus rate discount), never extra
         // principal: the borrower receives exactly the approved amount.
         const approvedAmountCents = Math.max(
@@ -704,24 +784,6 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         }
         const disbursement = creditYearAndDay(disbursementAbsolute);
         const scheduledId = scheduledIdBase;
-        const collateralId =
-          stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
-        if (
-          collateralId.length > 0 &&
-          resolveCollateralValueCents(state, collateralId) === null
-        ) {
-          return {
-            state,
-            code: 'UNKNOWN_COLLATERAL',
-            data: {
-              code: 'UNKNOWN_COLLATERAL',
-              collateralId,
-              reason:
-                'collateralId does not resolve to a pledgeable asset; use pledge_collateral or record_warehouse_receipt first',
-              enablingTools: ['pledge_collateral', 'record_warehouse_receipt'],
-            },
-          };
-        }
         let nextApplications = [
           ...applications,
           requestYearKey,
@@ -781,7 +843,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             product,
             amountCents: approvedAmountCents,
             cashCents: accountBalanceCents(feeLedger, 'cash'),
-            rateBps,
+            rateBps: quotedRateBps,
             primePct,
             ...(guarantee === undefined
               ? {}
@@ -797,8 +859,8 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             lagDays: decision.lagDays,
             disbursementYearIndex: disbursement.yearIndex,
             disbursementDay: disbursement.day,
-            nextApplicationDay: disbursement.day,
-            nextApplicationYearIndex: disbursement.yearIndex,
+            nextApplicationDay: 1,
+            nextApplicationYearIndex: state.clock.yearIndex + 1,
             crossYearSettlement: disbursement.yearIndex > state.clock.yearIndex,
             lastApplicationDay: creditLastApplicationDay(
               product as RequestableCreditProduct,
@@ -847,6 +909,21 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       }),
       invoke: (state, args) => {
         const input = asRecord(args);
+        // The declared vocabulary still carries the credit-application
+        // economics (rating, prime, filing flags). None of them is read here:
+        // the package is state-derived evidence, so echo whatever the caller
+        // sent instead of silently dropping it.
+        const packageReadKeys = new Set([
+          'documents',
+          'doc',
+          'documentIds',
+          'projectionArtifactId',
+          'action',
+          'dry_run',
+        ]);
+        const ignoredArgs = Object.keys(input).filter(
+          (key) => !packageReadKeys.has(key),
+        );
         const applications = state.programsState?.applications ?? [];
         const known = new Set<string>(LENDER_PACKAGE_DOCUMENTS);
         const requestedRaw =
@@ -907,6 +984,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 ? 'no supplied lender document resolves to persisted evidence'
                 : 'no recognized lender documents supplied',
               ...(missingEvidence.length > 0 ? { missingEvidence } : {}),
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
             },
           };
         }
@@ -929,6 +1007,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 'a verified accountant projection artifact id is required',
               artifactId: unverified?.artifactId ?? null,
               enablingTool: 'manage_consultation',
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
             },
           };
         }
@@ -1013,6 +1092,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             missingEvidence,
             standingBand: band,
             lineLimit,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },
@@ -1069,7 +1149,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       action: 'pledge',
       phase: 'M/A/E',
       description:
-        'Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.',
+        'Pledge grain, equipment, livestock or owned land equity to the borrowing base; pledged collateral needs a lien release before it can be sold.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const collateralId =
@@ -1166,7 +1246,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               collateralId,
               reason:
-                'collateral must resolve to a real machine, structure or lot',
+                'collateral must resolve to a real owned parcel, machine, structure, livestock or receipted lot',
               ignoredArgs,
             },
           };
@@ -1316,6 +1396,18 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               collateralId,
               reason: 'the secured debt must be paid off before lien release',
               enablingTool: 'pay_off_lien',
+            },
+          };
+        }
+        if (hasLienRelease(applications, collateralId)) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              collateralId,
+              released: true,
+              alreadyReleased: true,
+              remainingDebtCents: state.finance.debtCents,
             },
           };
         }

@@ -46,6 +46,62 @@ function baseState(): FarmState {
   return buildStartingState(catalog);
 }
 
+/**
+ * Adds a persisted PASS third-party inspection outcome on a field so a
+ * `third_party` catalog program can verify.
+ */
+function withThirdPartyClearance(
+  state: FarmState,
+  fieldId = FIELD_ID,
+): FarmState {
+  const orderId = `WO-TP-${fieldId}`;
+  const order = {
+    id: orderId,
+    operation: 'verify_field',
+    fieldId,
+    acres: 40,
+    machineId: null,
+    operatorId: null,
+    priority: 1,
+    createdTick: state.clock.ticks,
+    dueDay: null,
+    status: 'complete',
+    progressPct: 100,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 10,
+    startedTick: state.clock.ticks,
+    lastProgressTick: state.clock.ticks,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+    effectData: { kind: 'verify_field', checkKind: 'dig_check' },
+  } as unknown as FarmState['workOrders'][number];
+  return {
+    ...state,
+    workOrders: [...state.workOrders, order],
+    extendedSystems: {
+      ...state.extendedSystems,
+      verification: {
+        ...(state.extendedSystems?.verification ?? {}),
+        outcomes: [
+          ...(state.extendedSystems?.verification?.outcomes ?? []),
+          {
+            key: `${orderId}:dig_check:${state.clock.yearIndex}:${state.clock.day}`,
+            workOrderId: orderId,
+            checkKind: 'dig_check' as const,
+            finding: 'PASS' as const,
+            reasons: [],
+            reworkHours: 0,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          },
+        ],
+      },
+    },
+  };
+}
+
 function clockAt(yearIndex: number, day: number) {
   return {
     yearIndex,
@@ -199,15 +255,18 @@ describe('F1 — practice evidence is year-bound to the work order', () => {
       yearIndex: 1,
       day: 30,
     });
-    const outcome = verifyEcosystemCreditsFromState(filed, {
-      record,
-      program: program('eco-carbon-cover'),
-      evidence: {
-        fieldId: FIELD_ID,
-        loggedActions: ['plant'],
-        practice: 'cover_crop',
+    const outcome = verifyEcosystemCreditsFromState(
+      withThirdPartyClearance(filed),
+      {
+        record,
+        program: program('eco-carbon-cover'),
+        evidence: {
+          fieldId: FIELD_ID,
+          loggedActions: ['plant'],
+          practice: 'cover_crop',
+        },
       },
-    });
+    );
     expect(outcome.accepted).toBe(true);
     expect(outcome.record.status).toBe('verified');
   });
@@ -282,7 +341,10 @@ describe('F3 — record next-step guidance follows group status', () => {
     const run = await createRun({ seed: `${SEED}-f3`, catalog });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
-    const session = createSession(run);
+    const session = createSession({
+      ...run,
+      state: withThirdPartyClearance(run.state, field.id),
+    });
     await invokeTool(session, 'file_log_entry', {
       action: 'plant',
       targetId: field.id,

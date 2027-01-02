@@ -7,7 +7,12 @@ proof of current behaviour.
 
 ## Verdict
 
-**Partially functional.**
+**Functional (updated 2026-01-02).** All sixteen findings (SEAM-01..SEAM-16) are implemented
+and verified; see the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) and the command log in
+[verification.md](verification.md). The original audit verdict is kept below for traceability.
+
+**Original audit verdict (2026-12-29): Partially functional.**
 
 - **Technical support:** the four engine authorities exist and are live —
   `checkIrrigationFeasibility`, `applyIrrigateCompletion`, `settleVariableIrrigation` and

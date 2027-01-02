@@ -98,3 +98,29 @@ throws on duplicate names at module load, `tools/registry.ts#TOOL_BY_NAME`).
 - No fixed-seed 365-day dispatcher run, so business-end behaviour (order activation → completion →
   ledger → year boundary) is **source-verified, not runtime-probed**.
 - Entity profitability and yield response were not simulated.
+
+---
+
+# Implementation verification (current)
+
+Run after the fixes against the shared working tree. All commands were scoped (no full-suite run, no
+golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/water-irrigation-window-and-energy.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/water-rights.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/water-fixes-tariff-observation.test.ts tests/unit/water-fixes-drought-acquisition.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/water-domestic-well.test.ts tests/unit/entity-readiness/water-frost-and-winterisation.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts -t "IRR-10"` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-10.test.ts` (stage-weight cases) | stage-weight tests pass; 5 unrelated pivot-service expectations fail from a concurrent worker's change |
+| `bunx biome check src/farmbench/engine/water-rights.ts src/farmbench/engine/observe-alerts.ts src/farmbench/tools/registry/water.ts src/farmbench/tools/registry/field-work-irrigation-gates.ts tests/unit/entity-readiness/water-irrigation-window-and-energy.test.ts` | no errors (warnings only) |
+| `bun run lat check` | 335 pre-existing repo-wide errors; no new error from `land-water.md` edits (pre-existing broken `FROST_CROP_HARDINESS_C` link and long paragraph remain) |
+
+Provider-schema projection (read-only `bun -e` over `TOOL_REGISTRY`):
+`get_water_status` now exposes `plannedMm`, `planned_acres`, `plannedAcres`; `buy_water_right` no
+longer exposes `acres`.
+
+Notes on shared-tree test noise: `enh-slice-10b.test.ts`, `crop-identity-water-depth.test.ts`,
+`agent-readiness-v6-…` (IRR-01/IRR-07), `final-assets-water.test.ts`, and `v3-water-irrigation-fixes.test.ts`
+have failures in other workers' in-progress areas; none touch this report's edited lines.

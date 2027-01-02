@@ -85,3 +85,47 @@ Source re-derivation of the landlord counterparty on 2026-12-30 against the curr
   contract context only. Its handlers are invoked directly via `findTool(name).invoke(...)`, which
   **bypasses** `validateToolArgs`; that is why the suite can pass while the `decide_rent_renegotiation`
   dispatcher path is broken.
+
+# Post-implementation verification
+
+The audit was source-only; the implementation pass added runtime regression tests and ran the
+narrowest relevant checks.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-landlord.test.ts` | **pass** — 51 tests, 0 fail, 128 expect() |
+| `bun test tests/unit/entity-readiness/land-home-place-40.test.ts` | **pass** — 11 tests, 0 fail |
+| `bun test tests/unit/engine/pure-tenant-farmer-v6.test.ts` | **pass** — 11 tests, 0 fail |
+| `bun test tests/unit/engine/flex-crop-share-remediation.test.ts` | **pass** — 15 tests, 0 fail |
+| `bun test tests/unit/engine/agent-readiness-v6-pasture-grazing-lease.test.ts` | **pass** (combined run) |
+| `bunx biome check <touched source files>` | **pass** (formatting applied; pre-existing lint warnings only) |
+| `bunx lat check` | completed; 334 pre-existing errors repo-wide, none from the landlord edits (the only land-water.md error is the unrelated pre-existing broken `FROST_CROP_HARDINESS_C` link at line 59) |
+
+## New regression coverage (`tests/unit/entity-readiness/workers-landlord.test.ts`)
+
+- `LL-C1 decide_rent_renegotiation is dispatchable through validation` — closed schema admits
+  `{requestId, decision}` and rejects an invalid decision; dispatch accepts and repricess the rent.
+- `LL-C2 share settlement authority` — flex schedules once (second call `ALREADY_SETTLED`); a
+  passive crop-share lease auto-schedules on day 215 and docks standing.
+- `LL-H3 terminate_lease requires a notice and settles` — refusal without notice names
+  `give_lease_notice`; a filed notice allows termination and docks standing once.
+- `LL-H5 a refused renewal ends possession` — standing below 15 sets `renewalRefusedYearIndex`.
+- `LL-M1 lease_pasture binds the named lessor` — default `landlord-hansen`, unknown rejected.
+- `LL-M2 lease mutations are owner-only` — all four handlers refuse a non-owner manager.
+- `LL-M4 lease negotiations use the landlord profile` — mismatched profile rejected, lease open
+  resolves the landlord counterparty kind.
+- `LL-M6 create_lease prices landlord standing` — trusted rent is lower, hostile score refused.
+- `LL-M7 negotiated lease carries the requested structure` — flex settles, bogus rejected.
+- `LL-M9 negotiation observability` — `roundsRemaining` and `nextEnablingTool` published.
+- `LL-L1 negotiationToolEntries includes reopen_negotiation`.
+- Stale expectations updated: `LAND-07` (`LEASE_CONSERVATION_BREACH`), `LAND-08` (expired request
+  now returns `EXPIRED`), and affected engine tests now file a notice before `terminate_lease`.
+
+## Notes
+
+- `bunx lat check` on the whole repository completed with 334 pre-existing errors (other workers'
+  sections and unrelated broken links). The `lat.md/land-water.md` edits add only links to
+  existing/new exported symbols (`scheduleDueLeaseStructureSettlements`,
+  `leaseStructureSettlementKey`) and prose changes; no new lat check error was introduced.
+- Full test suite, golden/reference regeneration, and whole-repo type checks were intentionally
+  not run per the parallel-worker compute guidance.

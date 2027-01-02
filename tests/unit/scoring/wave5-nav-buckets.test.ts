@@ -52,12 +52,11 @@ describe('land-enterprise NAV settles once', () => {
       enrolled.state.finance.cashCents,
     );
     expect(after.total - before.total).toBe(payment);
-    // The bucket is disclosed at par but is not an asset again: the payment
-    // already settled in cash, so total minus the bucket is the prior NAV.
-    expect(after.landEnterpriseReceivable).toBe(payment);
-    expect(after.total - (after.landEnterpriseReceivable ?? 0)).toBe(
-      before.total,
-    );
+    // Enrollment-time payment authority books the whole payment into cash, so
+    // there is no receivable left to carry: the memo bucket stays at zero
+    // rather than labelling the same cash a second time (CF-08).
+    expect(after.landEnterpriseReceivable).toBe(0);
+    expect(after.total).toBe(before.total + payment);
     expect(reconcileNavBreakdown(after).balanced).toBe(true);
 
     const ended = terminateLandEnterprise(

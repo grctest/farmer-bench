@@ -1,15 +1,14 @@
 /** Agent A: field-zone roll-ups, builders, history, loader/invariant checks. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { appendZoneHistory } from '../../../src/farmbench/engine/crop-zones.ts';
 import {
-  appendZonedHistory,
   assertFieldZones,
   buildFieldZonesFromPlan,
   buildFieldZonesFromSamples,
   describeFieldZones,
   fieldZonesYieldFactor,
   headlandAcres,
-  mergeZonedHistoryToField,
   rollupSoilWeighted,
   rollupZoneScalars,
   zoneAcresTotal,
@@ -163,41 +162,15 @@ describe('field-zones builders', () => {
 
 // @lat: [[unit-engine#Engine unit tests#field-zones history]]
 describe('field-zones history', () => {
-  test('(field,zone) keys isolate series; legacy merge keeps last 4', () => {
+  test('(field,zone) keys isolate series; live appendZoneHistory owns per-zone rows', () => {
     expect(zoneHistoryKey('F-001', 'Z-01')).toBe('F-001:Z-01');
-    let za = appendZonedHistory([], {
-      zoneId: 'Z-01',
-      cropId: 'corn',
-      yearIndex: 0,
-      yieldPerAcre: 180,
-    });
-    za = appendZonedHistory(za, {
-      zoneId: 'Z-01',
-      cropId: 'soybean',
-      yearIndex: 1,
-      yieldPerAcre: 55,
-    });
-    const zb = appendZonedHistory([], {
-      zoneId: 'Z-02',
-      cropId: 'corn',
-      yearIndex: 1,
-      yieldPerAcre: 150,
-    });
-    expect(za.length).toBe(2);
-    const merged = mergeZonedHistoryToField([...za, ...zb]);
-    expect(merged.length).toBe(2);
-    expect(merged.map((record) => record.yearIndex)).toEqual([0, 1]);
-    // Bounded: 5 appends keep the last 4 for the zone series.
-    let long = za;
-    for (let yearIndex = 2; yearIndex < 6; yearIndex += 1) {
-      long = appendZonedHistory(long, {
-        zoneId: 'Z-01',
-        cropId: 'corn',
-        yearIndex: yearIndex,
-      });
-    }
-    expect(long.length).toBe(4);
-    expect(long[0]?.yearIndex).toBe(2);
+    const zone = { id: 'Z-01', acres: 10 } as never;
+    const first = appendZoneHistory(zone, 'corn', 0, 180);
+    const second = appendZoneHistory(first, 'soybean', 1, 55);
+    expect(second.priorCropHistory?.length).toBe(2);
+    // A repeat planting or cut in the same crop-year never duplicates the row.
+    const again = appendZoneHistory(second, 'soybean', 1, 55);
+    expect(again.priorCropHistory?.length).toBe(2);
   });
 });
 
@@ -239,7 +212,6 @@ describe('get_zones reader view', () => {
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
-expectTypeOf(appendZonedHistory).not.toBeAny();
 expectTypeOf(assertFieldZones).not.toBeAny();
 expectTypeOf(buildFieldZonesFromPlan).not.toBeAny();
 expectTypeOf(buildFieldZonesFromSamples).not.toBeAny();
@@ -247,7 +219,6 @@ expectTypeOf(createSoil).not.toBeAny();
 expectTypeOf(describeFieldZones).not.toBeAny();
 expectTypeOf(fieldZonesYieldFactor).not.toBeAny();
 expectTypeOf(headlandAcres).not.toBeAny();
-expectTypeOf(mergeZonedHistoryToField).not.toBeAny();
 expectTypeOf(rollupSoilWeighted).not.toBeAny();
 expectTypeOf(rollupZoneScalars).not.toBeAny();
 expectTypeOf(zoneAcresTotal).not.toBeAny();

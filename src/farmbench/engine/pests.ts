@@ -4,6 +4,7 @@ import {
   BENEFICIAL_PROFILES,
   isActiveBeneficialRelease,
 } from './beneficials.ts';
+import { sensitivitiesForCrop } from './phenology.ts';
 import type { FarmState, FieldState } from './state/types.ts';
 import { NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 export interface PestPressure {
@@ -255,6 +256,16 @@ export function pestScoutingAccumulatedPressure(
     readonly yearIndex: number;
     readonly day: number;
     readonly pressure: number;
+    /**
+     * Per-profile economic decision stored by a paid scout. Its
+     * `currentPressure` is the value the treatment decision and settlement
+     * price, so the alert reads it in preference to the generic noised
+     * observation.
+     */
+    readonly treatment?: {
+      readonly currentPressure?: number;
+      readonly profileId?: string;
+    } | null;
   }[],
 ): number {
   let latestAbsoluteDay = -Infinity;
@@ -266,11 +277,14 @@ export function pestScoutingAccumulatedPressure(
   let peak = 0;
   for (const entry of history) {
     const absoluteDay = entry.yearIndex * 365 + entry.day;
-    if (
-      latestAbsoluteDay - absoluteDay <= PEST_SCOUTING_WINDOW_DAYS &&
-      Number.isFinite(entry.pressure)
-    ) {
-      peak = Math.max(peak, Math.max(0, Math.min(1, entry.pressure)));
+    if (latestAbsoluteDay - absoluteDay > PEST_SCOUTING_WINDOW_DAYS) continue;
+    const recorded = entry.treatment?.currentPressure;
+    const pressure =
+      typeof recorded === 'number' && Number.isFinite(recorded)
+        ? recorded
+        : entry.pressure;
+    if (Number.isFinite(pressure)) {
+      peak = Math.max(peak, Math.max(0, Math.min(1, pressure)));
     }
   }
   return (
@@ -291,7 +305,16 @@ export function pestScoutingPressureComponents(
     readonly day: number;
     readonly pressure: number;
     readonly focus?: string;
-    readonly treatment?: { readonly profileId: string } | null;
+    /** Per-guild noised observation stored by a scout, when present. */
+    readonly guildPressure?: {
+      readonly weeds?: number;
+      readonly insects?: number;
+      readonly disease?: number;
+    };
+    readonly treatment?: {
+      readonly profileId: string;
+      readonly currentPressure?: number;
+    } | null;
   }[],
 ): {
   readonly weeds: number;
@@ -318,16 +341,57 @@ export function pestScoutingPressureComponents(
     }
     return true;
   };
+  const keyFor = (kind: 'weed' | 'insect' | 'disease') =>
+    kind === 'weed' ? 'weeds' : kind === 'insect' ? 'insects' : 'disease';
+  const pressureFor = (
+    entry: (typeof history)[number],
+    kind: 'weed' | 'insect' | 'disease',
+  ): number | undefined => {
+    const vector = entry.guildPressure;
+    if (vector !== undefined) {
+      const observed = vector[keyFor(kind)];
+      if (typeof observed === 'number' && Number.isFinite(observed)) {
+        return observed;
+      }
+    }
+    const recorded = entry.treatment?.currentPressure;
+    const pressure =
+      typeof recorded === 'number' && Number.isFinite(recorded)
+        ? recorded
+        : entry.pressure;
+    return typeof pressure === 'number' && Number.isFinite(pressure)
+      ? pressure
+      : undefined;
+  };
+  let latestAbsoluteDay = -Infinity;
+  for (const entry of history) {
+    const absoluteDay = entry.yearIndex * 365 + entry.day;
+    if (absoluteDay > latestAbsoluteDay) latestAbsoluteDay = absoluteDay;
+  }
+  const peak = { weeds: 0, insects: 0, disease: 0 };
+  if (Number.isFinite(latestAbsoluteDay)) {
+    for (const entry of history) {
+      const absoluteDay = entry.yearIndex * 365 + entry.day;
+      if (latestAbsoluteDay - absoluteDay > PEST_SCOUTING_WINDOW_DAYS) {
+        continue;
+      }
+      for (const kind of ['weed', 'insect', 'disease'] as const) {
+        if (!covers(entry, kind)) continue;
+        const pressure = pressureFor(entry, kind);
+        if (pressure === undefined) continue;
+        peak[keyFor(kind)] = Math.max(
+          peak[keyFor(kind)],
+          Math.max(0, Math.min(1, pressure)),
+        );
+      }
+    }
+  }
+  const round = (value: number) =>
+    Math.round(value * PEST_PRESSURE_BASIS_POINTS) / PEST_PRESSURE_BASIS_POINTS;
   return {
-    weeds: pestScoutingAccumulatedPressure(
-      history.filter((entry) => covers(entry, 'weed')),
-    ),
-    insects: pestScoutingAccumulatedPressure(
-      history.filter((entry) => covers(entry, 'insect')),
-    ),
-    disease: pestScoutingAccumulatedPressure(
-      history.filter((entry) => covers(entry, 'disease')),
-    ),
+    weeds: round(peak.weeds),
+    insects: round(peak.insects),
+    disease: round(peak.disease),
   };
 }
 
@@ -578,9 +642,46 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     maxYieldLossPct: 0.25,
     susceptibleStages: ['flowering', 'grain_fill'],
   },
+  // Pumpkin foliar disease: a humid, leaf-wet canopy through flowering and
+  // fruit fill builds powdery mildew pressure. Non-provisional so leaf-wetness
+  // hours and humidity reach the pet pressure, the scout-before-spray gate and
+  // the harvest loss band.
+  pumpkin_powdery_mildew: {
+    id: 'pumpkin_powdery_mildew',
+    name: 'Pumpkin powdery mildew',
+    kind: 'disease',
+    cropIds: ['pumpkin'],
+    baseTempC: 10,
+    upperTempC: 32,
+    degreeDayThreshold: 360,
+    leafWetnessThresholdHours: 12,
+    actionThreshold: 0.18,
+    treatmentCostCentsPerAcre: 3200,
+    treatmentEfficacy: 0.6,
+    maxYieldLossPct: 0.25,
+    susceptibleStages: ['flowering', 'grain_fill'],
+  },
 };
 
 // @lat: [[tools#Agent tools#Observations]]
+/** Label carried by every provisional pest profile wherever it is published. */
+export const PROVISIONAL_PEST_LABEL = 'provisional-advisory' as const;
+
+/**
+ * Disclosure block for one pest profile: a provisional profile never appears
+ * as calibrated truth, and `provisional` mirrors `PestProfile.provisional`.
+ */
+export function pestProfileDisclosure(profile: {
+  readonly provisional?: true;
+}): {
+  readonly provisional: boolean;
+  readonly label?: typeof PROVISIONAL_PEST_LABEL;
+} {
+  return profile.provisional === true
+    ? { provisional: true, label: PROVISIONAL_PEST_LABEL }
+    : { provisional: false };
+}
+
 /**
  * One authority for choosing the economically relevant pest profile of a
  * crop. Purpose: scouting, weather stress and harvest settlement must name the
@@ -599,6 +700,14 @@ export function profileForCropState(
     readonly stage?: string;
     readonly persistedProfileId?: string;
     readonly includeProvisional?: boolean;
+    readonly degreeDays?: number;
+    readonly leafWetnessHours?: number;
+    /**
+     * Restrict candidates to these guilds. A `focus:'pest'` scout passes the
+     * insect and disease guilds so a higher weed pressure cannot name a weed
+     * profile (and fail the fungicide/insecticide gate) for a pest read.
+     */
+    readonly guilds?: readonly PestKind[];
   },
 ): PestProfile | undefined {
   const pressureFor = (kind: PestKind): number =>
@@ -609,8 +718,38 @@ export function profileForCropState(
         : kind === 'insect'
           ? components.insects
           : components.weeds;
+  // Weather suitability ranks otherwise tied profiles (e.g. the two
+  // provisional potato diseases that share one disease pressure). It combines
+  // accumulated degree-days against the profile's published threshold with
+  // the day's leaf wetness against the wetness threshold. Without weather the
+  // ranking is neutral and insertion order deterministically breaks the tie.
+  const suitability = (profile: PestProfile): number => {
+    const thermalShare =
+      options?.degreeDays === undefined
+        ? 1
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              options.degreeDays / Math.max(1, profile.degreeDayThreshold),
+            ),
+          );
+    const wetnessShare =
+      profile.kind !== 'disease' || options?.leafWetnessHours === undefined
+        ? 1
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              options.leafWetnessHours /
+                Math.max(1, profile.leafWetnessThresholdHours ?? 12),
+            ),
+          );
+    return thermalShare * wetnessShare;
+  };
   let chosen: PestProfile | undefined;
   let chosenPressure = -1;
+  let chosenSuitability = -1;
   for (const profile of Object.values(PEST_PROFILES)) {
     if (!(profile.cropIds?.includes(cropId) ?? false)) continue;
     // A persisted profile id is the state-derived settlement choice: it wins
@@ -618,6 +757,12 @@ export function profileForCropState(
     // and even if today's stage is past its susceptible window (the settled
     // loss was booked earlier in the season).
     if (options?.persistedProfileId === profile.id) return profile;
+    if (
+      options?.guilds !== undefined &&
+      !options.guilds.includes(profile.kind)
+    ) {
+      continue;
+    }
     if (profile.provisional === true && options?.includeProvisional !== true) {
       continue;
     }
@@ -629,12 +774,39 @@ export function profileForCropState(
       continue;
     }
     const pressure = pressureFor(profile.kind);
-    if (chosen === undefined || pressure > chosenPressure) {
+    const score = suitability(profile);
+    if (
+      chosen === undefined ||
+      pressure > chosenPressure ||
+      (pressure === chosenPressure && score > chosenSuitability)
+    ) {
       chosen = profile;
       chosenPressure = pressure;
+      chosenSuitability = score;
     }
   }
   return chosen;
+}
+
+/**
+ * Guild check for a persisted settlement profile. Purpose: a `settledPestProfileId`
+ * stamped for one guild (e.g. `waterhemp`) must never price a different guild's
+ * disease block; only a profile of the expected guild and crop is honoured.
+ * Owner: pests; Sync: `profileForCropState`'s persisted id still wins for its
+ * own guild.
+ */
+export function persistedProfileIdForGuild(
+  profileId: string | undefined,
+  guild: PestKind,
+  cropId?: string,
+): string | undefined {
+  if (profileId === undefined) return undefined;
+  const profile = PEST_PROFILES[profileId];
+  if (profile === undefined || profile.kind !== guild) return undefined;
+  if (cropId !== undefined && !(profile.cropIds?.includes(cropId) ?? false)) {
+    return undefined;
+  }
+  return profile.id;
 }
 
 /**
@@ -838,6 +1010,20 @@ export function pestObservationAlerts(
   readonly valueBasis?: 'catalog' | 'provisional_flat_proxy';
   readonly basis?: 'advisory-projection';
   readonly settlementInput?: false;
+  readonly provisional?: boolean;
+  readonly label?: string;
+  /** State-derived thresholds and stage window the alert was priced from. */
+  readonly data?: {
+    readonly profileId: string;
+    readonly pressure: number;
+    readonly economicThreshold: number;
+    readonly actionThreshold: number;
+    readonly susceptibleStages: readonly string[] | null;
+    readonly stage: string | null;
+    readonly cropId: string;
+    readonly cropValueCentsPerAcre: number;
+    readonly cropValueBasis: 'catalog' | 'provisional_flat_proxy';
+  };
 }[] {
   const alerts: {
     readonly id: string;
@@ -848,32 +1034,28 @@ export function pestObservationAlerts(
     readonly valueBasis?: 'catalog' | 'provisional_flat_proxy';
     readonly basis?: 'advisory-projection';
     readonly settlementInput?: false;
+    readonly provisional?: boolean;
+    readonly label?: string;
+    readonly data?: {
+      readonly profileId: string;
+      readonly pressure: number;
+      readonly economicThreshold: number;
+      readonly actionThreshold: number;
+      readonly susceptibleStages: readonly string[] | null;
+      readonly stage: string | null;
+      readonly cropId: string;
+      readonly cropValueCentsPerAcre: number;
+      readonly cropValueBasis: 'catalog' | 'provisional_flat_proxy';
+    };
   }[] = [];
   for (const field of state.fields) {
     const history = field.scoutingHistory ?? [];
-    const latest = history.reduce<(typeof history)[number] | undefined>(
-      (chosen, entry) =>
-        chosen === undefined ||
-        entry.yearIndex * 365 + entry.day > chosen.yearIndex * 365 + chosen.day
-          ? entry
-          : chosen,
-      undefined,
-    );
     const components = pestScoutingPressureComponents(history);
-    if (latest === undefined) continue;
-    if (
-      !(
-        components.weeds > 0 ||
-        components.insects > 0 ||
-        components.disease > 0
-      )
-    ) {
-      continue;
-    }
     const stands: Array<{
       readonly zoneId?: string;
       readonly cropId: string;
       readonly stage?: string;
+      readonly infectionPressure?: number;
     }> = [];
     if (field.cropStand !== undefined) {
       stands.push({
@@ -881,6 +1063,9 @@ export function pestObservationAlerts(
         ...(field.cropStand.stage === undefined
           ? {}
           : { stage: field.cropStand.stage }),
+        ...(field.cropStand.infectionPressure === undefined
+          ? {}
+          : { infectionPressure: field.cropStand.infectionPressure }),
       });
     } else {
       for (const zone of field.zones ?? []) {
@@ -891,85 +1076,118 @@ export function pestObservationAlerts(
           ...(zone.cropStand.stage === undefined
             ? {}
             : { stage: zone.cropStand.stage }),
+          ...(zone.cropStand.infectionPressure === undefined
+            ? {}
+            : { infectionPressure: zone.cropStand.infectionPressure }),
         });
       }
     }
     for (const stand of stands) {
-      const profile = profileForCropState(
-        stand.cropId,
-        components,
-        stand.stage === undefined ? {} : { stage: stand.stage as never },
-      );
-      if (profile === undefined) continue;
-      const pressure =
-        profile.kind === 'weed'
-          ? components.weeds
-          : profile.kind === 'insect'
-            ? components.insects
-            : components.disease;
-      const stageSusceptible =
-        profile.susceptibleStages === undefined ||
-        stand.stage === undefined ||
-        profile.susceptibleStages.includes(stand.stage as never);
-      const crop = catalog?.crops.crops.find(
-        (candidate) => candidate.id === stand.cropId,
-      );
-      const catalogValue = pestCropValueCentsPerAcre(crop);
-      const usingFlatProxy = catalogValue === undefined;
-      const cropValueCentsPerAcre =
-        catalogValue ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
-      const decision = pestTreatmentDecision({
-        profile,
-        pressure,
-        cropValueCentsPerAcre,
-        stageSusceptible,
-      });
-      if (!decision.treat) continue;
-      alerts.push({
-        id:
-          stand.zoneId === undefined
-            ? `pest:threshold:${field.id}:${profile.id}`
-            : `pest:threshold:${field.id}:${stand.zoneId}:${profile.id}`,
-        kind: 'event',
-        message: `${profile.name} on ${field.id}${stand.zoneId === undefined ? '' : ` zone ${stand.zoneId}`} at ${Math.round(pressure * 100)}% exceeds the economic threshold; scout to confirm, then treat`,
-        severity: pressure >= 0.55 ? 'high' : 'medium',
-        enablingTool: 'spray_field',
-        // IPM-06: a flat per-acre proxy is advisory only and never a settlement
-        // input; disclose it whenever the crop has no catalog price/yield row.
-        ...(usingFlatProxy
-          ? {
-              valueBasis: 'provisional_flat_proxy' as const,
-              basis: 'advisory-projection' as const,
-              settlementInput: false as const,
-            }
-          : {}),
-      });
-      const compatibleBeneficials = Object.values(BENEFICIAL_PROFILES)
-        .filter((beneficial) =>
-          (beneficial.targetPestIds as readonly string[]).includes(profile.id),
+      // Per-guild pressure: the live leaf-wetness reading is the disease
+      // authority, while scouting supplies the insect and weed reads. A single
+      // scalar would let an insect tie shadow the disease;
+      // `corn_rootworm` is inserted before `gray_leaf_spot`.
+      const guildPressure = {
+        weeds: components.weeds,
+        insects: components.insects,
+        disease: Math.max(components.disease, stand.infectionPressure ?? 0),
+      };
+      if (
+        !(
+          guildPressure.weeds > 0 ||
+          guildPressure.insects > 0 ||
+          guildPressure.disease > 0
         )
-        .map((beneficial) => beneficial.id);
-      const alreadyReleased = (field.beneficials ?? []).some((release) => {
-        if (!isActiveBeneficialRelease(release, state.clock)) return false;
-        const beneficial = Object.values(BENEFICIAL_PROFILES).find(
-          (candidate) => candidate.id === release.beneficialId,
+      ) {
+        continue;
+      }
+      for (const profile of Object.values(PEST_PROFILES)) {
+        if (!(profile.cropIds ?? []).includes(stand.cropId)) continue;
+        if (
+          stand.stage !== undefined &&
+          profile.susceptibleStages !== undefined &&
+          !profile.susceptibleStages.includes(stand.stage as never)
+        ) {
+          continue;
+        }
+        // A provisional profile only alerts when a scouting record actually
+        // named it: it is an estimate, not a weather-only claim, and must not
+        // be fabricated from an unrelated late-blight pressure reading.
+        const scoutedProvisionalPressure =
+          profile.provisional === true
+            ? pestScoutingPressureComponents(
+                history.filter(
+                  (entry) => entry.treatment?.profileId === profile.id,
+                ),
+              ).disease
+            : undefined;
+        if (
+          profile.provisional === true &&
+          !((scoutedProvisionalPressure ?? 0) > 0)
+        ) {
+          continue;
+        }
+        const pressure =
+          profile.kind === 'weed'
+            ? guildPressure.weeds
+            : profile.kind === 'insect'
+              ? guildPressure.insects
+              : (scoutedProvisionalPressure ?? guildPressure.disease);
+        if (!(pressure > 0)) continue;
+        const stageSusceptible =
+          profile.susceptibleStages === undefined ||
+          stand.stage === undefined ||
+          profile.susceptibleStages.includes(stand.stage as never);
+        const crop = catalog?.crops.crops.find(
+          (candidate) => candidate.id === stand.cropId,
         );
-        return (
-          beneficial?.targetPestIds.includes(
-            profile.id as (typeof beneficial.targetPestIds)[number],
-          ) ?? false
-        );
-      });
-      if (compatibleBeneficials.length > 0 && !alreadyReleased) {
+        const catalogValue = pestCropValueCentsPerAcre(crop);
+        const usingFlatProxy = catalogValue === undefined;
+        const cropValueCentsPerAcre =
+          catalogValue ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
+        const decision = pestTreatmentDecision({
+          profile,
+          pressure,
+          cropValueCentsPerAcre,
+          stageSusceptible,
+          cropId: stand.cropId,
+        });
+        if (!decision.treat) continue;
+        const susceptibleStages =
+          profile.susceptibleStages === undefined
+            ? null
+            : [...profile.susceptibleStages];
+        const stageWindowText =
+          susceptibleStages === null
+            ? ''
+            : ` (stages: ${susceptibleStages.join('/')}; action threshold ${Math.round(profile.actionThreshold * 100)}%)`;
         alerts.push({
           id:
             stand.zoneId === undefined
-              ? `pest:threshold:${field.id}:${profile.id}:beneficial`
-              : `pest:threshold:${field.id}:${stand.zoneId}:${profile.id}:beneficial`,
+              ? `pest:threshold:${field.id}:${profile.id}`
+              : `pest:threshold:${field.id}:${stand.zoneId}:${profile.id}`,
           kind: 'event',
-          message: `${profile.name} on ${field.id}${stand.zoneId === undefined ? '' : ` zone ${stand.zoneId}`} can be suppressed biologically with ${compatibleBeneficials.join(', ')}; release_beneficials is an alternative to spraying`,
+          message: `${profile.name} on ${field.id}${stand.zoneId === undefined ? '' : ` zone ${stand.zoneId}`} at ${Math.round(pressure * 100)}% exceeds the economic threshold (${Math.round(decision.economicThreshold * 100)}%)${stageWindowText}; scout to confirm, then treat`,
           severity: pressure >= 0.55 ? 'high' : 'medium',
-          enablingTool: 'release_beneficials',
+          enablingTool: 'spray_field',
+          data: {
+            profileId: profile.id,
+            pressure,
+            economicThreshold: decision.economicThreshold,
+            actionThreshold: profile.actionThreshold,
+            susceptibleStages,
+            stage: stand.stage ?? null,
+            cropId: stand.cropId,
+            cropValueCentsPerAcre,
+            cropValueBasis: usingFlatProxy
+              ? ('provisional_flat_proxy' as const)
+              : ('catalog' as const),
+          },
+          ...(profile.provisional === true
+            ? pestProfileDisclosure(profile)
+            : {}),
+          // IPM-06: a flat per-acre proxy is advisory only and never a settlement
+          // input; disclose it whenever the crop has no catalog price/yield row.
           ...(usingFlatProxy
             ? {
                 valueBasis: 'provisional_flat_proxy' as const,
@@ -978,6 +1196,59 @@ export function pestObservationAlerts(
               }
             : {}),
         });
+        const compatibleBeneficials = Object.values(BENEFICIAL_PROFILES)
+          .filter((beneficial) =>
+            (beneficial.targetPestIds as readonly string[]).includes(
+              profile.id,
+            ),
+          )
+          .map((beneficial) => beneficial.id);
+        const alreadyReleased = (field.beneficials ?? []).some((release) => {
+          if (!isActiveBeneficialRelease(release, state.clock)) return false;
+          const beneficial = Object.values(BENEFICIAL_PROFILES).find(
+            (candidate) => candidate.id === release.beneficialId,
+          );
+          return (
+            beneficial?.targetPestIds.includes(
+              profile.id as (typeof beneficial.targetPestIds)[number],
+            ) ?? false
+          );
+        });
+        if (compatibleBeneficials.length > 0 && !alreadyReleased) {
+          alerts.push({
+            id:
+              stand.zoneId === undefined
+                ? `pest:threshold:${field.id}:${profile.id}:beneficial`
+                : `pest:threshold:${field.id}:${stand.zoneId}:${profile.id}:beneficial`,
+            kind: 'event',
+            message: `${profile.name} on ${field.id}${stand.zoneId === undefined ? '' : ` zone ${stand.zoneId}`} can be suppressed biologically with ${compatibleBeneficials.join(', ')}; release_beneficials is an alternative to spraying`,
+            severity: pressure >= 0.55 ? 'high' : 'medium',
+            enablingTool: 'release_beneficials',
+            data: {
+              profileId: profile.id,
+              pressure,
+              economicThreshold: decision.economicThreshold,
+              actionThreshold: profile.actionThreshold,
+              susceptibleStages,
+              stage: stand.stage ?? null,
+              cropId: stand.cropId,
+              cropValueCentsPerAcre,
+              cropValueBasis: usingFlatProxy
+                ? ('provisional_flat_proxy' as const)
+                : ('catalog' as const),
+            },
+            ...(profile.provisional === true
+              ? pestProfileDisclosure(profile)
+              : {}),
+            ...(usingFlatProxy
+              ? {
+                  valueBasis: 'provisional_flat_proxy' as const,
+                  basis: 'advisory-projection' as const,
+                  settlementInput: false as const,
+                }
+              : {}),
+          });
+        }
       }
     }
   }
@@ -1242,10 +1513,106 @@ export interface PestTreatmentDecision {
   readonly treat: boolean;
 }
 
+/** Neutral crop pest-stress weight when a caller cannot name the crop. */
+const DEFAULT_PEST_SENSITIVITY = 1 / 6;
+
+function clampPressure(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+/**
+ * Pest-stress weight a crop applies to `pestQuality` in the daily quality
+ * product. Purpose: the treatment threshold starts from the same exponent the
+ * live yield channel uses. Owner: pests; Sync: `CROP_STRESS_WEIGHTS` weight 3
+ * (pest) through `sensitivitiesForCrop`.
+ */
+export function pestStressSensitivity(cropId: string | undefined): number {
+  if (cropId === undefined || cropId.length === 0) {
+    return DEFAULT_PEST_SENSITIVITY;
+  }
+  return sensitivitiesForCrop(cropId)[3];
+}
+
+/**
+ * Untreated daily pest quality: `max(1 - maxYieldLossPct, 1 - pressure)`,
+ * exactly what `fieldPestQuality` returns before the crop-stress exponent.
+ */
+export function pestUntreatedQuality(
+  profile: PestProfile,
+  pressure: number,
+): number {
+  const maxLoss = clampPressure(profile.maxYieldLossPct);
+  return Math.max(1 - maxLoss, 1 - clampPressure(pressure));
+}
+
+/**
+ * Treated daily pest quality after a pass at `efficacy`: the untreated floor
+ * plus the share of headroom the treatment recovers. Sync: `fieldPestQuality`
+ * resets a sprayed stand with the same floor/efficacy arithmetic.
+ */
+export function pestTreatedQuality(
+  profile: PestProfile,
+  efficacy: number = profile.treatmentEfficacy,
+): number {
+  const floor = 1 - clampPressure(profile.maxYieldLossPct);
+  return floor + (1 - floor) * clampPressure(efficacy);
+}
+
+/**
+ * Share of crop value a treatment recovers through the live quality channel:
+ * `q_treated^w - q_untreated^w`. Owner: pests; Sync: same exponent the daily
+ * quality product applies to `pestQuality` with the crop's pest weight.
+ */
+export function pestProtectedYieldShare(input: {
+  readonly profile: PestProfile;
+  readonly pressure: number;
+  readonly pestSensitivity: number;
+  readonly treatmentEfficacy?: number;
+}): number {
+  const weight = input.pestSensitivity;
+  if (!(weight > 0)) return 0;
+  const untreated =
+    pestUntreatedQuality(input.profile, input.pressure) ** weight;
+  const treated =
+    pestTreatedQuality(input.profile, input.treatmentEfficacy) ** weight;
+  return Math.max(0, treated - untreated);
+}
+
+/**
+ * Break-even pressure where the live quality channel's protected share
+ * exactly covers treatment cost. Returns 1 when the profile can never repay
+ * the cost (including when the treated remainder leaves too little headroom).
+ */
+export function pestEconomicThresholdPressure(input: {
+  readonly profile: PestProfile;
+  readonly cropValueCentsPerAcre: number;
+  readonly pestSensitivity: number;
+}): number {
+  if (
+    !Number.isFinite(input.cropValueCentsPerAcre) ||
+    input.cropValueCentsPerAcre < 0
+  ) {
+    throw new RangeError('crop value must be finite and non-negative');
+  }
+  const cost = Math.max(0, input.profile.treatmentCostCentsPerAcre);
+  if (cost <= 0) return 0;
+  const weight = input.pestSensitivity;
+  if (!(weight > 0) || !(input.cropValueCentsPerAcre > 0)) return 1;
+  const costShare = cost / input.cropValueCentsPerAcre;
+  const treatedFactor = pestTreatedQuality(input.profile) ** weight;
+  const floorFactor = pestUntreatedQuality(input.profile, 1) ** weight;
+  if (treatedFactor - floorFactor <= costShare) return 1;
+  const required = treatedFactor - costShare;
+  if (!(required > 0)) return 1;
+  const untreatedQuality = required ** (1 / weight);
+  return clampPressure(1 - untreatedQuality);
+}
+
 /**
  * Compares the expected preventable loss against treatment cost. The economic
- * threshold is where expected loss exactly covers product, application and
- * resistance costs, so threshold scouting is always better than blanket spray.
+ * threshold is where the live quality channel's yield gain exactly covers
+ * product, application and resistance costs, so threshold scouting is always
+ * better than blanket spray.
  */
 export function pestTreatmentDecision(input: {
   readonly profile: PestProfile;
@@ -1253,6 +1620,7 @@ export function pestTreatmentDecision(input: {
   readonly cropValueCentsPerAcre: number;
   readonly stageSusceptible?: boolean;
   readonly recentControlActive?: boolean;
+  readonly cropId?: string;
 }): PestTreatmentDecision {
   if (
     !Number.isFinite(input.cropValueCentsPerAcre) ||
@@ -1265,30 +1633,47 @@ export function pestTreatmentDecision(input: {
   }
   const profile = input.profile;
   const cost = Math.max(0, profile.treatmentCostCentsPerAcre);
-  const efficacy = Math.max(0, Math.min(1, profile.treatmentEfficacy));
-  const pressure = Math.max(0, Math.min(1, input.pressure));
-  const stageFactor = input.stageSusceptible === false ? 0 : 1;
-  const preventableLossPct =
-    Math.min(1, pressure * profile.maxYieldLossPct * efficacy) * stageFactor;
-  // Both published helpers are the single source of truth for the economics:
-  // the threshold is where preventable loss covers treatment cost, and the
-  // loss band prices the untreated/treated difference at the current pressure.
-  const economicThreshold = economicThresholdPressure({
-    cropValueCentsPerAcre: input.cropValueCentsPerAcre,
-    maxYieldLossPct: profile.maxYieldLossPct * stageFactor,
-    treatmentCostCentsPerAcre: cost,
-    treatmentEfficacy: efficacy,
-  });
+  const pressure = clampPressure(input.pressure);
+  const stageSusceptible = input.stageSusceptible !== false;
+  const sensitivity = pestStressSensitivity(input.cropId);
+  // Disease settlement prices a linear harvest loss band
+  // (`diseaseSeverityYieldFactor`: pressure x maxYieldLossPct) recovered at the
+  // profile's published efficacy, so the disease threshold uses that same
+  // settlement authority. Insect and weed guilds settle through the live
+  // quality exponent (`fieldPestQuality`), so they use the protected-share
+  // model instead. One authority per guild keeps advice and settlement aligned.
+  const diseaseGuild = profile.kind === 'disease';
+  const economicThreshold = stageSusceptible
+    ? diseaseGuild
+      ? economicThresholdPressure({
+          cropValueCentsPerAcre: input.cropValueCentsPerAcre,
+          maxYieldLossPct: profile.maxYieldLossPct,
+          treatmentCostCentsPerAcre: cost,
+          treatmentEfficacy: profile.treatmentEfficacy,
+        })
+      : pestEconomicThresholdPressure({
+          profile,
+          cropValueCentsPerAcre: input.cropValueCentsPerAcre,
+          pestSensitivity: sensitivity,
+        })
+    : 1;
+  const protectedShare = stageSusceptible
+    ? diseaseGuild
+      ? clampPressure(pressure) *
+        clampPressure(profile.maxYieldLossPct) *
+        clampPressure(profile.treatmentEfficacy)
+      : pestProtectedYieldShare({
+          profile,
+          pressure,
+          pestSensitivity: sensitivity,
+        })
+    : 0;
   const preventableLossCentsPerAcre =
-    pestLossBand({
-      profile,
-      cropValueCentsPerAcre: input.cropValueCentsPerAcre,
-      pressure,
-    }).preventableLossCentsPerAcre * stageFactor;
+    input.cropValueCentsPerAcre * protectedShare;
   return {
     economicThreshold: Math.round(economicThreshold * 1000) / 1000,
     currentPressure: pressure,
-    preventableLossPct: Math.round(preventableLossPct * 10_000) / 10_000,
+    preventableLossPct: Math.round(protectedShare * 10_000) / 10_000,
     preventableLossCentsPerAcre: Math.round(preventableLossCentsPerAcre),
     treatmentCostCentsPerAcre: cost,
     netBenefitCentsPerAcre: Math.round(preventableLossCentsPerAcre - cost),
@@ -1578,7 +1963,10 @@ export const CROP_SPRAY_WINDOWS: Readonly<
   },
   // The protectant window in `potatoBlightProtectantWindow` opens 10 days
   // before and closes 14 days after projected flowering; 0.3 is the same
-  // pressure floor that helper uses before it records a window at all.
+  // pressure floor that helper uses before it records a window at all. This is
+  // the spray-window action pressure (when a missed window starts costing
+  // grade), distinct from the economic treatment threshold
+  // (`pestTreatmentDecision`), which is ~0.018 for a 660,000¢/acre potato crop.
   potato: {
     cropId: 'potato',
     profileId: 'potato_late_blight',
@@ -1693,7 +2081,7 @@ export function cropSprayWindowAlert(input: {
     id: `crop:spray_window:${input.cropId}:${input.fieldId}`,
     kind: 'event',
     severity: pressure >= 0.5 ? 'high' : 'medium',
-    message: `${input.fieldId} ${input.cropId} ${cropName} fungicide window closes day ${deadlineDay}: pressure ${Math.round(pressure * 100)}% (action ${Math.round(rule.actionPressure * 100)}%); treat before the window closes`,
+    message: `${input.fieldId} ${input.cropId} ${cropName} fungicide window closes day ${deadlineDay}: pressure ${Math.round(pressure * 100)}% (spray-window action pressure ${Math.round(rule.actionPressure * 100)}%); treat before the window closes`,
     deadlineDay,
     enablingTool: rule.enablingTool,
     data: {

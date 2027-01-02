@@ -82,8 +82,19 @@ describe('waste spill liability accrual', () => {
 
     const atNextYear = atYearDay(day3, 1, 1);
     const rolled = advanceWasteNightTick(atNextYear, atNextYear.clock);
-    expect(accountBalanceCents(rolled.ledger, 'fines') - finesBefore).toBe(
-      100_000,
+    // The spill liability stays capped at the penalty across the rollover; a
+    // separate overdue notice-to-comply fine may accrue on the same Night.
+    expect(
+      rolled.programsState?.funds[wasteLiabilityPostedKey('SPILL-CAP')],
+    ).toBe(100_000);
+    expect(
+      rolled.ledger.postings.filter((posting) =>
+        posting.memo.startsWith('Spill penalty:'),
+      ),
+    ).toHaveLength(
+      day3.ledger.postings.filter((posting) =>
+        posting.memo.startsWith('Spill penalty:'),
+      ).length,
     );
   });
 

@@ -12,6 +12,7 @@ import {
 import { seedOrderRefugeCheck } from '../src/farmbench/engine/input-market.ts';
 import { planOperation } from '../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
+import { createCropStand } from '../src/farmbench/engine/phenology.ts';
 import { runScheduler } from '../src/farmbench/engine/scheduler/index.ts';
 import {
   createWorkOrder,
@@ -47,6 +48,63 @@ function stocked(state: FarmState): FarmState {
         valueCents: 50_000,
       },
     ],
+  };
+}
+
+function withStand(state: FarmState): FarmState {
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing field');
+  return {
+    ...state,
+    fields: state.fields.map((candidate) =>
+      candidate.id === field.id
+        ? {
+            ...candidate,
+            cropStand: {
+              ...createCropStand({
+                cropId: 'corn',
+                baseTempC: 10,
+                upperTempC: 30,
+                gddTarget: 1_000,
+                plantingDay: 100,
+                plantingYear: state.clock.yearIndex,
+                populationFactor: 1,
+                seedQuality: 1,
+                soilClassMultiplier: 1,
+                plantingFitness: 1,
+                yieldPotentialPerAcre: 200,
+                yieldUnit: 'bu',
+                valuation: {
+                  kind: 'annual',
+                  referencePriceCentsPerUnit: 500,
+                  harvestCostCentsPerUnit: 100,
+                  expectedCutsPerYear: 1,
+                  standLifeYears: 1,
+                  establishmentCostCentsPerAcre: 0,
+                },
+              }),
+              stage: 'vegetative' as const,
+            },
+            scoutingHistory: [
+              {
+                id: 'SC-STRICT-STAND',
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+                focus: 'weed' as const,
+                pressure: 0.5,
+                uncertainty: 0.1,
+                source: 'walk' as const,
+                treatment: {
+                  treat: true,
+                  economicThreshold: 0.2,
+                  currentPressure: 0.5,
+                  profileId: 'scouting:weed',
+                },
+              },
+            ],
+          }
+        : candidate,
+    ),
   };
 }
 
@@ -173,7 +231,7 @@ describe('opt-in ticket policy', () => {
   });
 
   test('blank spray tickets fail closed only under strict policy', () => {
-    const state = stocked(buildStartingState(catalog));
+    const state = stocked(withStand(buildStartingState(catalog)));
     const field = state.fields[0];
     if (field === undefined) throw new Error('missing field');
     const advisory = createSprayWorkOrder(state, sprayArgs(field.id), {

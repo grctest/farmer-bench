@@ -174,7 +174,7 @@
       "power_hp": null,
       "required_power_hp": null,
       "working_width_m": 36.6,
-      "working_speed_kph": null,
+      "working_speed_kph": 24,
       "acres_per_hour": 14,
       "fuel_l_per_hour": 12,
       "fuel_l_per_km": null,
@@ -261,6 +261,7 @@
       "fuel_l_per_km": 0.35,
       "grain_tank_bu": null,
       "payload_tons": 25,
+      "tare_lb": 30000,
       "purchase_price_cents": 4000000,
       "used_price_cents": 2100000,
       "lease_cents_per_month": 90000,
@@ -288,6 +289,7 @@
       "fuel_l_per_km": 0.35,
       "grain_tank_bu": null,
       "payload_tons": 25,
+      "tare_lb": 30000,
       "purchase_price_cents": 4500000,
       "used_price_cents": 2362500,
       "lease_cents_per_month": 101250,
@@ -309,7 +311,7 @@
       "power_hp": null,
       "required_power_hp": 150,
       "working_width_m": 3.7,
-      "working_speed_kph": null,
+      "working_speed_kph": 8,
       "acres_per_hour": null,
       "fuel_l_per_hour": null,
       "fuel_l_per_km": null,
@@ -325,7 +327,8 @@
         "confidence": "low"
       },
       "lead_time_days": 0,
-      "fuel_capacity_l": null
+      "fuel_capacity_l": null,
+      "implement_weight_kg": 2200
     },
     {
       "id": "field_cultivator_15ft",
@@ -352,7 +355,8 @@
         "confidence": "low"
       },
       "lead_time_days": 0,
-      "fuel_capacity_l": null
+      "fuel_capacity_l": null,
+      "implement_weight_kg": 2400
     },
     {
       "id": "subsoiler",
@@ -442,7 +446,7 @@
       "name": "Skid loader bucket",
       "kind": "loader",
       "tier": "T1",
-      "mount": "self_propelled",
+      "mount": "loader",
       "power_hp": null,
       "required_power_hp": null,
       "working_width_m": 1.8,
@@ -471,7 +475,7 @@
       "name": "Skid loader blade",
       "kind": "loader",
       "tier": "T1",
-      "mount": "self_propelled",
+      "mount": "loader",
       "power_hp": null,
       "required_power_hp": null,
       "working_width_m": 2.1,
@@ -500,7 +504,7 @@
       "name": "Skid loader pallet forks",
       "kind": "loader",
       "tier": "T1",
-      "mount": "self_propelled",
+      "mount": "loader",
       "power_hp": null,
       "required_power_hp": null,
       "working_width_m": 1.2,
@@ -614,7 +618,7 @@
       "power_hp": null,
       "required_power_hp": 75,
       "working_width_m": 2.4,
-      "working_speed_kph": null,
+      "working_speed_kph": 6.3,
       "acres_per_hour": 3,
       "fuel_l_per_hour": null,
       "fuel_l_per_km": null,
@@ -939,7 +943,7 @@
         "confidence": "low"
       },
       "lead_time_days": 7,
-      "fuel_capacity_l": null
+      "fuel_capacity_l": 100
     },
     {
       "id": "milking_parlor",

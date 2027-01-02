@@ -208,9 +208,11 @@ describe('winterisation close-out regressions', () => {
     if (field === undefined) throw new Error('missing field');
     const { pivotUniformityPct: _pivot, ...bare } = field;
     void _pivot;
+    // The opening parcel already carries the home_yard feature (plus the rest of
+    // its catalog feature set, which the land invariant requires to be present).
     const state: FarmState = {
       ...run.state,
-      fields: [{ ...bare, parcelFeatures: ['home_yard'] }],
+      fields: [bare],
     };
     const session = createSession({ ...run, state });
     const result = await invokeTool(session, 'manage_water_ops', {
@@ -223,9 +225,22 @@ describe('winterisation close-out regressions', () => {
 
   test('observation dueCount ignores dryland fields past the deadline', async () => {
     const run = await createRun({ seed: 'water-fixes-wf04' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    // A genuinely dryland parcel carries no home_yard/irrigation feature, so
+    // `hasIrrigationSystem` is false and the winterisation deadline cannot
+    // count it as due.
     const dryState: FarmState = {
       ...run.state,
       clock: morningClock(281),
+      fields: [
+        {
+          ...field,
+          parcelId: 'river_bottom_80',
+          parcelFeatures: ['flood_risk'],
+          acres: 80,
+        },
+      ],
     };
     const drySession = createSession({ ...run, state: dryState });
     const dryObs = await invokeTool(drySession, 'get_observation', {});

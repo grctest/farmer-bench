@@ -39,6 +39,7 @@ export const CARE_TASKS = [
   'breeding',
   'pond',
   'flower_cut',
+  'quarantine_check',
 ] as const;
 
 /** Named care task variant used across care. */
@@ -224,6 +225,14 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
     healthDelta: 0,
     wageAccount: 'wages',
   },
+  // Biosecurity round: verifies a quarantined/standstill herd without minting
+  // health, so a moved herd's check is a recorded duty rather than a lazy gate.
+  quarantine_check: {
+    label: 'Check quarantine and movement standstill',
+    hours: 0.25,
+    costCents: 0,
+    healthDelta: 0,
+  },
 };
 
 /** Maximum number of recent task records retained per herd. */
@@ -256,6 +265,7 @@ export const CARE_EXPENSE_ACCOUNTS: Readonly<Record<CareTask, string>> = {
   breeding: 'wages',
   pond: 'feed',
   flower_cut: 'wages',
+  quarantine_check: 'wages',
 };
 
 /** Converts a clock to a monotonically increasing day ordinal. */
@@ -689,6 +699,7 @@ export function recordCareTask(
   herdId: string,
   task: CareTask,
   clock: SimClock = state.clock,
+  outcome: { readonly skillFactor?: number } = {},
 ): FarmState {
   const spec = CARE_TASK_SPECS[task];
   const index = state.livestock.findIndex(
@@ -734,7 +745,7 @@ export function recordCareTask(
     ...(task === 'vet' || task === 'vaccinate' || task === 'deworm'
       ? { lastVetYearIndex: clock.yearIndex, lastVetDay: clock.day }
       : {}),
-    ...(task === 'inspect'
+    ...(task === 'inspect' || task === 'quarantine_check'
       ? {
           lastInspectionYearIndex: clock.yearIndex,
           lastInspectionDay: clock.day,
@@ -766,7 +777,12 @@ export function recordCareTask(
       100,
       Math.max(
         0,
-        (herd.healthPct ?? 100) + (alreadyPaidToday ? 0 : spec.healthDelta),
+        (herd.healthPct ?? 100) +
+          (alreadyPaidToday
+            ? 0
+            : Math.round(
+                spec.healthDelta * (outcome.skillFactor ?? 1) * 100,
+              ) / 100),
       ),
     ),
   };
@@ -789,6 +805,30 @@ export interface CareReserveNeeds {
   readonly inventoryLotId?: string;
   /** Full-day feed need (cold/housing adjusted) when the caller resolved one. */
   readonly feedNeedKg?: number;
+}
+
+/**
+ * Remaining kg a herd needs to reach one day's feed reserve.
+ * Purpose: callers gate a feed-care task on the ration lot covering this
+ * deficit before stamping the care ledger or charging cash.
+ */
+export function feedReserveDeficitKg(
+  state: FarmState,
+  herdId: string,
+  needs: CareReserveNeeds = {},
+): number {
+  const target = state.livestock.find((candidate) => candidate.id === herdId);
+  if (target === undefined || target.head <= 0) return 0;
+  const feedPerHead = Math.max(
+    0,
+    needs.dailyFeedKgPerHead ??
+      DAILY_FEED_KG_PER_HEAD[target.speciesId] ??
+      DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
+  );
+  const dayNeedKg =
+    needs.feedNeedKg ?? Math.round(target.head * feedPerHead * 100) / 100;
+  const heldFeedKg = Math.max(0, target.feedReserveKg ?? 0);
+  return Math.max(0, dayNeedKg - heldFeedKg);
 }
 
 /**

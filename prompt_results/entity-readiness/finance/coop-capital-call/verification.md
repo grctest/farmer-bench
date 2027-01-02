@@ -85,3 +85,31 @@ The repository contains tests that expect the old default-on-cap behaviour, e.g.
 - Horizon: 365 days, 4 phases/day, 1460 ticks
 - Setup: `join_coop` on day 1 with cash `< amountCents` at the call due date to force the deferral path; then compare with cash `>= amountCents`.
 
+
+---
+
+## Runtime verification (2026-01-01)
+
+All findings were re-checked against the current tree and verified with fixed-seed tool invocations and engine calls. New regression coverage: `tests/unit/entity-readiness/coop-capital-call.test.ts` (COOP-01..COOP-06).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/coop-capital-call.test.ts` | 10 pass, 0 fail (41 expects) |
+| `bun test tests/coop-call.test.ts` | 6 pass, 0 fail (26 expects) |
+| `bun test tests/unit/runner/finance-obligations-tools.test.ts` | 5 pass, 0 fail (24 expects) |
+| `bun test tests/unit/engine/coop-call-default-debt.test.ts tests/unit/engine/enh-coop-capital-calls.test.ts` | 6 pass, 0 fail (56 expects) |
+| `bun test tests/unit/entity-readiness/workers-cooperative-representative.test.ts` | 32 pass, 0 fail (141 expects) |
+| `bunx biome check src/farmbench/engine/coop-system.ts src/farmbench/engine/finance/obligations-night.ts tests/unit/entity-readiness/coop-capital-call.test.ts tests/unit/runner/finance-obligations-tools.test.ts` | clean (after `--write` formatting) |
+
+### What the probe established (now runtime-probed)
+
+1. **COOP-01** — via `settlementSweepsNight` on Nights 44/51/58/65 for a zero-cash member: exactly one `COOP_CALL_DEFAULT`, `equityCents` written down by `round(equity × 0.05)`, `programsState.funds.coop_call_default_cents > 0`, standing −10, call removed. Solvent control (cash ≥ amount): `COOP_CAPITAL_CALL` posted, no default, standing unchanged, a repeated Night adds nothing.
+2. **COOP-02** — `buildObservation(state).coop.enablingTool`: `coop_capital_call` with a scheduled call, `pay_coop_call` with a default, `deliver_to_coop` with neither.
+3. **COOP-03** — after two `coop_capital_call { defer: true }` calls: `buildObservation(...).coop.outstandingCall = { deferrals: 2, deferralCap: 3, dueDay: 58, dueYearIndex: 0, ... }` and the same fields in `get_coop_status`.
+4. **COOP-04** — `schedule_coop_capital_call` on day 30 → `coop_capital_call` pay → `scheduleEngineCoopCapitalCall` schedules nothing (year guard `coop_call_scheduled:0` in `applications`).
+5. **COOP-05** — `leave_coop` removes the scheduled `coop_capital_call`; a following `coop_capital_call` returns a non-OK code (`PRECONDITION_FAILED`, `COOP_MEMBERSHIP_INACTIVE`) naming `join_coop`.
+6. **COOP-06** — after a default, `get_upcoming_obligations` wall item `coop-call-payable-<id>` carries `amountCents === coopDefaultExposure.recoverableCents` and `enablingTool: 'pay_coop_call'`; `coopDefaultExposure` also publishes `payableCents` separately with `debtCents === recoverableCents + payableCents`; paying with cash equal to `recoverableCents` succeeds.
+
+### Not run (environment limits)
+
+- The full test suite, whole-repo type check, golden/reference regeneration and 365-day harness sweeps were not run; only the targeted tests listed above.

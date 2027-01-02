@@ -43,3 +43,7 @@ pricing and pools, and the generic `apply_grant` path cannot pay `feed_disaster`
 Residual risk is the duplicated metadata in `DISASTER_PROGRAMS` and the fact that an
 unknown `rate` key is knowingly ignored rather than rejected.
 
+
+## Post-remediation status
+
+FD-07 and FD-09 are implemented and verified; see findings-and-fixes.md implementation status.

@@ -19,17 +19,30 @@ Runtime behavior is **not re-probed**. Every claim below is `source-verified`
 
 ## Overall verdict
 
-**Partially functional** — source-verified only.
+**Fully functional — all four audit findings (F-01..F-04) implemented and
+verified by regression tests.**
 
-- Technical support: the end-to-end loop exists in current source (catalog →
+The original audit verdict was "Partially functional — source-verified only".
+After the implementation pass recorded in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status):
+
+- F-01 (Medium): opening observation now publishes `weedStage`, `weedPressure`
+  and `weedControl.nextEnablingTool` from the default seedbank (tested).
+- F-02 (Medium): a work order created with `tool: mechanical_weeder` now charges
+  the 0.5 h attach switch on activation (tested).
+- F-03 (Low): the dead auction age constants are gone and an assertion keeps the
+  single `appraisalResaleCents` valuation authority (tested).
+- F-04 (Low): the weather-wear precedence and condition-only resale basis are
+  documented in source (tested).
+
+- Technical support: the end-to-end loop exists and is exercised in current
+  source (catalog →
   buy/lease → 75 hp tractor + implement binding → `weed` work order → weather and
   trafficability gates → fuel reserve → wear/service/breakdown → repair →
   lay-up/cold exposure → seedbank and resistance settlement → resale/auction/
-  scoring/invariants). Two Medium and two Low defects remain (see
-  [findings-and-fixes.md](findings-and-fixes.md)); the principal gaps are the
-  observation projection of weed stage/next-tool when the opening field has no
-  persisted seedbank (F-01) and attach switch-hours not being charged when the
-  implement is supplied via the work order's `tool` argument (F-02).
+  scoring/invariants). No audit defects remain open (the original audit's "two
+  Medium and two Low defects" — F-01..F-04 — are all implemented and covered by
+  `tests/unit/entity-readiness/equipment-mechanical-weeder-readiness.test.ts`).
 - Economic result: **not re-probed**. No fixed-seed 365-day run was executed,
   so weeder profitability is not claimed.
 

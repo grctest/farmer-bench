@@ -16,40 +16,51 @@ function baseState(): FarmState {
   const state = buildStartingState(catalog);
   const field = state.fields[0];
   if (field === undefined) throw new Error('missing starting field');
+  const stand = {
+    id: 'STAND-POTATO',
+    cropId: 'potato',
+    stage: 'mature',
+    yieldUnit: 'cwt',
+    plantingDay: 100,
+    plantingYear: 0,
+    gddTarget: 900,
+    gddAccrued: 900,
+    populationFactor: 1,
+    seedQuality: 1,
+    soilClassMultiplier: 1,
+    plantingFitness: 1,
+    yieldPotentialPerAcre: 500,
+    biologicalYieldPerAcre: 400,
+    cumulativeQuality: 0.95,
+    dailyQuality: 1,
+    qualityHistory: [],
+    valuation: {
+      kind: 'annual',
+      referencePriceCentsPerUnit: 1200,
+      harvestCostCentsPerUnit: 120,
+      expectedCutsPerYear: 1,
+      standLifeYears: 1,
+      establishmentCostCentsPerAcre: 0,
+    },
+  };
   return {
     ...state,
+    // Booking a potato harvest must fall inside the catalog Aug 15-Oct 15
+    // window (run days 168-229); day 200 is mid-September.
+    clock: { ...state.clock, day: 200 },
     fields: [
       {
         ...field,
         id: 'F-001',
         trafficable: true,
-        cropStand: {
-          id: 'STAND-POTATO',
-          cropId: 'potato',
-          stage: 'mature',
-          yieldUnit: 'cwt',
-          plantingDay: 100,
-          plantingYear: 0,
-          gddTarget: 900,
-          gddAccrued: 900,
-          populationFactor: 1,
-          seedQuality: 1,
-          soilClassMultiplier: 1,
-          plantingFitness: 1,
-          yieldPotentialPerAcre: 500,
-          biologicalYieldPerAcre: 400,
-          cumulativeQuality: 0.95,
-          dailyQuality: 1,
-          qualityHistory: [],
-          valuation: {
-            kind: 'annual',
-            referencePriceCentsPerUnit: 1200,
-            harvestCostCentsPerUnit: 120,
-            expectedCutsPerYear: 1,
-            standLifeYears: 1,
-            establishmentCostCentsPerAcre: 0,
-          },
-        } as never,
+        // The opening field carries two 20-acre zones; mirror the mature
+        // potato stand onto each so a half-field lift books one zone.
+        zones: field.zones?.map((zone) => ({
+          ...zone,
+          trafficable: true,
+          cropStand: { ...stand, id: `${stand.id}-${zone.id}` } as never,
+        })),
+        cropStand: stand as never,
       },
     ],
   };

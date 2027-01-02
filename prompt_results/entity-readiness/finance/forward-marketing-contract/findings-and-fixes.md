@@ -191,3 +191,36 @@ and compute the final shortfall as `max(0, contract.quantity − moistureRejecte
 | FWD-02 | **Not present** — `get_contract_terms` / `get_force_majeure` / `claim_force_majeure` read `state.forceMajeure`; caller booleans are `ignoredArgs` | `quotes.ts`, `compliance.ts`, `advanced-systems.ts` |
 | FWD-03 | **Not present** — `namedDeadlines` uses `contract.deliveryYearIndex`, visible in the deadline wall | `observe-alerts.ts#namedDeadlines` |
 | FWD-04 | **Informational** — see FWD-16 | above |
+
+---
+
+## Implementation status (2026-01-02 remediation pass)
+
+All findings below were re-checked against the current `src/` tree and closed. Earlier
+workers had already landed FWD-05/06/07/10/13/14 in the shared engine; this pass added the
+remaining engine/tool fixes (FWD-09/11/12/15) plus FWD-16 documentation, a dedicated
+regression suite, and `lat.md` alignment.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| FWD-05 | Critical | Implemented and verified (already present in tree; re-verified) | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (relieved branch keeps `status: 'relieved'` + `reconciliationCents`), `src/farmbench/engine/state/invariants.ts#assertMarket` (excused branch ignores `reconciliationCents`) | `tests/unit/sales-tails-contracts.test.ts` “force-majeure relief posts a priced reconciliation” passes; `assertStateInvariants` no-throw and idempotent re-settle |
+| FWD-06 | Critical | Implemented and verified (already present in tree; re-verified + new tests) | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (moisture rejection capped at remaining) | `tests/unit/entity-readiness/finance-forward-marketing-contract.test.ts` FWD-06 mixed wet/dry and oversized-wet tests; `tests/unit/sales-tails-contracts.test.ts` moisture-excuse test |
+| FWD-07 | High | Implemented and verified (already present in tree; re-verified + new test) | `src/farmbench/engine/marketing-contracts.ts#buyerSolvencyFailed` / `#settleDueForwardContracts` duePayments writer; `BUYER_DEFAULT_SOLVENCY_STANDING` | New FWD-07 test drives pending_payment → settled with 50% haircut, blacklist, defaults=1 and BUYER_DEFAULT notice; `tests/unit/engine/contract-default-appeal-regression.test.ts` 10 tests pass |
+| FWD-08 | Medium | Implemented and verified | Dead-end `contract_appeal` deadline removed: `src/farmbench/tools/registry/finance.ts` now delegates to `namedDeadlines`; `src/farmbench/engine/observe-alerts.ts#namedDeadlines` emits no `contract_appeal` row for a seller shortfall (blacklist alerts carry the appeal guidance) | New FWD-08 test: seller shortfall emits `CONTRACT_DEFAULT` with no `contract_appeal` deadline |
+| FWD-09 | Medium | Implemented and verified (this pass) | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` now applies `lotConsumptionBlock` (quarantine/grade hold), `byproductSaleGate`, `contractReviewBlock` and the wet-baling hazard before `sellSpotLot`; refused lots are skipped as shortfall and their recovery tool is written on the `CONTRACT_DEFAULT` notice (lien still takes `pay_off_lien`) | New FWD-09 test: quarantined corn lot is not delivered, shortfall=100, notice carries `UNSOUND_LOT` + `get_food_safety_status`; clean-lot/moisture tests still pass; `assertStateInvariants` passes |
+| FWD-10 | Medium | Implemented and verified (already present in tree; re-verified + new test) | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` emits `get_contract_terms` for `contract_delivery` | New FWD-10 test: `contract:delivery:<id>` deadline row has `enablingTool: 'get_contract_terms'` |
+| FWD-11 | Low | Implemented and verified (this pass) | `src/farmbench/tools/registry/markets.ts` `price_hta` handler now reads `signalRef` OR `signal_ref` | New FWD-11 test: `price_hta` with `signal_ref` prices the HTA (`htaPriced: true`) |
+| FWD-12 | Low | Implemented and verified (this pass) | `src/farmbench/tools/registry/markets.ts` `sign_marketing_contract` handler now reads `crop`, `cropId` or `crop_id` | New FWD-12 test: signing with `crop_id: 'corn'` returns an open corn contract |
+| FWD-13 | Low | Implemented and verified (already present in tree; re-verified) | `src/farmbench/engine/marketing-contracts.ts#signForwardContract` calls `deferredPayStorageFeeCents` and `contractFeeBandMenu` publishes the band | `tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts` passes |
+| FWD-14 | Low | Implemented and verified (already present in tree; re-verified) | `#signForwardContract` increments `marketSalePaths.contracts`; `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` includes contract rows when contracts exist | `tests/unit/agent-sales-readiness-v2-roll-cancel-fm.test.ts` “observation exposes signed contract rows after signing” passes |
+| FWD-15 | Low | Implemented and verified (this pass) | `src/farmbench/tools/registry/quotes.ts#getContractTerms` sets row `enablingTool`/`enablingTools` by status (`open` → roll, `pending_payment` → `get_contract_settlement`, closed → omitted) | New FWD-15 test: open row has `roll_forward_contract`, closed row has no `enablingTool` |
+| FWD-16 | Low (informational) | Implemented (documentation) | `prompts/plan-prompt/finance-06-forward-marketing-contract.md` symbol attribution corrected to the real forward constants | No source change |
+
+Intentional behavior changes:
+- Forward delivery now refuses a quarantined/hold/unsound lot, a byproduct non-sale crop, a farm with a blocked contract review, and a forage lot above the wet-baling moisture limit — matching the shared lot-settlement outlet gates. Such a lot is skipped (like a lien-blocked lot) and counts toward seller shortfall, and the notice names its recovery tool.
+- `get_contract_terms` no longer advertises `roll_forward_contract` on a closed/excused contract row (and returns no `enablingTools` list on closed rows).
+
+Golden/reference artifacts: no golden hash or reference-year regeneration was performed; these
+fixes do not change deterministic state for a normal (clean-lot) forward settlement, so no
+golden drift is expected. A fixed-seed full-year probe was not run (compute-limited); targeted
+runtime regression tests were executed instead.

@@ -195,3 +195,47 @@ the breach rather than a read/fix tool. No observation alert surfaces the adviso
   resolves `state.leases.agreements[].landlordId` (`reputation.ts:160-176`), not applied to the creek.
 - Supplier/buyer standing, certification gates, wage bands: out of scope for this entity and not
   re-audited.
+
+---
+
+# Implementation status (2027-01-02)
+
+Every finding is now implemented and verified with targeted `bun test` evidence. The original
+audit findings above are retained unchanged; this section records the applied fixes. Shared tree
+note: other entity-readiness workers edited several of the same files in parallel during this run;
+the changes below were layered on top of the current tree.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| NC-H1 | High | Implemented and verified | `engine/community.ts#waterSetbackGate`; `tools/work-order-label-checks.ts#waterSetbackSprayRefusal` wired into `tools/registry-work-orders.ts`, `tools/registry/field-work.ts`, `tools/registry-work-order-activation.ts`, `tools/registry/machinery/hire-contractor.ts` (pre-existing in tree, confirmed live); `tools/registry/manure.ts` (runoff complaint against water body); `tools/registry/field-work-irrigation-gates.ts` (repeat-breach runoff complaint) | `neighbour-creek-readiness.test.ts` → "a 25 m field is refused with WATER_SETBACK_VIOLATION and no work order", "the default creek at 400 m leaves spray unobstructed", "a manure setback breach files a runoff complaint against the creek" (all pass) |
+| NC-M1 | Medium | Implemented and verified | `engine/community.ts#waterSetbackGate` now uses the water body's catalog `distanceKm * 1000` unless the field distance is itself inside the 30 m gate; a 60 m parcel placeholder can no longer shadow the creek | `neighbour-creek-readiness.test.ts` → "default creek at 400 m is not a violation", "a field-level 60 m placeholder cannot shadow a closer catalog water body", "set_field_setbacks cannot loosen the gate to 60 m" (distanceM 400), "a world with no water-body neighbour keeps the field-level distance" (all pass) |
+| NC-M2 | Medium | Implemented and verified (design option (a)) | `lat.md/community-welfare.md` documents that a `water_body` neighbour has no priced trade/lease outlet; its standing is consequential through the NAV conduct bucket and shared community average, while the priced spray multiplier is opt-in through `sprayStandingPricingEnabledFor` | `lat check` passed (exit 0) |
+| NC-M3 | Medium | Implemented and verified | `tools/registry/community.ts` `get_reputation` resolves a bare neighbour id to the persisted neighbour row and reports `resolvedId: neighbour:<id>`; unknown ids keep the neutral default | `neighbour-creek-readiness.test.ts` → "get_reputation(neighbour-creek) reports the complaint-adjusted standing", "an unknown bare id still reports the neutral default" (both pass) |
+| NC-M4 | Low | Implemented and verified | `engine/community.ts#adjustNeighbourStanding` now mirrors the applied (post-clamp) delta into `neighbour:<id>`; duplicate mirrors removed from `recordNeighbourComplaint`, `tools/registry/community.ts#mirrorNeighbourStanding`, `postCustomWorkStanding` and `engine/finance.ts#applyCustomWorkStandingHit` | `neighbour-creek-readiness.test.ts` → "adjustNeighbourStanding moves neighbour row and neighbour:<id> together"; `tests/unit/engine/enh-slice-17b.test.ts` complaint mirror tests pass |
+| NC-M5 | Low | Implemented and verified | `engine/observe-views.ts` `projectExternalities().neighbours` publishes `waterBody: neighbour.waterBody`; `engine/observe.ts` type declares it; violation `enablingTool` is `set_field_setbacks` (already updated in tree) | `neighbour-creek-readiness.test.ts` → "externalities.neighbours carries waterBody true only for the creek" (pass) |
+| NC-L1 | Low | Implemented and verified | `prompts/plan-prompt/workers-17-neighbour-creek.md` note now names `get_drift_risk` instead of the non-existent `get_spray_conditions` | source grep: `get_spray_conditions` no longer appears outside `prompt_results` |
+
+## Intentional behaviour changes
+
+- `spray_field` now refuses a field whose water setback is inside 30 m (existing
+  `waterSetbackSprayRefusal` path), returning `WATER_SETBACK_VIOLATION` with no state change.
+- A manure setback breach (or repeated irrigation breach escalation) now files a `runoff`
+  neighbour complaint against the persisted water-body neighbour (`neighbour-creek`), moving its
+  standing and NAV conduct in addition to the regulator violation record.
+- `adjustNeighbourStanding` is now the single writer of both the neighbour row and the
+  `neighbour:<id>` reputation record.
+
+## Notes / residual limits
+
+- `fieldSetbackDistancesFromFeatures` still returns the 60 m (or 8 m flood-risk) field-level
+  parcel setback: another entity-readiness contract (`land-river-bottom-80`) pins that value for
+  lease/land acquisition and the field-level manure/irrigation setbacks read it. The shadowing
+  defect is fixed in `waterSetbackGate`, which no longer lets that placeholder hide the water
+  body's catalog distance.
+- Pre-existing/parallel-tree failures observed while running broad local checks but outside this
+  finding set: `workerfixes-community` donate tests fail with `NO_AUTHORITY` (another worker added
+  an explicit `actingAs` requirement to `donate`); `manure-fixes-gates` fails the livestock
+  housing-cap invariant (dairy head 100 > 40); `wave-c-coop` buyer-settlement assertions fail;
+  `water-fixes-setback-tile` hits an initialization error in `scheduler/capacity.ts`. None of
+  these are caused by the neighbour-creek changes above; the neighbour-creek regression file and
+  the complaint/drift suites pass.

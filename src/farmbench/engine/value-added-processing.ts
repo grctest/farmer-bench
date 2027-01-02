@@ -13,7 +13,9 @@ import {
   FLOWER_SALE_UNIT,
   flowerBunchesToPounds,
   isFlowerCropId,
+  isFlowerGrade,
   isFlowerLot,
+  persistedFlowerSaleGrade,
 } from './flower-contract.ts';
 import {
   type FinishedGoodSaleBlock,
@@ -151,18 +153,11 @@ export const PROCESSING_LINES = {
     grade: 'cured',
     packagingMaterialId: VALUE_ADDED_PACKAGING_MATERIAL_ID,
     inputProductId: 'meat',
-    inputAliases: [
-      'meat',
-      'pork',
-      'lamb',
-      'graded-carcass',
-      'meat-chicken',
-      'beef',
-      'beef-calf',
-      'cull-cow',
-      'spent-hens',
-      'broiler',
-    ],
+    // Published aliases are the catalog products that `manage_livestock
+    // collect unit=kg` can book: all lb-priced meat products. Head-priced
+    // products (beef-calf, cull-cow, spent-hens) and phantom ids (meat, beef,
+    // broiler) cannot be booked as kg so they must not be advertised here.
+    inputAliases: ['pork', 'lamb', 'graded-carcass', 'meat-chicken'],
     salePriceCentsPerKg: 3_000,
   },
   // Ornamental finished-goods lines: cut stems are count-based bunches, so
@@ -211,6 +206,26 @@ export const PROCESSING_LINES = {
     inputAliases: ['cut_flowers', 'sunflower_flowers'],
     salePriceCentsPerKg: 5_800,
   },
+  // The single bounded flower bunch grading / cooling / packing line: one
+  // value-added profile whose stages are grade -> cool -> pack, with a
+  // bunch-denominated daily capacity. The kg capacity is the same ceiling at
+  // the cut_flowers net weight (300 bunches x 0.8 lb).
+  flower_grading_line: {
+    label: 'Flower bunch grading / cooling / packing line',
+    capitalCents: 750_000,
+    capacityKgPerDay: 109,
+    capacityBunchesPerDay: 300,
+    stages: ['grade', 'cool', 'pack'],
+    labourMinutesPerKg: 4,
+    energyCentsPerKg: 3,
+    yieldRatio: 1,
+    shelfLifeDays: 14,
+    grade: 'florist_a',
+    packagingMaterialId: VALUE_ADDED_PACKAGING_MATERIAL_ID,
+    inputProductId: 'flower',
+    inputAliases: ['cut_flowers', 'sunflower_flowers'],
+    salePriceCentsPerKg: 1_800,
+  },
 } as const;
 
 /** One value-added line id. */
@@ -246,6 +261,30 @@ export function finishedGoodPriceCentsPerKg(
     : undefined;
 }
 
+/**
+ * Persisted grade for a finished good, shared by every finished-good outlet.
+ * Purpose: a finished flower good is priced from the florist grade stamped on
+ * the lot at processing (or its flower-quality snapshot), never from the raw
+ * input's market label; other finished goods keep their lot grade so a
+ * downgraded finished lot is haircut identically at sell_direct and
+ * sell_product. Owner: value-added processing; Sync:
+ * `persistedFlowerSaleGrade` is the single flower-grade authority.
+ */
+export function finishedGoodSaleGrade(lot: {
+  readonly grade?: string | null;
+  readonly productId?: string;
+  readonly storageQuality?: {
+    readonly handlingClass?: string | null;
+    readonly flowerQuality?: { readonly grade?: string | null } | null;
+  } | null;
+}): string {
+  const flowerGood =
+    isFlowerLot(lot) ||
+    isFlowerGrade(lot.grade) ||
+    lot.storageQuality?.flowerQuality !== undefined;
+  return flowerGood ? persistedFlowerSaleGrade(lot) : (lot.grade ?? '');
+}
+
 const PRODUCE_INPUT_IDS: ReadonlySet<string> = new Set([
   'produce',
   'potato',
@@ -263,17 +302,32 @@ const FLOWER_INPUT_IDS: ReadonlySet<string> = new Set([
   'sunflower_flowers',
 ]);
 
+/**
+ * Dairy grade factors for a milk lot that carries a grade label but no settled
+ * `netPriceMultiplier`. Purpose: the generic crop/beef grade table scores
+ * `standard` at 0.72 and leaves `premium`/`utility` at the unknown-grade 0.95,
+ * which inverts the dairy ladder. Owner: value-added processing; Sync: the
+ * thresholds mirror `milkGrade` in `dairy-operations.ts`.
+ */
+export const MILK_GRADE_MULTIPLIERS: Readonly<Record<string, number>> = {
+  premium: 1,
+  standard: 0.9,
+  utility: 0.8,
+};
+
+/**
+ * Catalog meat products the curing line can actually consume. Purpose: only
+ * lb-priced products resolve through `rawInputProductId` and can be booked as
+ * kg by `manage_livestock collect unit=kg`; head-priced products and phantom
+ * ids are excluded so the published alias list cannot advertise a dead
+ * ingredient. Owner: value-added processing; Sync: matches the catalog `lb`
+ * rows and `curing.inputAliases`.
+ */
 const MEAT_INPUT_IDS: ReadonlySet<string> = new Set([
-  'meat',
   'pork',
   'lamb',
   'graded-carcass',
   'meat-chicken',
-  'beef',
-  'beef-calf',
-  'cull-cow',
-  'spent-hens',
-  'broiler',
 ]);
 
 /** Maps a real raw product id (e.g. `milk`, `pork`) to a line input id. */
@@ -291,6 +345,12 @@ const RAW_UNIT_KG: Readonly<Record<string, number>> = {
   kg: 1,
   lb: 1 / LB_PER_KG,
   cwt: 100 / LB_PER_KG,
+  // Tonne-denominated root crops (sugar beet) harvest in `t`; the catalog
+  // `base_price.unit` for sugar_beet is `t`, so the advertised canning alias
+  // must convert instead of resolving to zero kg.
+  t: 1000,
+  tonne: 1000,
+  short_ton: 907.18474,
 };
 
 export function rawLotQuantityKg(
@@ -320,8 +380,14 @@ export function rawLotQuantityKg(
 /** Upper bound on owned processing lines. */
 export const MAX_PROCESSING_LINES = 6;
 
-/** Upper bound on finished-goods batches whose output lots remain active. */
-export const MAX_PROCESSING_BATCHES = 24;
+/**
+ * Upper bound on live finished-goods batches. Purpose: covers a full shelf-life
+ * window of one batch per day at the longest published shelf life (365 days,
+ * up to 1.5x under cold holding) so the batch cap cannot refuse a conforming
+ * processor before its stock expires. Owner: value-added processing; Sync:
+ * `assertValueAddedState` enforces the same bound.
+ */
+export const MAX_PROCESSING_BATCHES = 550;
 
 /** Loss applied once when a finished lot passes its shelf life. */
 export const SHELF_LIFE_SPOILAGE_SHARE = 0.6;
@@ -488,18 +554,19 @@ export function gradedLotExpired(
 }
 
 /**
- * Engine-controlled register price for a post-harvest graded lot. Purpose:
- * graded lots carry the packhouse premium in their booked value, so the sale
- * outlet must read that persisted value rather than a caller mark. Owner:
- * post-harvest value; Sync: derived from `valueCents`/`quantity` written by
- * `processHarvestLot`; a lot with no quantity has no register price.
+ * Engine-controlled register price for a post-harvest graded lot, in cents per
+ * lot unit (kg for a kg lot, bushel for a bushel lot, bunch for a bunch lot).
+ * Purpose: graded lots carry the packhouse premium in their booked value, so
+ * the sale outlet must read that persisted value rather than a caller mark.
+ * Owner: post-harvest value; Sync: derived from `valueCents`/`quantity`
+ * written by `processHarvestLot`; a lot with no quantity has no register price.
  */
-export function gradedLotPriceCentsPerKg(
+export function gradedLotPriceCentsPerUnit(
   lot: InventoryLotState,
 ): number | undefined {
   if (!isGradedLotId(lot.id) || !(lot.quantity > 0)) return undefined;
-  const perKg = Math.round(lot.valueCents / lot.quantity);
-  return Number.isSafeInteger(perKg) && perKg > 0 ? perKg : undefined;
+  const perUnit = Math.round(lot.valueCents / lot.quantity);
+  return Number.isSafeInteger(perUnit) && perUnit > 0 ? perUnit : undefined;
 }
 
 /** Sale blocks specific to a post-harvest graded lot. */
@@ -579,6 +646,40 @@ export function isProcessingLineId(value: string): value is ProcessingLineId {
   return Object.hasOwn(PROCESSING_LINES, value);
 }
 
+/**
+ * Full-capacity payback in days for one published line. Purpose: the agent can
+ * see the capital recovery trade-off before building; derives from the same
+ * `PROCESSING_LINES` yield, labour, energy, price and capacity constants the
+ * batch processor charges. Owner: value-added processing; Sync:
+ * `get_value_added_status` publishes the same number per owned line.
+ */
+export function processingLinePaybackDays(
+  profile: (typeof PROCESSING_LINES)[ProcessingLineId],
+): number | null {
+  const revenuePerInputKg = profile.yieldRatio * profile.salePriceCentsPerKg;
+  const variableCostPerInputKg =
+    profile.labourMinutesPerKg * VALUE_ADDED_LABOUR_CENTS_PER_MINUTE +
+    profile.energyCentsPerKg;
+  const dailyMarginCents =
+    (revenuePerInputKg - variableCostPerInputKg) * profile.capacityKgPerDay;
+  if (!(dailyMarginCents > 0)) return null;
+  return Math.ceil(profile.capitalCents / dailyMarginCents);
+}
+
+/**
+ * Published daily bunch capacity of a line, or undefined for a kg-denominated
+ * line. Purpose: the flower grading line publishes its bunch ceiling in the
+ * flower sale unit alongside the equivalent kg ceiling. Owner: value-added
+ * processing; Sync: `buildProcessingLine` uses it for the NAV structure row.
+ */
+export function processingLineBunchCapacity(
+  profile: (typeof PROCESSING_LINES)[ProcessingLineId],
+): number | undefined {
+  return 'capacityBunchesPerDay' in profile
+    ? profile.capacityBunchesPerDay
+    : undefined;
+}
+
 /** One owned processing line. */
 export interface ProcessingLineState {
   readonly id: string;
@@ -614,6 +715,12 @@ export interface ProcessingBatchState {
   readonly sourceGrade?: string;
   /** Value of the raw lot consumed, cents. */
   readonly sourceValueCents?: number;
+  /** Book value of the finished lot minted by this batch, cents. */
+  readonly outputValueCents?: number;
+  /** Labour + energy + packaging charged by this batch, cents. */
+  readonly processingCostCents?: number;
+  /** Durable replay key so a retried batch call returns this batch. */
+  readonly idempotencyKey?: string;
   /** Latest herd treatment withdrawal inherited from the consumed raw lot. */
   readonly sourceWithdrawalUntilTick?: number;
   readonly withdrawalCheckedTick?: number;
@@ -706,9 +813,9 @@ export function finishedGoodSaleGate(
   );
   if (batch?.spoiled === true) return 'EXPIRED_PRODUCT';
   if (batch !== undefined) {
-    const now = clock.yearIndex * 365 + clock.day;
+    const now = clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day;
     const expires =
-      batch.producedYearIndex * 365 +
+      batch.producedYearIndex * DAYS_PER_CROP_YEAR +
       batch.producedDay +
       effectiveShelfLifeDays(state, batch);
     if (now >= expires) return 'EXPIRED_PRODUCT';
@@ -828,6 +935,7 @@ export type ValueAddedResult =
         readonly remainingCapacityKg?: number;
         readonly writtenOffCents?: number;
         readonly disposalCostCents?: number;
+        readonly idempotentReplay?: boolean;
       };
     }
   | {
@@ -836,7 +944,13 @@ export type ValueAddedResult =
       readonly data?: Readonly<Record<string, number>>;
     };
 
-function activeProcessingBatches(
+/**
+ * Batches whose output lot is still live. Purpose: a sold or disposed batch
+ * must drop out of status and alert reads on the same day instead of lingering
+ * until the next Night prune. Owner: value-added processing; Sync: the same
+ * predicate bounds `decommissionProcessingLine` and `advanceProcessingNight`.
+ */
+export function activeProcessingBatches(
   state: FarmState,
   batches: readonly ProcessingBatchState[],
 ): readonly ProcessingBatchState[] {
@@ -901,11 +1015,12 @@ export function buildProcessingLine(
       },
     ],
   );
+  const bunchCapacity = processingLineBunchCapacity(profile);
   const structure: StructureState = {
     id,
     name: profile.label,
-    capacity: profile.capacityKgPerDay,
-    capacityUnit: 'kg/day',
+    capacity: bunchCapacity ?? profile.capacityKgPerDay,
+    capacityUnit: bunchCapacity === undefined ? 'kg/day' : 'bunches/day',
     condition: 100,
     resaleValueCents: profile.capitalCents,
   };
@@ -1021,10 +1136,86 @@ export function processValueAddedBatch(
   clock: SimClock,
   packaged = false,
   packagingCostCentsPerKg = PACKAGING_COST_CENTS_PER_KG,
+  idempotencyKey?: string,
+  requestedKg?: number,
 ): ValueAddedResult {
   const valueAdded = state.extendedSystems?.valueAdded;
+  // An explicit caller input quantity is an upper bound on consumed raw kg,
+  // never a way to exceed the line's daily capacity or the source lot. It lets
+  // a retry be compared against the same request without changing the rest of
+  // the intake rules.
+  if (
+    requestedKg !== undefined &&
+    (!Number.isFinite(requestedKg) || requestedKg <= 0)
+  ) {
+    return { ok: false, code: 'INVALID_QUANTITY' };
+  }
+  const replayKey =
+    typeof idempotencyKey === 'string' && idempotencyKey.trim().length > 0
+      ? idempotencyKey.trim()
+      : undefined;
+  if (replayKey !== undefined) {
+    const replayed = valueAdded?.batches.find(
+      (batch) => batch.idempotencyKey === replayKey,
+    );
+    if (replayed !== undefined) {
+      // A replay key is bound to the exact request it answered: reusing it for
+      // a different line or raw lot is a caller conflict, not a silent replay.
+      if (replayed.lineId !== lineId || replayed.sourceLotId !== lotId) {
+        return { ok: false, code: 'CALL_ID_CONFLICT' };
+      }
+      const profile = PROCESSING_LINES[replayed.kind];
+      const outputKg =
+        replayed.processedKg === undefined
+          ? undefined
+          : Math.floor(replayed.processedKg * profile.yieldRatio * 1_000) /
+            1_000;
+      return {
+        ok: true,
+        state,
+        data: {
+          id: replayed.id,
+          outputLotId: replayed.outputLotId,
+          ...(replayed.processingCostCents === undefined
+            ? {}
+            : { costCents: replayed.processingCostCents }),
+          ...(replayed.processedKg === undefined
+            ? {}
+            : { processedKg: replayed.processedKg }),
+          ...(outputKg === undefined ? {} : { outputKg }),
+          ...(replayed.sourceLotId === undefined
+            ? {}
+            : { sourceLotId: replayed.sourceLotId }),
+          ...(replayed.sourceValueCents === undefined
+            ? {}
+            : { sourceValueCents: replayed.sourceValueCents }),
+          ...(replayed.outputValueCents === undefined
+            ? {}
+            : { outputValueCents: replayed.outputValueCents }),
+          idempotentReplay: true,
+        },
+      };
+    }
+  }
   const line = valueAdded?.lines.find((entry) => entry.id === lineId);
   if (line === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  // The owned line's shared structure row owns its condition. A worn-out
+  // structure must refuse production the same way the post-harvest line does
+  // instead of running at full capacity forever.
+  const lineStructure = state.structures.find(
+    (structure) => structure.id === lineId,
+  );
+  if (lineStructure === undefined || lineStructure.condition <= 0) {
+    return {
+      ok: false,
+      code: 'STRUCTURE_FAILED',
+      data: {
+        lineId,
+        condition: lineStructure?.condition ?? 0,
+        enablingTool: 'repair_structure',
+      },
+    };
+  }
   const profile = PROCESSING_LINES[line.kind];
   const source = state.inventory.find((lot) => lot.id === lotId);
   if (source === undefined) return { ok: false, code: 'UNKNOWN_ID' };
@@ -1140,7 +1331,11 @@ export function processValueAddedBatch(
       },
     };
   }
-  const batchKg = Math.min(sourceQuantityKg, remainingKg);
+  const batchKg = Math.min(
+    sourceQuantityKg,
+    remainingKg,
+    requestedKg === undefined ? Number.POSITIVE_INFINITY : requestedKg,
+  );
   if (batches.length >= MAX_PROCESSING_BATCHES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -1212,10 +1407,6 @@ export function processValueAddedBatch(
     consumedUnits >= source.quantity
       ? source.valueCents
       : Math.round((source.valueCents * consumedUnits) / source.quantity);
-  // The source grade travels into the finished good: a downgraded raw lot
-  // cannot mint a full-value premium batch just because the line has a static
-  // grade. Only labour/energy/packaging are capitalised at par.
-  const sourceGradeFactor = gradeMultiplier(source.grade);
   // Milk quality settled at collection (component/SCC discount) must travel
   // into a finished batch; otherwise a utility milk lot launders into a
   // full-price cheese or butter lot.
@@ -1227,6 +1418,18 @@ export function processValueAddedBatch(
     Number.isFinite(rawSourceQualityMultiplier)
       ? Math.max(0.25, Math.min(1, rawSourceQualityMultiplier))
       : undefined;
+  // The source grade travels into the finished good: a downgraded raw lot
+  // cannot mint a full-value premium batch just because the line has a static
+  // grade. Only labour/energy/packaging are capitalised at par. Dairy lots use
+  // the settled milk multiplier first and a dairy-specific grade ladder after,
+  // never the generic crop/beef table.
+  const sourceGradeFactor =
+    source.productId === 'milk'
+      ? (sourceQualityMultiplier ??
+        (typeof source.grade === 'string'
+          ? (MILK_GRADE_MULTIPLIERS[source.grade] ?? 1)
+          : 1))
+      : gradeMultiplier(source.grade);
   const consumedValueCents = Math.round(
     rawConsumedValueCents * sourceGradeFactor,
   );
@@ -1256,6 +1459,11 @@ export function processValueAddedBatch(
     state.inventory,
     lotId,
     consumedUnits,
+    // Processing consumes a weight slice of a raw mass lot (for example
+    // 0.24 t of sugar beet on a 240 kg/day line), so a fractional unit
+    // quantity is expected here while settlement outlets keep the integer
+    // precision contract.
+    { allowFractional: true },
   );
   const sequence = nextSequenceAfter(
     'VAL-BATCH',
@@ -1273,6 +1481,9 @@ export function processValueAddedBatch(
       ? { sourceGrade: source.grade }
       : {}),
     sourceValueCents: consumedValueCents,
+    outputValueCents,
+    processingCostCents: totalCostCents,
+    ...(replayKey === undefined ? {} : { idempotencyKey: replayKey }),
     ...(inheritedWithdrawalTick === undefined
       ? {}
       : { sourceWithdrawalUntilTick: inheritedWithdrawalTick }),
@@ -1360,7 +1571,9 @@ export function processValueAddedBatch(
               : { coldHoldingStructureId }),
             preProcessingGrade: source.grade ?? null,
             ...(sourceQualityMultiplier === undefined
-              ? {}
+              ? sourceGradeFactor < 1
+                ? { netPriceMultiplier: sourceGradeFactor }
+                : {}
               : { netPriceMultiplier: sourceQualityMultiplier }),
             ...(source.residueTestResult === undefined
               ? {}
@@ -1382,6 +1595,7 @@ export function processValueAddedBatch(
         extendedSystems: {
           ...state.extendedSystems,
           valueAdded: {
+            ...valueAdded,
             lines: valueAdded?.lines ?? [],
             batches: [...batches, batch],
             batchSequence: sequence,
@@ -1443,6 +1657,25 @@ const VALUE_ADDED_DEADLINE_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Whether a scheduled deadline row still belongs to a live finished batch.
+ * Purpose: the deadline wall must drop a mirror row as soon as the lot is sold
+ * or disposed instead of showing an overdue deadline for a lot the agent no
+ * longer holds. Owner: value-added processing; Sync: reads the same
+ * `activeProcessingBatches` predicate the status and alert reads use.
+ */
+export function valueAddedDeadlineRowIsLive(
+  state: FarmState,
+  item: { readonly id: string; readonly kind: string },
+): boolean {
+  if (!VALUE_ADDED_DEADLINE_KINDS.has(item.kind)) return true;
+  const liveBatchIds = activeProcessingBatches(
+    state,
+    state.extendedSystems?.valueAdded?.batches ?? [],
+  ).map((batch) => batch.id);
+  return liveBatchIds.some((batchId) => item.id.endsWith(`-${batchId}`));
+}
+
+/**
  * Haircuts expired finished lots and posts the matching cash-neutral write-down so
  * NAV stays balanced; an already-spoiled batch is never written down twice.
  */
@@ -1452,10 +1685,10 @@ export function advanceProcessingNight(
 ): FarmState {
   const batches = state.extendedSystems?.valueAdded?.batches;
   if (batches === undefined) return state;
-  const now = clock.yearIndex * 365 + clock.day;
+  const now = clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day;
   const retainedBatches = activeProcessingBatches(state, batches);
   const expiryOrdinal = (batch: ProcessingBatchState): number =>
-    batch.producedYearIndex * 365 +
+    batch.producedYearIndex * DAYS_PER_CROP_YEAR +
     batch.producedDay +
     effectiveShelfLifeDays(state, batch);
   const expired = retainedBatches.filter(
@@ -1601,9 +1834,9 @@ export function disposeExpiredFinishedGood(
   // shelf life is reached, before the Night pass stamps `spoiled`. Disposal
   // must agree with them so an agent told to dispose on the expiry day is not
   // refused with PRECONDITION_FAILED until after the tick.
-  const now = clock.yearIndex * 365 + clock.day;
+  const now = clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day;
   const expires =
-    batch.producedYearIndex * 365 +
+    batch.producedYearIndex * DAYS_PER_CROP_YEAR +
     batch.producedDay +
     effectiveShelfLifeDays(state, batch);
   if (!batch.spoiled && now < expires) {
@@ -1650,6 +1883,11 @@ export function disposeExpiredFinishedGood(
         cashCents: accountBalanceCents(posted.ledger, 'cash'),
       },
       inventory: state.inventory.filter((candidate) => candidate.id !== lotId),
+      scheduled: state.scheduled.filter(
+        (item) =>
+          !VALUE_ADDED_DEADLINE_KINDS.has(item.kind) ||
+          !item.id.endsWith(`-${batch.id}`),
+      ),
       extendedSystems: {
         ...state.extendedSystems,
         valueAdded: {

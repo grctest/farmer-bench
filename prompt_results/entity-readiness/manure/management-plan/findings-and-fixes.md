@@ -162,3 +162,41 @@ None found. The mass ledger, `storageDrawn` record flag, settled-lot marker, MMP
 | MMP-16 | Low | Schema boundary | missing required-arg groups |
 | MMP-17 | Low | Condition | decay has no repair path/alert |
 | MMP-18 | Low | Dead helper | two zero-caller duplicates |
+
+---
+
+## Implementation status (post-remediation)
+
+All findings below were re-checked against the current working tree and are now implemented. Targeted regression tests were run for each; no full-suite, golden regeneration or live-provider run was performed.
+
+| ID | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| MMP-01 | High | Implemented and verified | `src/farmbench/engine/compliance.ts#sweepUnfiledMmpInitial`, `#MMP_INITIAL_FILING_DEADLINE_DAY`, `#MMP_INITIAL_PENALTY_PREFIX`, `#complianceRequirements` (`mmp:initial_filing` row); `src/farmbench/engine/observe-alerts.ts` (`MMP_INITIAL_FILING_OVERDUE → file_report`); `src/farmbench/tools/registry/compliance.ts` (catalog pass-through) | `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-01), `tests/unit/engine/compost-windrow-readiness.test.ts` (CW-08), `tests/unit/v6-manure-nutrient-plan-farmer.test.ts` (F-04) |
+| MMP-02 | High | Implemented and verified | `src/farmbench/engine/scenario.ts` (`StartingStateOptions.manureManagementPlan` prior-year seed), `src/farmbench/engine/state/manure-invariants.ts` (`yearIndex >= -1`) | `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-02), `tests/unit/v6-manure-nutrient-plan-farmer.test.ts` (F-13) |
+| MMP-03 | High | Implemented and verified | `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` (`idempotent` flag), `src/farmbench/engine/manure-storage.ts#applyFinishedCompost` (`PRECONDITION_FAILED` on same-day repeat, windrow preserved) | `tests/unit/engine/compost-windrow-readiness.test.ts` (CW-03) |
+| MMP-04 | High | Implemented and verified | `src/farmbench/engine/scoring-nav-helpers.ts#complianceLiabilityNavValueCents` (only unpaid retained filings contribute; paid fees are already out of cash) | `tests/unit/engine/finaleng-nav-buckets.test.ts`, `tests/unit/final-cross-invariants-nav.test.ts` |
+| MMP-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/manure-storage.ts` `dispose` branch (rejects referenced facility with `PRECONDITION_FAILED`; clears `manureOverflowMarks`) | `tests/unit/v6-manure-nutrient-plan-farmer.test.ts` (F-05), `tests/unit/engine/compost-windrow-readiness.test.ts` (CW-02) |
+| MMP-06 | Medium | Implemented and verified | `src/farmbench/engine/manure-management.ts#manureManagementStatus` (`storageFacilities` rows with `contributingAu`) | `tests/unit/engine/compost-windrow-readiness.test.ts` (CW-12), `tests/unit/entity-readiness/manure-lagoon.test.ts` (LAG-04) |
+| MMP-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/manure.ts#applyManure` (`hasFertilizeSpreader`, spread cost posting, spreader result block); `manage_manure action=apply` compositing gate | `tests/unit/entity-readiness/manure-lagoon.test.ts` (LAG-05), `tests/unit/engine/compost-windrow-readiness.test.ts` (CW-09) |
+| MMP-08 | Medium | Implemented and verified | `src/farmbench/engine/manure-storage.ts#applyFinishedCompost` (`costCentsOverride` priced per `finishedKg`; `COMPOST_APPLICATION_CENTS_PER_KG`) | `tests/unit/engine/compost-windrow-readiness.test.ts` (CW-06) |
+| MMP-09 | Medium | Implemented and verified | `src/farmbench/tools/registry/manure.ts#applyManure` (availability = herd pool + storage; `drawManureFromStorage` covers shortfall; `storageDrawn` record flag) | `tests/unit/entity-readiness/manure-lagoon.test.ts` (LAG-07) |
+| MMP-10 | Medium | Implemented and verified | `src/farmbench/engine/scenario.ts` (seeded `extendedSystems.waste`), `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` (published-interval first miss), `src/farmbench/tools/registry/operations.ts` (`nightSweep.due` derived from published interval) | `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-10), `tests/unit/waste-collection-year-aware.test.ts` |
+| MMP-11 | Medium | Implemented and verified | `src/farmbench/engine/manure-storage.ts#mmpCadenceView` (`stateDerivedAnimalUnits` fallback), `#manureAlerts` (alerts whenever `annualUpdateOverdue`, and works without a storage seam); `src/farmbench/engine/compliance.ts#sweepMmpDeadlines` (capacity fallback) | `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-11) |
+| MMP-12 | Low | Implemented and verified | `prompts/plan-prompt/manure-05-manure-management-plan.md` (stage 1 now cites `MMP_CALIBRATED_FRAMEWORK` / `manureManagementStatus` / `manureManagementPlan` seam; states the storage/waste/profile tables are separate authorities) | prompt read-back; symbols resolve in `manure-management.ts` |
+| MMP-13 | Low | Implemented and verified | `src/farmbench/engine/active-domains.ts#enterpriseSeams` determines `manure`; the domain is a capability signal consumed by `activeDomains`, `domainCapabilityMap` and `profit-opportunities.ts#activeDomainLeverIds` and gates no tool | `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-13) |
+| MMP-14 | Low | Implemented and verified | `src/farmbench/engine/manure-storage.ts#calibratedSpecies` → `normalizeCalibratedSpeciesId` (`feedlot → beef_feedlot`) | `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-14) |
+| MMP-15 | Low | Implemented and verified | `src/farmbench/tools/registry/manure-storage.ts` `register` forwards `result.data.costCents` | `tests/unit/entity-readiness/manure-lagoon.test.ts` (LAG-14) |
+| MMP-16 | Low | Implemented and verified | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (`apply_manure` groups) | `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-16), `tests/unit/entity-readiness/manure-lagoon.test.ts` (empty-call `VALIDATION_ERROR`) |
+| MMP-17 | Low | Implemented and verified | `src/farmbench/engine/manure-storage.ts#repairManureFacility` + `manage_manure action=repair`; `MANURE_FACILITY_LOW_CONDITION_PCT` and `manure:condition` alert in `manureAlerts` | `tests/unit/v6-manure-nutrient-plan-farmer.test.ts` (F-10), `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-17) |
+| MMP-18 | Low | Implemented and verified | `src/farmbench/engine/manure-management.ts#CONSTRUCTION_REVIEW_AU_THRESHOLD` is the single source read by `mmpConstructionPermitRequired`; `mmpOverduePenaltyCents` is now called by `src/farmbench/engine/observe.ts#manureReadinessObservation` | `tests/unit/v6-manure-nutrient-plan-farmer.test.ts` (F-14), `tests/unit/entity-readiness/manure-management-plan.test.ts` (MMP-02) |
+
+### Intentional behavior changes
+
+- `complianceLiabilityNavValueCents` now reports only unpaid retained filing exposure (0 for a paid filing); previously it re-counted every paid filing fee for `MMP_RECORD_RETENTION_YEARS`. Two stale assertions encoding the old contract were updated to the corrected value, and an unpaid-filing case keeps the bucket live.
+- `manureAlerts` no longer returns early when no storage seam exists; an overdue MMP cadence (or a filing-less plan) surfaces `manure:mmp_overdue`. It also emits `manure:condition:<id>` when a facility falls to `MANURE_FACILITY_LOW_CONDITION_PCT`.
+- `advanceWasteNightTick` now enforces the first published collection interval from an untouched opening (one `COLLECTION_MISSED` notice + derived duty charge) instead of waiting for a manual `collect_waste`.
+- `complianceRequirements` accepts an optional `AnimalCatalog` and emits an `mmp:initial_filing` row for an applicable unfiled farm.
+
+### Golden/reference artifact impact
+
+None of the touched golden/reference artifacts were regenerated. Because the waste Night pass, `manureAlerts` and the MMP requirement rows can add notices/charges on a long run, any committed long-horizon reference that pins exact notice or ledger hashes for a seed older than these fixes is stale and would need operator regeneration; this was not run here.

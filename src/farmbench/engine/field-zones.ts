@@ -172,7 +172,13 @@ export function assertFieldZones(
   }
 }
 
-/** Acres-weighted yield factor; 1-zone at 100 (or absent) is exactly legacy 1. */
+/**
+ * Acres-weighted yield factor; 1-zone at 100 (or absent) is exactly legacy 1.
+ *
+ * Readout only (F-11): yield potential is applied per zone at `plantZone`
+ * (`yieldPotentialPct / 100`) and rolled into the harvested lot, so this
+ * factor reports the field-level average and never scales a lot itself.
+ */
 export function fieldZonesYieldFactor(
   zones:
     | readonly { readonly acres: number; readonly yieldPotentialPct?: number }[]
@@ -251,7 +257,12 @@ export interface ZoneScalarRollup {
   readonly progress: Readonly<Record<string, number>>;
 }
 
-/** Acres-weighted roll-up of optional zone scalars and per-operation progress. */
+/**
+ * Acres-weighted roll-up of optional zone scalars and per-operation progress.
+ *
+ * Readout only (F-11): consumed by `describeFieldZones` for the
+ * `get_management_zones` view; it never rolls yield into a lot.
+ */
 export function rollupZoneScalars(
   zones: readonly ZoneState[],
 ): ZoneScalarRollup {
@@ -402,61 +413,8 @@ export function buildFieldZonesFromPlan(input: {
   return zones;
 }
 
-/** Zone-scoped history entry keyed by (field, zone). */
-export interface ZonedHistoryEntry extends FieldHistoryEntry {
-  readonly zoneId: string;
-}
-
 /** Zone history key. */
 export { zoneHistoryKey };
-
-/**
- * Appends a zone history record, keeping only the most recent four seasons for
- * that (field implicit, zone) series. Pure; caller owns the per-zone store.
- */
-export function appendZonedHistory(
-  history: readonly ZonedHistoryEntry[] | undefined,
-  entry: ZonedHistoryEntry,
-): ZonedHistoryEntry[] {
-  if (entry.zoneId.length === 0 || entry.cropId.length === 0) {
-    throw new RangeError('zone history entry needs zone and crop ids');
-  }
-  if (!Number.isInteger(entry.yearIndex) || entry.yearIndex < 0) {
-    throw new RangeError(
-      'zone history year index must be a non-negative integer',
-    );
-  }
-  return [...(history ?? []), entry].slice(-4);
-}
-
-/**
- * Legacy field-level merge of per-zone histories: latest record per
- * crop-year wins the yield figure, bounded to the most recent four seasons.
- */
-export function mergeZonedHistoryToField(
-  history: readonly ZonedHistoryEntry[],
-): FieldHistoryEntry[] {
-  const latest = new Map<number, ZonedHistoryEntry>();
-  for (const record of [...history].sort(
-    (earlierRecord, laterRecord) =>
-      earlierRecord.yearIndex - laterRecord.yearIndex,
-  )) {
-    latest.set(record.yearIndex, record);
-  }
-  return [...latest.values()]
-    .sort(
-      (earlierRecord, laterRecord) =>
-        earlierRecord.yearIndex - laterRecord.yearIndex,
-    )
-    .slice(-4)
-    .map((record) => ({
-      cropId: record.cropId,
-      yearIndex: record.yearIndex,
-      ...(record.yieldPerAcre === undefined
-        ? {}
-        : { yieldPerAcre: record.yieldPerAcre }),
-    }));
-}
 
 // @lat: [[land-water#Land, leases, and water#Crop history and rotation]]
 /** Atomically commits sampled or planned zones to one field: the single writer
@@ -560,13 +518,21 @@ export function createFieldZones(
       ? { ...field.zoneSoils[zone.id] }
       : { ...field.soil };
   }
+  // The rebuilt zone objects drop `priorCropHistory` while the per-zone store
+  // survives (F-03); without this seed `rotationPenaltyForZone` would reset to
+  // no penalty on a re-plan even though the published zone history shows the
+  // previous crops. Seed each surviving zone id from its mirrored series.
+  const zonesWithHistory: ZoneState[] = zones.map((zone) => {
+    const history = zoneHistories[zone.id] ?? [];
+    return history.length === 0 ? zone : { ...zone, priorCropHistory: history };
+  });
   return {
     ...state,
     fields: state.fields.map((candidate) =>
       candidate.id === field.id
         ? {
             ...candidate,
-            zones,
+            zones: zonesWithHistory,
             zoneHistories,
             zoneSoils,
             gridRef:

@@ -69,7 +69,10 @@ import {
   finishedGoodSaleGate,
   finishedGoodSaleRefusal,
 } from '../../engine/value-added-processing.ts';
-import { irrigationWindowAdvice } from '../../engine/water-rights.ts';
+import {
+  irrigationWindowAdvice,
+  normalisedWaterForYear,
+} from '../../engine/water-rights.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -82,14 +85,19 @@ import {
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Farm-level water budget repeated on a field row for IW-06. */
 export function waterBudgetFor(state: FarmState) {
-  const rights = state.water?.rights ?? [];
-  const wells = state.water?.wells ?? [];
+  const water = normalisedWaterForYear(
+    state.water,
+    state.clock.yearIndex,
+    state.clock.day,
+  );
+  const rights = water.rights ?? [];
+  const wells = water.wells ?? [];
   return {
     rightsMl: rights.reduce((sum, right) => sum + right.annualLimitMl, 0),
     usedMl: rights.reduce((sum, right) => sum + right.usedMl, 0),
     wellCapacityLpm: wells.reduce((sum, well) => sum + well.capacityLpm, 0),
-    lastIrrigationYearIndex: state.water?.lastIrrigationYearIndex ?? null,
-    lastIrrigationDay: state.water?.lastIrrigationDay ?? null,
+    lastIrrigationYearIndex: water.lastIrrigationYearIndex ?? null,
+    lastIrrigationDay: water.lastIrrigationDay ?? null,
     crossLink: 'get_water_status',
   };
 }

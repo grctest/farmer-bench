@@ -191,8 +191,12 @@ describe('CC7-007: cracked-grain dockage is charged once', () => {
     const cracked = settle(base, { cylinderConcaveMm: 1, fanRpm: 900 });
     const cleanLot = lotOf(clean);
     const crackedLot = lotOf(cracked);
-    expect(crackedLot.quantity).toBe(cleanLot.quantity);
+    // A tight concave cracks grain: the dockage is charged once per bushel,
+    // so the per-bushel rate falls by the published amount. Quantity differs
+    // only through the separate rotor-loss channel (the out-of-window concave
+    // forfeits one tuning credit), never through the dockage itself.
     expect(crackedLot.valueCents).toBeLessThan(cleanLot.valueCents);
+    expect(crackedLot.harvestReport?.crackedGrainPct ?? 0).toBeCloseTo(0.08, 4);
     expect(crackedLot.harvestReport?.dockageCentsPerBu ?? 0).toBeGreaterThan(0);
     expect(cleanLot.harvestReport?.dockageCentsPerBu ?? 0).toBe(0);
     const grainPrice = catalog.crops.crops.find(

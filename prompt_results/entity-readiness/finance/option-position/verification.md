@@ -139,3 +139,43 @@ Consistency notes from the docs vs source:
 - Hand-computed figures (F-01) use the checked-in catalog and code constants; a runtime probe could
   confirm the exact integer rounding.
 - `lat.md` is treated as the implementation map per the prompt; no `plans/` or `deferred/` were read.
+
+## Implementation verification (2027-01-02)
+
+The findings were implemented and verified with targeted commands only (no full suite, no
+whole-repo type check, no build, no golden/reference regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-options-pricing-farmer.test.ts tests/unit/tools/enh-option-floor.test.ts` | 14 pass, 0 fail (F-01, F-03 quote/mark parity; floor echo unchanged) |
+| `bun test tests/unit/entity-readiness/finance-option-position.test.ts` | 9 pass, 0 fail (new regression suite: F-02, F-04, F-05, F-06, F-07, F-08, F-09, F-10) |
+| `bun test tests/unit/tools/enh-option-expiry.test.ts tests/unit/tools/enh-option-position-id.test.ts tests/unit/engine/enh-futures-fees.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/negotiation-options-marketing.test.ts tests/unit/final-finance-schema-deadlines.test.ts` | 15 pass, 3 fail — the 3 failures are pre-existing environment failures (`plan-prompt/...` fixture files missing from this checkout), unrelated to option code; the option and schema tests pass |
+| `bun test tests/unit/engine/p0-markets-core-integrity.test.ts tests/unit/engine/enh-slice-09.test.ts tests/unit/v6-contract-derivatives-marketer.test.ts` | 28 pass, 1 fail — the `enh-slice-09` option-margin expectation was a stale pre-kind-aware contract and was updated to `optionMaintenanceRequiredCents`; re-run of `enh-slice-09` alone: 8 pass, 0 fail |
+| `bun test tests/unit/tool-schema-parity.test.ts tests/unit/runner/enh-ignored-args-policy.test.ts` | 13 pass, 3 fail — pre-existing/unrelated (`sell_spot.basis_cents_per_bu`, `terminate_crop` echo, `TOOL_REGISTRY` row count) |
+| `bunx tsc --noEmit -p tsconfig.tmp-optcheck.json` (scoped include: `options.ts`, `financial-lifecycle.ts`, `invariants-advanced-systems.ts`, `advanced-systems.ts`, new test) | no diagnostics |
+| `bunx biome check <touched files>` | format fixes applied to `options.ts` and the new test; remaining warnings pre-existing (`noShadow`, `noNonNullAssertion`) |
+| `lat check` | 331 errors — 330 pre-existing in this tree plus one `requires a code mention` for the new untracked test file; no new link errors from the `lat.md` edits |
+| `bun -e` probe `createRun({seed:'option-f02'})` | processor reputation score 50 (neutral) and corn close 460 used by the F-02/F-09/F-10 tests |
+
+### Evidence map
+
+| Finding | Primary evidence |
+|---|---|
+| F-01 | `agent-sales-readiness-v2-options-pricing-farmer.test.ts` → `F-02: quote and mark share one time-value base` |
+| F-02 | `finance-option-position.test.ts` → `option-position F-02: standing-aware maintenance floor` |
+| F-03 | `agent-sales-readiness-v2-options-pricing-farmer.test.ts` → `pre-trade quote equals the premium open_option charges` |
+| F-04 | `finance-option-position.test.ts` → `option-position F-04: integer boundary for option arguments` |
+| F-05 | `finance-option-position.test.ts` → `option-position F-05: dead floor field is not advertised` |
+| F-06 | `finance-option-position.test.ts` → `option-position F-06: contract_size is enforced`; `v6-contract-derivatives-marketer.test.ts` → `F-08 option quantity must be a whole contract_size multiple` |
+| F-07 | `finance-option-position.test.ts` → `option-position F-07: rolled next-year option expiry is visible` |
+| F-08 | `finance-option-position.test.ts` → `option-position F-08: persisted mark invariants` |
+| F-09 | `finance-option-position.test.ts` → `option-position F-09: settlement delta is unambiguous` |
+| F-10 | `finance-option-position.test.ts` → `option-position F-10: missing underlying price settles at the strike` |
+
+### Limitations
+
+- No live-provider or fixed-seed model run was executed; the tests use in-process dispatcher
+  sessions with deterministic seeds.
+- `lat check` is not green in this working tree (330 pre-existing errors); that is the tree's
+  baseline, not a regression from these option changes.

@@ -161,3 +161,63 @@ corresponding `allOf` alternatives in the tool entries.
   "current implementation notes" were spot-checked in current source; no open
   issue was re-reported.
 
+
+---
+
+## Implementation status
+
+Implemented 2026-12-29 on the working tree. All three findings are resolved; no
+blockers. Regression file:
+`tests/unit/entity-readiness/perennial-apple-orchard.test.ts` (9 tests, all
+passing).
+
+### FY-APP-01 (Low) — Implemented and verified
+
+- **Decision:** Option A — preserve the prompt’s undepreciated capital-asset
+  design. Perennial block structures are excluded from generic monthly wear.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`
+    skips structures whose id starts with `PERENNIAL-` (via the new
+    `PERENNIAL_BLOCK_STRUCTURE_PREFIX` constant).
+  - `lat.md/finance-night.md` (monthly wear note names the exclusion) and
+    `lat.md/crops.md` (block NAV wording states the undepreciated basis).
+- **Behavior:** the `PERENNIAL-<fieldId>` structure stays at condition 100 with
+  `resaleValueCents = establishment cost`; `computeNav().structures` keeps the
+  full 1,800,000¢ (1 acre) and `removeBlock` credits that same carried resale
+  exactly once.
+- **Evidence:** the two `FY-APP-01` tests in
+  `tests/unit/entity-readiness/perennial-apple-orchard.test.ts` (12 monthly
+  wear Nights keep the structure and NAV; removal credits 1,800,000¢ once and
+  leaves no `PERENNIAL-` structure). Existing
+  `tests/unit/engine/perennial-blocks.test.ts` still 14/14.
+- **Intentional behavior change:** a block structure no longer loses 0.5
+  condition per 30 days; its NAV and removal salvage no longer decay with
+  holding time.
+
+### FY-APP-02 (Low) — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/perennial-blocks.ts#establishBlock`: an active
+    `field.intercrop` (`terminatedYearIndex === undefined`) now returns
+    `FIELD_OCCUPIED` before any state mutation.
+  - `src/farmbench/engine/intercropping.ts#plantIntercrop`: a field carrying
+    `field.perennialBlock` returns `FIELD_OCCUPIED` with
+    `enablingTool: 'remove_perennial_block'` before charging seed cost.
+- **Evidence:** the two `FY-APP-02` tests in
+  `tests/unit/entity-readiness/perennial-apple-orchard.test.ts`; existing
+  `tests/unit/engine/intercropping.test.ts` still 17/17.
+- **Intentional behavior change:** a companion crop and a perennial block can no
+  longer co-occupy one field in either direction.
+
+### FY-APP-03 (Low) — Implemented and verified
+
+- **Files / symbols changed:** `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`
+  adds `sell_perennial_fruit: [['lotId', 'lot_id']]` and
+  `record_block_yield: [['fieldId', 'field_id'], ['yieldScore']]`.
+- **Behavior:** omitting the lot id or yield score is rejected at the dispatcher
+  boundary with `VALIDATION_ERROR` before the handler runs; valid calls still
+  settle the fruit lot once and record one bounded advisory observation.
+- **Evidence:** the five `FY-APP-03` tests in
+  `tests/unit/entity-readiness/perennial-apple-orchard.test.ts` (boundary
+  rejection for both tools; positive settlement and advisory record; provider
+  schema advertises the required alternatives).

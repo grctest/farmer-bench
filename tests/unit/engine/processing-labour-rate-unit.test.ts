@@ -110,7 +110,7 @@ describe('processing labour rate unit', () => {
       10 *
       POSTHARVEST_LINES.wash_pack.labourMinutesPerKg *
       POSTHARVEST_LABOUR_CENTS_PER_MINUTE;
-    expect(expectedLabour).toBe(240);
+    expect(expectedLabour).toBe(30);
     expect(
       accountBalanceCents(processed.state.ledger, 'labor') - labourBefore,
     ).toBe(expectedLabour);

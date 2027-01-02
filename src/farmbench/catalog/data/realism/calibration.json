@@ -44,8 +44,8 @@
     },
     {
       "id": "pk-burn-ratio-trigger",
-      "description": "Mirrors engine constant (confidence: medium): P/K burn starts above 25x demand; value equals PK_BURN_RATIO_TRIGGER (the soil-pool minimum is the separate pk-burn-min-soil-kgha row).",
-      "value": 25
+      "description": "Mirrors engine constant (confidence: medium): P/K burn starts above 4x crop demand; value equals PK_BURN_RATIO_TRIGGER (the soil-pool minimum is the separate pk-burn-min-soil-kgha row).",
+      "value": 4
     },
     {
       "id": "pk-burn-floor",
@@ -59,8 +59,8 @@
     },
     {
       "id": "pk-burn-min-soil-kgha",
-      "description": "Mirrors engine constant (confidence: medium): P/K burn needs 1500 kg/ha soil pool before the ratio binds; value equals PK_BURN_MIN_SOIL_KGHA.",
-      "value": 1500
+      "description": "Mirrors engine constant (confidence: medium): P/K burn needs 200 kg/ha soil pool before the ratio binds; value equals PK_BURN_MIN_SOIL_KGHA.",
+      "value": 200
     },
     {
       "id": "q-day-category-weights",
@@ -75,7 +75,7 @@
     {
       "id": "zone-gdd-targets-c-days",
       "description": "Canonical (confidence: medium): per-crop GDD targets mirror plan 24 §3.3; corn 1425 / soybean 1200 retained by B2 review (calibration_review.json).",
-      "value": "corn 1425, corn_early 1250, soybean 1200, winter_wheat 1650, oats 1100, sorghum 1300, sunflower 1200, canola 1100, pumpkin 1100, dry_bean 1100, barley 1100, potato 1350, sugar_beet 1550, alfalfa 1000, cover_mix 750"
+      "value": "corn 1425, corn_early 1250, soybean 1200, winter_wheat 1650, oats 1100, sorghum 1300, sunflower 1200, canola 1100, pumpkin 1100, dry_bean 800, barley 1100, potato 1350, sugar_beet 1550, alfalfa 1000, cover_mix 750"
     },
     {
       "id": "zone-gdd-base-c",

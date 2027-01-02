@@ -113,6 +113,11 @@ export const TANK_TEMP_TARGET_C = 3;
 export const TANK_TEMP_SAFE_MAX_C = 4;
 /** Sustained warmth at or above this spoils the whole tank (full dump). */
 export const TANK_TEMP_FULL_DUMP_C = 9;
+/**
+ * Freeze floor: a stored tank temperature never drops below this, so a
+ * sub-zero winter ambient cannot persist a meaningless negative reading.
+ */
+export const TANK_TEMP_FREEZE_FLOOR_C = 0;
 /** Warming per tick while the cooler failure event is active. */
 export const TANK_TEMP_RISE_PER_TICK_C = 3;
 /** Recovery per tick toward the target once the cooler holds again. */
@@ -167,9 +172,12 @@ export function nextTankTempC(
           0,
           input.coolerCapacityCPerTick ?? TANK_TEMP_RECOVERY_PER_TICK_C,
         );
-  const next = Math.min(
-    ambient,
-    Math.max(TANK_TEMP_TARGET_C, currentTempC + passive + failure - removal),
+  const next = Math.max(
+    TANK_TEMP_FREEZE_FLOOR_C,
+    Math.min(
+      ambient,
+      Math.max(TANK_TEMP_TARGET_C, currentTempC + passive + failure - removal),
+    ),
   );
   return Math.round(next * 10) / 10;
 }
@@ -481,6 +489,23 @@ export function carryMilkGateSnapshotToLots(
 // @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 /** Published capacity of one bulk milk tank, in litres. */
 export const BULK_TANK_CAPACITY_L = 2000;
+
+/**
+ * Live bulk-tank capacity for a herd: the bound tank's catalog `milkCapacityL`
+ * when present, otherwise the published fallback. Purpose: the catalog is the
+ * single capacity authority, so a catalog change moves the gate and the
+ * observation together. Owner: dairy operations.
+ */
+export function bulkTankCapacityLFor(
+  machines: readonly MachineState[],
+  herdTankMachineId?: string,
+): number {
+  const tank =
+    herdTankMachineId === undefined
+      ? machines.find((machine) => machine.equipmentId === 'bulk_tank')
+      : machines.find((machine) => machine.machineId === herdTankMachineId);
+  return tank?.milkCapacityL ?? BULK_TANK_CAPACITY_L;
+}
 
 /** Provisional density of raw milk, kilograms per litre. */
 export const MILK_KG_PER_L = 1.03;

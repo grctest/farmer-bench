@@ -132,3 +132,19 @@ Static re-verification on **2026-12-29** against the current `src/` and `lat.md/
 - lat.md references unresolved: 0
 - Runtime probes: 0
 - Overall verdict: **Partially functional** (source-only)
+## Post-implementation verification (2027-01-02)
+
+Commands run (narrow, file-scoped):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/manure-storage.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/tools/manure-schema-and-invariant.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/manure-pit.test.ts` | 16 pass, 0 fail (new PIT-01…PIT-11 regressions) |
+| `bunx biome check --write tests/unit/entity-readiness/manure-pit.test.ts` | clean |
+
+New regression file: `tests/unit/entity-readiness/manure-pit.test.ts` (16 tests covering PIT-01…PIT-11, including the negative cases: timely filing not penalised, clean-state waste duty, undeclared arg rejection, repeat repair refusal, discarded windrow preservation).
+
+Shared-tree note: `bun test tests/unit/manure-fixes-gates.test.ts` reports 2 pre-existing failures (`[livestock] herd H-DAIRY exceeds species housing cap (100 > 40)`) from an unrelated 100-head dairy fixture; the file is outside this report's scope and the failures do not touch the pit paths.
+
+Overall verdict after implementation: **Implemented and verified** (the three original material gaps and the eight low/medium gaps are closed and tested).

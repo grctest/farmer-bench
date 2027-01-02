@@ -138,3 +138,55 @@ test file is named; `runtime-probed` = none.
 - No economic viability claim is made: one seed or the scripted reference does not
   establish field-worker profitability.
 - Runtime behaviour of any stage remains `not re-probed`.
+
+---
+
+## Implementation re-verification (2027-01-02)
+
+Every FW-01..FW-06 finding was fixed (or confirmed already current) and re-checked against
+the source on 2027-01-02. Commands run (narrow, targeted only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-field-worker.test.ts` | **35 pass, 0 fail** (22 pre-existing + 13 new FW-01..FW-06 regressions) |
+| `bun test tests/unit/engine/soil-test.test.ts tests/unit/engine/worker-performance.test.ts` | 24 pass, 0 fail |
+| `bunx biome check <touched files>` | edited lines clean; pre-existing warnings remain in shared files (unused import in `field-work.ts`, shadowed `role`/`code` in `labor.ts`/`field-work.ts`) |
+| `bun run lat check` | ran; the repository's pre-existing diagnostics remain (329 errors across many docs). The edited `machinery-labor.md` / `scheduler.md` lines produce no new diagnostic (the two `scheduler.md:53` broken links are pre-existing) |
+
+New regression tests (in `tests/unit/entity-readiness/workers-field-worker.test.ts`):
+
+- `FW-01 soil_test rejection names the action that clears it` — 3 cases: daily-cap →
+  `set_worker_schedule`; injured inside cap → `rest_worker` with state unchanged; not
+  employed → `hire_worker`.
+- `FW-02 ramp projection follows the onboarding phase` — day 70 (planting) → 16 days,
+  day 210 (non-peak) → 14 days.
+- `FW-03 verify_task reviews any bound crop work order` — owner reviews bound `harvest`
+  order → `OK`, `haulReview` seam + `get_worker_performance.lastWorkOrderReview`;
+  unknown id → `UNKNOWN_TASK`; non-manager foreman → `NOT_TASK_MANAGER`.
+- `FW-04 field specialty is hireable in one action and published` — `hire_worker` with
+  `specialty: 'machine_operator'` qualifies for `harvest`; a plain field hire publishes
+  the specialty gate and `delegate_work_order` returns `OPERATOR_NOT_QUALIFIED` with
+  `enablingTool: manage_workforce`.
+- `FW-05 market wage asks stay hirable inside the field band` — all day-250 candidate asks
+  inside [1500, 2600]; highest-skill ask hired verbatim → `OK`.
+- `FW-06 set_worker_schedule preserves approved leave` — shift-only edit keeps
+  `timeOffDays: 3`; explicit `timeOffDays: 0` clears it.
+
+Structural source edits landed for this audit:
+
+- `src/farmbench/tools/registry/field-work.ts` — `soil_test` `OPERATOR_EXHAUSTED`
+  rejection branches by cause (FW-01).
+- `src/farmbench/engine/delegation.ts` — `verifyTask` work-order branch accepts any
+  bound work order (FW-03).
+- `src/farmbench/tools/registry/labor-performance.ts` — `get_worker_performance`
+  publishes `lastWorkOrderReview` (FW-03).
+- `src/farmbench/tools/registry/labor.ts` — `hire_worker` accepts `specialty` and
+  returns it; description names the specialty requirement (FW-04).
+- `src/farmbench/engine/labour-management.ts` — `HIRE_MARKET_WAGE_ENVELOPE` and the
+  `hireMarketCandidate` clamp (FW-05).
+- `lat.md/machinery-labor.md`, `lat.md/scheduler.md` — documentation updated for the new
+  behaviour.
+
+Not run (environment/scope limits): full test suite, whole-repo type check, 365-day
+fixed-seed replay, golden/reference regeneration. No golden artifact depends on the changed
+fields.

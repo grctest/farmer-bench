@@ -8,16 +8,20 @@ Re-derived from current source on 2026-12-29.
 
 ## Verdict
 
-**Partially functional** — source-verified: the build → batch → shelf-life → sale → NAV loop is
-implemented end to end for `freezing`, but several correctness gates do not pass (idempotency,
-lot selector, a persisted high-water mark dropped during batch processing, outlet grade parity,
-line-condition gate, stale deadline mirrors). Runtime behaviour was **not re-probed**.
+**Implemented and verified (2026-01-02)** — the build → batch → shelf-life → sale → NAV loop
+is implemented end to end for `freezing`, and all 13 findings from the original audit are now
+enforced and covered by tests. The original source audit (2026-12-29) rated the line
+**Partially functional**; every correctness gate it flagged (line high-water persistence,
+outlet grade parity, batch idempotency, lot selection, structure-condition gate, stale deadline
+mirrors, expiry-day disposal, recovery-tool mapping, ignored-quantity reporting, specialty
+redirect, cold-storage shelf life, post-harvest high-water, calibration band) now passes.
 
-- Technical support: core loop present end to end in current source; 13 findings (1 High,
-  5 Medium, 7 Low) — see [findings-and-fixes.md](findings-and-fixes.md).
-- Economic result: **source-derived arithmetic only** — positive contribution margin at the
-  register price, payback ≈ 23 days at full capacity; neither a fixed-seed run nor an
-  entity-profitability claim was made.
+- Technical support: core loop present end to end; 13 findings (1 High, 5 Medium, 7 Low) all
+  closed — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-02).
+- Economic result: **source-derived arithmetic and test-verified** — positive contribution
+  margin at the register price, payback ≈ 23 days at full capacity, and the
+  `PROCESSING_LINES` contribution band is asserted in the regression suite; no fixed-seed
+  entity-profitability run was made.
 
 ## Persona and probe parameters (recorded; no runtime probe executed)
 
@@ -58,3 +62,13 @@ line-condition gate, stale deadline mirrors). Runtime behaviour was **not re-pro
 - Verified every named symbol in the prompt against the current tree (see
   [verification.md](verification.md)).
 - No source, test, catalog, config or `lat.md/` file was modified.
+
+## Implementation pass (2026-01-02)
+
+All 13 findings are closed. The freezing-line regression suite
+`tests/unit/entity-readiness/processing-freezing-line.test.ts` verifies FRZ-01, FRZ-02, FRZ-03,
+FRZ-04, FRZ-05, FRZ-06, FRZ-07, FRZ-08, FRZ-09 and FRZ-13 end to end; FRZ-10 and FRZ-11 are
+verified by `tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` and
+FRZ-12 by `tests/unit/engine/structure-line-lifecycle.test.ts`. See the “Implementation status”
+section of [findings-and-fixes.md](findings-and-fixes.md) for per-finding files, symbols,
+evidence and the exact command results.

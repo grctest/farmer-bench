@@ -5,6 +5,28 @@ entity `soybean` ("Soybeans"). Re-derived from the current tree on 2026-12-29.
 
 ## Verdict
 
+**Functional — all ten audit findings are implemented and verified (2027-01-02).**
+
+Every finding SB-01..SB-10 from the 2026-12-29 audit is closed: the zoned
+planting path now shares the calibrated soybean date curve and the RMA
+day-166 coverage void (SB-01), the Sep 25–Nov 15 harvest window is enforced on
+whole-field, zoned and contractor paths (SB-02), standing shatter accrued after
+maturity is consumed at harvest (SB-03), soybean wet-harvest sprout damage is
+modelled (SB-04), the dead helper/export items are resolved (SB-05/SB-06), the
+ET rainfed-vs-irrigated counterfactual is published on `get_field_status`
+(SB-07), the cold-seedbed wording matches the documented advisory gate (SB-08),
+the replant target matches the catalog final stand (SB-09), and one canonical
+variety authority drives both the guide and planting (SB-10). See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the
+per-finding file, test and probe evidence.
+
+The economic result below remains uncomputed — no fixed-seed 365-day
+dispatcher run was executed. The source-derived catalog terms and the audit
+evidence that preceded implementation are retained verbatim in the sections
+that follow.
+
+### Original audit verdict (2026-12-29)
+
 **Partially functional.**
 
 - **Technical support**: the soybean life cycle is broadly implemented and

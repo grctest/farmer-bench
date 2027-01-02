@@ -35,6 +35,7 @@ import {
 } from './infrastructure-assets.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { marketCrop } from './markets.ts';
+import { PEST_PROFILES } from './pests.ts';
 import type { CropStage, CropStand } from './phenology.ts';
 import { stoneBruiseRiskPct } from './soil-grading.ts';
 import type {
@@ -48,6 +49,7 @@ import type {
   StructureState,
 } from './state/types.ts';
 import { rootStructureConditionFactor } from './storage-logistics.ts';
+import { CONTRACT_GATED_CROPS } from './timing-curves.ts';
 import { weatherForStateRead } from './weather.ts';
 
 declare module './state/storage-state.ts' {
@@ -220,8 +222,14 @@ export function potatoCureOutcome(input: {
     0.95,
   );
   const storageLossPctPer30Days = clamp((1 - storability) * 30, 1, 12);
+  // Reachable early-lift ladder: the harvest gate opens at 95% of `gddTarget`,
+  // so the first legal lift is ~5-7 days early on a normal season. The US No. 2
+  // cap therefore starts at 5 days early (a 0.95 lift caps at US No. 2, full
+  // maturity earns US No. 1) and sample at 10 days (a slow season). A 20-day
+  // gap is unreachable through the mature gate, so it can no longer be the only
+  // band that fires.
   const earlyGradeCap =
-    daysEarly >= 20 ? 'sample' : daysEarly >= 10 ? 'US No. 2' : null;
+    daysEarly >= 10 ? 'sample' : daysEarly >= 5 ? 'US No. 2' : null;
   const earnedGrade =
     blight >= 0.55 || storability < 0.55
       ? 'sample'
@@ -245,6 +253,73 @@ export function potatoCureOutcome(input: {
 }
 
 /**
+ * Structured potato curing band from the catalog handling profile. Purpose:
+ * `potatoCureOutcome`, the cellar condition multiplier and the public guide
+ * all read one published band (13-16 C, 90-95% RH, 10-14 days) instead of
+ * restating literals in settlement code. Owner: crop quality.
+ */
+export interface PotatoCureBand {
+  readonly temperatureC: { readonly min: number; readonly max: number };
+  readonly relativeHumidityPct: { readonly min: number; readonly max: number };
+  readonly days: { readonly min: number; readonly max: number };
+}
+
+export function potatoCureBand(): PotatoCureBand {
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) => candidate.crop_id === 'potato',
+  );
+  return {
+    temperatureC: profile?.cure_temperature_c ?? { min: 13, max: 16 },
+    relativeHumidityPct: profile?.cure_relative_humidity_pct ?? {
+      min: 90,
+      max: 95,
+    },
+    days: profile?.cure_days ?? { min: 10, max: 14 },
+  };
+}
+
+/** Potato cure phase exposed to storage views and the Night pass. */
+export interface PotatoCurePhase {
+  readonly phase: 'curing' | 'cured';
+  readonly cureElapsedDays: number;
+  readonly cureDaysRemaining: number;
+  readonly temperatureInBand: boolean;
+  readonly humidityInBand: boolean;
+}
+
+/**
+ * Cure-clock state for a stored potato lot. Purpose: the 13-16 C cure is a
+ * timed phase distinct from 4-10 C holding, so warm holding during the cure
+ * must not be penalised while post-cure warm holding must be. Owner: crop
+ * quality; Sync: `potatoCureBand()` supplies the band.
+ */
+export function potatoCurePhase(input: {
+  readonly elapsedDays: number;
+  readonly curingDays?: number;
+  readonly temperatureC?: number;
+  readonly relativeHumidityPct?: number;
+}): PotatoCurePhase {
+  const band = potatoCureBand();
+  const curingDays = Math.max(0, input.curingDays ?? 0);
+  const elapsed = Math.max(0, input.elapsedDays);
+  const cureElapsedDays = Math.min(elapsed, curingDays);
+  const inBand = (
+    value: number | undefined,
+    range: { readonly min: number; readonly max: number },
+  ): boolean =>
+    value === undefined || !Number.isFinite(value)
+      ? true
+      : value >= range.min && value <= range.max;
+  return {
+    phase: elapsed < curingDays ? 'curing' : 'cured',
+    cureElapsedDays,
+    cureDaysRemaining: Math.max(0, curingDays - elapsed),
+    temperatureInBand: inBand(input.temperatureC, band.temperatureC),
+    humidityInBand: inBand(input.relativeHumidityPct, band.relativeHumidityPct),
+  };
+}
+
+/**
  * Forward potato grade forecast for a standing field. Purpose: lets observation
  * disclose a likely downgrade before the lift instead of grading only at
  * settlement. Owner: crop quality; Sync: reuses `potatoCureOutcome` so forecast
@@ -259,6 +334,42 @@ export interface PotatoCureForecast {
   readonly reason?: string;
 }
 
+/**
+ * One shared stone adjustment to the potato cure ladder: a stony seedbed
+ * delays the lift, lifts blight pressure and shaves cumulative quality. Both
+ * the pre-lift forecast and the settled grade call this so the observation
+ * cannot promise a downgrade that settlement never applies (STONE-01).
+ */
+export function potatoStoneAdjustedCure(input: {
+  readonly soilTempC: number;
+  readonly daysDelayed: number;
+  readonly blightPressure: number;
+  readonly cumulativeQuality: number;
+  readonly stoneLoad?: number;
+}): {
+  readonly daysDelayed: number;
+  readonly blightPressure: number;
+  readonly cumulativeQuality: number;
+} {
+  const stone = Math.max(0, Math.min(3, Math.trunc(input.stoneLoad ?? 0)));
+  return {
+    daysDelayed: Math.max(0, input.daysDelayed) + stone * 2,
+    blightPressure: clamp(input.blightPressure + stone * 0.05, 0, 1),
+    cumulativeQuality: clamp(input.cumulativeQuality - stone * 0.05, 0, 1),
+  };
+}
+
+/** Grade ceiling from the potato stone-bruise sample, shared by forecast and settlement. */
+export function potatoBruiseCeilingFromPct(
+  overlayBruisePct: number,
+): 'sample' | 'US No. 2' | null {
+  return overlayBruisePct >= 25
+    ? 'sample'
+    : overlayBruisePct >= 10
+      ? 'US No. 2'
+      : null;
+}
+
 /** Forecasts the potato grade a lift today would settle, from persisted field state. */
 export function potatoFieldCureForecast(input: {
   readonly soilTempC: number;
@@ -267,16 +378,32 @@ export function potatoFieldCureForecast(input: {
   readonly cumulativeQuality: number;
   readonly stoneLoad?: number;
 }): PotatoCureForecast {
-  const stone = Math.max(0, Math.min(3, Math.trunc(input.stoneLoad ?? 0)));
   const cure = potatoCureOutcome({
     soilTempC: input.soilTempC,
-    daysDelayed: Math.max(0, input.daysDelayed) + stone * 2,
-    blightPressure: clamp(input.blightPressure + stone * 0.05, 0, 1),
-    cumulativeQuality: clamp(input.cumulativeQuality - stone * 0.05, 0, 1),
+    ...potatoStoneAdjustedCure({
+      soilTempC: input.soilTempC,
+      daysDelayed: input.daysDelayed,
+      blightPressure: input.blightPressure,
+      cumulativeQuality: input.cumulativeQuality,
+      ...(input.stoneLoad === undefined
+        ? {}
+        : { stoneLoad: input.stoneLoad }),
+    }),
   });
-  const gradeRisk = cure.grade !== 'US No. 1';
+  // Settlement also applies the stone-bruise grade ceiling (an overlay on the
+  // cure grade); the dry-lot forecast must publish the same ceiling to agree.
+  const stone = Math.max(0, Math.min(3, Math.trunc(input.stoneLoad ?? 0)));
+  const bruiseCeiling = potatoBruiseCeilingFromPct(
+    clamp(2 + stoneBruiseRiskPct(stone, 'potato'), 0, 40),
+  );
+  const grade =
+    bruiseCeiling === 'sample' ||
+    (bruiseCeiling === 'US No. 2' && cure.grade === 'US No. 1')
+      ? bruiseCeiling
+      : cure.grade;
+  const gradeRisk = grade !== 'US No. 1';
   return {
-    predictedGrade: cure.grade,
+    predictedGrade: grade,
     gradeRisk,
     curingDays: cure.curingDays,
     storability: cure.storability,
@@ -373,10 +500,13 @@ export function sugarBeetQuality(input: {
   const water = clamp(input.soilWaterFraction, 0, 1);
   const delay = Math.max(0, input.daysDelayed);
   const bands = SUGAR_BEET_QUALITY_BANDS;
+  // The catalog `nitrogen_reference_lb_ac` is 150 lb/ac; selectable soil N is
+  // kg/ha, so convert with the canonical 1.12085 factor before comparing.
+  const nitrogenReferenceKgHa = 150 * 1.12085;
   const sugarContentPct = clamp(
     bands.sugarContentPct.base +
       (quality - 0.8) * 8 -
-      Math.max(0, nitrogen - 150) * 0.008 -
+      Math.max(0, nitrogen - nitrogenReferenceKgHa) * 0.008 -
       Math.max(0, delay - 14) * 0.05,
     bands.sugarContentPct.min,
     bands.sugarContentPct.max,
@@ -402,6 +532,8 @@ export const UNPUBLISHED_HOLDING_WINDOW = 'UNPUBLISHED_HOLDING_WINDOW';
 /** Root holding window (days) published by the catalog root profile. */
 export function rootHoldingDays(cropId: string): {
   days: number;
+  minDays: number;
+  maxDays: number;
   unpublished: boolean;
   code?: string;
 } {
@@ -413,12 +545,18 @@ export function rootHoldingDays(cropId: string): {
   if (hours === null || hours === undefined) {
     return {
       days: 14,
+      minDays: 14,
+      maxDays: 14,
       unpublished: true,
       code: UNPUBLISHED_HOLDING_WINDOW,
     };
   }
+  const minDays = Math.round(clamp(hours.min / 24, 10, 30));
+  const maxDays = Math.round(clamp(hours.max / 24, 10, 30));
   return {
     days: Math.round(clamp((hours.min + hours.max) / 48, 10, 30)),
+    minDays: Math.min(minDays, maxDays),
+    maxDays: Math.max(minDays, maxDays),
     unpublished: false,
   };
 }
@@ -430,6 +568,8 @@ export function rootHoldingWindowStatus(
 ): {
   readonly exceeded: boolean;
   readonly windowDays: number;
+  readonly windowMinDays: number;
+  readonly windowMaxDays: number;
   readonly elapsedDays: number;
   readonly cropId: string;
   readonly unpublishedWindow: boolean;
@@ -443,11 +583,16 @@ export function rootHoldingWindowStatus(
     (clock.yearIndex - storedYear) * 365 + clock.day - storedDay,
   );
   const holding = rootHoldingDays(lot.productId);
-  const windowDays = holding.days;
+  // A lot is inside its published band until it passes the band's upper bound;
+  // comparing against the midpoint flagged 12-14 day potato clamps that the
+  // catalog explicitly allows.
+  const windowDays = holding.maxDays;
   const isRoot = isRootWeightLot(lot.productId, lot.unit);
   return {
-    exceeded: isRoot && elapsedDays > windowDays,
+    exceeded: isRoot && elapsedDays > holding.maxDays,
     windowDays,
+    windowMinDays: holding.minDays,
+    windowMaxDays: holding.maxDays,
     elapsedDays,
     cropId: lot.productId,
     unpublishedWindow: isRoot && holding.unpublished,
@@ -478,6 +623,9 @@ export function rootHoldingAlerts(
     readonly code?: string;
   }>((lot) => {
     const status = rootHoldingWindowStatus(lot, clock);
+    const enablingTool = CONTRACT_GATED_CROPS.has(lot.productId)
+      ? 'sign_marketing_contract'
+      : 'sell_spot';
     if (status.unpublishedWindow) {
       return [
         {
@@ -488,7 +636,7 @@ export function rootHoldingAlerts(
             `${lot.productId} lot ${lot.id} has no published short-term holding window; ` +
             `the ${status.windowDays}d fallback is provisional, not a catalog band`,
           severity: 'low' as const,
-          enablingTool: 'sell_spot',
+          enablingTool,
         },
       ];
     }
@@ -501,7 +649,7 @@ export function rootHoldingAlerts(
           `${lot.productId} lot ${lot.id} has been held ${status.elapsedDays}d ` +
           `past its ${status.windowDays}d catalog holding window`,
         severity: 'medium' as const,
-        enablingTool: 'sell_spot',
+        enablingTool,
       },
     ];
   });
@@ -1171,13 +1319,20 @@ export function harvestQualityOverlay(input: {
   }
   if (input.cropId === 'potato') {
     const blightPressure =
+      input.field.cropQuality?.peakBlightPressure ??
       input.field.cropQuality?.blightPressure ??
       Math.max(0, 1 - clamp(input.stand.cumulativeQuality, 0, 1));
     const cure = potatoCureOutcome({
       soilTempC: input.field.soil.temperatureC,
-      daysDelayed: input.daysDelayed,
-      blightPressure,
-      cumulativeQuality: input.stand.cumulativeQuality,
+      ...potatoStoneAdjustedCure({
+        soilTempC: input.field.soil.temperatureC,
+        daysDelayed: input.daysDelayed,
+        blightPressure,
+        cumulativeQuality: input.stand.cumulativeQuality,
+        ...(input.field.stoneLoad === undefined
+          ? {}
+          : { stoneLoad: input.field.stoneLoad }),
+      }),
       excessNitrogenFactor: potatoExcessNitrogenGradeFactor(
         input.field.soil.nitrogenKgHa,
       ),
@@ -1185,12 +1340,7 @@ export function harvestQualityOverlay(input: {
         ? {}
         : { daysBeforeMaturity: input.daysBeforeMaturity }),
     });
-    const bruiseCeiling =
-      overlayBruisePct >= 25
-        ? 'sample'
-        : overlayBruisePct >= 10
-          ? 'US No. 2'
-          : null;
+    const bruiseCeiling = potatoBruiseCeilingFromPct(overlayBruisePct);
     return {
       quantityFactor: 1,
       valueFactor: clamp(0.75 + cure.storability * 0.25, 0.8, 1),
@@ -1421,18 +1571,40 @@ export function harvestQualityOverlay(input: {
 export function fieldCropQuality(
   cropId: string,
   blightPressure: number,
+  previous?: FieldCropQualityState,
+  day?: number,
 ): FieldCropQualityState {
-  return { cropId, blightPressure: clamp(blightPressure, 0, 1) };
+  const daily = clamp(blightPressure, 0, 1);
+  const previousPeak = clamp(
+    previous?.peakBlightPressure ?? previous?.blightPressure ?? 0,
+    0,
+    1,
+  );
+  const peakBlightPressure = Math.max(previousPeak, daily);
+  const peakBlightDay =
+    peakBlightPressure === daily && daily > 0
+      ? (day ?? previous?.peakBlightDay)
+      : previous?.peakBlightDay;
+  return {
+    cropId,
+    blightPressure: daily,
+    peakBlightPressure,
+    ...(peakBlightDay === undefined ? {} : { peakBlightDay }),
+  };
 }
 
 /** Multiplier on the storability-derived monthly loss for a root lot held outside
  * the catalog cellar band (4-10 C / 90-95% RH): warm or dry holding accelerates rot.
- * Absent readings return exactly 1 (neutral storability-only path). */
+ * Absent readings return exactly 1 (neutral storability-only path).
+ *
+ * `curing` switches the active band to the catalog potato cure band (13-16 C),
+ * so the wound-healing cure is not punished as if it were warm storage. */
 export function rootCellarConditionMultiplier(
   temperatureC: number | undefined,
   relativeHumidityPct: number | undefined,
   bruisePct?: number | null,
   cellarRotPct?: number | null,
+  curing = false,
 ): number {
   if (
     temperatureC === undefined &&
@@ -1445,14 +1617,17 @@ export function rootCellarConditionMultiplier(
   const temp =
     typeof temperatureC === 'number' && Number.isFinite(temperatureC)
       ? temperatureC
-      : 7;
+      : curing
+        ? potatoCureBand().temperatureC.min
+        : 7;
   const humidity =
     typeof relativeHumidityPct === 'number' &&
     Number.isFinite(relativeHumidityPct)
       ? relativeHumidityPct
       : 92;
-  const warm = Math.max(0, temp - 10) * 0.12;
-  const cold = Math.max(0, 4 - temp) * 0.04;
+  const band = curing ? potatoCureBand().temperatureC : { min: 4, max: 10 };
+  const warm = Math.max(0, temp - band.max) * 0.12;
+  const cold = Math.max(0, band.min - temp) * 0.04;
   const dry = Math.max(0, 90 - humidity) * 0.02;
   const bruiseShare =
     typeof bruisePct === 'number' && Number.isFinite(bruisePct)
@@ -1469,23 +1644,150 @@ export function rootCellarConditionMultiplier(
   );
 }
 
+/** Derived cellar climate for a stored root lot. */
+export interface RootCellarClimateReading {
+  readonly temperatureC: number;
+  readonly relativeHumidityPct: number;
+  readonly structureConditionPct: number;
+  readonly ventilationEffective: boolean;
+  readonly source: 'derived';
+}
+
+/**
+ * Derives the temperature and humidity a root cellar actually holds from its
+ * persisted structure condition, the outdoor weather and its ventilation
+ * setting. Purpose: caller-supplied temperature/humidity is provenance only,
+ * so night decay reads a state-derived climate; a failed, unventilated or hot
+ * outdoor cellar drifts toward ambient and spoils faster. Owner: crop quality;
+ * Sync: the cure band comes from `potatoCureBand()`, the holding band from the
+ * catalog root profile.
+ */
+export function deriveRootCellarClimate(input: {
+  readonly outdoorTemperatureC?: number;
+  readonly outdoorRelativeHumidityPct?: number;
+  readonly structureConditionPct?: number;
+  readonly ventilationOn?: boolean;
+  readonly curing?: boolean;
+  readonly targetTemperatureC?: number;
+  readonly targetRelativeHumidityPct?: number;
+}): RootCellarClimateReading {
+  const temperatureBand = input.curing
+    ? potatoCureBand().temperatureC
+    : { min: 4, max: 10 };
+  const bandTargetTemperatureC = (temperatureBand.min + temperatureBand.max) / 2;
+  const targetTemperatureC =
+    typeof input.targetTemperatureC === 'number' &&
+    Number.isFinite(input.targetTemperatureC)
+      ? input.targetTemperatureC
+      : bandTargetTemperatureC;
+  const targetRelativeHumidityPct =
+    typeof input.targetRelativeHumidityPct === 'number' &&
+    Number.isFinite(input.targetRelativeHumidityPct)
+      ? input.targetRelativeHumidityPct
+      : 92;
+  const condition = clamp(input.structureConditionPct ?? 100, 0, 100);
+  const ventilation = input.ventilationOn !== false;
+  const control =
+    (ventilation ? 0.85 : 0.4) * (0.4 + 0.6 * (condition / 100));
+  const outdoorTemperatureC =
+    typeof input.outdoorTemperatureC === 'number' &&
+    Number.isFinite(input.outdoorTemperatureC)
+      ? input.outdoorTemperatureC
+      : targetTemperatureC;
+  const outdoorRelativeHumidityPct =
+    typeof input.outdoorRelativeHumidityPct === 'number' &&
+    Number.isFinite(input.outdoorRelativeHumidityPct)
+      ? input.outdoorRelativeHumidityPct
+      : targetRelativeHumidityPct;
+  return {
+    temperatureC:
+      Math.round(
+        (targetTemperatureC * control +
+          outdoorTemperatureC * (1 - control)) *
+          10,
+      ) / 10,
+    relativeHumidityPct:
+      Math.round(
+        (targetRelativeHumidityPct * control +
+          outdoorRelativeHumidityPct * (1 - control)) *
+          10,
+      ) / 10,
+    structureConditionPct: condition,
+    ventilationEffective:
+      ventilation && condition > STRUCTURE_FAILED_CONDITION_PCT,
+    source: 'derived',
+  };
+}
+
+/** Resolves the derived cellar climate for a lot from run state and weather. */
+export function derivedRootCellarClimateForLot(
+  lot: InventoryLotState,
+  state: FarmState | undefined,
+  clock: SimClock,
+  structures: readonly StructureState[] = [],
+  curing = false,
+): RootCellarClimateReading {
+  const structure =
+    lot.storageStructureId === undefined
+      ? undefined
+      : structures.find((candidate) => candidate.id === lot.storageStructureId);
+  const weather =
+    state === undefined
+      ? undefined
+      : weatherForStateRead({
+          seed: state.runConfig?.weatherSeed ?? 'farmbench',
+          climate: state.climate,
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+        });
+  return deriveRootCellarClimate({
+    ...(weather === undefined
+      ? {}
+      : {
+          outdoorTemperatureC: (weather.tMinC + weather.tMaxC) / 2,
+          outdoorRelativeHumidityPct: weather.relativeHumidityPct,
+        }),
+    ...(structure === undefined
+      ? {}
+      : { structureConditionPct: structure.condition }),
+    ...(structure?.holdingTempC === undefined
+      ? {}
+      : { targetTemperatureC: structure.holdingTempC }),
+    ...(structure?.holdingRhPct === undefined
+      ? {}
+      : { targetRelativeHumidityPct: structure.holdingRhPct }),
+    ...(lot.storageQuality?.ventilationOn === undefined
+      ? {}
+      : { ventilationOn: lot.storageQuality.ventilationOn }),
+    curing,
+  });
+}
+
 /**
  * Bounded potato cellar rot-clock share (percent 0..60). Purpose: warm or wet
  * holding past the catalog root window accrues a lot-explicit rot share that
  * the nightly cellar multiplier consumes. Owner: crop quality; Sync: window
- * from `rootHoldingDays('potato')`, readings persisted at store entry.
+ * from `rootHoldingDays('potato')`, readings persisted at store entry. The
+ * clock starts after the post-harvest cure (`curingDays`): a lot curing at
+ * 13-16 C is not rotting, and only post-cure time accrues the rot share.
  */
 export function potatoCellarRotSharePct(input: {
   readonly elapsedDays: number;
   readonly holdingWindowDays?: number;
+  readonly curingDays?: number;
   readonly temperatureC?: number;
   readonly relativeHumidityPct?: number;
 }): number {
   if (!Number.isFinite(input.elapsedDays) || input.elapsedDays <= 0) {
     return 0;
   }
+  const curedElapsedDays = Math.max(
+    0,
+    input.elapsedDays - Math.max(0, input.curingDays ?? 0),
+  );
+  if (curedElapsedDays <= 0) return 0;
   const window = input.holdingWindowDays ?? rootHoldingDays('potato').days;
-  const timeFactor = clamp(input.elapsedDays / Math.max(1, window), 0, 1.5);
+  const timeFactor = clamp(curedElapsedDays / Math.max(1, window), 0, 1.5);
   const temp =
     typeof input.temperatureC === 'number' &&
     Number.isFinite(input.temperatureC)
@@ -1559,20 +1861,19 @@ export function advanceStoredCropQuality(
             : linkedCooler.condition > STRUCTURE_FAILED_CONDITION_PCT
           : linkedCooler !== undefined && flowerLotCoolingGate(state, lot).ok;
       const persistedHoldingMode = quality.holdingMode;
-      const holdingMode =
-        persistedHoldingMode ??
-        (linkedCooler === undefined
-          ? undefined
-          : coolingHealthy
-            ? 'cooler'
-            : 'no_cooler');
-      const useCooler =
-        holdingMode === 'cooler' ||
-        (holdingMode === undefined && linkedCooler !== undefined);
+      // An unheld lot never entered a cooler, so its decay runs on the
+      // published no-cooler curve regardless of any stamped setpoint: a
+      // harvest-time temperature stamp must not make raw stock look cooled.
+      const holdingMode: 'cooler' | 'no_cooler' =
+        lot.storageStructureId === undefined
+          ? 'no_cooler'
+          : (persistedHoldingMode ??
+            (coolingHealthy === false ? 'no_cooler' : 'cooler'));
+      const useCooler = holdingMode === 'cooler' && linkedCooler !== undefined;
       const decayed = advanceFlowerQuality({
         quality: flower,
         days,
-        ...(holdingMode === undefined ? {} : { holdingMode }),
+        holdingMode,
         ...(useCooler
           ? {
               ...(linkedCooler?.holdingTempC === undefined
@@ -1582,14 +1883,16 @@ export function advanceStoredCropQuality(
                 ? {}
                 : { holdingRhPct: linkedCooler.holdingRhPct }),
             }
-          : {
-              ...(quality.holdingTempC === undefined
-                ? {}
-                : { holdingTemperatureC: quality.holdingTempC }),
-              ...(quality.holdingRhPct === undefined
-                ? {}
-                : { holdingRhPct: quality.holdingRhPct }),
-            }),
+          : holdingMode === 'cooler'
+            ? {
+                ...(quality.holdingTempC === undefined
+                  ? {}
+                  : { holdingTemperatureC: quality.holdingTempC }),
+                ...(quality.holdingRhPct === undefined
+                  ? {}
+                  : { holdingRhPct: quality.holdingRhPct }),
+              }
+            : {}),
         spoilageFactor:
           holdingMode === 'no_cooler'
             ? 1
@@ -1741,25 +2044,41 @@ export function advanceStoredCropQuality(
     );
     const isPotatoRoot =
       quality.cropId === 'potato' || lot.productId === 'potato';
+    const curingDays = isPotatoRoot ? Math.max(0, quality.curingDays ?? 0) : 0;
+    const curing = isPotatoRoot && elapsed < curingDays;
+    // Caller-reported readings are provenance only: when the run state is
+    // available the effective cellar climate is derived from persisted
+    // structure condition, outdoor weather and the ventilation setting, so an
+    // agent cannot declare ideal conditions.
+    const derivedClimate =
+      state === undefined
+        ? undefined
+        : derivedRootCellarClimateForLot(lot, state, clock, structures, curing);
+    const cellarTemperatureC =
+      derivedClimate?.temperatureC ?? quality.holdingTempC;
+    const cellarRhPct =
+      derivedClimate?.relativeHumidityPct ?? quality.holdingRhPct;
     const rotSharePct = isPotatoRoot
       ? Math.max(
           clamp(quality.cellarRotPct ?? 0, 0, 60),
           potatoCellarRotSharePct({
             elapsedDays: elapsed,
-            ...(quality.holdingTempC === undefined
+            curingDays,
+            ...(cellarTemperatureC === undefined
               ? {}
-              : { temperatureC: quality.holdingTempC }),
-            ...(quality.holdingRhPct === undefined
+              : { temperatureC: cellarTemperatureC }),
+            ...(cellarRhPct === undefined
               ? {}
-              : { relativeHumidityPct: quality.holdingRhPct }),
+              : { relativeHumidityPct: cellarRhPct }),
           }),
         )
       : 0;
     const cellarMultiplier = rootCellarConditionMultiplier(
-      quality.holdingTempC,
-      quality.holdingRhPct,
+      cellarTemperatureC,
+      cellarRhPct,
       lot.bruisePct ?? 0,
       rotSharePct,
+      curing,
     );
     const clampMultiplier =
       quality.clampCondition === undefined
@@ -1777,12 +2096,22 @@ export function advanceStoredCropQuality(
         ? 1
         : rootStructureConditionFactor(structure.condition);
     const ventilationFactor = quality.ventilationOn === false ? 1.5 : 1;
+    // Holding beyond the planned 10-30 day clamp window accelerates spoilage:
+    // a lot kept past its persisted `clampHoldDays` can no longer hold at the
+    // same rate as one sold inside the window. The factor is 1 inside the
+    // window and grows to 3x two hold-windows past it.
+    const clampHoldDays = quality.clampHoldDays;
+    const holdOverrunDays =
+      clampHoldDays === undefined ? 0 : Math.max(0, elapsed - clampHoldDays);
+    const holdOverrunFactor =
+      1 + Math.min(2, holdOverrunDays / Math.max(1, clampHoldDays ?? 30));
     const monthlyLoss = clamp(
       idealMonthlyLoss *
         cellarMultiplier *
         clampMultiplier *
         conditionFactor *
-        ventilationFactor,
+        ventilationFactor *
+        holdOverrunFactor,
       0.01,
       0.6,
     );
@@ -1798,6 +2127,34 @@ export function advanceStoredCropQuality(
       0.95,
     );
     const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 0.95);
+    const cureElapsedDays = isPotatoRoot
+      ? Math.min(elapsed, curingDays)
+      : undefined;
+    const curedAtOrdinal = isPotatoRoot
+      ? storedOrdinal + curingDays
+      : undefined;
+    const cureStateChanged =
+      cureElapsedDays !== undefined &&
+      (quality.cureElapsedDays ?? 0) < cureElapsedDays;
+    // Sugar/tare clamp decay is incremental: only the days since the last
+    // Night pass may be subtracted from the already-decayed values, capped at
+    // 90 total storage days.
+    const sugarDecayEligible =
+      quality.cropId === 'sugar_beet' &&
+      quality.sugarContentPct !== undefined &&
+      quality.tarePct !== undefined;
+    const sugarDecayDays = sugarDecayEligible
+      ? Math.max(
+          0,
+          Math.min(elapsed, 90) -
+            (quality.lastSugarDecayOrdinal === undefined
+              ? 0
+              : Math.min(
+                  90,
+                  Math.max(0, quality.lastSugarDecayOrdinal - storedOrdinal),
+                )),
+        )
+      : 0;
     // Grain lots (malting/feed) regrade in place: bushel shrink is already
     // charged once by the Night grain-shrink pass, so this sweep only ages
     // their grade and records the loss share.
@@ -1845,7 +2202,12 @@ export function advanceStoredCropQuality(
         storageQuality: { ...quality, storageLossPct: targetLoss },
       };
     }
-    if (targetLoss <= previousLoss + 1e-9) return lot;
+    if (
+      targetLoss <= previousLoss + 1e-9 &&
+      !cureStateChanged &&
+      sugarDecayDays <= 0
+    )
+      return lot;
     const keep = (1 - targetLoss) / (1 - previousLoss);
     changed = true;
     let grade =
@@ -1874,28 +2236,28 @@ export function advanceStoredCropQuality(
       storageLossPct: targetLoss,
       settledLossPct: targetLoss,
       ...(isPotatoRoot
-        ? { cellarRotPct: Math.round(rotSharePct * 10) / 10 }
+        ? {
+            cellarRotPct: Math.round(rotSharePct * 10) / 10,
+            ...(cureElapsedDays === undefined ? {} : { cureElapsedDays }),
+            ...(curedAtOrdinal === undefined ? {} : { curedAtOrdinal }),
+          }
         : {}),
     };
     let qualityKeep = 1;
     // Sugar beet sucrose falls and soil tare rises with clamp conditions; the
     // lot regrades from those measured values so the value factor moves with
     // rot instead of staying frozen at its harvest snapshot.
-    if (
-      quality.cropId === 'sugar_beet' &&
-      quality.sugarContentPct !== undefined &&
-      quality.tarePct !== undefined
-    ) {
-      const sugarPct = quality.sugarContentPct * 100;
-      const tarePct = quality.tarePct * 100;
-      const decayDays = Math.min(elapsed, 90);
+    if (sugarDecayEligible && sugarDecayDays > 0) {
+      const sugarPct = (quality.sugarContentPct ?? 0) * 100;
+      const tarePct = (quality.tarePct ?? 0) * 100;
+      const decayMultiplier = clampMultiplier * holdOverrunFactor;
       const nextSugarPct = clamp(
-        sugarPct - decayDays * 0.015 * clampMultiplier,
+        sugarPct - sugarDecayDays * 0.015 * decayMultiplier,
         SUGAR_BEET_QUALITY_BANDS.sugarContentPct.min,
         SUGAR_BEET_QUALITY_BANDS.sugarContentPct.max,
       );
       const nextTarePct = clamp(
-        tarePct + decayDays * 0.01 * clampMultiplier,
+        tarePct + sugarDecayDays * 0.01 * decayMultiplier,
         SUGAR_BEET_QUALITY_BANDS.tarePct.min,
         SUGAR_BEET_QUALITY_BANDS.tarePct.max,
       );
@@ -1913,6 +2275,7 @@ export function advanceStoredCropQuality(
         ...nextStorageQuality,
         sugarContentPct: nextSugarPct / 100,
         tarePct: nextTarePct / 100,
+        lastSugarDecayOrdinal: currentOrdinal,
       };
     }
     // Bushel grain and pounds-denominated oilseed lots are already shrunk by
@@ -2178,7 +2541,15 @@ export function fieldDiseasePressureFromState(input: {
   const zoneLevels = (input.field.zones ?? []).map((zone) => zone.diseaseLevel);
   const candidates: readonly (number | null | undefined)[] = [
     input.stand?.infectionPressure,
-    input.field.cropQuality?.blightPressure,
+    // The blight record is a potato-late-blight quantity: a following corn or
+    // soybean lot on the same field must not inherit a stale potato blight
+    // read. Only the potato host reads the blight fields.
+    ...(cropId === 'potato'
+      ? [
+          input.field.cropQuality?.peakBlightPressure,
+          input.field.cropQuality?.blightPressure,
+        ]
+      : []),
     ...zoneLevels,
     rotationPathogenPressure(history, cropId),
     diseaseIntervalInoculum({
@@ -2488,32 +2859,49 @@ export function forageMaturityFeedFactor(input: {
  * Head/Fusarium timing economics for wheat and barley: a fungicide at
  * flowering protects grade and toxin status; missing it downgrades the lot
  * toward feed/sample at settlement. Reuses the elevator grade path.
+ *
+ * The loss share is the profile's own published band (`maxYieldLossPct`,
+ * `treatmentEfficacy`) so the settlement number is never a second literal:
+ * an untreated stand loses `pressure * maxYieldLossPct`, a head spray keeps
+ * `1 - efficacy` of that loss, and a spray washed off inside its rainfast
+ * window keeps only the share that survived (`headSprayRetention`).
  */
 export function fusariumTimingAdjustment(input: {
   readonly cropId: string;
   readonly sprayedAtHead: boolean;
   readonly diseasePressure: number;
+  /** Share of the head-spray deposit that survived the rainfast window. */
+  readonly headSprayRetention?: number;
 }): { readonly valueFactor: number; readonly grade: string | null } {
   if (input.cropId !== 'winter_wheat' && input.cropId !== 'barley') {
     return { valueFactor: 1, grade: null };
   }
   const pressure = clamp(input.diseasePressure, 0, 1);
+  const profile = PEST_PROFILES['fusarium_head_blight'];
+  const maxLoss = clamp(profile?.maxYieldLossPct ?? 0.3, 0, 1);
+  const efficacy = clamp(profile?.treatmentEfficacy ?? 0.6, 0, 1);
+  const untreatedLoss = pressure * maxLoss;
   if (input.sprayedAtHead) {
+    const retention = clamp(input.headSprayRetention ?? 1, 0, 1);
     return {
-      valueFactor: clamp(1 + 0.05 * (1 - pressure), 1, 1.05),
+      valueFactor: clamp(
+        1 - untreatedLoss * (1 - efficacy * retention),
+        0,
+        1.05,
+      ),
       grade: pressure > 0.7 ? 'US No. 2' : 'US No. 1',
     };
   }
   if (pressure >= 0.5) {
     return {
-      valueFactor: clamp(0.7 - pressure * 0.1, 0.55, 0.7),
+      valueFactor: clamp(1 - untreatedLoss, 0, 1),
       grade: 'sample',
     };
   }
   if (pressure >= 0.25) {
-    return { valueFactor: 0.88, grade: 'US No. 3' };
+    return { valueFactor: clamp(1 - untreatedLoss, 0, 1), grade: 'US No. 3' };
   }
-  return { valueFactor: 1, grade: null };
+  return { valueFactor: clamp(1 - untreatedLoss, 0, 1), grade: null };
 }
 
 /**
@@ -2588,6 +2976,8 @@ export function beeHazardYieldFactor(input: {
 export function sclerotiniaTimingGrade(input: {
   readonly sprayedProtectant: boolean;
   readonly diseasePressure: number;
+  /** Profile maximum loss cap; the unsprayed value loss never exceeds it. */
+  readonly maxYieldLossPct?: number;
 }): { readonly valueFactor: number; readonly grade: string | null } {
   const pressure = clamp(input.diseasePressure, 0, 1);
   if (input.sprayedProtectant) {
@@ -2596,13 +2986,19 @@ export function sclerotiniaTimingGrade(input: {
       grade: pressure > 0.6 ? 'US No. 2' : null,
     };
   }
+  const maxLoss = clamp(input.maxYieldLossPct ?? 0.25, 0, 1);
+  // The unsprayed value haircut uses the same published loss cap as
+  // `diseaseSeverityYieldFactor` and the economic threshold: the timing grade
+  // may downgrade the lot grade, but it can never take more value than the
+  // profile's maximum loss.
+  const valueFactor = clamp(1 - pressure * maxLoss, 1 - maxLoss, 1);
   if (pressure >= 0.55) {
-    return { valueFactor: 0.6, grade: 'sample' };
+    return { valueFactor, grade: 'sample' };
   }
   if (pressure >= 0.3) {
-    return { valueFactor: 0.85, grade: 'US No. 2' };
+    return { valueFactor, grade: 'US No. 2' };
   }
-  return { valueFactor: 1, grade: null };
+  return { valueFactor, grade: null };
 }
 
 /** Maximum canola pod-shatter loss on a late standing crop, percent. */
@@ -2962,6 +3358,7 @@ export interface CropQualitySaleOverlay {
   readonly potatoGradeDecision?: 'pay' | 'discount' | 'refuse';
   readonly potatoHoldingWindowDays?: number;
   readonly potatoCellarRotSharePct?: number;
+  readonly potatoCurePhase?: PotatoCurePhase;
   readonly sugarBeetStorability?: number;
   readonly germinationDecayPctPer30Days?: number;
   readonly projectedGerminationPct?: number;
@@ -3011,6 +3408,21 @@ export function cropQualitySaleOverlay(
             potatoCellarRotSharePct: potatoCellarRotSharePct({
               elapsedDays,
               holdingWindowDays: windowDays,
+              ...(quality?.curingDays === undefined
+                ? {}
+                : { curingDays: quality.curingDays }),
+              ...(quality?.holdingTempC === undefined
+                ? {}
+                : { temperatureC: quality.holdingTempC }),
+              ...(quality?.holdingRhPct === undefined
+                ? {}
+                : { relativeHumidityPct: quality.holdingRhPct }),
+            }),
+            potatoCurePhase: potatoCurePhase({
+              elapsedDays,
+              ...(quality?.curingDays === undefined
+                ? {}
+                : { curingDays: quality.curingDays }),
               ...(quality?.holdingTempC === undefined
                 ? {}
                 : { temperatureC: quality.holdingTempC }),

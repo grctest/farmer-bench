@@ -23,6 +23,10 @@ import {
   plantedAcresForCrop,
   preventedPlantingEncumbranceAcresForCrop,
 } from '../insurance-engine.ts';
+import {
+  CROP_INSURER_REPUTATION_KEY,
+  recordDefaultReputation,
+} from '../reputation.ts';
 import type { FarmState, NoticeState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
@@ -330,6 +334,12 @@ export function insuranceSettlementNight(
         settledCents: 0,
       };
       if (preventedAcres <= 0) {
+        next = recordDefaultReputation(
+          next,
+          CROP_INSURER_REPUTATION_KEY,
+          policy.premiumCents,
+          'crop insurance fraud default',
+        );
         next = {
           ...next,
           notices: [
@@ -348,13 +358,12 @@ export function insuranceSettlementNight(
       continue;
     }
     // Prevented-planting acres were lawfully left unplanted and are already
-    // covered by the prevented-planting indemnity; only acres beyond both the
-    // planted and the prevented-planting ground are a fraud finding.
-    const accountedAcres = plantedAcres + preventedAcres;
-    if (
-      policy.insuredAcres > accountedAcres * 1.05 &&
-      policy.insuredAcres > 0
-    ) {
+    // covered by the prevented-planting indemnity; only the acres beyond both
+    // the planted and the prevented-planting ground are a fraud finding. The
+    // prevented acres are subtracted from the insured acreage so they cannot
+    // double-count against the same planted ground (CIE-04).
+    const cropInsuredAcres = Math.max(0, policy.insuredAcres - preventedAcres);
+    if (cropInsuredAcres > plantedAcres * 1.05 && cropInsuredAcres > 0) {
       // Fraud: insured acres exceed anything planted. No indemnity, a
       // 25%-of-premium fine, and a notice. The acres stay insured.
       const fine = Math.round(policy.premiumCents * 0.25);
@@ -402,6 +411,15 @@ export function insuranceSettlementNight(
         settledYear: clock.yearIndex,
         settledCents: 0,
       };
+      // A fraud finding is a remembered standing consequence: the adjuster's
+      // counterparty score drops and the default count increments, so the
+      // next insurance readout shows the persisted hit.
+      next = recordDefaultReputation(
+        next,
+        CROP_INSURER_REPUTATION_KEY,
+        fine,
+        'crop insurance fraud default',
+      );
       next = {
         ...next,
         notices: [

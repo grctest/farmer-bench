@@ -5,14 +5,21 @@ Re-derived from current `src/` and `lat.md/` on 2026-12-29 (source-only; runtime
 
 ## Verdict
 
-**Partially functional** — the weed-tool ladder and same-mode resistance are wired end to end
-in current source (state, dynamics, control, cost posting, observation, invariants), but three
-advisory/observability defects remain open and the economics were not runtime-probed.
+**Implemented and verified** — all eleven audit findings (WR-01..WR-11, 1 High, 3 Medium,
+7 Low) are fixed in current source and covered by regression tests
+(`tests/unit/entity-readiness/weeds-weed-resistance.test.ts`, 20 pass / 0 fail).
 
-- Technical support: **strong but not clean** — all cited symbols resolve and all live callers
-  were re-verified; 1 High and 3 Medium findings are open (`findings-and-fixes.md`).
-- Economic result: **not verified** — no fixed-seed 365-day dispatcher run was authorized, so
-  profitability is reported only as source arithmetic.
+- Technical support: **clean** — the weed-tool ladder and same-mode resistance are wired end
+  to end (state, dynamics, control, cost posting, observation, invariants) and every flagged
+  dead end, unobservable store and price drift is closed. See the implementation status in
+  `findings-and-fixes.md`.
+- Economic result: **not runtime-probed** — no fixed-seed 365-day dispatcher run was
+  authorized; the source arithmetic in stage 8 still stands and must use the weed-profile
+  chemical cost, not the ladder fallback constant.
+
+Original audit verdict (2026-12-29, before the fixes): partially functional, with 1 High and
+3 Medium findings open and resolve at that time. That state is superseded by the implementation
+status appended to `findings-and-fixes.md`.
 
 ## Fixed audit context
 

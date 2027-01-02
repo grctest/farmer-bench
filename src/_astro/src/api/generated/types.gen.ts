@@ -255,6 +255,15 @@ export type PostApiRunsByRunRefVerifyData = {
     url: '/api/runs/{runRef}/verify';
 };
 
+export type PostApiRunsByRunRefMismatchReportData = {
+    body?: never;
+    path: {
+        runRef: string;
+    };
+    query?: never;
+    url: '/api/runs/{runRef}/mismatch-report';
+};
+
 export type GetApiCompareData = {
     body?: never;
     path?: never;

@@ -4,10 +4,11 @@ Audit of the single `deer` pressure and its controls for `prompts/plan-prompt/wi
 
 ## Verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Fully implemented** (post-implementation, 2026-01-02). All seven findings (DEER-01..DEER-07) are implemented and verified by targeted tests.
 
-- **Technical support: Partially functional.** The seeded pressure, threshold, damage-to-yield path, control purchase, observation and invariants all exist and connect. However, the public status/observation/install surface leaks hidden seeded pressure and an exact damage factor, the spatial grid pest-quality channel omits wildlife, and two schema-to-handler mismatches remain.
-- **Economic result: Not viable as currently calibrated.** The threshold/payback guard prices a capped exposure-day loss (`0.18 × exposureDays`) that the live per-day quality path never approaches; for corn at maximum deer pressure the live path can remove under 1% of yield while the guard can report up to 18% preventable loss.
+- **Technical support: Functional.** The seeded pressure, threshold, damage-to-yield path, control purchase, observation and invariants all exist and connect. The public status/observation/install surface no longer leaks hidden seeded pressure or an exact damage factor (fresh noisy sightings only), the spatial grid pest-quality channel now shares `wildlifeFieldFactor`, and the schema-to-handler mismatches are resolved.
+- **Economic result: Calibrated to the live damage path.** The threshold/payback guard now prices the same integrated season loss the live per-day quality path settles, rather than the old naive `0.18 × exposureDays` cap. At attainable pressures for corn the guard no longer advertises an 18% preventable loss.
+- **Original audit verdict (2026-12-29, preserved):** *Partially functional; economic result not viable as calibrated.* The three High/Medium defects and four Low defects it listed are resolved; see "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Audit inputs (fixed analysis scenario)
 

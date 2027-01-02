@@ -42,6 +42,28 @@ export function returnExpiredLeasedMachines(
           (machine) => !removed.has(machine.machineId),
         ),
       },
+      // A returned tank or parlor must not leave a dangling herd binding:
+      // the herd would sit at COOLER_UNAVAILABLE forever with no way back.
+      livestock: state.livestock.map((herd) => {
+        const clearTank =
+          herd.tankMachineId !== undefined && removed.has(herd.tankMachineId);
+        const clearParlor =
+          herd.milkingParlorMachineId !== undefined &&
+          removed.has(herd.milkingParlorMachineId);
+        if (!clearTank && !clearParlor) return herd;
+        const {
+          tankMachineId: _tank,
+          milkingParlorMachineId: _parlor,
+          ...rest
+        } = herd;
+        return {
+          ...rest,
+          ...(clearTank ? {} : { tankMachineId: herd.tankMachineId }),
+          ...(clearParlor
+            ? {}
+            : { milkingParlorMachineId: herd.milkingParlorMachineId }),
+        };
+      }),
       scheduled: state.scheduled.filter(
         (item) =>
           !(

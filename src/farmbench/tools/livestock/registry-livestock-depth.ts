@@ -51,7 +51,6 @@ import {
   auctionSale,
   carcassGradeForHerd,
   carcassLotCents,
-  DEFAULT_PROCESSOR_ID,
   processorBookedHead,
   processorCapacityForState,
   processorCapacityGate,
@@ -61,6 +60,8 @@ import {
   processorLedgerHeadForDay,
   processorTransportSettlement,
   processorWeightBounds,
+  resolveCatalogProcessorId,
+  resolveProcessorDeliveryTerms,
   TRANSPORT_HOURS_TO_PROCESSOR,
   withProcessorSlotBooking,
 } from '../../engine/livestock-processing.ts';
@@ -95,7 +96,7 @@ import {
 } from '../../engine/livestock-welfare.ts';
 import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import { withdrawalCauseView } from '../../engine/observe-views.ts';
-import { processorReputationKey } from '../../engine/reputation.ts';
+import { recordWelfareReputation } from '../../engine/reputation.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import { waterSystemStatus } from '../../engine/water-operations.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
@@ -124,9 +125,15 @@ function processorUsageKey(state: FarmState): string {
 export function manageProcessorQueue(
   state: FarmState,
   args: unknown,
+  context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
   const capacity = processorCapacityForState(state);
+  const queueProcessorTerms = resolveProcessorDeliveryTerms(
+    state,
+    context?.catalog?.markets.processors?.[0]?.id,
+    context?.catalog?.markets.processors,
+  );
   const dailyCapacityHead = capacity.dailyCapacityHead;
   const used = capacity.usedToday;
   const slotCheck = processorCapacityGate({
@@ -225,6 +232,17 @@ export function manageProcessorQueue(
       bookedHeadToday:
         totals.get(`${state.clock.yearIndex}-${state.clock.day}`)?.head ?? 0,
       nextSlotDay,
+      processorStandingKey: queueProcessorTerms.standingKey,
+      processorStanding: {
+        score: queueProcessorTerms.standing.score,
+        band: queueProcessorTerms.standing.band,
+        priceMultiplier: queueProcessorTerms.priceMultiplier,
+        termsMultiplier: queueProcessorTerms.termsMultiplier,
+        deliveryStanding: queueProcessorTerms.standing.deliveryStanding,
+        settlementLagDays: queueProcessorTerms.settlementLagDays,
+        blacklisted: queueProcessorTerms.standing.blacklisted,
+        nextEnablingTool: 'get_reputation',
+      },
       ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
     },
   };
@@ -794,10 +812,32 @@ export function manageLivestockDepth(
       };
     }
     // A blacklisted processor is refused before any delivery head moves.
-    const deliveryBuyerKey = processorReputationKey(
-      context?.catalog?.markets.processors?.[0]?.id ?? DEFAULT_PROCESSOR_ID,
+    const deliveryProcessorChoice = resolveCatalogProcessorId(
+      (context?.catalog?.markets.processors ?? []).map(
+        (processor) => processor.id,
+      ),
+      stringArgAny(input, 'processorId', 'processor_id'),
     );
-    const deliveryBuyerBlock = buyerStandingBlock(state, deliveryBuyerKey);
+    if (!deliveryProcessorChoice.ok) {
+      return {
+        state,
+        code: 'UNKNOWN_PROCESSOR',
+        data: {
+          processorId: deliveryProcessorChoice.requested,
+          allowedProcessors: (context?.catalog?.markets.processors ?? []).map(
+            (processor) => processor.id,
+          ),
+        },
+      };
+    }
+    const deliveryProcessorId = deliveryProcessorChoice.processorId;
+    const deliveryTerms = resolveProcessorDeliveryTerms(
+      state,
+      deliveryProcessorId,
+      context?.catalog?.markets.processors,
+    );
+    const deliveryBuyerKey = deliveryTerms.standingKey;
+    const deliveryBuyerBlock = deliveryTerms.block;
     if (deliveryBuyerBlock !== null) {
       return {
         state,
@@ -913,7 +953,13 @@ export function manageLivestockDepth(
     const farmCompliant = farmMeetsWelfareStandard(state);
     if (welfareReport.score < WELFARE_MINIMUM_STANDARD) {
       return {
-        state: gate.state,
+        state: recordWelfareReputation(
+          gate.state,
+          herd.id,
+          welfareReport.score,
+          headCount,
+          deliveryProcessorId,
+        ),
         code: 'DELIVERY_REJECTED',
         data: {
           herdId,
@@ -957,8 +1003,6 @@ export function manageLivestockDepth(
     const dailyCapacityHead = capacity.dailyCapacityHead;
     const usageKey = processorUsageKey(gate.state);
     const used = capacity.usedToday;
-    const deliveryProcessorId =
-      context?.catalog?.markets.processors?.[0]?.id ?? DEFAULT_PROCESSOR_ID;
     const deliveryBookedHead = processorBookedHead(
       gate.state,
       deliveryProcessorId,
@@ -1154,7 +1198,8 @@ export function manageLivestockDepth(
     );
     const processorPriceMultiplier =
       (acceptance.priceMultiplier / welfarePremiumMultiplier(welfare.score)) *
-      transportOutcome.payoutMultiplier;
+      transportOutcome.payoutMultiplier *
+      deliveryTerms.priceMultiplier;
     const lateSaleDelivery = gate.lateSaleFeedWaste === true;
     // A transport mortality shortfall is a missed/short pickup: the full claim
     // is booked as a receivable and the difference is stamped on the row so
@@ -1266,30 +1311,39 @@ export function manageLivestockDepth(
       slotBooking === null
         ? state.extendedSystems?.processorSlotLedger
         : slotBooking.ledger;
+    const settledState = {
+      ...gate.state,
+      ledger,
+      livestock,
+      scheduled: [...gate.state.scheduled, item],
+      ...(usage === undefined && slotLedger === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...gate.state.extendedSystems,
+              ...(usage === undefined ? {} : { processorDeliveryUsage: usage }),
+              ...(slotLedger === undefined
+                ? {}
+                : { processorSlotLedger: slotLedger }),
+            },
+          }),
+    };
     return {
-      state: {
-        ...gate.state,
-        ledger,
-        livestock,
-        scheduled: [...gate.state.scheduled, item],
-        ...(usage === undefined && slotLedger === undefined
-          ? {}
-          : {
-              extendedSystems: {
-                ...gate.state.extendedSystems,
-                ...(usage === undefined
-                  ? {}
-                  : { processorDeliveryUsage: usage }),
-                ...(slotLedger === undefined
-                  ? {}
-                  : { processorSlotLedger: slotLedger }),
-              },
-            }),
-      },
+      state: recordWelfareReputation(
+        settledState,
+        herd.id,
+        welfare.score,
+        headCount,
+        deliveryProcessorId,
+      ),
       code: 'OK',
       data: {
         herdId,
         headCount,
+        processorId: deliveryProcessorId,
+        processorStandingKey: deliveryBuyerKey,
+        processorStandingPriceMultiplier: deliveryTerms.priceMultiplier,
+        processorStandingTermsMultiplier: deliveryTerms.termsMultiplier,
         slotDay: slot.slotDay,
         amountCents,
         basePayoutCents: baseCentsPerHead * headCount,

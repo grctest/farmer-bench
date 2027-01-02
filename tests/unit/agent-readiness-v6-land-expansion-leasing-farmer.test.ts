@@ -224,7 +224,9 @@ describe('LAND-03 terminate_lease retires the field', () => {
     const state = base();
     const leaseId = state.leases?.agreements[0]?.leaseId ?? '';
     const fieldId = state.fields[0]?.id ?? '';
-    const terminated = invoke('terminate_lease', state, { leaseId });
+    const noticed = invoke('give_lease_notice', state, { leaseId });
+    expect(noticed.code).toBe('OK');
+    const terminated = invoke('terminate_lease', noticed.state, { leaseId });
     expect(terminated.code).toBe('OK');
     expect(terminated.state.fields.some((field) => field.id === fieldId)).toBe(
       false,

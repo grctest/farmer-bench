@@ -4,6 +4,7 @@ import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
   CALIBRATED_PROGRAMS,
   crpAnnualPaymentCents,
+  crpPaymentDay,
   crpRentalCentsPerAcre,
   fsaSignupOpen,
 } from '../../src/farmbench/engine/calibrated-finance.ts';
@@ -154,7 +155,7 @@ describe('P-04 — CRP terms and payment use the calibrated band', () => {
   });
 
   test('the Night sweep pays the calibrated rate, not the old $150/acre', () => {
-    const initial = base(200);
+    const initial = base(crpPaymentDay());
     const parcel = initial.land.parcels[0];
     if (parcel === undefined) throw new Error('missing parcel');
     const state: FarmState = {

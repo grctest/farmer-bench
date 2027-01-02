@@ -22,6 +22,7 @@ import {
   settleDueContractorBookings,
 } from '../../../src/farmbench/engine/coop-system.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import {
@@ -73,6 +74,61 @@ function invokeWithCatalog(
     seed: 'contractors-custom-spraying',
     catalog,
   });
+}
+
+function withStand(state: FarmState, fieldId: string): FarmState {
+  return {
+    ...state,
+    fields: state.fields.map((candidate) =>
+      candidate.id === fieldId
+        ? {
+            ...candidate,
+            cropStand: {
+              ...createCropStand({
+                cropId: 'corn',
+                baseTempC: 10,
+                upperTempC: 30,
+                gddTarget: 1_000,
+                plantingDay: 100,
+                plantingYear: state.clock.yearIndex,
+                populationFactor: 1,
+                seedQuality: 1,
+                soilClassMultiplier: 1,
+                plantingFitness: 1,
+                yieldPotentialPerAcre: 200,
+                yieldUnit: 'bu',
+                valuation: {
+                  kind: 'annual',
+                  referencePriceCentsPerUnit: 500,
+                  harvestCostCentsPerUnit: 100,
+                  expectedCutsPerYear: 1,
+                  standLifeYears: 1,
+                  establishmentCostCentsPerAcre: 0,
+                },
+              }),
+              stage: 'vegetative' as const,
+            },
+            scoutingHistory: [
+              {
+                id: 'SC-CS-STAND',
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+                focus: 'weed' as const,
+                pressure: 0.5,
+                uncertainty: 0.1,
+                source: 'walk' as const,
+                treatment: {
+                  treat: true,
+                  economicThreshold: 0.2,
+                  currentPressure: 0.5,
+                  profileId: 'scouting:weed',
+                },
+              },
+            ],
+          }
+        : candidate,
+    ),
+  };
 }
 
 function noRigState(): FarmState {
@@ -439,7 +495,7 @@ describe('custom-spraying contractor readiness', () => {
 
 describe('custom-spraying implementation fixes', () => {
   test('F0 booked spraying completes without an owned sprayer and settles', () => {
-    const noRig = noRigState();
+    const noRig = withStand(noRigState(), field.id);
     const startDay = noRig.clock.day + 2;
     const booked = invoke(
       'hire_contractor',
@@ -498,7 +554,7 @@ describe('custom-spraying implementation fixes', () => {
   });
 
   test('F0 an unbound spray order cannot bind contractor capacity', () => {
-    const noRig = noRigState();
+    const noRig = withStand(noRigState(), field.id);
     const morning = {
       ...noRig,
       clock: clockAtTick(

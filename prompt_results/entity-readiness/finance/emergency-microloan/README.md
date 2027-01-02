@@ -4,7 +4,26 @@ Audit prompt: `prompts/plan-prompt/finance-10-emergency-microloan.md`
 
 Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29. Source-only pass: no `bun test`, no live provider, and no fixed-seed dispatcher probe was run (no operator authorization recorded for a probe).
 
-## Verdict
+## Verdict (post-implementation, 2026-01-01)
+
+**Overall: Fully functional.**
+
+- **Technical support: Fully functional.** Every finding from the 2026-12-29 audit (EM-05 through EM-12) is now implemented and verified: the refinance path refuses the micro-loan, an early repayment cannot escape the flat 8% period charge, the loan row publishes the 29,200 bps annual equivalent and a pending period charge, `creditRatePct`/`creditRateBps` report 292% / 29,200 bps, a defaulted micro-loan is curable through `repay_term_loan`, the emergency terms are readable by a solvent farm via `get_credit_status`, the loan-default reputation reason is correct, and the draw response uses the single period-charge helper.
+- **Economic result: Fully functional (test-verified).** The cap, distress gate, flat 8% per 10-day charge, due-day servicing and NAV debt treatment hold on both the held-to-maturity path and the early-repayment path; a borrower can no longer use the facility interest-free, and no branch converts it into an underpriced year-long loan.
+
+### Stage verdicts after implementation
+
+| Stage | Verdict | Document |
+|---|---|---|
+| 1. Identity and cap | Pass | [stage-1-identity-and-cap.md](stage-1-identity-and-cap.md) |
+| 2. Eligibility | Pass | [stage-2-eligibility.md](stage-2-eligibility.md) |
+| 3. Periodic interest | Pass — EM-05, EM-06, EM-07, EM-08, EM-12 fixed | [stage-3-periodic-interest.md](stage-3-periodic-interest.md) |
+| 4. Repayment and default | Pass — EM-09 fixed | [stage-4-repayment-and-default.md](stage-4-repayment-and-default.md) |
+| 5. Solvency and NAV | Pass — EM-07 fixed | [stage-5-solvency-and-nav.md](stage-5-solvency-and-nav.md) |
+
+See [findings-and-fixes.md#implementation-status-2026-01-01](findings-and-fixes.md) for the per-finding status, files changed and test evidence.
+
+## Verdict (audit pass, 2026-12-29)
 
 **Overall: Partially functional**
 

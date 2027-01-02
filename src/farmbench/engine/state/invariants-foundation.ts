@@ -17,6 +17,7 @@ import {
   VERIFY_CHECK_KINDS,
   type WorkerSeamState,
 } from './foundation-seams.ts';
+import { wageBandBoundsForRole } from '../labour-management.ts';
 import type { FarmState } from './types.ts';
 
 const GROWTH_STAGES = new Set<string>(GROWTH_STAGE_AT_APPLICATION);
@@ -72,7 +73,10 @@ function assertFieldSeams(state: FarmState): void {
         (!LIME.has(field.lime.status) ||
           !optionalDate(field.lime.appliedYearIndex, field.lime.appliedDay) ||
           (field.lime.spreaderId !== undefined &&
-            !boundedId(field.lime.spreaderId)))) ||
+            !boundedId(field.lime.spreaderId)) ||
+          (field.lime.pendingTonsPerAcre !== undefined &&
+            (!Number.isFinite(field.lime.pendingTonsPerAcre) ||
+              field.lime.pendingTonsPerAcre <= 0)))) ||
       (field.rei !== undefined &&
         (!optionalDate(field.rei.untilYearIndex, field.rei.untilDay) ||
           (field.rei.untilTick !== undefined &&
@@ -407,6 +411,7 @@ export function assertLabourWorkers(
   workers:
     | readonly {
         readonly id: string;
+        readonly role?: string;
         readonly employed: boolean;
         readonly skill: number;
         readonly shiftHours: number;
@@ -420,6 +425,10 @@ export function assertLabourWorkers(
   if (workers === undefined) return;
   const ids = new Set<string>();
   for (const worker of workers) {
+    const bounds =
+      worker.id === 'W-owner' || worker.role === undefined
+        ? undefined
+        : wageBandBoundsForRole(worker.role);
     if (
       !boundedId(worker.id) ||
       ids.has(worker.id) ||
@@ -434,6 +443,9 @@ export function assertLabourWorkers(
         Number.isSafeInteger(worker.hourlyWageCents) &&
         worker.hourlyWageCents >= 0
       ) ||
+      (bounds !== undefined &&
+        (worker.hourlyWageCents < bounds.minCents ||
+          worker.hourlyWageCents > bounds.maxCents)) ||
       !inRange(worker.fatigue, 0, 100) ||
       !(
         Number.isSafeInteger(worker.payAccruedCents) &&

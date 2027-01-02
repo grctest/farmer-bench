@@ -577,16 +577,69 @@ export function soilTestNitrateCredit(
 }
 
 /**
+ * Share of the field's acres a soil-test record covers. A whole-field test
+ * returns 1; a `zoneId`-scoped test returns the sampled zone's share so its
+ * measurement is credited only over the area it actually measured.
+ */
+export function soilTestScopeShare(
+  record: SoilTestRecord,
+  fieldAcres: number,
+): number {
+  if (record.zoneId === undefined) return 1;
+  if (!Number.isFinite(fieldAcres) || fieldAcres <= 0) return 1;
+  const sampledAcres = record.composites.reduce(
+    (total, composite) => total + composite.areaAcres,
+    0,
+  );
+  return Math.max(0, Math.min(1, sampledAcres / fieldAcres));
+}
+
+/**
  * Decision-facing nitrate credit. The same recorded test always decays on the
  * 30-day half-life, whether or not a crop stand is present, so the MRTN band,
  * fertilizer work order, soil report and night settlement all consume one
- * value instead of disagreeing about bare-ground staleness.
+ * value instead of disagreeing about bare-ground staleness. A zone-scoped
+ * record is bounded to the share of the field it sampled.
  */
 export function soilTestNitrateCreditForDecision(
   record: SoilTestRecord,
   clock: SimClock,
+  fieldAcres?: number,
 ): SoilTestNitrateCredit | null {
-  return soilTestNitrateCredit(record, clock, true);
+  const credit = soilTestNitrateCredit(record, clock, true);
+  if (credit === null) return null;
+  const share =
+    fieldAcres === undefined ? 1 : soilTestScopeShare(record, fieldAcres);
+  return share === 1
+    ? credit
+    : { ...credit, creditedKgHa: credit.creditedKgHa * share };
+}
+
+/**
+ * Recommendation-facing nitrate credit. One measurement has one accounting
+ * authority: the night settlement tops the soil pool up toward the measured
+ * stock by `appliedKgHa`, so any later recommendation credit is only the
+ * measured stock the settlement has not already booked into the pool. The
+ * settled credit and the recommendation credit therefore never exceed the
+ * single measurement together.
+ */
+export function soilTestNitrateCreditForRecommendation(
+  record: SoilTestRecord,
+  clock: SimClock,
+  fieldAcres?: number,
+): SoilTestNitrateCredit | null {
+  const credit = soilTestNitrateCreditForDecision(record, clock, fieldAcres);
+  if (credit === null || record.nitrateCreditSettlement === undefined) {
+    return credit;
+  }
+  const share =
+    fieldAcres === undefined ? 1 : soilTestScopeShare(record, fieldAcres);
+  const appliedKgHa = record.nitrateCreditSettlement.appliedKgHa ?? 0;
+  const accountedKgHa = Math.max(0, credit.measuredKgHa * share - appliedKgHa);
+  return {
+    ...credit,
+    creditedKgHa: accountedKgHa * credit.freshnessFactor,
+  };
 }
 
 /** Reports whether a soil-test record is older than its decision validity window. */
@@ -653,10 +706,18 @@ export function settleSoilTestNitrateCredits(state: FarmState): FarmState {
       ) {
         return test;
       }
-      const credit = soilTestNitrateCreditForDecision(test, state.clock);
+      const credit = soilTestNitrateCreditForDecision(
+        test,
+        state.clock,
+        field.acres,
+      );
       if (credit === null || credit.creditedKgHa <= 0) return test;
       const poolBeforeKgHa = soil.nitrateNitrogenKgHa;
-      const nitrateGapKgHa = Math.max(0, credit.measuredKgHa - poolBeforeKgHa);
+      // A zone-scoped test only observed part of the field: shift the
+      // field-average pool by the measured gap scaled to the sampled share.
+      const share = soilTestScopeShare(test, field.acres);
+      const nitrateGapKgHa =
+        Math.max(0, credit.measuredKgHa - poolBeforeKgHa) * share;
       const appliedKgHa = Math.min(credit.creditedKgHa, nitrateGapKgHa);
       if (appliedKgHa > 0) {
         soil = applyNutrientFlux(soil, {
@@ -863,8 +924,27 @@ export function assertSoilTestRecord(
     );
   }
 
-  const expectedCount = soilTestCompositeCount(fieldAcres, samplingMode);
-  const expectedArea = fieldAcres / expectedCount;
+  // A zone-scoped record only samples the zone's acres; a whole-field record
+  // is validated against the field's acres. Zone composites carry their own
+  // sampled acreage, which may not exceed the parent field.
+  const compositeAcres = record.composites.reduce(
+    (total, composite) =>
+      Number.isFinite(composite.areaAcres)
+        ? total + composite.areaAcres
+        : total,
+    0,
+  );
+  const scopedAcres = record.zoneId === undefined ? fieldAcres : compositeAcres;
+  if (
+    record.zoneId !== undefined &&
+    (compositeAcres <= 0 || compositeAcres > fieldAcres + 1e-8)
+  ) {
+    throw new TypeError(
+      `soil-test record ${record.id} has invalid composite results`,
+    );
+  }
+  const expectedCount = soilTestCompositeCount(scopedAcres, samplingMode);
+  const expectedArea = scopedAcres / expectedCount;
   if (
     record.composites.length !== expectedCount ||
     record.costCents !== expectedCount * SOIL_TEST_COST_CENTS_PER_COMPOSITE ||

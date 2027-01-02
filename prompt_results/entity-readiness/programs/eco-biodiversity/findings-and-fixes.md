@@ -403,3 +403,55 @@ Severity counts: **Critical 1 · High 5 · Medium 8 · Low 3**.
 - No runtime dispatcher probe was executed; every runtime claim above is a
   source-derived inference, and none is stated as runtime success.
 
+
+## Implementation status
+
+Post-fix verification on 2027-01-01. Every finding is **Implemented and
+verified**; no finding is blocked. Evidence is targeted `bun test` runs listed
+in [verification.md](verification.md).
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| EB-13 | Critical | Implemented and verified | `engine/ecosystem-markets.ts#ecosystemFieldPracticeEligible` (work-order-corroborated entries map to `filedByAgent: true`); `engine/operations-log.ts#fileOperationsLog` upgrades a machine-filed entry instead of `ALREADY_FILED` | `tests/unit/engine/ecosystem-settlement-once.test.ts` ("completed field work enrolls, verifies and auto-settles"), `tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` (enroll → verify → settle) |
+| EB-01 | High | Implemented and verified | `engine/ecosystem-markets.ts#ecosystemSettlementOnceKey` keyed on field-year (no record id); settlement/Night/NAV all share the key; settle refuses a second record on the same field-year via `hasLedgerOnceKey` | `ecosystem-markets-supply-shocks.test.ts` ("one field-year settles at most once across two records"), `entity-readiness/programs-eco-biodiversity.test.ts` (once key equality) |
+| EB-06 | High | Implemented and verified | `engine/ecosystem-markets.ts#ecosystemRecordCoversYear` used by `ecosystemStackingConflict` / `ecosystemEnrollmentDuplicate` (term coverage + day-aware end) | `agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts` F5; `programs-eco-biodiversity.test.ts` (multi-year block at year 1) |
+| EB-07 | High | Implemented and verified | `engine/certifications.ts#certificationHabitatWorkRecorded` no longer reads ecosystem records (agent-filed habitat log + completed field work); new `#certificationEcosystemHabitatConflict` added to the pollinator branch of `#certificationPracticeReady` | `entity-readiness/certifications-pollinator.test.ts` (ecosystem record refused; independent work allowed), `programs-eco-biodiversity.test.ts` |
+| EB-14 | High | Implemented and verified | New `engine/ecosystem-markets.ts#ecosystemHabitatAcres`; `tools/registry-work-order-planting.ts#createPlantingWorkOrder` and `tools/registry-work-order-harvest.ts` refuse `FIELD_OCCUPIED` while an active habitat record covers the field | `programs-eco-biodiversity.test.ts` (plant refused, no record → clear) |
+| EB-05 | High | Implemented and verified | Enrollment handlers ignore caller `measurementUncertaintyPct` (echoed in `ignoredArgs`); new `ecosystemMeasurementUncertaintyPct` derives uncertainty from imagery confidence / soil-test multiplier / model default; state verifier uses it | `enh-slice-15b.test.ts` (caller value ignored; derived 2.5% from 0.9 confidence), `programs-eco-biodiversity.test.ts` |
+| EB-02 | Medium | Implemented and verified | `verifyEcosystemCreditsFromState` now requires a fresh current-year imagery order (`missing_remote_sensing`) for remote-sensing programs and a persisted PASS field inspection outcome for `third_party` programs (`missing_third_party_verification`); verify tool maps those to `order_imagery` / `verify_field` | `enh-slice-15b.test.ts`, `programs-eco-biodiversity.test.ts`, updated F1/F3/COEF-05 tests supply the inspection outcome |
+| EB-03 | Medium | Implemented and verified | `ecosystemEnrollmentRecord` carries catalog `permanenceYears` independent of the contract term; `ecosystemProgramCatalogueRows` publishes `seasonContractYears` and `permanenceYears` | `programs-eco-biodiversity.test.ts` (season record 1-year term, 5-year permanence), `crp-carbon-double-dip.test.ts` (observation permanence = 10 for carbon) |
+| EB-04 | Medium | Implemented and verified | `verifyEcosystemCredits` drops a prior-year settlement marker (`clearPriorSettlementMarker`) so a later contract year can verify and settle again | `programs-eco-biodiversity.test.ts` ("a year-1 verification clears the prior-year settlement marker") |
+| EB-08 | Medium | Implemented and verified | `observe-views.ts` ecosystem slice derives `enablingTool` from status, publishes `requiredActions`; `observe-alerts.ts` deadline tool follows status; sales slice budget is 12,000 chars | `agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts` F3 |
+| EB-09 | Medium | Implemented and verified | Annual enrollment handler now refuses all eligibility failures (including `acres_exceed_field`) before charging a fee | `agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts` F4 |
+| EB-10 | Medium | Implemented and verified | `verifyEcosystemCreditsFromState` leaves the record enrolled on retryable evidence failures instead of latching `rejected` | `agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` COEF-05, `w9-environmental-externalities.test.ts` (updated: invalid evidence stays enrolled) |
+| EB-15 | Medium | Implemented and verified | `ecosystemEnrollmentRecord` persists `cropId`; `cropStandConflicts` binds the claim to the field stand | `agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts` F7 |
+| EB-16 | Medium | Implemented and verified | `verifyEcosystemCreditsFromState` rejects an expired contract with `contract_expired` before re-verification | `programs-eco-biodiversity.test.ts` |
+| EB-11 | Low | Implemented and verified | `lat.md/marketing-channels.md` corrected: registry fee is a sunk cash cost, not netted from the NAV receivable | doc matches `ecosystemNavCents` |
+| EB-12 | Low | Implemented and verified | `catalog/source-register.ts` registers the biodiversity credit price and rate bands | `agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts` F9 |
+| EB-17 | Low | Implemented and verified | `ecosystemProgramCatalogueRows` + observation `ecosystemPrograms` type publish `measurement`, `verification`, `permanenceYears`, `earlyExitClawbackMultiplier`, `seasonContractYears`, `requiredActions` | `programs-eco-biodiversity.test.ts` (catalogue + observation) |
+
+### Additional defect found and fixed in the same scope
+
+- **Season enrollment schema was missing its argument surface.** The
+  `enroll_ecosystem_market_season` exported schema only declared `recordId` and
+  `measurementUncertaintyPct`; dispatcher validation rejected
+  `programId`/`fieldId`/`cropId`/`practice`/`acres` with 422-style
+  `unsupportedArgs`, making the only in-season path unreachable. Fixed in
+  `src/farmbench/tools/input-schema-fallbacks.ts`
+  (`TOOL_ARG_KEYS_BY_NAME.enroll_ecosystem_market_season` derives from the
+  annual tool's keys). Verified by `enh-slice-15b.test.ts` (season tool calls
+  now pass dispatcher validation).
+
+### Intentional behavior changes
+
+- Measurement uncertainty is no longer caller-supplied: enrollment echoes
+  `ignoredArgs: ['measurementUncertaintyPct']` and verification derives the
+  band from persisted imagery confidence / soil-test quality / model default.
+- `permanenceYears` on an enrollment is the catalog obligation, independent of
+  the shortened one-season contract term (a one-season carbon record now keeps
+  the 10-year permanence obligation, so early exit still claws back).
+- A malformed evidence call no longer latches a record as `rejected`; it remains
+  `enrolled` and retryable.
+- A remote-sensing program without fresh imagery and a `third_party` program
+  without a passing field inspection are now rejected rather than accepted with
+  an advisory penalty.

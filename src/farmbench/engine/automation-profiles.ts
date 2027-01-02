@@ -159,7 +159,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     hoursSavedPerDay: 0.5,
     labourHoursStillRequiredPerDay: 0.25,
     wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
-    minScale: 60,
+    minScale: 40,
     scaleBasis: 'acres',
     ruleKind: 'overnight_work_continuation',
   },

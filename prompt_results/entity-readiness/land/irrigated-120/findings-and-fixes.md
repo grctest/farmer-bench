@@ -226,3 +226,52 @@ Ranking: Critical / High / Medium / Low.
   `cropShareSettlementCents`, `leaseAuctionReserveCentsPerAcre`) all have live callers and were not
   re-reported.
 - Runtime probes (fixed-seed dispatcher runs, `bun test`, full check chain) were **not** performed.
+
+---
+
+# Implementation status (2026-01-02)
+
+Every finding below was re-checked against the current tree before coding; several defects had
+already been fixed by parallel workers (the field-acquisition helpers, the mortgage reconciliation,
+the invariant hub) and were verified rather than re-implemented. All evidence below is
+runtime-probed with the new regression suite
+`tests/unit/entity-readiness/land-irrigated-120.test.ts` (8 tests, 39 assertions) plus the
+targeted suites listed in `verification.md`.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| IR-01 | High | Implemented and verified | `tools/registry/leases.ts#create_lease` / `#buy_land` / `#settle_negotiated_lease` / `#lease_pasture`, `tools/registry/land-auctions.ts#fieldForParcel` (all copy `parcelFeatures`, setbacks, `microclimate`, `stoneLoad`, opening zones); `engine/water-rights.ts#hasIrrigationSystem` now accepts `parcelFeatures` and returns true for a catalog pivot; 9 call sites pass `field.parcelFeatures` (`engine/water-operations.ts#servicePivot`, `tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder`, `tools/registry/infrastructure.ts#get_winterisation_status`, `tools/registry/water-operations.ts#winteriseTargetFieldId`, `engine/agronomy-field-weather.ts` Night burst check, `engine/observe-alerts.ts` ×2, `engine/observe-views.ts`) | `land-irrigated-120.test.ts` IR-01: a leased `irrigated_120` field carries `parcelFeatures: ['irrigation_pivot']`, appears in `get_winterisation_status` with `enablingTool: winterise_irrigation`, and `manage_water_ops` `action: pivot` succeeds and raises uniformity to ≥85. Negative: `dads_place_240` never gains a pivot identity, is not listed and `servicePivot` returns `NO_IRRIGATION_SYSTEM` |
+| IR-02 | High | Implemented and verified | Pre-existing in tree: `engine/lender.ts#syncLandMortgageBalances`, called from `engine/finance.ts#accrueTermLoanInterest`/`#serviceDueTermLoans`/refinance and `engine/scoring.ts`; reconciled by `state/invariants.ts#assertLand` | `land-irrigated-120.test.ts` IR-02: a financed `buy_land` accrual raises both the term loan and `parcel.mortgageBalanceCents` to the same value; a payoff removes the loan, zeroes the parcel mirror and lowers holding-NAV obligations |
+| IR-03 | High | Implemented and verified | `catalog/data/land-auctions/auctions.json` `auction_irrigated_rent` window moved to days 40–55 (before the spring planting window); `tools/registry/land-auctions.ts#bid_on_land_auction` awards the current crop year when the window closes before `SPRING_PLANTING_OPENS_DAY` (115) | `land-irrigated-120.test.ts` IR-03: on day 50 the lot is `isOpen`, a bid at `winAtCentsPerAcre` wins, the lease's `termStartYearIndex` is 0 (same crop year) and the field exists; a day-20 bid still returns `AUCTION_NOT_OPEN` |
+| IR-04 | Medium | Implemented and verified (option b: route through the same neighbour clearing) | `tools/registry/leases.ts#directLeaseRentPerAcreCents` (new) used by `create_lease`; tool description updated | `land-irrigated-120.test.ts` IR-04: `create_lease` on `irrigated_120` charges `winAtCentsPerAcre` (26,423¢/ac) — strictly above the 24,371¢/ac reserve. Stale expectations updated in `tests/unit/entity-readiness/land-hill-quarter-160.test.ts` F3 and `tests/unit/entity-readiness/workers-landlord.test.ts` LAND-05 |
+| IR-05 | Medium | Implemented and verified | `tools/registry/land-auctions.ts`: the sale path now rebases the total bid/reserve/book cap onto the per-acre scale before `settleLeaseAuction` and converts the outcome back once (`lotUnitCents`); `get_land_auctions` computes sale neighbour bids and `winAtCentsPerAcre` in the same per-acre unit | `land-irrigated-120.test.ts` IR-05: a sale bid at the catalog reserve + 1¢ is `AUCTION_OUTBID`, and a bid at the displayed `winAtCentsPerAcre × acres` wins. `tests/unit/land-auction-fixes.test.ts` (16 tests) still passes, including the sale unit/cap rows |
+| IR-06 | Low | Implemented and verified | `tools/registry/leases.ts` acquired-field literals now set `microclimate: microclimateForIdentity(fieldId, parcel.id)` beside the existing `stoneLoad`/zones/setbacks; `land-auctions.ts#fieldForParcel` already did | `land-irrigated-120.test.ts` IR-01/IR-06: the leased field carries `microclimate` and a seeded `stoneLoad` |
+| IR-07 | Low | Implemented and verified (dead helper removed) | `engine/field-history.ts`: deleted `withPlantingHistoryQuality` and the `PlantingQualityField` shape; `lat.md/land-water.md` link removed | `tests/unit/w2-soil-timing.test.ts` and `tests/helper-wiring.test.ts` pass after dropping the two callers; `lat check` reports no new broken link |
+| L-01 | Low | Verified (no change needed) | `engine/lease-engine.ts#LEASE_AUCTION_PRICING` is exported and every private constant is derived from it | `land-auction-fixes.test.ts` F-02/F-03 reproduces 24,371¢/ac for `irrigated_120` |
+| L-02 | Low | Verified advisory (no change needed) | — | Quote helpers remain advisory; docs match source |
+| L-04 | Low | Implemented and verified | In tree: `engine/crop-zone-commit.ts#mirrorHarvestZoneHistories` mirrors the zone series in the same harvest-completion write | `tests/unit/w2-soil-timing.test.ts` "mirrored zone harvest history drives an acre-weighted penalty" passes |
+| L-06 | Low | Implemented and verified | In tree: `state/invariants.ts#assertLand` reconciles `parcel.mortgageBalanceCents` against the land term loans and asserts every catalog feature is present on the unit's field | `land-irrigated-120.test.ts` L-06: the invariant hub accepts the leased state and throws once `parcelFeatures` is stripped |
+| L-07 | Low | Implemented and verified | `tools/registry/land-auctions.ts`: a rent lot publishes `reservePriceCents` = the engine gate reserve in both `get_land_auctions` and the recorded lot | `land-irrigated-120.test.ts` L-07: `reservePriceCents === reserveCentsPerAcre` for `auction_irrigated_rent` |
+
+## Intentional behaviour changes
+
+- `create_lease` on a parcel that also has a rent-auction listing binds the auction clearing rent
+  (`max(reserve, top neighbour bid)`) instead of the bare reserve. Two other entity suites that
+  encoded the old contract were updated (`land-hill-quarter-160.test.ts` F3 now compares against the
+  published `winAtCentsPerAcre`; `workers-landlord.test.ts` LAND-05 recomputes the clearing bid).
+- `auction_irrigated_rent` opens on day 40 and closes on day 55, and a rent auction whose window
+  closes before the spring planting day (115) now awards the current crop year instead of the next.
+  Rent lots with the late (day 250–265) window keep awarding the following crop year.
+- Sale-lot neighbour bids are priced per acre; the total is converted at the response boundary.
+
+## Shared-tree notes (not caused by this report)
+
+- `lat check` reports 329 pre-existing errors tree-wide (mostly over-long section paragraphs); the
+  only `land-water.md` entry left is the pre-existing broken link to
+  `engine/weather.ts#FROST_CROP_HARDINESS_C`.
+- `tests/unit/entity-readiness/workers-landlord.test.ts` LAND-06 (landlord standing), the
+  `trigger-flex` test in `tests/unit/engine/v3-owned-fixes.test.ts` (settle_crop_share), and two
+  `get_field_status` fixtures in `tests/unit/land-fixes-auctions-observation.test.ts`
+  (`field F-902 gridRef is invalid`) fail in the shared tree: none of them is exercised by a file
+  in this report's diff (negotiation standing, crop-share settlement, and the field-`gridRef`
+  invariant added by another worker respectively).

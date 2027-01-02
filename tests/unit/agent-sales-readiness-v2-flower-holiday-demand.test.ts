@@ -20,7 +20,7 @@ import { findTool } from '../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
-function flowerState(quantity: number): FarmState {
+function flowerState(quantity: number, graded = true): FarmState {
   const base = buildStartingState(catalog);
   const cooled = buildFlowerCoolerStructure(base, { clock: base.clock });
   return {
@@ -28,12 +28,20 @@ function flowerState(quantity: number): FarmState {
     inventory: [
       ...cooled.inventory.filter((lot) => lot.productId !== 'cut_flowers'),
       {
-        id: 'FL-HOLIDAY',
+        id: graded ? 'FL-HOLIDAY-GRADED' : 'FL-HOLIDAY',
         productId: 'cut_flowers',
         quantity,
         unit: FLOWER_SALE_UNIT,
         valueCents: quantity * 650,
         grade: 'florist_a',
+        ...(graded
+          ? {
+              gradedAtYearIndex: base.clock.yearIndex,
+              gradedAtDay: base.clock.day,
+              gradedShelfLifeDays: 7,
+              gradedSpoiled: false,
+            }
+          : {}),
         storageStructureId: 'flower_cooler',
         storageQuality: {
           handlingClass: 'ornamental',
@@ -69,7 +77,7 @@ describe('F2 — a partial demand settlement retains the leftover grade and scal
     });
     expect(settled.code).toBe('OK');
     const leftover = settled.state.inventory.find(
-      (lot) => lot.id === 'FL-HOLIDAY',
+      (lot) => lot.id === 'FL-HOLIDAY-GRADED',
     );
     expect(leftover?.quantity).toBe(250);
     expect(leftover?.grade).toBe('florist_a');
@@ -115,7 +123,7 @@ describe('F3/F8 — the catalog flower profile puts a visible pulse inside the c
 
 describe('F9 — a vase-life downgrade writes the grade haircut into book value', () => {
   test('a 30-night decay to cull writes the cull haircut into valueCents', () => {
-    const base = flowerState(300);
+    const base = flowerState(300, false);
     const held = invoke('manage_storage', base, {
       action: 'hold_flowers',
       lotId: 'FL-HOLIDAY',

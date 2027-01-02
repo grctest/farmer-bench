@@ -158,3 +158,166 @@ Items named as already resolved in the prompt (`COMMON-06`, `COMMON-08`, per-inv
 | Invariants only at effect/tick boundaries | `assertStateInvariants` runs on post-invoke state at `src/farmbench/runner/dispatcher.ts` (~line 1660) for every non-read-only state change |
 | F-EQ-02: odometer only in realism ruleset | `applyMachineOdometer` runs unconditionally in `createMachinerySystem` (see F-03 for the new side-effect) |
 | No calibration seam | `CALIBRATION_KINDS` includes `irrigation` at 180 days; `calibrate_equipment(kind:'irrigation')` live; Night consequence lowers `pivotUniformityPct` |
+
+---
+
+## Implementation status (2027-01-02)
+
+Every finding below is **Implemented and verified** by targeted unit tests run on the
+current tree. No finding remains open or blocked.
+Regression tests live in `tests/unit/entity-readiness/equipment-irrigation-pivot.test.ts`
+(pre-existing IP-01..IP-10 block plus the new F-01..F-09 block). The behaviour of the
+current tree was re-read before every edit because parallel workers share these files.
+
+### F-01 (Medium) — Implemented and verified
+
+- **Files changed:** `src/farmbench/engine/contractor-capacity.ts`,
+  `src/farmbench/tools/registry/machinery/hire-contractor.ts`,
+  `src/farmbench/tools/registry/advanced-systems.ts`, `lat.md/machinery-labor.md`.
+- **Symbols changed:** `ContractorService`, `CONTRACTOR_SERVICE_IDS`,
+  `CONTRACTOR_SERVICE_LABELS`, `CONTRACTOR_SERVICE_ENABLING_TOOL`,
+  `CONTRACTOR_SERVICE_FOR_OPERATION`, `BASE_RATE_CENTS`, `PEAK_WEEK`,
+  `BASE_POOL_CREW_DAYS`, `PUBLISHED_CONTRACTOR_SERVICES`, and the `hire_contractor`
+  handler (`validServices`, `HIRE_CONTRACTOR_INPUT_SCHEMA` mm/depthMm/depth_mm,
+  `opMap` `irrigation: 'irrigate_run'`, preflight gates, settlement data).
+- **Changes:** `hire_contractor { service: 'irrigation', fieldId, mm }` is now a real
+  immediate fallback. It validates `mm` in `(0, 100]`, refuses booked windows
+  (`bookOnly`/`startDay`), enforces `pipeBurstIrrigationGate`, failed well/pump
+  infrastructure, `checkIrrigationFeasibility` (permit/well/field-capacity/wilting
+  gates) and `fieldWaterSetbackCheck` warnings **before** booking capacity, then
+  settles through the single `applyIrrigateCompletion` authority on a synthetic
+  completed `irrigate_run` order so soil water, permit use, `irrigationEvents`
+  (`volumeMl`) and electricity stay on one path. New service rate 1,800¢/acre, peak
+  week 22, 4 crew-days/week pool.
+- **Evidence:** `F-01 contractor irrigation fallback > positive: an irrigation hire
+  settles the shared water balance without an owned pivot` and `negative: a burst
+  field refuses PIPE_BURST_ACTIVE with state untouched` — both pass. The positive
+  test runs `hire_contractor` on an operating field with no owned pivot and asserts
+  soil-water gain, the `IrrigationEventState` volume matching the applied mm, and a
+  cash debit.
+- **Intentional behaviour change:** irrigation is now an immediate-only contractor
+  service (booked future windows are refused); no other service changed.
+
+### F-02 (Medium) — Implemented and verified
+
+- **Files changed:** `src/farmbench/engine/scheduler/machine-capability.ts`,
+  `src/farmbench/tools/tool-codes.ts`,
+  `tests/unit/entity-readiness/equipment-irrigation-pivot.test.ts` (stale IP-01
+  positive now installs the pivot first, matching the new contract).
+- **Symbols changed:** `machineCapabilityVerdict` (new `IRRIGATION_NOT_INSTALLED`
+  refusal with `enablingTool: 'configure_machine'`); `IRRIGATION_NOT_INSTALLED`
+  registered in `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES`.
+- **Changes:** `irrigate_run`/`winterise_irrigation` on irrigation kit now fails
+  closed when `machine.installedFieldId === undefined`; after
+  `configure_machine` binds a field the pass is allowed, and moving the pivot to
+  another field re-blocks the old field with `WRONG_FIELD`.
+- **Evidence:** `F-02 irrigation requires an installed field binding > negative: an
+  uninstalled pivot is refused before it can irrigate` and `positive: install binds
+  the field, re-install blocks the old one` — both pass.
+
+### F-03 (Medium) — Implemented and verified
+
+- **Files changed:** `src/farmbench/engine/machinery-system.ts`,
+  `lat.md/machinery-labor.md`.
+- **Symbols changed:** new `machineIsStationaryIrrigation` helper consumed by
+  `applyMachineOdometer`.
+- **Changes:** stationary irrigation pivots (`equipmentId === 'irrigation_pivot'` or
+  catalog `kind === 'irrigation'`) no longer accrue road km from field-work hours, so
+  the 500 km seam cannot halve the 100 h service cadence. Road trucks keep accruing
+  at `MACHINE_ODOMETER_KM_PER_HOUR`.
+- **Evidence:** `F-03 stationary pivot does not accrue road odometer km > positive:
+  60 irrigation hours leave the pivot odometer at 0 and service not overdue` and
+  `negative: a grain truck still reaches 500 km at 50 road hours` — both pass.
+
+### F-04 (Medium) — Implemented and verified
+
+- **Files changed:** `src/farmbench/engine/state/field-state.ts`,
+  `src/farmbench/engine/water-rights.ts`,
+  `src/farmbench/tools/registry-work-orders.ts`,
+  `src/farmbench/engine/state/invariants.ts`.
+- **Symbols changed:** `FieldState.winterisedMachineId`,
+  `applyWinteriseCompletion`, `createWinteriseIrrigationWorkOrder`,
+  `assertMachineInstallSeam`.
+- **Changes:** when the farm owns an `irrigation_pivot` installed on the field,
+  `winterise_irrigation` requires that pivot to be delivered and serviceable
+  (`MACHINE_NOT_DELIVERED` / `MACHINE_OUT_OF_SERVICE` otherwise) and stamps the
+  pivot id on `field.winterisedMachineId`; a field with only a water right keeps the
+  water-engineering winterisation path. `assertStateInvariants` now rejects a
+  `winterisedMachineId` that does not resolve to an owned machine.
+- **Evidence:** `F-04 winterisation binds to an installed pivot` positive, broken-pivot
+  negative and dangling-id invariant negative — all pass.
+
+### F-05 (Low) — Implemented and verified (documentation)
+
+- **Files changed:** `prompts/plan-prompt/equipment-10-irrigation-pivot.md`.
+- **Changes:** the prompt now names the live channel `etWaterQualityFactor` →
+  `etWaterQualityCounterfactual` → `etDeficitYieldFactor` over `WATER_STRESS_KY` and
+  labels `waterStressFactor` advisory-only. `lat.md/crops.md` already carried the
+  correct advisory statement.
+- **Evidence:** no code change required; confirmed by the F-09 regression test and the
+  existing `dryland-water-stress-readiness.test.ts` assertion that an irrigated flag
+  does not change the Ky factor.
+
+### F-06 (Low) — Implemented and verified (documentation)
+
+- **Files changed:** `prompts/plan-prompt/equipment-10-irrigation-pivot.md`.
+- **Changes:** the prompt auction basis is restated as `appraisalResaleCents`
+  (5%/yr aging capped 40%, up to 60% engine-hours wear, 25% haircut, ±10% noise)
+  capped at 1.10× NAV, with the 4%/40% constants named legacy exports; the existing
+  `lat.md/machinery-labor.md` acquisition/auction description matches the live path.
+- **Evidence:** source-verified against `appraisalResaleCents`/`machineryAuctionQuoteFor`;
+  no code change required.
+
+### F-07 (Low) — Implemented and verified (documentation)
+
+- **Files changed:** `prompts/plan-prompt/equipment-10-irrigation-pivot.md`.
+- **Changes:** the prompt now separates the two authorities — `winterise_irrigation`
+  posts `WINTERISATION_COST_CENTS` 6,000¢ to `utilities`, while `lay_up_machine` /
+  Night `applyMachineLayUp` posts `MACHINE_LAY_UP_COST_CENTS` 8,500¢ to `repairs`.
+- **Evidence:** `F-07 winterisation and lay-up are separate authorities` test asserts
+  both constants and `WINTERISATION_DEADLINE_DAY = 280` (passes).
+
+### F-08 (Medium) — Implemented and verified
+
+- **Files changed:** `src/farmbench/engine/machinery-system.ts`,
+  `src/farmbench/engine/machinery.ts`.
+- **Symbols changed:** `BREAKDOWN_REPAIR_CONDITION_GAIN` (new constant = 20),
+  `completeReadyRepairs` (restores condition through `repairMachine`, clears
+  `breakdownRepairCents`), and the breakdown quote now consumes the same constant.
+- **Changes:** the tree already charged the breakdown quote once per
+  `repairLedgerOnceKey` and applied the 5-day `breakdownCondition < 20` downtime; this
+  pass completes the contract so the automatic repair also applies the quoted 20-point
+  condition gain at `readyTick` instead of returning the machine in the same damaged
+  state. `SERVICE_DUE` keeps pointing at `schedule_maintenance`; the breakdown notice
+  already names `repair_machine` / wait.
+- **Evidence:** `F-08 breakdown repair restores condition > positive: readyTick
+  completion charges once and applies the 20-point gain` (condition 30 → 50, exactly
+  one `Breakdown repair` ledger posting) and `negative: a breakdown at condition 15
+  carries 5 days dealer downtime` — both pass. Existing
+  `wear-breakdown-capacity-readiness.test.ts` once-key regression remains green.
+
+### F-09 (Medium) — Implemented and verified
+
+- **Files changed:** `tests/unit/entity-readiness/equipment-irrigation-pivot.test.ts`
+  (explicit regression test only; the engine fix is already in the current tree).
+- **Symbols verified:** `etWaterQualityFactor`, `etWaterQualityCounterfactual`,
+  `etDeficitYieldFactor`.
+- **Changes:** the current tree already prices `irrigatedFactor` on the same
+  calibrated Ky ET-deficit curve as `rainfedFactor` (the old 0.85×-potential binary
+  switch is gone); irrigation lifts yield only through the actual-ET/soil-water
+  channel, so yield response tracks water actually delivered rather than the mere
+  existence of an event.
+- **Evidence:** `F-09 yield response is ET-driven, not a binary irrigation flag >
+  positive: irrigated uses the same calibrated Ky curve as rainfed` — passes; existing
+  `tests/unit/engine/dryland-water-stress-readiness.test.ts` asserts the same invariant.
+
+### Verification commands run for this implementation
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-irrigation-pivot.test.ts` | 36 pass, 0 fail (includes IP-01..IP-10 and F-01..F-09 blocks) |
+| `bun test tests/unit/midfixes-contract-capacity-programs.test.ts tests/unit/engine/contractor-notice-text.test.ts` | 13 pass, 3 fail — pre-existing baling booking/settlement notice drift unrelated to these findings |
+| `bun test tests/unit/engine/irrigation-winter-frost.test.ts tests/unit/engine/v3-water-irrigation-fixes.test.ts` | 18 pass, 1 fail — pre-existing FB-11-15 alert gating after another worker's observe-alerts edit |
+| `bun test tests/unit/entity-readiness/automation-irrigation-controller.test.ts` | 9 pass, 1 fail — pre-existing IC-12 automation asset disposal |
+| `bun test tests/unit/engine/enh-irrigation-uniformity.test.ts tests/unit/engine/winterise-frost-irrigation-tasks.test.ts` | 12 pass, 3 fail — pre-existing settle_elevator invariant violation, unrelated |
+| `bunx biome check <touched files>` | no new errors on our edits; remaining warnings are pre-existing shared-file lint |

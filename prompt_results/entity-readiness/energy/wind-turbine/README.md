@@ -7,6 +7,34 @@ current FarmBench source tree. Re-derived from source on 2026-12-29 against
 
 ## Verdict
 
+**Fully functional (all open findings implemented and verified)**
+
+- **Technical support: present and wired, all 10 stages enforced.** Conversion,
+  wind generation, annual settlement, export metering, NAV and tick persistence
+  each have one registry entry, a public handler, engine mutation, Night caller
+  and invariant coverage. The four previously partial stages are now closed:
+  conversion prices the whole field (no staged-ars seizure of the whole field),
+  observation raises the settlement deadline alert and export-receivable prompt,
+  storm-damaged energy structures can be repaired through `repair_structure`,
+  and the published wind quote is priced from the metered reference model.
+- **Economic quote: metered-accurate.** The catalog wind quote is derived from
+  the same capacity × PR × 8760 × wind-multiplier physics as settlement at the
+  published reference neutral mean wind (`ENERGY_WIND_CATALOG_MEAN_MS = 4.3`),
+  so it (105,470¢/acre) sits within ±5% of the neutral audit seed's metered
+  contract (100,800¢/acre). A 365-day run is still capital-heavy and negative on
+  one acre (the audit's −595,040¢ NAV delta stands); that is a multi-year asset
+  fact, not a misquote.
+
+### Post-implementation stage status
+
+Stages 2, 8, 9 and 10 are now fully functional; see the "Implementation
+status" table appended to [findings-and-fixes.md](findings-and-fixes.md) for the
+per-finding files, symbols and regression evidence. All of EN-WIN-02 through
+EN-WIN-11 are implemented and verified by
+`tests/unit/engine/wind-turbine-entity-readiness.test.ts`.
+
+## Original audit verdict (kept for provenance)
+
 **Partially functional**
 
 - **Technical support: present and wired, 6 of 10 stages fully functional.**

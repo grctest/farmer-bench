@@ -1,7 +1,10 @@
 /** Agent tool for frost nights, stock water, pivot service and drainage. */
 
 import type { FarmState } from '../../engine/state/types.ts';
-import { effectiveDrainageCoefficientMmPerDay } from '../../engine/tile-drainage.ts';
+import {
+  effectiveDrainageCoefficientMmPerDay,
+  recordTileInspection,
+} from '../../engine/tile-drainage.ts';
 import {
   armFrostProtection,
   checkStockWater,
@@ -44,6 +47,7 @@ const WATER_OPS_ACTIONS = [
   'outlet',
   'block',
   'unblock',
+  'inspect',
   'status',
   'winterise',
   'replant',
@@ -82,6 +86,9 @@ function winteriseTargetFieldId(state: FarmState): string {
       ...(field.pivotUniformityPct === undefined
         ? {}
         : { pivotUniformityPct: field.pivotUniformityPct }),
+      ...(field.parcelFeatures === undefined
+        ? {}
+        : { parcelFeatures: field.parcelFeatures }),
     }),
   );
   const pending = irrigated.find(
@@ -110,7 +117,7 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_water',
       phase: 'M/A/E',
       description:
-        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot (uniformity only; it does not winterise), winterise an irrigated field ahead of the hard-freeze deadline, set a drainage outlet, block/unblock a tile outlet, replant a failed stand with replacement seed, or read water-operations status.',
+        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot (uniformity only; it does not winterise), winterise an irrigated field ahead of the hard-freeze deadline, set a drainage outlet, block/unblock a tile outlet, inspect a tile run to stamp the last-inspection record, replant a failed stand with replacement seed, or read water-operations status.',
       inputSchema: waterOpsInputSchema,
       invoke: (
         state: FarmState,
@@ -390,6 +397,57 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                   action === 'block'
                     ? 'manage_water_ops action:unblock'
                     : 'manage_water_ops action:block',
+              },
+            };
+          }
+          case 'inspect': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const field = state.fields.find((item) => item.id === fieldId);
+            if (field === undefined) {
+              return {
+                state,
+                code: 'UNKNOWN_FIELD',
+                data: { fieldId, enablingTool: 'get_fields' },
+              };
+            }
+            if (field.drainage?.tileInstalled !== true) {
+              return {
+                state,
+                code: 'NOT_FOUND',
+                data: {
+                  fieldId,
+                  reason:
+                    'tile drainage must be installed before an inspection',
+                  enablingTool: 'install_tile',
+                  enablingArgs: { fieldId },
+                },
+              };
+            }
+            const drainage = recordTileInspection(field.drainage, state.clock);
+            return {
+              state: {
+                ...state,
+                fields: state.fields.map((item) =>
+                  item.id === fieldId ? { ...item, drainage } : item,
+                ),
+              },
+              code: 'OK' as const,
+              data: {
+                fieldId,
+                tileConditionPct: Math.round(
+                  (drainage.tileCondition ?? 1) * 100,
+                ),
+                tileBlowout: drainage.tileBlowout === true,
+                effectiveDrainageMmPerDay: effectiveDrainageCoefficientMmPerDay(
+                  drainage,
+                  state.clock.day,
+                ),
+                lastTileInspectionDay: state.clock.day,
+                lastTileInspectionYear: state.clock.yearIndex,
+                enablingTool:
+                  drainage.tileBlowout === true
+                    ? 'repair_tile'
+                    : 'manage_water_ops action:outlet',
               },
             };
           }

@@ -39,3 +39,7 @@ valuation and harvest.
 The plant-to-stand loop is real and persisted (population, depth, history,
 compaction), and the calibration seam is consumed. `no_till_coulter` and the
 uncalled parity helper are the gaps.
+
+## Implementation update (2026-12-30)
+
+All findings tied to this stage are implemented and verified; see the "Implementation status" table in findings-and-fixes.md.

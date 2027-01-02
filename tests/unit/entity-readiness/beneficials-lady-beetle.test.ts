@@ -114,7 +114,7 @@ describe('M-01 aphid alert offers the release alternative', () => {
         field.id === FIELD
           ? {
               ...field,
-              cropStand: stand('potato'),
+              cropStand: stand('canola', 'grain_fill'),
               scoutingHistory: [
                 {
                   id: 'SCOUT-BLIGHT',

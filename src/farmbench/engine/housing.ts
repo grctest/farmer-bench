@@ -12,7 +12,7 @@ import {
   PASTURE_FORAGE_CEILING_KG_HA,
   RANGE_HEALTH_BONUS,
 } from './housing-grazing.ts';
-import { failedInfrastructureKinds } from './infrastructure-assets.ts';
+import type { InfrastructureAssetKind } from './infrastructure-assets.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from './livestock-reserves.ts';
 import type { FarmState, HerdState } from './state/types.ts';
 
@@ -91,6 +91,14 @@ export interface HousingState {
   readonly condition: number;
   /** Catalog manure-facility id this pen was built to (when one was named). */
   readonly facilityId?: string;
+  /**
+   * Fixed structure whose floor area granted this pen's head capacity (the
+   * barn). Purpose: a structure that is housing livestock must not be sold, and
+   * once its backing structure is gone the pen offers no usable space. Owner:
+   * housing; Sync: written by `create_housing`, read by `structureInUse` and
+   * `move_herd`.
+   */
+  readonly structureId?: string;
   /** Concentrated-animal-feeding-operation flag from the facility catalog. */
   readonly isCfo?: boolean;
   /** Animal-unit factor from the facility catalog, used by MMP status. */
@@ -394,6 +402,13 @@ export function validateHousingState(housing: HousingState): void {
     throw new TypeError(`housing ${housing.id} predatorProofed is invalid`);
   }
   if (
+    housing.structureId !== undefined &&
+    (typeof housing.structureId !== 'string' ||
+      housing.structureId.trim().length === 0)
+  ) {
+    throw new TypeError(`housing ${housing.id} structureId is invalid`);
+  }
+  if (
     !Number.isFinite(housing.condition) ||
     housing.condition < 0 ||
     housing.condition > 100
@@ -622,6 +637,8 @@ export function validatePastureAssignment(
   readonly ok: boolean;
   readonly code: string;
   readonly enablingTool?: string;
+  readonly failedAssetIds?: readonly string[];
+  readonly failedKinds?: readonly InfrastructureAssetKind[];
 } {
   if (!Number.isFinite(acres) || acres < 0 || acres > 100_000) {
     return { ok: false, code: 'VALIDATION_ERROR' };
@@ -631,14 +648,23 @@ export function validatePastureAssignment(
   if (acres > field.acres) {
     return { ok: false, code: 'CAPACITY_EXCEEDED' };
   }
-  const failed = failedInfrastructureKinds(state, fieldId).filter(
-    (kind) => kind === 'fence' || kind === 'gate',
+  const failedAssets = (
+    state.extendedSystems?.infrastructure?.assets ?? []
+  ).filter(
+    (asset) =>
+      asset.failed === true &&
+      (asset.kind === 'fence' || asset.kind === 'gate') &&
+      (asset.fieldId === fieldId || asset.fieldId === undefined),
   );
-  if (failed.length > 0) {
+  if (failedAssets.length > 0) {
     return {
       ok: false,
       code: 'PASTURE_ASSET_FAILED',
       enablingTool: 'repair_infrastructure_asset',
+      failedAssetIds: failedAssets.map((asset) => asset.id),
+      failedKinds: [
+        ...new Set(failedAssets.map((asset) => asset.kind)),
+      ] as readonly InfrastructureAssetKind[],
     };
   }
   if (field.cropStand !== undefined) {
@@ -734,6 +760,27 @@ export function checkHousingCapacity(
 /** True when the paddock fence is broken (moves in fail with FENCE_DOWN). */
 export function isFenceDown(paddock: PaddockState): boolean {
   return paddock.fenceOk === false;
+}
+
+/**
+ * Broken-fence gate for a paddock that also reads the farm's fence inventory.
+ * Purpose: the paddock `fenceOk` flag and a farm-wide failed `fence`/`gate`
+ * infrastructure asset are one fence book, so a storm-damaged perimeter fence
+ * blocks paddock access until it is repaired. Owner: housing; Sync: a
+ * field-scoped fence asset only gates its own field (checked elsewhere through
+ * `failedInfrastructureKinds`).
+ */
+export function paddockFenceDown(
+  state: FarmState,
+  paddock: PaddockState,
+): boolean {
+  if (isFenceDown(paddock)) return true;
+  return (state.extendedSystems?.infrastructure?.assets ?? []).some(
+    (asset) =>
+      asset.failed === true &&
+      (asset.kind === 'fence' || asset.kind === 'gate') &&
+      asset.fieldId === undefined,
+  );
 }
 
 /**

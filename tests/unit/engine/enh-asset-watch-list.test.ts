@@ -117,7 +117,7 @@ describe('asset watch list', () => {
     expect(lane).toBeDefined();
     expect(lane?.kind).toBe('lane');
     expect(lane?.serviceState).toBe('blocked');
-    expect(lane?.affects).toEqual(['field_access']);
+    expect(lane?.affects).toEqual(['field_access', 'drainage']);
     expect(lane?.pausedWorkOrderIds).toEqual(['WO-WATCH-1']);
     expect(lane?.enablingTool).toBe('repair_infrastructure_asset');
   });

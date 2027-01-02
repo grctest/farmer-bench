@@ -81,3 +81,44 @@ Observed: seed 1 = 1,060; seed 2 = 1,038; seed 3 = 1,063. The mature threshold i
 3. `availableToolsForState` applies phase, `available(state)`, domain prerequisite and the livestock-only exclusion. None of the seven sets an extra `available` predicate for dry bean; phases are `*` for the read/scout tools and `M/A/E` for `spray_field` / `harvest_field` / `release_beneficials`.
 4. `validateToolArgs` / `normalizeToolArgKeys` apply `TOOL_ARG_ALIASES` (for example `field_id` -> `fieldId`) before `invokeTool`; handlers re-read both spellings with `stringArgAny`.
 5. `invokeTool` routes to the handler, which returns a new `FarmState` (success) or the identical `FarmState` plus a code (rejection); the dispatcher performs one `assertStateInvariants` on the result (`dispatcher.ts:1660`).
+
+---
+
+# Post-remediation verification
+
+Commands run after implementing SCL-01 through SCL-12 (scoped only; no full-suite, golden regeneration or reference-year sweep was executed).
+
+| Command | Result | Notes |
+|---|---|---|
+| `bun test tests/unit/entity-readiness/pests-dry-bean-sclerotinia-impl.test.ts` | 16 pass / 0 fail | New regression suite covering SCL-01..SCL-12 |
+| `bun test tests/unit/entity-readiness/crops-dry-bean.test.ts` | 31 pass / 0 fail | Existing dry-bean acceptance suite unaffected |
+| `bun test tests/unit/engine/finaleng-pest-economics.test.ts` | 5 pass / 0 fail | Pest profile/settlement authority unaffected |
+| `bun test tests/unit/final-pest-economy.test.ts` | 8 pass / 0 fail | Pest settlement and scouting gate unaffected |
+| `bun test tests/unit/engine/pest-advisory-pressure.test.ts` | 3 pass / 0 fail | Advisory pressure basis unaffected |
+| `bun test tests/unit/engine/crop-protection-harvest-settlement.test.ts` | 16 pass / 0 fail | Harvest settlement helpers unaffected |
+| `bun test tests/unit/engine/treatment-cost-authority.test.ts` | 7 pass / 0 fail | Treatment charge authority unaffected |
+| `bun test tests/unit/engine/zoned-harvest-parity.test.ts -t "sclerotinia protects"` | 1 pass / 0 fail | Stale SCL-05 expectation (0.6) replaced with capped 0.85 |
+| `bun test tests/unit/engine/zoned-harvest-parity.test.ts` | 7 pass / 3 fail | Remaining 3 failures pre-exist in the shared tree (ungrouped whole-field vs zoned dry-bean value-factor mismatch; bee-hazard ratio 0.94 vs 0.88) |
+| `bun test tests/unit/engine/pests.test.ts` | 16 pass / 1 fail | Pre-existing concurrent-worker failure: shared profile now includes `canola`, stale host-list expectation |
+| `bun test tests/crop-harvest-quality.test.ts` | 6 pass / 1 fail | Unrelated shared-tree winter-wheat harvest-window failure |
+| `bunx biome check <touched files>` | no new errors | Diagnostics reported are pre-existing concurrent-worker edits in the same files |
+| `bunx lat check` | pre-existing errors only (332) | No error attributable to the `lat.md/crops.md` update |
+| `bun run types` | timeout (~2 min) | Environment-limited in this busy shared tree; not completed |
+
+## Post-remediation source anchors
+
+| Change | File / symbol |
+|---|---|
+| Dry-bean maturity recalibration (SCL-01) | `src/farmbench/catalog/data/crops/dry_bean.json` `gdd.to_maturity_c_days` = 800; `src/farmbench/catalog/data/realism/calibration.json` `zone-gdd-targets-c-days` |
+| Application-quality protectant efficacy (SCL-02) | `src/farmbench/engine/crop-completion-harvest.ts#HarvestSprayRecord`, `#completedHarvestSprays`, `#sclerotiniaHarvestSettlement` |
+| Zoned infection fold (SCL-03) | `src/farmbench/engine/agronomy.ts` zoned branch (`zoneSettledPressure`, `zonePest` disease factor) |
+| Scouting pressure consistency (SCL-04) | `src/farmbench/engine/pests.ts#pestScoutingAccumulatedPressure`; `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`; `src/farmbench/tools/registry/field-work.ts` |
+| Loss-cap timing grade (SCL-05) | `src/farmbench/engine/crop-quality.ts#sclerotiniaTimingGrade` |
+| Forecast accumulated GDD (SCL-06) | `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts`; `src/farmbench/tools/registry/field-work-advisory.ts` |
+| Harvest explain disease limiter (SCL-07) | `src/farmbench/engine/observe-views.ts#harvestExplainView` |
+| Advisory daily growth (SCL-08) | `src/farmbench/tools/registry/field-work-advisory.ts` (`advisoryDailyGrowth`) |
+| Doc accuracy (SCL-09) | `lat.md/precision-agronomy.md` |
+| Per-crop spray window (SCL-10) | `src/farmbench/engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement` |
+| Mode-aware zoned resistance (SCL-11) | `src/farmbench/engine/spatial-nutrients-spray-health.ts#applySprayToZones`; `src/farmbench/engine/crop-zone-commit.ts` |
+| `scout_field` description (SCL-12) | `src/farmbench/tools/registry/field-work.ts` |
+

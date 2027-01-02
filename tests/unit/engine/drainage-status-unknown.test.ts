@@ -22,9 +22,13 @@ describe('get_drainage_status', () => {
     const field = state.fields[0];
     if (field === undefined) throw new Error('missing field');
     const unknown = invoke(state, { fieldId: 'F-NOPE' });
-    // UNKNOWN_ID is canonicalised to NOT_FOUND at the envelope boundary.
-    expect(unknown.code).toBe('NOT_FOUND');
-    expect(unknown.data).toMatchObject({ fieldId: 'F-NOPE' });
+    // The handler returns the canonical UNKNOWN_ID family code, which the
+    // dispatcher envelope later maps onto NOT_FOUND for the agent.
+    expect(unknown.code).toBe('UNKNOWN_ID');
+    expect(unknown.data).toMatchObject({
+      fieldId: 'F-NOPE',
+      enablingTool: 'get_fields',
+    });
     const known = invoke(state, { fieldId: field.id });
     expect(known.code).toBe('OK');
     const rows = (

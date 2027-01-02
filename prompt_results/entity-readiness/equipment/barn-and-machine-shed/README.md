@@ -4,6 +4,32 @@ Static, source-first audit of `prompts/plan-prompt/equipment-36-barn-and-machine
 
 ## Verdict
 
+**Functional — every finding of the 2026-12-29 audit is now implemented and verified.** The barn/shed pair
+is simulated end to end (identity, sq_ft, condition, storm and flood exposure, the 40%/event and 15%/event
+caps, the 20-head failed-barn capacity loss, shed lay-up cover, wear, repair, condition-priced sale, NAV
+and observation, all with live callers), and the previously degraded gates are closed:
+
+- the barn can no longer be sold while an occupied pen it granted floor area to houses a herd
+  (`HousingState.structureId` gates `structureInUse`), and a pen whose barn is gone refuses newcomers;
+- restoration is no longer throttled to one construct gain per crop year (bounded +40/yr construct gain
+  plus the +25 repair ceiling), so a failed structure restores inside one crop year;
+- an expired `laidUp` stamp frees its shed floor area at the year boundary and the machine re-covers in
+  the Night pass;
+- `create_housing` advertises its `kind` enum, opening structures carry a booked basis in the opening
+  ledger (a sale retires book value instead of inflating `other_income`), opening and rebuilt structures
+  share one full-condition valuation basis, the storage-status failure threshold matches the service
+  authority, storm damage is idempotent per event, a bare `laidUp` stamp is not cover, deferred owner
+  hours persist and are worked off on the next Night, and the free draw-out is the named unblock path.
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-remediation-pass) for the
+per-finding remediation table and [verification.md](verification.md#post-remediation-verification) for
+the exact commands and results. The 2026-12-29 audit verdict and its evidence below are preserved as
+originally written (static, source-first; no fixed-seed dispatcher probe was executed and no 365-day
+fixed-seed run was simulated, so the economic-viability caveat from
+[12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md) still stands).
+
+### Original audit verdict (2026-12-29, superseded by the remediation above)
+
 **Partially functional** — the barn/shed pair is simulated end to end at source (identity, sq_ft, condition, storm and flood exposure, the 40%/event and 15%/event caps, the 20-head failed-barn capacity loss, shed lay-up cover, wear, repair, condition-priced sale, NAV and observation all have live callers), but several gates are materially degraded: the barn can be sold while a herd is housed in the housing entry its floor area created, restoration is throttled to +35 condition per crop year and needs a purchased skid loader, and a stale `laidUp` stamp permanently occupies shed floor area across a year boundary.
 
 - Technical support: implemented and wired, with the gaps above. Evidence is **source-verified** only; no fixed-seed dispatcher probe was executed.

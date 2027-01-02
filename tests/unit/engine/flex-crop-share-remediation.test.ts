@@ -112,42 +112,58 @@ describe('v6 flex/crop-share lease remediation', () => {
 
   test('FC-2: settle_crop_share accepts quantity and bushels aliases', async () => {
     const session = await sessionAtDay('fc2-share', 100);
-    const lease = createLeaseAgreement({
-      leaseId: 'LEASE-FC2',
+    const leaseA = createLeaseAgreement({
+      leaseId: 'LEASE-FC2A',
       acres: 40,
       annualRentCentsPerAcre: 1000,
-      parcelId: 'FC2-PARCEL',
+      parcelId: 'FC2-PARCEL-A',
       structure: 'crop_share',
     });
-    const field = fieldFor('FC2-PARCEL', 'F-FC2');
+    const leaseB = createLeaseAgreement({
+      leaseId: 'LEASE-FC2B',
+      acres: 40,
+      annualRentCentsPerAcre: 1000,
+      parcelId: 'FC2-PARCEL-B',
+      structure: 'crop_share',
+    });
+    const fieldA = fieldFor('FC2-PARCEL-A', 'F-FC2A');
+    const fieldB = fieldFor('FC2-PARCEL-B', 'F-FC2B');
     session.run = {
       ...session.run,
       state: {
         ...session.run.state,
-        leases: { agreements: [lease] },
-        fields: [field],
+        leases: { agreements: [leaseA, leaseB] },
+        fields: [fieldA, fieldB],
         inventory: [
           ...session.run.state.inventory,
           {
-            id: 'L-FC2',
+            id: 'L-FC2A',
             productId: 'corn',
             quantity: 100,
             unit: 'bu',
             valueCents: 50_000,
-            fieldId: 'F-FC2',
+            fieldId: 'F-FC2A',
+          },
+          {
+            id: 'L-FC2B',
+            productId: 'corn',
+            quantity: 100,
+            unit: 'bu',
+            valueCents: 50_000,
+            fieldId: 'F-FC2B',
           },
         ],
       },
     };
     const byQuantity = await invokeTool(session, 'settle_crop_share', {
-      leaseId: 'LEASE-FC2',
-      lotId: 'L-FC2',
+      leaseId: 'LEASE-FC2A',
+      lotId: 'L-FC2A',
       quantity: 50,
     });
     expect(byQuantity.code).toBe('OK');
     const byBushels = await invokeTool(session, 'settle_crop_share', {
-      leaseId: 'LEASE-FC2',
-      lotId: 'L-FC2',
+      leaseId: 'LEASE-FC2B',
+      lotId: 'L-FC2B',
       bushels: 50,
     });
     expect(byBushels.code).toBe('OK');
@@ -298,7 +314,7 @@ describe('v6 flex/crop-share lease remediation', () => {
     const second = await invokeTool(session, 'settle_crop_share', {
       leaseId: 'LEASE-FC9',
     });
-    expect(second.code).toBe('VALIDATION_ERROR');
+    expect(second.code).toBe('ALREADY_SETTLED');
   });
 
   test('FL-1: a lease created after day 215 backfills the missed installment', async () => {
@@ -370,6 +386,9 @@ describe('v6 flex/crop-share lease remediation', () => {
     expect(created.code).toBe('OK');
     const leaseId = (created.data as { leaseId: string }).leaseId;
     const fieldId = (created.data as { fieldId: string }).fieldId;
+    expect(
+      (await invokeTool(session, 'give_lease_notice', { leaseId })).code,
+    ).toBe('OK');
     const terminated = await invokeTool(session, 'terminate_lease', {
       leaseId,
     });

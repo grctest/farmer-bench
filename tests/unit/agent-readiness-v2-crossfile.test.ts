@@ -393,9 +393,43 @@ describe('CE-1/CE-4/CE-11 certification and ecosystem reads', () => {
       note: 'cover crop established',
     });
     if (!logged.ok) throw new TypeError('failed to file evidence');
+    // The carbon program is `third_party` verified: a passed field inspection
+    // on the corroborating work order is part of the evidence authority.
+    const inspectionState: FarmState = {
+      ...logged.state,
+      workOrders: [
+        ...logged.state.workOrders,
+        {
+          id: 'WO-TP-CROSSFILE',
+          operation: 'plant',
+          fieldId: 'F-001',
+          acres: 40,
+          status: 'complete',
+          createdTick: logged.state.clock.ticks,
+          lastProgressTick: logged.state.clock.ticks,
+        } as unknown as (typeof logged.state.workOrders)[number],
+      ],
+      extendedSystems: {
+        ...logged.state.extendedSystems,
+        verification: {
+          outcomes: [
+            {
+              key: `WO-TP-CROSSFILE:dig_check:${logged.state.clock.yearIndex}:${logged.state.clock.day}`,
+              workOrderId: 'WO-TP-CROSSFILE',
+              checkKind: 'dig_check' as const,
+              finding: 'PASS' as const,
+              reasons: [],
+              reworkHours: 0,
+              yearIndex: logged.state.clock.yearIndex,
+              day: logged.state.clock.day,
+            },
+          ],
+        },
+      },
+    };
     const enrolled = tool(
       'enroll_ecosystem_market',
-      logged.state,
+      inspectionState,
       {
         programId: 'eco-carbon-cover',
         fieldId: 'F-001',

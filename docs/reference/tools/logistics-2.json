@@ -568,14 +568,14 @@
   },
   {
     "name": "file_disaster_aid_documents",
-    "description": "File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings. Pass kind=feed|grazing to file the kind-specific pair get_disaster_aid_status publishes; omit it to file the full union.",
+    "description": "File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings. Pass kind=feed|grazing to file the kind-specific pair get_disaster_aid_status publishes; omit it to file the full union. Pass fieldId to cap acres at that field's persisted area.",
     "domain": "logistics",
     "action": "file_disaster_aid_documents",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "file_disaster_aid_documentsInput",
-      "description": "File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings. Pass kind=feed|grazing to file the kind-specific pair get_disaster_aid_status publishes; omit it to file the full union.",
+      "description": "File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings. Pass kind=feed|grazing to file the kind-specific pair get_disaster_aid_status publishes; omit it to file the full union. Pass fieldId to cap acres at that field's persisted area.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -600,6 +600,9 @@
         },
         "certificateOnFile": {
           "type": "boolean"
+        },
+        "channelCapLb": {
+          "type": "number"
         },
         "claimId": {
           "type": "string",
@@ -684,6 +687,10 @@
           "maxLength": 65536
         },
         "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
           "type": "string",
           "maxLength": 65536
         },

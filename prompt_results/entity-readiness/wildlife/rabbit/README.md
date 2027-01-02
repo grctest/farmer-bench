@@ -6,7 +6,30 @@ vertebrate entity `rabbit` (Rabbit: peak day 60, spread 110, active days 0–90,
 
 ## Overall verdict
 
-**Partially functional**
+**Fully functional (after implementation, 2027-01-02)**
+
+The original 2026-12-30 audit below was source-only and flagged two High
+observability/oracle defects (RAB-01, RAB-02), two Medium economic/control gaps
+(RAB-03, RAB-04) and five Low drift/metadata gaps (RAB-05..RAB-09). All nine are now
+**implemented and verified** with targeted regression tests; see the
+"Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md).
+
+- Technical support: the three public tools, the seeded seasonal pressure, the
+  season-integrated economic-threshold floor, the live `wildlifeFieldFactor` damage
+  path, targeted controls (including a durable rabbit-only exclusion fence), the
+  structured rejection surface and the observation/alert surface all resolve and are
+  wired end to end. Hidden pressure is no longer published by status/observation reads
+  and is not read by the payback gate; scout noise is bounded and seam activation no
+  longer depends on a lucky noise roll; expired controls are retained as history.
+- Economic result: the threshold, preventable-loss and net-benefit figures are now
+  derived from the same season-integrated loss channel the settlement applies (no more
+  0.18-cap-vs-per-day mismatch), and rabbit has a 240-day targeted control.
+  Fixed-seed 365-day realised P&L was not re-probed in this implementation pass
+  (no runtime economic claim is made beyond the verified source arithmetic and tests).
+
+## Original audit verdict (2026-12-30, preserved)
+
+**Original audit: partial** at audit time — superseded by the implementation update above.
 
 - Technical support: the three public tools, the seeded seasonal pressure, the
   economic-threshold floor, the live `wildlifeFieldFactor` damage path, the control

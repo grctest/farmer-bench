@@ -8,6 +8,7 @@ import grainHandlingCatalog from '../../catalog/data/grain-handling.json' with {
   type: 'json',
 };
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
+import { FLOWER_CROP_IDS } from '../../catalog/schemas.ts';
 import { assertSafeInteger } from '../../core/money.ts';
 import { fieldMoaResistance } from '../agronomy.ts';
 import { assertBinEntryState } from '../bin-entry.ts';
@@ -29,8 +30,10 @@ import {
   isNitrogenFertilizerProductId,
 } from '../fertilizer.ts';
 import { assertHarvestSummaryState } from '../harvest-summary.ts';
+import { housingOccupancy } from '../housing.ts';
 import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
+import { landMortgageLoanId } from '../lender.ts';
 import { FUTURES_MARGIN_CURE_DAYS } from '../market-system.ts';
 import { MARKET_CLOSE_HISTORY_LIMIT } from '../markets.ts';
 import {
@@ -53,6 +56,7 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
+import { MAX_FIELD_SETBACK_M } from '../water-rights.ts';
 import {
   assertAdvancedSystemsState,
   flowerCutLedgerError,
@@ -62,6 +66,7 @@ import {
   assertCommunity,
   assertCommunityEquipmentLoans,
   assertFoodBankIntake,
+  assertNeighbourStandingMirror,
   assertReputation,
   assertSubscriptions,
 } from './invariants-community.ts';
@@ -132,6 +137,25 @@ export { assertApiaryContracts };
 /** Catalog context threaded so validation uses the run's pinned bundle. */
 export interface StateInvariantContext {
   readonly grainHandling?: GrainHandlingCatalog;
+  /** Catalog parcel feature lists keyed by parcel id, when the catalog is known. */
+  readonly parcelFeatures?: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * Builds the parcel-feature projection the invariant hub checks against the
+ * persisted `FieldState.parcelFeatures`. Purpose: keep every catalog-aware
+ * caller (dispatcher, facade, scenario) using one shape instead of each
+ * constructing its own map.
+ */
+export function parcelFeatureContext(
+  parcels: readonly {
+    readonly id: string;
+    readonly features: readonly string[];
+  }[],
+): Readonly<Record<string, readonly string[]>> {
+  const context: Record<string, readonly string[]> = {};
+  for (const parcel of parcels) context[parcel.id] = parcel.features;
+  return context;
 }
 
 // @lat: [[design-decisions#Design decisions#Immutable state]]
@@ -209,10 +233,15 @@ const STATE_INVARIANT_DOMAINS: readonly {
   { domain: 'soils', check: assertSoils },
   { domain: 'field chemical', check: assertFieldChemicalState },
   { domain: 'crop stands', check: assertCropStands },
+  { domain: 'seed state', check: assertSeedState },
   { domain: 'community', check: assertCommunity },
   { domain: 'community equipment loans', check: assertCommunityEquipmentLoans },
   { domain: 'food bank intake', check: assertFoodBankIntake },
   { domain: 'reputation', check: assertReputation },
+  {
+    domain: 'neighbour standing mirror',
+    check: assertNeighbourStandingMirror,
+  },
   {
     domain: 'standing reload round trip',
     check: assertStandingReloadRoundTrip,
@@ -821,6 +850,19 @@ function assertComplianceState(state: FarmState): void {
 function assertSoils(state: FarmState): void {
   for (const field of state.fields) {
     assertSoilState(field.soil);
+    // Zone soil is the per-zone water authority for VRI settlement: no zone
+    // may hold more water than its own field capacity.
+    for (const [zoneId, zoneSoil] of Object.entries(field.zoneSoils ?? {})) {
+      if (
+        !Number.isFinite(zoneSoil.waterMm) ||
+        zoneSoil.waterMm < 0 ||
+        zoneSoil.waterMm > zoneSoil.fieldCapacityMm + 1e-9
+      ) {
+        throw new TypeError(
+          `field ${field.id} zone ${zoneId} soil water is out of bounds`,
+        );
+      }
+    }
     const soilTests = field.soilTests ?? [];
     const ids = new Set<string>();
     for (const test of soilTests) {
@@ -936,6 +978,45 @@ export function assertFieldChemicalState(state: FarmState): void {
         );
       }
     }
+    // Zone-level spray resistance is a live gate input
+    // (`sprayThresholdBlock` reads `zoneSpray[zoneId].resistanceByMoa`), so a
+    // forged value would silently clear or trip the zone gate.
+    if (field.zoneSpray !== undefined) {
+      for (const [zoneId, zone] of Object.entries(field.zoneSpray)) {
+        if (zoneId.length === 0) {
+          throw new TypeError(
+            `zone spray entry on ${field.id} has an empty zone id`,
+          );
+        }
+        for (const [mode, value] of Object.entries(
+          zone.resistanceByMoa ?? {},
+        )) {
+          if (
+            mode.length === 0 ||
+            !Number.isFinite(value) ||
+            value < 0 ||
+            value > 1
+          ) {
+            throw new TypeError(
+              `zone spray resistance for ${mode || 'unknown'} in ${zoneId} on ${field.id} is out of bounds`,
+            );
+          }
+        }
+        for (const [mode, streak] of Object.entries(
+          zone.resistanceStreakByMoa ?? {},
+        )) {
+          if (
+            mode.length === 0 ||
+            !Number.isSafeInteger(streak) ||
+            streak < 0
+          ) {
+            throw new TypeError(
+              `zone spray resistance streak for ${mode || 'unknown'} in ${zoneId} on ${field.id} is out of bounds`,
+            );
+          }
+        }
+      }
+    }
   }
 }
 
@@ -1022,6 +1103,24 @@ function assertStructureReferences(state: FarmState): void {
     if (shedId !== undefined && !structureIds.has(shedId)) {
       throw new TypeError(
         `machine ${machine.machineId} references unknown structure ${shedId}`,
+      );
+    }
+  }
+  // A pen owes its head capacity to the structure whose floor area granted it:
+  // an occupied pen must not point at a sold structure. An empty pen may keep a
+  // stale link; `move_herd` refuses newcomers when the structure is gone.
+  const housings = state.housings ?? [];
+  if (housings.length === 0) return;
+  const occupancy = housingOccupancy(housings, state.livestock);
+  for (const housing of housings) {
+    const structureId = housing.structureId;
+    if (structureId === undefined) continue;
+    if (
+      !structureIds.has(structureId) &&
+      (occupancy.get(housing.id) ?? 0) > 0
+    ) {
+      throw new TypeError(
+        `housing ${housing.id} is occupied but references unknown structure ${structureId}`,
       );
     }
   }
@@ -1373,6 +1472,14 @@ function assertCropStands(state: FarmState): void {
       !Number.isFinite(stand.cumulativeQuality) ||
       stand.cumulativeQuality < 0 ||
       stand.cumulativeQuality > 1 ||
+      (stand.infectionPressure !== undefined &&
+        (!Number.isFinite(stand.infectionPressure) ||
+          stand.infectionPressure < 0 ||
+          stand.infectionPressure > 1)) ||
+      (stand.leafWetnessHours !== undefined &&
+        (!Number.isFinite(stand.leafWetnessHours) ||
+          stand.leafWetnessHours < 0 ||
+          stand.leafWetnessHours > 24)) ||
       !Number.isFinite(stand.populationFactor) ||
       stand.populationFactor <= 0 ||
       stand.populationFactor > 1 ||
@@ -1476,6 +1583,103 @@ function assertCropStands(state: FarmState): void {
           `field ${field.id} has an invalid crop growth ledger`,
         );
       }
+    }
+  }
+}
+
+/**
+ * Reconciles the persisted seed-consumption seam and the flower stand
+ * population baseline: consumed work-order ids must exist, their settlements
+ * must match the plant order and carry non-negative quantities, and a flower
+ * stand that publishes a target population must do so with a positive number.
+ */
+function assertSeedState(state: FarmState): void {
+  const seam = state.extendedSystems?.inputMarketSeedConsumption;
+  if (seam !== undefined) {
+    const orderById = new Map(
+      state.workOrders.map((order) => [order.id, order] as const),
+    );
+    const consumedIds = seam.workOrderIds ?? [];
+    for (const workOrderId of consumedIds) {
+      if (!orderById.has(workOrderId)) {
+        throw new TypeError(
+          `seed consumption references missing work order ${workOrderId}`,
+        );
+      }
+    }
+    for (const settlement of seam.settlements ?? []) {
+      if (!consumedIds.includes(settlement.workOrderId)) {
+        throw new TypeError(
+          `seed settlement ${settlement.workOrderId} is not recorded on the consumption seam`,
+        );
+      }
+      const order = orderById.get(settlement.workOrderId);
+      if (order === undefined) {
+        throw new TypeError(
+          `seed settlement references missing work order ${settlement.workOrderId}`,
+        );
+      }
+      if (!Number.isFinite(settlement.quantity) || settlement.quantity <= 0) {
+        throw new TypeError(
+          `seed settlement ${settlement.workOrderId} has an invalid quantity`,
+        );
+      }
+      if (
+        !Number.isFinite(settlement.valueCents) ||
+        settlement.valueCents < 0
+      ) {
+        throw new TypeError(
+          `seed settlement ${settlement.workOrderId} has an invalid value`,
+        );
+      }
+      if (
+        order.effectData?.kind === 'plant_crop' &&
+        Number.isFinite(order.effectData.seedUnits) &&
+        Math.abs(order.effectData.seedUnits - settlement.quantity) > 1e-9
+      ) {
+        throw new TypeError(
+          `seed settlement ${settlement.workOrderId} disagrees with its plant work order seedUnits`,
+        );
+      }
+      for (const fragment of settlement.lots) {
+        if (!Number.isFinite(fragment.quantity) || fragment.quantity <= 0) {
+          throw new TypeError(
+            `seed settlement ${settlement.workOrderId} has an invalid lot quantity`,
+          );
+        }
+        if (!Number.isFinite(fragment.valueCents) || fragment.valueCents < 0) {
+          throw new TypeError(
+            `seed settlement ${settlement.workOrderId} has an invalid lot value`,
+          );
+        }
+      }
+    }
+  }
+  const flowerCrops = new Set<string>(FLOWER_CROP_IDS);
+  const checkStand = (
+    label: string,
+    stand:
+      | {
+          readonly cropId: string;
+          readonly targetPlantsPerAcre?: number;
+        }
+      | undefined,
+  ): void => {
+    if (stand === undefined || !flowerCrops.has(stand.cropId)) return;
+    if (stand.targetPlantsPerAcre === undefined) return;
+    if (
+      !Number.isFinite(stand.targetPlantsPerAcre) ||
+      stand.targetPlantsPerAcre <= 0
+    ) {
+      throw new TypeError(
+        `${label} has an invalid flower population target ${String(stand.targetPlantsPerAcre)}`,
+      );
+    }
+  };
+  for (const field of state.fields) {
+    checkStand(`field ${field.id}`, field.cropStand);
+    for (const zone of field.zones ?? []) {
+      checkStand(`zone ${field.id}/${zone.id}`, zone.cropStand);
     }
   }
 }
@@ -1975,6 +2179,19 @@ function assertLeaseRentObligations(state: FarmState): void {
  */
 function assertMachineInstallSeam(state: FarmState): void {
   const fieldIds = new Set(state.fields.map((field) => field.id));
+  const machineIds = new Set(
+    state.machinery.machines.map((machine) => machine.machineId),
+  );
+  for (const field of state.fields) {
+    if (
+      field.winterisedMachineId !== undefined &&
+      !machineIds.has(field.winterisedMachineId)
+    ) {
+      throw new TypeError(
+        `field ${field.id} winterised by unknown machine ${field.winterisedMachineId}`,
+      );
+    }
+  }
   for (const machine of state.machinery.machines) {
     if (
       machine.installedFieldId !== undefined &&
@@ -1990,6 +2207,15 @@ function assertMachineInstallSeam(state: FarmState): void {
         `machine ${machine.machineId} application rate must be finite and non-negative`,
       );
     }
+    const sessionCows = machine.parlorSessionCows;
+    if (
+      sessionCows !== undefined &&
+      (!Number.isSafeInteger(sessionCows) || sessionCows < 0)
+    ) {
+      throw new TypeError(
+        `machine ${machine.machineId} parlor session cows must be a non-negative integer`,
+      );
+    }
   }
 }
 
@@ -1998,8 +2224,24 @@ function assertNonNegative(state: FarmState): void {
   const fractionalLabels = new Set<string>();
   // Processed goods are minted in fractional kg (quantised to 1/1000 kg by
   // processValueAddedBatch), so their quantity is finite rather than integral.
+  // Continuous mass lots are also finite quantities: a 240 kg/day line
+  // consumes a fractional slice of a tonne-denominated raw lot (e.g. 0.24 t
+  // of sugar beet), and the remainder must stay measurable rather than rounded
+  // into a different mass.
+  const fractionalMassUnits = new Set([
+    'g',
+    'kg',
+    'lb',
+    'cwt',
+    't',
+    'tonne',
+    'short_ton',
+  ]);
   for (const lot of state.inventory) {
-    if (lot.productId.startsWith('processed_')) {
+    if (
+      lot.productId.startsWith('processed_') ||
+      fractionalMassUnits.has(lot.unit)
+    ) {
       fractionalLabels.add(`inventory.${lot.id}.quantity`);
     }
   }
@@ -2141,7 +2383,7 @@ function assertNonNegative(state: FarmState): void {
 }
 
 /** Checks land parcels for valid ownership and acreage state. */
-function assertLand(state: FarmState): void {
+function assertLand(state: FarmState, context?: StateInvariantContext): void {
   const agreements = state.leases?.agreements ?? [];
   for (const parcel of state.land.parcels) {
     if (parcel.tenure === 'owned' && parcel.marketValueCents === undefined) {
@@ -2153,6 +2395,57 @@ function assertLand(state: FarmState): void {
       throw new TypeError(
         `leased parcel ${parcel.parcelId} cannot have a mortgage balance`,
       );
+    }
+    // The mortgage balance on the parcel is derived state: it must equal the
+    // sum of the parcel-linked term-loan balances, otherwise NAV and the sale
+    // payoff disagree about what the parcel owes.
+    const loanBalanceCents = (state.finance.termLoans ?? [])
+      .filter((loan) => {
+        const loanId = landMortgageLoanId(parcel.parcelId);
+        return loan.id === loanId || loan.id.startsWith(`${loanId}-`);
+      })
+      .reduce((total, loan) => total + loan.balanceCents, 0);
+    const recordedMortgageCents = parcel.mortgageBalanceCents ?? 0;
+    if (recordedMortgageCents !== loanBalanceCents) {
+      throw new TypeError(
+        `parcel ${parcel.parcelId} mortgage balance ${recordedMortgageCents} does not match its term loans ${loanBalanceCents}`,
+      );
+    }
+  }
+  // A catalog parcel's published features belong to the acreage: every field on
+  // that parcel must carry them. The CRP reader falls back to the catalog, but
+  // the persisted projection is the authoritative state read, so a dropped
+  // feature (e.g. `flood_risk`) would silently downgrade flood enforcement.
+  const catalogFeatures = context?.parcelFeatures;
+  if (catalogFeatures !== undefined) {
+    for (const field of state.fields) {
+      const expected = catalogFeatures[field.parcelId];
+      if (expected === undefined || expected.length === 0) continue;
+      const persisted = field.parcelFeatures ?? [];
+      for (const feature of expected) {
+        if (!persisted.includes(feature)) {
+          throw new TypeError(
+            `field ${field.id} on parcel ${field.parcelId} is missing catalog feature ${feature}`,
+          );
+        }
+      }
+    }
+  }
+  // Setbacks are bounded state: an out-of-range distance would let an
+  // irrigation or manure gate read a distance the catalog can never produce.
+  for (const field of state.fields) {
+    for (const key of [
+      'distanceToWaterM',
+      'distanceToWellM',
+      'distanceToHouseM',
+    ] as const) {
+      const value = field[key];
+      if (value === undefined) continue;
+      if (!Number.isFinite(value) || value < 0 || value > MAX_FIELD_SETBACK_M) {
+        throw new TypeError(
+          `field ${field.id} setback ${key} ${String(value)} is outside 0..${MAX_FIELD_SETBACK_M}`,
+        );
+      }
     }
   }
   // A terminated lease that leaves its field behind would hand the acreage
@@ -2412,7 +2705,7 @@ function assertFuturesPositions(state: FarmState): void {
       !Number.isSafeInteger(position.expiryDay) ||
       position.expiryDay < 1 ||
       position.expiryDay > 365 ||
-      !Number.isFinite(position.quantityBu) ||
+      !Number.isSafeInteger(position.quantityBu) ||
       position.quantityBu <= 0 ||
       (position.side !== 'long' && position.side !== 'short') ||
       !Number.isFinite(position.entryPriceCents) ||

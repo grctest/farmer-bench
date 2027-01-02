@@ -70,3 +70,22 @@ Source re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - Findings: 2 Medium (F1, F6), 5 Low (F2, F3, F4, F5, F7); 0 Critical/High.
 - Runtime-probed: none.
 
+## Implementation verification (2026-01-02)
+
+The audit evidence above is the original source-only pass. The findings were implemented against the current tree; the commands below were run against the shared working tree, which is dirty with other parallel audit workers.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/sensor-market-data-terminal.test.ts` | **pass** — 6 tests / 44 expects (F1, F6, F2, F3, F4, F5/F7) |
+| `bun test tests/duplicate-installs.test.ts tests/unit/catalog/loader.test.ts tests/unit/catalog/cross-references.test.ts` | 21 pass, 1 fail — pre-existing shared-tree failure: `loader.test.ts` "crop base price wheat has no provisional register row" (unrelated to the sensor catalog; provisional register drift from another worker) |
+| `bun test tests/unit/engine/owned-sensor-noise-farmer.test.ts tests/unit/engine/sensor-service-state.test.ts` | 14 pass, 1 fail — pre-existing shared-tree failure: `owned-sensor-noise-farmer.test.ts` "F-01 paid weather advice commits through the dispatcher invariant" (`weatherSignalRequests` length 0, weather advice path untouched by this work) |
+| `bun test tests/unit/tools/information-economy.test.ts` | 13 pass, 2 fail — pre-existing shared-tree failures: `sensor-tightened tMinC keeps a signed p10 below zero` (weather forecast band) and `strip trials cost money and produce noisy multi-year results` (both unrelated to the market-terminal changes) |
+| `bunx biome check <8 touched files>` | **pass** — 0 errors; 6 pre-existing lint warnings in `info-advice.ts` |
+| `lat check` | 334 pre-existing errors across the shared tree; **0** in `lat.md/catalog-domains.md` (the edited file resolves and passes) |
+| `bunx tsc --noEmit` | environment-limited: timed out after 240 s in the shared tree (whole-repo check); a scoped `tsc --ignoreConfig` check was also attempted |
+| `lat check` (grep for edited section) | no `catalog-domains` errors reported |
+
+Notes:
+- `loadCatalogBundle().hash` changes because `src/farmbench/catalog/data/sensors/sensors.json` now mirrors `SENSOR_CATALOG`. Any committed golden/reference artifact that pins the previous catalog hash is stale and was not regenerated (per the parallel-work instruction not to run golden regeneration).
+- No full test suite, 365/730-day sweep, build or benchmark was run.
+

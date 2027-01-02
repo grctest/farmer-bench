@@ -332,3 +332,50 @@ gates existing in the scheduler haul path, and certification gates.
   `tests/unit/entity-readiness/workers-logistics-driver.test.ts` suite.
 - If an operator authorizes a fixed-seed dispatcher probe, record seed, ruleset,
   opening scenario and horizon before citing it.
+
+---
+
+## Implementation status (2026-01-02)
+
+All twelve findings were re-checked against the current tree and implemented (or, where
+the report offered a documentation alternative, fixed in code). Verification commands
+and results are recorded in [verification.md](verification.md).
+
+| Id | Status | Files / symbols changed | Regression evidence |
+|---|---|---|---|
+| LOG-01 | Implemented and verified | `engine/crop-haul.ts#haulBushelWeightLbForCrop`, `haulLoadGate`; `engine/scheduler/index.ts#haulComplianceVerdict`; `tools/registry/logistics.ts` (`rankHaulDestinations`, `haul_load` load count); `engine/observe-views.ts` (`activeLoad.weightLb`); `engine/machinery-system.ts#roadHaulBurnL`; `tools/registry/storage.ts` overflow plan | `LOG-IMPL-01` tests (soybean 892 bu refused, corn passes; verdict weighs lot crop) |
+| LOG-02 | Implemented and verified | `catalog/data/markets/markets.json` (`export_terminal` channel), `catalog/data/grain-handling/receiving.json` (band); `engine/task-assignments.ts`, `engine/crop-haul.ts`, `tools/registry/logistics.ts` distance tables; `tools/registry-work-order-activation.ts` (CDL gate moved ahead of generic qualification so the specific code surfaces) | `LOG-IMPL-02` (schedule + `haul_load` to export terminal returns `REGULATORY_BLOCK`, passes with earned `cdl`) |
+| LOG-03 | Implemented and verified | `engine/scheduler/index.ts#haulComplianceVerdict` enabling tools → `haul_load`/`resume_work_order`; `engine/observe-views.ts` blocked-haul hints mapped per pause reason | `LOG-IMPL-03` (every named enabling tool resolves via `findTool`) |
+| LOG-04 | Implemented and verified | `catalog/equipment.ts` (`tare_lb`), `catalog/data/equipment.json` (30,000 lb on both grain trucks); `engine/crop-haul.ts#haulLoadGate`, `engine/scheduler/index.ts#haulComplianceVerdict`, `engine/scheduler/machine-capability.ts` | `LOG-IMPL-04` (legal 25-ton corn load reports `grossLb = load + tare`; high-payload rig breaches GVW) |
+| LOG-05 | Implemented and verified | `engine/scheduler/index.ts#HAUL_MIN_SKILL` set to 0.6, matching `WORKER_SPECIALTIES.machine_operator.minSkill` | `LOG-IMPL-05` (0.5 driver refused, 0.6 driver binds) |
+| LOG-06 | Implemented and verified | `engine/crop-haul.ts#applyHaulWorkOrder` applies `workerSkillFactor(state, order.operatorId, order.operation)` to the received-lot value | `LOG-IMPL-06` (higher-skill driver realises higher received-lot value) |
+| LOG-07 | Implemented and verified | `engine/market-system.ts#applyDeliveryWindowMisses` → `attributeMissedWindowsToDrivers` (EWMA score drop + incident on the bound driver) | `LOG-IMPL-07` (miss lowers score and increments incident; orphan booking leaves seams unchanged) |
+| LOG-08 | Implemented and verified | `engine/observe-views.ts` crew view: pause-reason → real enabling tool mapping, `activeLoad.queueWaitHours` / `queueIdleCostCents`; `engine/observe.ts#CrewReadinessObservation` type | `LOG-IMPL-08` (`operator_no_show` → `delegate_work_order`; active load reports queue wait) |
+| LOG-09 | Implemented and verified | `engine/delegation.ts#verifyTask` reviews any bound work order (including `transport_machine`) | `LOG-IMPL-09` (review recorded on a `transport_machine` order) |
+| LOG-10 | Implemented and verified | `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` adds `destination` to `haul_load` | `LOG-IMPL-10` (`fallbackArgKeysFor('haul_load')` admits `destination`, `operator`, etc.) |
+| LOG-11 | Implemented and verified | `engine/labor-system.ts#runNightDomainPasses` is exported (already landed in the tree; callers unchanged) | verified by `rg`/compile; covered by the existing Night pass tests |
+| LOG-12 | Implemented and verified | `engine/labor-system.ts` removed the `housing === 'none'` -10 morale modifier; `engine/labor.ts#WorkerState.housing` doc now advisory-only | `LOG-IMPL-12` (housing `none` and unhoused Night morale equal) |
+
+### Intentional behaviour changes
+
+- GVW is now true gross vehicle weight = grain load + catalog `tare_lb` (30,000 lb), so the
+  80,000 lb limit binds at the 25-short-ton payload. Payload checks stay grain-only; the
+  spring frost axle check keeps its grain-only per-axle basis and is evaluated before the
+  GVW/payload caps so a March haul reports `AXLE_FROST_LIMIT`.
+- `HAUL_MIN_SKILL` is published as 0.6 to match the `machine_operator` specialty floor.
+- A new reachable buyer `export_terminal` (420 km, outside the 150-mile CDL exemption) is
+  in the market catalog.
+- A missed delivery booking now lowers the bound driver's `performanceScore` and raises
+  `incidentCount` once.
+- `haul_load` fallback schema accepts the `destination` alias.
+- `WorkerState.housing` no longer changes morale; no per-diem is simulated.
+
+### Known unrelated failures observed while running scoped checks
+
+- `tests/unit/entity-readiness/contractors-custom-hauling.test.ts` — phase-exclusive
+  dispatcher enabling-tool expectation (`advance_one_day` vs `end_phase`) is outside this
+  entity and unchanged by this work.
+- `tests/unit/entity-readiness/equipment-second-grain-truck.test.ts` — `sell_spot`
+  scheduling returns `PRECONDITION_FAILED` in the current dirty tree (other worker rewrite).
+- The 365-day fixed-seed mega-run was not executed here (out of scope for targeted checks);
+  no profitability claim is made.

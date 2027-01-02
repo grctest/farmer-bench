@@ -8,6 +8,7 @@ import {
   CROP_PROTECTION_LABELS,
   CROP_STAGE_LADDER,
   checkApplicationLabel,
+  firstTankMixConflict,
   isRowCrop,
   type LabelCheck,
   mechanicalSeedbankAfter,
@@ -21,6 +22,7 @@ import {
   type WeedStage,
   type WeedTool,
   weedStageFromSeedbank,
+  weedSeedbankAfterSpray,
   weedToolDecision,
 } from './application-constraints.ts';
 import { applyCropNutrientUptake } from './crop-nutrients.ts';
@@ -203,6 +205,10 @@ export interface ZonePlot {
   /** Crop year `sprayRateByProduct` belongs to; annual ceilings reset yearly. */
   readonly sprayRateYearIndex?: number;
   readonly resistanceByMoa?: Readonly<Record<string, number>>;
+  /** Consecutive same-mode passes per mode, so alternation resets the streak. */
+  readonly resistanceStreakByMoa?: Readonly<Record<string, number>>;
+  /** Last mode applied on this zone, for the streak carry. */
+  readonly lastResistanceMoa?: string;
   readonly reiUntilTick?: number;
   readonly reiUntilDay?: number;
   readonly phiUntilDay?: number;
@@ -630,19 +636,15 @@ export function sprayOutcomeForCell(input: {
       ),
     ) * stageGate;
   // Seedbank: under-dosed/streaky escapes compound; large-weed herbicide
-  // passes leave escapes even at full rate (legacy magnitudes).
-  let weedSeedbankAfter = input.seedbank;
-  if (subLabel.underDosed || efficacyFactor < 0.85) {
-    weedSeedbankAfter = Math.min(
-      1,
-      input.seedbank + 0.08 * (1 - efficacyFactor + 0.5),
-    );
-  } else if (stage === 'large' && isHerbicide) {
-    weedSeedbankAfter = Math.min(
-      1,
-      Math.max(0.35, input.seedbank * (1 - 0.3 * efficacyFactor)),
-    );
-  }
+  // passes leave escapes even at full rate; a full-rate herbicide kills half
+  // the standing seedbank via the shared whole-field helper.
+  const weedSeedbankAfter = weedSeedbankAfterSpray({
+    seedbank: input.seedbank,
+    stage,
+    isHerbicide,
+    efficacy: efficacyFactor,
+    underDosed: subLabel.underDosed,
+  });
   return {
     depositLPerAcre: Math.round(deposit * 1000) / 1000,
     overRate: Math.round(overRate * 1000) / 1000,
@@ -677,6 +679,8 @@ export interface ZoneSprayInput {
    */
   readonly distanceToSensitiveM?: number;
   readonly bufferM?: number;
+  /** Tank-mix partners on the ticket, for the antagonism resistance increment. */
+  readonly tankMixIds?: readonly string[];
 }
 
 /** Zone-scoped spray: full deposit on covered zones, untouched zones clean. */
@@ -735,10 +739,19 @@ export function applySprayToZones(
       label === undefined
         ? { underDosed: false }
         : subLabelRateOutcome(outcome.depositLPerAcre, label.maxRateLPerAcre);
+    // Same-mode streak per mode: alternating modes resets the trio, and an
+    // antagonistic tank mix adds its published increment.
+    const priorStreak =
+      zone.lastResistanceMoa === moa
+        ? (zone.resistanceStreakByMoa?.[moa] ?? 0)
+        : 0;
+    const sameModeStreak = priorStreak + 1;
+    const tankMixConflict =
+      firstTankMixConflict(input.productId, input.tankMixIds) !== null;
     const resistance = resistanceFactorAfterSpray(priorResistance, {
       underDosed: subLabel.underDosed,
-      sameModeStreak: (zone.sprayApplications ?? 0) >= 2 ? 2 : 0,
-      tankMixConflict: false,
+      sameModeStreak,
+      tankMixConflict,
     });
     const reiUntilTick =
       label === undefined
@@ -756,6 +769,11 @@ export function applySprayToZones(
           (priorRates[input.productId] ?? 0) + outcome.depositLPerAcre,
       },
       resistanceByMoa: { ...(zone.resistanceByMoa ?? {}), [moa]: resistance },
+      resistanceStreakByMoa: {
+        ...(zone.resistanceStreakByMoa ?? {}),
+        [moa]: sameModeStreak,
+      },
+      lastResistanceMoa: moa,
       ...(reiUntilTick === undefined ? {} : { reiUntilTick }),
       ...(label === undefined
         ? {}

@@ -1,627 +1,581 @@
-/** Acceptance regressions for the livestock-worker readiness fixes (LW-01..LW-13). */
+/** Livestock worker entity-readiness regressions (LW-01..LW-07). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { beddingStalenessPenaltyPerDay } from '../../../src/farmbench/engine/care.ts';
-import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
-import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
-import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
-import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
+import {
+  CARE_TASK_SPECS,
+  feedReserveDeficitKg,
+} from '../../../src/farmbench/engine/care.ts';
+import { isRationProduct } from '../../../src/farmbench/engine/livestock-ration.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
-import { assertStandingDutiesState } from '../../../src/farmbench/engine/state/invariants-extra.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
-  planChore,
-  upsertWorkerSeam,
-} from '../../../src/farmbench/engine/task-assignments.ts';
-import {
-  attemptCertification,
-  CERT_EXAM_IDS,
-  dutyHoursForWorkerOnDay,
-  dutyHoursReservedForState,
-  standingDutyAlerts,
+  advanceStandingDuties,
+  CERT_REQUIRED_FOR_CARE_TASK,
+  runDutyRound,
+  STANDING_DUTY_TASKS,
+  setStandingDuty,
+  setWorkerSpecialty,
 } from '../../../src/farmbench/engine/workforce.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
-import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#workers-livestock-worker]]
-const SEED = 'workers-livestock-worker';
 const catalog = await loadCatalogBundle();
+const SEED = 'workers-livestock-worker';
+const WORKER = 'W-LW';
 
-function base(): FarmState {
-  return buildStartingState(catalog);
+const context = { catalog, seed: SEED };
+
+/** Invokes a registered tool the same way the dispatcher does. */
+function invoke(name: string, state: FarmState, args: unknown) {
+  const definition = findTool(name);
+  if (definition === undefined) throw new TypeError(`missing tool ${name}`);
+  return definition.invoke(state, args, context as never);
 }
 
-function invoke(
-  name: string,
-  state: FarmState,
-  args: Record<string, unknown>,
-): ToolInvocationResult {
-  const tool = findTool(name);
-  if (tool === undefined) throw new Error(`missing tool ${name}`);
-  return tool.invoke(state, args, { seed: SEED, catalog });
+/** Starting state with one hired livestock hand. */
+function base(workerId = WORKER): FarmState {
+  const start = buildStartingState(catalog);
+  return {
+    ...start,
+    labour: {
+      workers: [
+        {
+          id: workerId,
+          role: 'livestock',
+          skill: 1,
+          hourlyWageCents: 2000,
+          shiftHours: 8,
+          fatigue: 0,
+          payAccruedCents: 0,
+          employed: true,
+        },
+      ],
+      wagesPayableCents: 0,
+    },
+    workerSeams: [{ workerId, noShowProb: 0 }],
+  };
 }
 
-function dataOf(result: ToolInvocationResult): Record<string, unknown> {
-  return typeof result.data === 'object' && result.data !== null
-    ? (result.data as Record<string, unknown>)
-    : {};
-}
-
-function workerOf(state: FarmState, id: string): WorkerState {
-  const worker = state.labour?.workers.find((candidate) => candidate.id === id);
-  if (worker === undefined) throw new Error(`missing worker ${id}`);
-  return worker;
-}
-
-function hire(
-  state: FarmState,
-  workerId: string,
-  patch: Record<string, unknown> = {},
+/** Specialized stockperson with the given credentials and glove stock. */
+function stockhand(
+  options: {
+    readonly certs?: readonly string[];
+    readonly ppe?: readonly string[];
+    readonly workerId?: string;
+  } = {},
 ): FarmState {
-  const result = invoke('hire_worker', state, {
-    workerId,
-    role: 'livestock',
-    skill: 1,
-    ...patch,
-  });
-  expect(result.code).toBe('OK');
-  return result.state;
+  const workerId = options.workerId ?? WORKER;
+  const state = base(workerId);
+  const specialized = setWorkerSpecialty(state, workerId, 'stockperson');
+  if (!specialized.ok) throw new TypeError('stockperson failed');
+  const certs = options.certs ?? [];
+  const ppe = options.ppe ?? [];
+  return {
+    ...specialized.state,
+    labour: {
+      ...(specialized.state.labour ?? { workers: [], wagesPayableCents: 0 }),
+      workers: (specialized.state.labour?.workers ?? []).map((worker) =>
+        worker.id === workerId
+          ? { ...worker, certifications: [...certs] }
+          : worker,
+      ),
+    },
+    ...(ppe.length === 0
+      ? {}
+      : {
+          extendedSystems: {
+            ...specialized.state.extendedSystems,
+            labourCompliance: {
+              filings: [],
+              ppe: ppe.map((ppeId) => ({ ppeId, quantity: 1 })),
+            },
+          },
+        }),
+  };
 }
 
-function withWorker(
-  state: FarmState,
-  workerId: string,
-  patch: Partial<WorkerState>,
-): FarmState {
+/** Adds installed working lighting to the farm. */
+function withLighting(state: FarmState): FarmState {
   return {
     ...state,
-    labour: {
-      workers: (state.labour?.workers ?? []).map((worker) =>
-        worker.id === workerId ? { ...worker, ...patch } : worker,
-      ),
-      wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+    extendedSystems: {
+      ...state.extendedSystems,
+      security: {
+        controls: [
+          {
+            id: 'SEC-yard-lighting',
+            siteId: 'yard',
+            controlId: 'lighting',
+            installedYearIndex: state.clock.yearIndex,
+            installedDay: state.clock.day,
+            conditionPct: 100,
+          },
+        ],
+        alarms: [],
+      },
     },
   };
 }
 
-function stockperson(
-  state: FarmState,
-  workerId: string,
-  skill = 0.6,
-): FarmState {
-  const hired = hire(state, workerId, { skill });
-  return upsertWorkerSeam(hired, {
-    workerId,
-    noShowProb: 0,
-    reliabilityScore: 0.98,
-    specialty: 'stockperson',
-  });
-}
-
-function tick(
-  state: FarmState,
-  phase: FarmState['clock']['phase'],
-  day?: number,
-): FarmState {
-  const at: FarmState = {
+/** Replaces any ration lots with one rattion lot of the given kg. */
+function withRationKg(state: FarmState, quantity: number): FarmState {
+  return {
     ...state,
-    clock: { ...state.clock, phase, ...(day === undefined ? {} : { day }) },
+    inventory: [
+      ...state.inventory.filter(
+        (lot) => !(lot.unit === 'kg' && isRationProduct(lot.productId)),
+      ),
+      {
+        id: 'L-TEST-RATION',
+        productId: 'hay',
+        quantity,
+        unit: 'kg',
+        valueCents: Math.round(quantity * 30),
+      },
+    ],
   };
-  return createLaborSystem().run(at, { completedClock: at.clock, seed: SEED });
 }
 
-describe('LW-01 livestock wage band is role-specific', () => {
-  test('accepts both published bounds and stores the requested wage', () => {
-    for (const wage of [1600, 2800]) {
-      const result = invoke('hire_worker', base(), {
-        workerId: 'W-BAND',
-        role: 'livestock',
-        skill: 1,
-        hourlyWageCents: wage,
-      });
-      expect(result.code).toBe('OK');
-      expect(result.state.labour?.workers[0]?.hourlyWageCents).toBe(wage);
-    }
+/** Empties the herd care ledger and feed reserve so feed tests are deterministic. */
+function hungryHerd(state: FarmState): FarmState {
+  return {
+    ...state,
+    livestock: state.livestock.map((herd) => ({
+      ...herd,
+      feedReserveKg: 0,
+      feedReserveValueCents: 0,
+    })),
+  };
+}
+
+function firstHerdId(state: FarmState): string {
+  const herd = state.livestock[0];
+  if (herd === undefined) throw new TypeError('missing herd');
+  return herd.id;
+}
+
+function dueTomorrow(state: FarmState): FarmState {
+  return {
+    ...state,
+    clock: { ...state.clock, day: state.clock.day + 2 },
+  };
+}
+
+describe('LW-01 night standing duty cost and cash gate', () => {
+  test('a completed vaccinate duty posts one veterinary debit at the published cost', () => {
+    const state = stockhand({ certs: ['vet_assistant'], ppe: ['gloves'] });
+    const herdId = firstHerdId(state);
+    const booked = setStandingDuty(
+      state,
+      'vaccinate',
+      [WORKER],
+      1,
+      state.clock,
+      herdId,
+    );
+    if (!booked.ok) throw new TypeError(`booking failed: ${booked.code}`);
+    const cashBefore = booked.state.finance.cashCents;
+    const postingsBefore = booked.state.ledger.postings.length;
+    const next = advanceStandingDuties(dueTomorrow(booked.state), SEED);
+    const cost = CARE_TASK_SPECS.vaccinate.costCents;
+    const added = next.ledger.postings.slice(postingsBefore);
+    const vetPosting = added.find((posting) =>
+      posting.entries.some(
+        (entry) =>
+          entry.accountId === 'veterinary' &&
+          entry.direction === 'debit' &&
+          entry.amountCents === cost,
+      ),
+    );
+    expect(vetPosting).toBeDefined();
+    expect(
+      vetPosting?.entries.some(
+        (entry) =>
+          entry.accountId === 'cash' &&
+          entry.direction === 'credit' &&
+          entry.amountCents === cost,
+      ),
+    ).toBe(true);
+    expect(next.finance.cashCents).toBe(cashBefore - cost);
+    expect(
+      next.livestock.find((herd) => herd.id === herdId)?.care?.lastVetDay,
+    ).toBe(next.clock.day);
   });
 
-  test('rejects out-of-band wages without mutating state', () => {
-    for (const wage of [1500, 2801, 3200]) {
-      const before = base();
-      const result = invoke('hire_worker', before, {
-        workerId: 'W-BAND',
-        role: 'livestock',
-        skill: 1,
-        hourlyWageCents: wage,
-      });
-      expect(result.code).toBe('WAGE_OUT_OF_BAND');
-      expect(dataOf(result)['band']).toBe('livestock');
-      expect(dataOf(result)['wage']).toBe(wage);
-      expect(result.state).toBe(before);
-    }
+  test('a cash-starved night duty is skipped without ledger, cash or care stamp', () => {
+    const state = stockhand({ certs: ['vet_assistant'], ppe: ['gloves'] });
+    const herdId = firstHerdId(state);
+    const booked = setStandingDuty(
+      state,
+      'vaccinate',
+      [WORKER],
+      1,
+      state.clock,
+      herdId,
+    );
+    if (!booked.ok) throw new TypeError(`booking failed: ${booked.code}`);
+    const broke: FarmState = {
+      ...booked.state,
+      finance: { ...booked.state.finance, cashCents: 0 },
+    };
+    const postingsBefore = broke.ledger.postings.length;
+    const herdBeforDay = broke.livestock.find((herd) => herd.id === herdId)
+      ?.care?.lastVetDay;
+    const next = advanceStandingDuties(dueTomorrow(broke), SEED);
+    expect(next.ledger.postings.length).toBe(postingsBefore);
+    expect(next.finance.cashCents).toBe(0);
+    expect(
+      next.livestock.find((herd) => herd.id === herdId)?.care?.lastVetDay,
+    ).toBe(herdBeforDay);
+    const duty = next.extendedSystems?.standingDuties?.duties[0];
+    expect(duty?.lastDoneDay).toBe(booked.state.clock.day);
+    const notice = next.notices.find(
+      (entry) => entry.code === 'DUTY_UNAVAILABLE',
+    );
+    expect(notice?.message).toContain('borrow_operating_line');
   });
 });
 
-describe('LW-02 care tasks enforce skill and specialty', () => {
-  test('a qualified stockperson can roster and complete vaccinate', () => {
-    const state = stockperson(base(), 'W-S', 0.6);
-    const roster = invoke('manage_workforce', state, {
-      action: 'roster',
-      task: 'vaccinate',
-      assignees: ['W-S'],
-      intervalDays: 1,
-      herdId: 'H-001',
-    });
-    expect(roster.code).toBe('OK');
-    const round = invoke('manage_workforce', roster.state, {
-      action: 'run_round',
-      dutyId: 'DUTY-vaccinate-H-001',
-      workerId: 'W-S',
-    });
-    expect(round.code).toBe('OK');
+describe('LW-02 certification and PPE gate on care tasks', () => {
+  test('vaccinate needs vet_assistant then gloves before the roster is accepted', () => {
+    const uncertified = stockhand();
+    const herdId = firstHerdId(uncertified);
+    const noCert = setStandingDuty(
+      uncertified,
+      'vaccinate',
+      [WORKER],
+      1,
+      uncertified.clock,
+      herdId,
+    );
+    expect(noCert.ok).toBe(false);
+    if (!noCert.ok) expect(noCert.code).toBe('CERT_REQUIRED');
+
+    const certified = stockhand({ certs: ['vet_assistant'] });
+    const noPpe = setStandingDuty(
+      certified,
+      'vaccinate',
+      [WORKER],
+      1,
+      certified.clock,
+      herdId,
+    );
+    expect(noPpe.ok).toBe(false);
+    if (!noPpe.ok) {
+      expect(noPpe.code).toBe('PPE_REQUIRED');
+      expect(noPpe.data?.enablingTool).toBe('buy_ppe');
+    }
+
+    const ready = stockhand({ certs: ['vet_assistant'], ppe: ['gloves'] });
     expect(
-      round.state.livestock[0]?.care?.recentTasks?.some(
-        (entry) => entry.task === 'vaccinate',
-      ),
+      setStandingDuty(ready, 'vaccinate', [WORKER], 1, ready.clock, herdId).ok,
     ).toBe(true);
   });
 
-  test('low skill and missing specialty are refused without mutation', () => {
-    const low = hire(base(), 'W-L', { skill: 0.3 });
-    const lowResult = invoke('manage_workforce', low, {
-      action: 'roster',
-      task: 'vaccinate',
-      assignees: ['W-L'],
-      intervalDays: 1,
-    });
-    expect(lowResult.code).toBe('SKILL_TOO_LOW');
-    expect(dataOf(lowResult)['enablingTool']).toBe('train_worker');
+  test('dispose requires the livestock_safety credential', () => {
+    const state = stockhand({ ppe: ['gloves'] });
+    const herdId = firstHerdId(state);
+    const blocked = setStandingDuty(
+      state,
+      'dispose',
+      [WORKER],
+      1,
+      state.clock,
+      herdId,
+    );
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) expect(blocked.code).toBe('CERT_REQUIRED');
+    expect(CERT_REQUIRED_FOR_CARE_TASK.dispose).toBe('livestock_safety');
+  });
 
-    const skilled = hire(base(), 'W-G', { skill: 0.9 });
-    const noSpecialty = invoke('manage_workforce', skilled, {
-      action: 'roster',
-      task: 'vaccinate',
-      assignees: ['W-G'],
-      intervalDays: 1,
-    });
-    expect(noSpecialty.code).toBe('SPECIALTY_REQUIRED');
-    expect(noSpecialty.state).toBe(skilled);
+  test('the Night pass will not apply a health duty without the credential', () => {
+    const state = stockhand({ ppe: ['gloves'] });
+    const herdId = firstHerdId(state);
+    const roster: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        standingDuties: {
+          duties: [
+            {
+              id: 'DUTY-vaccinate-test',
+              task: 'vaccinate' as const,
+              herdId,
+              assignees: [WORKER],
+              intervalDays: 1,
+              lastDoneYearIndex: state.clock.yearIndex,
+              lastDoneDay: state.clock.day,
+              phase: 'morning' as const,
+            },
+          ],
+          completions: [],
+        },
+      },
+    };
+    const next = advanceStandingDuties(dueTomorrow(roster), SEED);
+    expect(
+      next.livestock.find((herd) => herd.id === herdId)?.care?.lastVetDay,
+    ).toBeUndefined();
+    expect(
+      next.notices.some(
+        (notice) =>
+          notice.code === 'DUTY_UNAVAILABLE' &&
+          (notice.message ?? '').includes('CERT_REQUIRED'),
+      ),
+    ).toBe(true);
   });
 });
 
-describe('LW-03 night work is charged to the hired hand', () => {
-  test('assign_task records worker exposure', () => {
-    const state = stockperson(base(), 'W-N', 1);
-    const result = invoke('assign_task', state, {
+describe('LW-03 manual duty round idempotency', () => {
+  test('a repeated run_round in the same window does not charge twice', () => {
+    const state = stockhand({ certs: ['vet_assistant'], ppe: ['gloves'] });
+    const herdId = firstHerdId(state);
+    const booked = setStandingDuty(
+      state,
+      'vaccinate',
+      [WORKER],
+      1,
+      state.clock,
+      herdId,
+    );
+    if (!booked.ok) throw new TypeError(`booking failed: ${booked.code}`);
+    const first = invoke('manage_workforce', booked.state, {
+      action: 'run_round',
+      dutyId: booked.data.id,
+      workerId: WORKER,
+    });
+    expect(first.code).toBe('OK');
+    const cashAfterFirst = first.state.finance.cashCents;
+    const postingsAfterFirst = first.state.ledger.postings.length;
+    const second = invoke('manage_workforce', first.state, {
+      action: 'run_round',
+      dutyId: booked.data.id,
+      workerId: WORKER,
+    });
+    expect(second.code).toBe('NOT_DUE');
+    expect(second.state.finance.cashCents).toBe(cashAfterFirst);
+    expect(second.state.ledger.postings.length).toBe(postingsAfterFirst);
+    expect(
+      second.state.extendedSystems?.standingDuties?.completions,
+    ).toHaveLength(1);
+  });
+});
+
+describe('LW-04 roster task vocabulary is the documented 11', () => {
+  test('roster refuses pond and lists the allowed standing-duty tasks', () => {
+    const state = stockhand({ certs: ['vet_assistant'], ppe: ['gloves'] });
+    const refused = invoke('manage_workforce', state, {
+      action: 'roster',
+      task: 'pond',
+      workerId: WORKER,
+      intervalDays: 1,
+    });
+    expect(refused.code).toBe('VALIDATION_ERROR');
+    expect(refused.data?.['allowedTasks']).toEqual([...STANDING_DUTY_TASKS]);
+    expect(STANDING_DUTY_TASKS).toHaveLength(11);
+  });
+
+  test('all 11 documented duties still roster and complete', () => {
+    let state = stockhand({
+      certs: ['vet_assistant', 'livestock_safety'],
+      ppe: ['gloves'],
+    });
+    const herdId = firstHerdId(state);
+    let cleanDutyId: string | undefined;
+    for (const task of STANDING_DUTY_TASKS) {
+      const booked = setStandingDuty(
+        state,
+        task,
+        [WORKER],
+        1,
+        state.clock,
+        herdId,
+      );
+      expect(booked.ok).toBe(true);
+      if (!booked.ok) throw new TypeError(`roster ${task} failed`);
+      if (task === 'clean') cleanDutyId = booked.data.id;
+      state = booked.state;
+    }
+    if (cleanDutyId === undefined) throw new TypeError('missing clean duty');
+    const round = executeRound(state, cleanDutyId, WORKER);
+    expect(round.ok).toBe(true);
+  });
+});
+
+function executeRound(state: FarmState, dutyId: string, workerId: string) {
+  return runDutyRound(state, dutyId, workerId, state.clock);
+}
+
+describe('LW-05 night chores require installed lighting', () => {
+  test('night_check is refused without lights and allowed with them', () => {
+    const state = stockhand();
+    const dark = invoke('assign_task', state, {
       kind: 'night_check',
-      workerId: 'W-N',
+      workerId: WORKER,
+      targetId: 'H-001',
       hours: 2,
       instructionText: 'Check the stock at dusk and note any lame animal',
       stopRule: 'call the owner if a ewe is down',
+    });
+    expect(dark.code).toBe('NIGHT_LIGHTS_REQUIRED');
+    expect(dark.data?.['enablingTool']).toBe('install_security_control');
+    expect(dark.state).toBe(state);
+
+    const lit = invoke('assign_task', withLighting(state), {
+      kind: 'night_check',
+      workerId: WORKER,
       targetId: 'H-001',
-    });
-    expect(result.code).toBe('OK');
-    const hand = workerOf(result.state, 'W-N');
-    expect(hand.nightWorkExposure).toBe(1);
-    expect(hand.nightWorkRecoveryDays).toBe(1);
-    const afterNight = tick(result.state, 'night');
-    expect(workerOf(afterNight, 'W-N').nightWorkRecoveryDays).toBe(0);
-  });
-
-  test('a daytime chore carries no night exposure', () => {
-    const state = stockperson(base(), 'W-N2', 1);
-    const result = invoke('assign_task', state, {
-      kind: 'feeding_assist',
-      workerId: 'W-N2',
-      hours: 1,
-      instructionText: 'Top up the feed bunk before noon',
-      targetId: 'H-001',
-    });
-    expect(result.code).toBe('OK');
-    expect(workerOf(result.state, 'W-N2').nightWorkExposure).toBeUndefined();
-  });
-});
-
-describe('LW-04 wages follow completed duties, not phantom hours', () => {
-  test('a completed 1-hour duty accrues one hour of pay', () => {
-    const state = hire(base(), 'W-D', { skill: 1 });
-    const roster = invoke('manage_workforce', state, {
-      action: 'roster',
-      task: 'clean',
-      assignees: ['W-D'],
-      intervalDays: 1,
-    });
-    expect(roster.code).toBe('OK');
-    const round = invoke('manage_workforce', roster.state, {
-      action: 'run_round',
-      dutyId: 'DUTY-clean-farm',
-      workerId: 'W-D',
-    });
-    expect(round.code).toBe('OK');
-    expect(dutyHoursForWorkerOnDay(round.state, 'W-D', 0, 1)).toBe(1);
-    const paid = tick(round.state, 'morning');
-    expect(workerOf(paid, 'W-D').payAccruedCents).toBe(2000);
-  });
-
-  test('an idle hand with no orders and no duties accrues zero', () => {
-    const idle = tick(hire(base(), 'W-I'), 'morning');
-    expect(workerOf(idle, 'W-I').payAccruedCents).toBe(0);
-  });
-});
-
-describe('LW-05 unpaid wages are a NAV liability', () => {
-  test('payable wages lower NAV obligations exactly once', () => {
-    const before = base();
-    const unpaid: FarmState = {
-      ...before,
-      labour: { workers: [], wagesPayableCents: 100_000 },
-    };
-    expect(
-      computeNav(unpaid).obligations - computeNav(before).obligations,
-    ).toBe(100_000);
-    expect(computeNav(unpaid).total).toBe(computeNav(before).total - 100_000);
-  });
-});
-
-describe('LW-06 unavailable hands are gated out of duties', () => {
-  test('an injured hand is refused at rostering', () => {
-    const injured = withWorker(hire(base(), 'W-J', { skill: 1 }), 'W-J', {
-      injury: { kind: 'sprain', severity: 'minor', daysRemaining: 3 },
-    });
-    const result = invoke('manage_workforce', injured, {
-      action: 'roster',
-      task: 'feed',
-      assignees: ['W-J'],
-      intervalDays: 1,
-    });
-    expect(result.code).toBe('OPERATOR_EXHAUSTED');
-    expect(dataOf(result)['enablingTool']).toBe('rest_worker');
-  });
-
-  test('the night rotation skips an injured roster with a named notice', () => {
-    const state = hire(base(), 'W-J2', { skill: 1 });
-    const roster = invoke('manage_workforce', state, {
-      action: 'roster',
-      task: 'feed',
-      assignees: ['W-J2'],
-      intervalDays: 1,
-      herdId: 'H-001',
-    });
-    expect(roster.code).toBe('OK');
-    const injured = withWorker(roster.state, 'W-J2', {
-      injury: { kind: 'strain', severity: 'minor', daysRemaining: 2 },
-    });
-    const afterNight = tick(injured, 'night', 2);
-    expect(
-      afterNight.notices.some((notice) => notice.code === 'DUTY_UNAVAILABLE'),
-    ).toBe(true);
-    expect(
-      afterNight.extendedSystems?.standingDuties?.completions?.some(
-        (entry) => entry.status === 'no_show',
-      ),
-    ).toBe(true);
-    expect(
-      (afterNight.livestock[0]?.care?.recentTasks ?? []).some(
-        (entry) => entry.task === 'feed',
-      ),
-    ).toBe(false);
-  });
-});
-
-describe('LW-07 night chores pay the published premium', () => {
-  const worker: WorkerState = {
-    id: 'W-P',
-    role: 'livestock',
-    skill: 1,
-    hourlyWageCents: 2000,
-    shiftHours: 8,
-    fatigue: 0,
-    payAccruedCents: 0,
-    employed: true,
-    hiredDay: 1,
-  };
-
-  function planFor(kind: 'night_check' | 'feeding_assist') {
-    const state: FarmState = {
-      ...base(),
-      clock: { ...base().clock, day: 200 },
-      workerSeams: [
-        {
-          workerId: 'W-P',
-          noShowProb: 0,
-          reliabilityScore: 0.98,
-          specialty: 'stockperson',
-        },
-      ],
-    };
-    return planChore({
-      state,
-      worker,
-      kind,
       hours: 2,
-      instructionText:
-        'Check the stock carefully at dusk and record the result',
-      stopRule: 'stop if any animal is lame',
-      targetId: 'H-001',
-      skillFactor: 1,
-      seed: SEED,
+      instructionText: 'Check the stock at dusk and note any lame animal',
+      stopRule: 'call the owner if a ewe is down',
     });
-  }
-
-  test('a 2h night_check at 2000c/hr pays 5000c including a 1000c premium', () => {
-    const plan = planFor('night_check');
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) return;
-    expect(plan.plan.payCents).toBe(5000);
-    expect(plan.plan.nightPremiumCents).toBe(1000);
+    expect(lit.code).toBe('OK');
+    expect(
+      lit.state.labour?.workers.find((worker) => worker.id === WORKER)
+        ?.nightWorkExposure,
+    ).toBe(1);
   });
 
-  test('a daytime chore at the same wage pays no premium', () => {
-    const plan = planFor('feeding_assist');
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) return;
-    expect(plan.plan.payCents).toBe(4000);
-    expect(plan.plan.nightPremiumCents).toBe(0);
-  });
-});
-
-describe('LW-08 observation publishes duty and bedding detail', () => {
-  test('labor notice codes resolve to registered enabling tools', () => {
-    expect(noticeEnablingTool('PAYROLL_NOW')).toBe('pay_payroll');
-    expect(noticeEnablingTool('DUTY_NO_SHOW')).toBe('manage_workforce');
-    expect(noticeEnablingTool('BEDDING_SHORT')).toBe('husbandry_task');
-    expect(noticeEnablingTool('CRITICAL_TASK_REVIEW_FAILED')).toBe(
-      'verify_task',
-    );
-    expect(noticeEnablingTool('NOT_A_REAL_CODE')).toBeUndefined();
-  });
-
-  test('rostered hands publish specialty, duty status and alert enabling tool', () => {
-    const state = stockperson(base(), 'W-O', 0.9);
-    const roster = invoke('manage_workforce', state, {
-      action: 'roster',
-      task: 'vaccinate',
-      assignees: ['W-O'],
-      intervalDays: 1,
-    });
-    expect(roster.code).toBe('OK');
-    const observation = buildObservation(roster.state, { seed: SEED });
-    const hand = observation.readiness.crew.find(
-      (entry) => entry.workerId === 'W-O',
-    );
-    expect(hand?.specialty).toBe('stockperson');
-    expect(hand?.standingDuties?.length).toBe(1);
-    expect(hand?.nightWorkExposure).toBe(0);
-    const nextDay: FarmState = {
-      ...roster.state,
-      clock: { ...roster.state.clock, day: 2 },
-    };
-    expect(standingDutyAlerts(nextDay)[0]?.enablingTool).toBe(
-      'manage_workforce',
-    );
-  });
-
-  test('herd care reports numeric bedding age', () => {
-    const before = base();
-    const herd = before.livestock[0]!;
-    const stale: FarmState = {
-      ...before,
-      clock: { ...before.clock, day: 15 },
-      livestock: [
-        {
-          ...herd,
-          care: {
-            ...herd.care,
-            recentTasks: herd.care?.recentTasks ?? [],
-            lastBeddingYearIndex: 0,
-            lastBeddingDay: 1,
+  test('smoke still closes a lit night-work window', () => {
+    const lit = withLighting(stockhand());
+    const smokey: FarmState = {
+      ...lit,
+      extendedSystems: {
+        ...lit.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: lit.clock.yearIndex,
+            day: lit.clock.day,
+            smokeIndex: 80,
+            lightningWindow: false,
+            restartDelayHours: 0,
           },
         },
-      ],
+      },
     };
-    const observation = buildObservation(stale, { seed: SEED });
-    expect(observation.readiness.herdCare[0]?.beddingAgeDays).toBe(14);
-  });
-});
-
-describe('LW-09 capacity reserves rostered duty hours', () => {
-  test('adding a duty reserves its hours; no roster reserves none', () => {
-    const state = hire(base(), 'W-C', { skill: 1 });
-    expect(dutyHoursReservedForState(state)).toBe(0);
-    const roster = invoke('manage_workforce', state, {
-      action: 'roster',
-      task: 'clean',
-      assignees: ['W-C'],
-      intervalDays: 1,
+    const refused = invoke('assign_task', smokey, {
+      kind: 'night_check',
+      workerId: WORKER,
+      targetId: 'H-001',
+      hours: 2,
+      instructionText: 'Check the stock at dusk and note any lame animal',
+      stopRule: 'call the owner if a ewe is down',
     });
-    expect(roster.code).toBe('OK');
-    expect(dutyHoursReservedForState(roster.state)).toBe(1);
-    const capacity = invoke('get_action_capacity', roster.state, {});
-    expect(dataOf(capacity)['dutyHoursReserved']).toBe(1);
+    expect(refused.code).toBe('SMOKE_RESTRICTED');
   });
 });
 
-describe('LW-10 livestock_safety exam is reachable', () => {
-  test('the exam accepts the published safety cert and rejects unknown certs', () => {
-    expect(CERT_EXAM_IDS).toContain('livestock_safety');
-    const state = hire(base(), 'W-X', { skill: 1 });
-    const result = attemptCertification(
-      state,
-      'W-X',
-      'livestock_safety',
-      state.clock,
-      SEED,
+describe('LW-06 partial ration lot cannot satisfy the feed prerequisite', () => {
+  test('a lot smaller than the day need is refused and stamps nothing', () => {
+    const state = hungryHerd(stockhand());
+    const herdId = firstHerdId(state);
+    const deficit = feedReserveDeficitKg(state, herdId);
+    expect(deficit).toBeGreaterThan(1);
+    const partial = withRationKg(state, Math.max(1, deficit - 1));
+    const booked = setStandingDuty(
+      partial,
+      'feed',
+      [WORKER],
+      1,
+      partial.clock,
+      herdId,
     );
-    expect(result.ok || result.code === 'CERT_EXAM_FAILED').toBe(true);
-    const unknown = attemptCertification(
-      state,
-      'W-X',
-      'not_a_certificate',
-      state.clock,
-      SEED,
+    if (!booked.ok) throw new TypeError(`booking failed: ${booked.code}`);
+    const round = runDutyRound(
+      booked.state,
+      booked.data.id,
+      WORKER,
+      booked.state.clock,
     );
-    expect(unknown.ok).toBe(false);
-    if (!unknown.ok) expect(unknown.code).toBe('UNKNOWN_PRODUCT');
+    expect(round.ok).toBe(false);
+    if (!round.ok) {
+      expect(round.code).toBe('PREREQUISITE');
+      expect(round.data?.['enablingTool']).toBe('order_input');
+    }
+    const herd = round.state.livestock.find((entry) => entry.id === herdId);
+    expect(herd?.feedReserveKg ?? 0).toBe(0);
+    expect(herd?.care?.lastFedDay).toBeUndefined();
   });
-});
 
-describe('LW-11 stale bedding debits condition regardless of reserves', () => {
-  test('a fed and watered herd still loses condition on 14-day bedding', () => {
-    const before = base();
-    const herd = before.livestock[0]!;
-    const clock = { ...before.clock, day: 15 };
-    const stocked: typeof herd = {
-      ...herd,
-      feedReserveKg: 10_000,
-      waterReserveL: 10_000,
-      care: {
-        ...herd.care,
-        recentTasks: herd.care?.recentTasks ?? [],
-        lastBeddingYearIndex: 0,
-        lastBeddingDay: 1,
-      },
-    };
-    expect(beddingStalenessPenaltyPerDay(stocked, clock)).toBe(0.25);
-    const fresh: typeof herd = {
-      ...stocked,
-      care: {
-        ...herd.care,
-        recentTasks: herd.care?.recentTasks ?? [],
-        lastBeddingYearIndex: 0,
-        lastBeddingDay: 15,
-      },
-    };
-    expect(beddingStalenessPenaltyPerDay(fresh, clock)).toBe(0);
+  test('a lot covering the day need credits the reserve', () => {
+    const state = hungryHerd(stockhand());
+    const herdId = firstHerdId(state);
+    const deficit = feedReserveDeficitKg(state, herdId);
+    const enough = withRationKg(state, Math.ceil(deficit));
+    const booked = setStandingDuty(
+      enough,
+      'feed',
+      [WORKER],
+      1,
+      enough.clock,
+      herdId,
+    );
+    if (!booked.ok) throw new TypeError(`booking failed: ${booked.code}`);
+    const round = runDutyRound(
+      booked.state,
+      booked.data.id,
+      WORKER,
+      booked.state.clock,
+    );
+    expect(round.ok).toBe(true);
+    if (!round.ok) throw new TypeError('round failed');
+    const herd = round.state.livestock.find((entry) => entry.id === herdId);
+    expect(herd?.feedReserveKg ?? 0).toBeGreaterThan(0);
+    expect(herd?.care?.lastFedDay).toBe(round.state.clock.day);
   });
-});
 
-describe('LW-12 completion ids stay unique after the cap', () => {
-  function cappedRoster(): FarmState {
-    const state = stockperson(base(), 'W-Q', 0.9);
-    const roster = invoke('manage_workforce', state, {
-      action: 'roster',
-      task: 'vaccinate',
-      assignees: ['W-Q'],
-      intervalDays: 1,
+  test('husbandry_task feed refuses a partial lot before charging', () => {
+    const state = hungryHerd(stockhand());
+    const herdId = firstHerdId(state);
+    const deficit = feedReserveDeficitKg(state, herdId);
+    const partial = withRationKg(state, Math.max(1, deficit - 1));
+    const cashBefore = partial.finance.cashCents;
+    const result = invoke('husbandry_task', partial, {
+      herdId,
+      task: 'feed',
+      inventoryLotId: 'L-TEST-RATION',
+      operatorId: WORKER,
     });
-    expect(roster.code).toBe('OK');
-    const duties = roster.state.extendedSystems?.standingDuties?.duties ?? [];
-    return {
-      ...roster.state,
-      // The pre-seeded completions sit on day 1, so the manual round is due on
-      // day 2 (interval 1) and the same-day repeat is refused as NOT_DUE.
-      clock: { ...roster.state.clock, day: 2 },
-      extendedSystems: {
-        ...roster.state.extendedSystems,
-        standingDuties: {
-          duties,
-          completions: Array.from({ length: 64 }, (_, index) => ({
-            id: `DUTYLOG-0-1-OLD-${index}`,
-            dutyId: 'DUTY-vaccinate-farm',
-            workerId: 'W-Q',
-            yearIndex: 0,
-            day: 1,
-            status: 'present' as const,
-          })),
-        },
-      },
-    };
-  }
-
-  test('a same-day repeat round is refused and ids stay unique', () => {
-    const first = invoke('manage_workforce', cappedRoster(), {
-      action: 'run_round',
-      dutyId: 'DUTY-vaccinate-farm',
-      workerId: 'W-Q',
-    });
-    expect(first.code).toBe('OK');
-    const second = invoke('manage_workforce', first.state, {
-      action: 'run_round',
-      dutyId: 'DUTY-vaccinate-farm',
-      workerId: 'W-Q',
-    });
-    expect(second.code).toBe('NOT_DUE');
-    expect(second.state).toBe(first.state);
-    const ids =
-      second.state.extendedSystems?.standingDuties?.completions.map(
-        (entry) => entry.id,
-      ) ?? [];
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(() => assertStandingDutiesState(second.state)).not.toThrow();
-    const nextDay = invoke(
-      'manage_workforce',
-      {
-        ...first.state,
-        clock: { ...first.state.clock, day: 3 },
-      },
-      {
-        action: 'run_round',
-        dutyId: 'DUTY-vaccinate-farm',
-        workerId: 'W-Q',
-      },
-    );
-    expect(nextDay.code).toBe('OK');
-    const afterIds =
-      nextDay.state.extendedSystems?.standingDuties?.completions.map(
-        (entry) => entry.id,
-      ) ?? [];
-    expect(new Set(afterIds).size).toBe(afterIds.length);
-    expect(() => assertStandingDutiesState(nextDay.state)).not.toThrow();
-  });
-
-  test('a duplicated completion id fails the invariant', () => {
-    const roster = cappedRoster();
-    const duties = roster.extendedSystems?.standingDuties?.duties ?? [];
-    const duplicated: FarmState = {
-      ...roster,
-      extendedSystems: {
-        ...roster.extendedSystems,
-        standingDuties: {
-          duties,
-          completions: [
-            {
-              ...(roster.extendedSystems?.standingDuties?.completions ??
-                [])[0]!,
-            },
-            {
-              ...(roster.extendedSystems?.standingDuties?.completions ??
-                [])[0]!,
-            },
-          ],
-        },
-      },
-    };
-    expect(() => assertStandingDutiesState(duplicated)).toThrow(
-      /completion ids must be unique/,
-    );
+    expect(result.code).toBe('PREREQUISITE');
+    expect(result.data?.['enablingTool']).toBe('order_input');
+    expect(result.state).toBe(partial);
+    expect(result.state.finance.cashCents).toBe(cashBefore);
   });
 });
 
-describe('LW-13 market wage ask binds the hired wage', () => {
-  test('a market hire with no wage takes the published ask', () => {
-    const result = invoke('hire_worker', base(), {
-      workerId: 'W-M',
+describe('LW-07 hire-market asks stay inside the livestock band', () => {
+  test('every published ask is hirable at the livestock band', () => {
+    const state = base();
+    const market = invoke('get_hire_market', state, {});
+    expect(market.code).toBe('OK');
+    const candidates = market.data?.['candidates'];
+    expect(Array.isArray(candidates)).toBe(true);
+    for (const candidate of candidates as readonly {
+      readonly index: number;
+      readonly wageAskCents: number;
+    }[]) {
+      expect(candidate.wageAskCents).toBeGreaterThanOrEqual(1600);
+      expect(candidate.wageAskCents).toBeLessThanOrEqual(2800);
+      const hired = invoke('hire_worker', state, {
+        workerId: `W-MKT-${candidate.index}`,
+        role: 'livestock',
+        index: candidate.index,
+        hourlyWageCents: candidate.wageAskCents,
+        shiftHours: 8,
+      });
+      expect(hired.code).toBe('OK');
+    }
+  });
+
+  test('an explicit out-of-band livestock wage is still refused', () => {
+    const state = base();
+    const refused = invoke('hire_worker', state, {
+      workerId: 'W-OOB',
       role: 'livestock',
       skill: 1,
-      index: 0,
+      hourlyWageCents: 2801,
+      shiftHours: 8,
     });
-    expect(result.code).toBe('OK');
-    expect(workerOf(result.state, 'W-M').hourlyWageCents).toBe(
-      Number(dataOf(result)['marketWageAskCents']),
-    );
-  });
-
-  test('an in-band caller wage overrides the ask and is echoed', () => {
-    const result = invoke('hire_worker', base(), {
-      workerId: 'W-M2',
-      role: 'livestock',
-      skill: 1,
-      index: 0,
-      hourlyWageCents: 2000,
-    });
-    expect(result.code).toBe('OK');
-    expect(workerOf(result.state, 'W-M2').hourlyWageCents).toBe(2000);
-    const ignored = dataOf(result)['ignoredArgs'] as Record<string, unknown>;
-    expect(ignored['hourlyWageCents']).toBe(2000);
+    expect(refused.code).toBe('WAGE_OUT_OF_BAND');
   });
 });

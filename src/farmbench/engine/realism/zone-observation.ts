@@ -37,7 +37,14 @@ export interface ZoneWorkOrderSlice {
   readonly committedZones?: readonly string[];
 }
 
-/** Reads the additive zone truth off a work order (absent without zones). */
+/**
+ * Reads the additive zone truth off a work order (absent without zones).
+ *
+ * Read-only projection, not a slicing authority: the slice that binds a zone
+ * request to an order is `resolveZoneRequest` plus the order's own `zoneId`
+ * and `zones` fields. This helper only publishes what the order already holds
+ * so a zone order gains a slice a zone-less order never gets (F-10).
+ */
 export function zoneWorkOrderSlice(order: WorkOrderState): ZoneWorkOrderSlice {
   const hasZoneDetail =
     order.zoneId !== undefined || order.zoneProgress !== undefined;

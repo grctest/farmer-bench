@@ -448,3 +448,66 @@ Per the prompt's current-implementation notes, `certificationHabitatWorkRecorded
 closed and are not reported. EWQ-01 is a distinct defect in
 `ecosystemFieldPracticeEligible` ↔ `evaluatePracticeEvidence`, not in those
 resolved symbols.
+
+---
+
+## Implementation status (2026-01-01)
+
+Every finding is implemented and verified by targeted regression tests. No
+finding is blocked. Several fixes live in the shared ecosystem engine and were
+layered on top of the parallel entity-readiness work already in the tree
+(`ecosystem-markets.ts`, `observe-views.ts`, `scoring.ts`,
+`financial-lifecycle.ts`, `registry-types.ts`, `advanced-systems.ts`,
+`programs.ts`).
+
+Regression suite: `tests/unit/entity-readiness/programs-eco-water-quality.test.ts`
+(26 tests, `EWQ-01`..`EWQ-15` grouped by finding ID).
+
+| ID | Sev | Status | Files / symbols | Test / probe evidence |
+|---|---|---|---|---|
+| EWQ-01 | Critical | Implemented and verified | `engine/ecosystem-markets.ts#ecosystemFieldPracticeEligible` maps corroborated work-order entries as admissible (`filedByAgent: true`); `practiceEvidenceAction` corrobates a completed work order in the claim year and its acreage coverage (`insufficient_practice_coverage`); `verification.ts#evaluatePracticeEvidence` unchanged | `programs-eco-water-quality.test.ts` EWQ-01 (2 tests: fertilize work order → `verified`, 456 credits, quote 410400; no work order → `no_filed_practice:nutrient_management` + `invalid_evidence`); `ecosystem-evidence.test.ts` |
+| EWQ-02 | High | Implemented and verified (intentional behaviour change) | `ecosystemEnrollmentRecord` sets `permanenceYears: program.permanence_years` (catalog, never `min(..., contractYears)`); `ecosystemProgramCatalogueRows` publishes `contractYears` (3), `seasonContractYears` (1), `permanenceYears` (3) and `seasonEnablingTool`; `ecosystemEnrollmentRecordForSeason`/`ecosystemShortTermProgram` keep the documented one-season term | EWQ-02 (3 tests: annual 3y term + 3y permanence; season 1y term + 3y permanence ending day 365; catalog publishes both); `ecosystem-evidence.test.ts` season-term test |
+| EWQ-03 | High | Implemented and verified | `ecosystemRecordCoversYear`, `ecosystemStackingConflict`, `ecosystemEnrollmentDuplicate`, `ecosystemEnrollmentGuards`, `ecosystemSettlementOnceKey` (now `ecosystem:${fieldId}:${yearIndex}`, record id only as fallback) | EWQ-03 (3 tests: shared field-year once key; active 3y record blocks a different program in year 1, other field succeeds; live annual tool returns `PROGRAM_CONFLICT`); `ecosystem-evidence.test.ts` field-year conflict; `programs-eco-carbon-cover.test.ts` EC-02/EC-06 |
+| EWQ-04 | High | Implemented and verified | `clearPriorSettlementMarker` + `verifyEcosystemCredits` drops a prior verification year's marker so a later contract year re-verifies and settles; same-year settlement still blocked | EWQ-04 (2 tests: year 0 settle → year 1 re-verify → settle OK with two field-year once keys; double settle same year → `ALREADY_SETTLED`) |
+| EWQ-05 | High | Implemented and verified | `cropStandConflicts` + `ecosystemFieldPracticeEligible` (`crop_stand_mismatch`); both enrollment handlers pass `cropId` into the state-bound gate | EWQ-05 (2 tests: alfalfa stand + caller `cropId: 'corn'` → `FIELD_PRACTICE_INELIGIBLE`/`crop_stand_mismatch`, no fee posted; corn stand → OK, 250¢/ac fee) |
+| EWQ-06 | Medium | Implemented and verified (intentional strengthening) | `ecosystemMeasurementUncertaintyPct` derives the haircut from persisted evidence (5% soil-test floor × `uncertaintyMultiplier`, imagery confidence, 10% model fallback); `verifyEcosystemCreditsFromState` passes the derived value; the enrollment handlers ignore a caller `measurementUncertaintyPct` and echo it in `ignoredArgs`; `ecosystemSoilTestEvidence` now skips a soil test whose `invalidatedAnalytes` covers `nitrateNitrogenPpm` or `all` | EWQ-06 (3 tests: caller `measurementUncertaintyPct: 0` ignored/echoed; verified credits use the 5% soil-test uncertainty (456 < 480); a nitrate-invalidated (heavy-rain) soil test → `missing_soil_test`, retryable, 0 credits) |
+| EWQ-07 | Medium | Implemented and verified | `ecosystemEvidenceSummaryForState` (shared `practiceEvidenceAction` gate) drives the `observe-views.ts` sales slice `evidenceLogged` and the read tool | EWQ-07 (2 tests: completed fertilize work order counted with no agent filing; operator filing counted once) |
+| EWQ-08 | Medium | Implemented and verified | `tools/registry-types.ts#TOOL_ARG_ALIASES` adds `reversal_pct → reversalPct` and `logged_actions → loggedActions`; `verify_ecosystem_credits` schema/ handler accept `logged_actions` | EWQ-08 (2 tests: `reversal_pct: 50` past permanence → half the paid quote; `reversal_pct: 0` → no clawback); `programs-eco-carbon-cover.test.ts` EC-12 |
+| EWQ-09 | Medium | Implemented and verified | `cancelEcosystemEnrollmentRecord` always removes the record from the active book (`status: 'cancelled'`, `creditsIssued: 0`); the tool returns `cancelled: true` (previously a post-permanence cancel was an `OK` + `cancelled: false` no-op) | EWQ-09 (2 tests: verified record at `yearsHeld === permanenceYears` cancels with 0 clawback; early exit inside permanence cancels with 2× paid) |
+| EWQ-10 | Low | Implemented and verified | `engine/financial-lifecycle.ts#advanceFinancialLifecycles` prices from the verification quote via `ecosystemSettlementCents(record)` and no longer expires a verified record unpaid when `ecosystemPrograms` is omitted; shares the field-year once key with `expireEcosystemRecordsForState` | EWQ-10 (settles from quote with no `ecosystemPrograms` option, one once-key posting, status `expired` + marker); `ecosystem-settlement-once.test.ts` |
+| EWQ-11 | Low | Implemented and verified | `observe-views.ts` sales slice picks `enablingTool` by status (`enrolled`→verify, `verified`→settle, others→enroll); `observe-alerts.ts` contract-end deadline is status-aware | EWQ-11 (enrolled → `verify_ecosystem_credits`; verified → `settle_ecosystem_credits`) |
+| EWQ-12 | Low | Implemented and verified | `get_ecosystem_markets` (`advanced-systems.ts`) zeroes `navCents` when a ledger once key exists, matching `ecosystemCreditsNavCents` | EWQ-12 (ledger once key without a marker → per-record `navCents` 0 and `totalNavCents` 0) |
+| EWQ-13 | Low | Implemented and verified | `engine/scoring.ts#defaultEcosystemCreditsCents` uses `ecosystemCreditsSettled(record)` and the ledger once key | EWQ-13 (typed-only marker not double-counted into NAV) |
+| EWQ-14 | Low | Implemented and verified | `tests/ecosystem-evidence.test.ts` and `tests/unit/engine/ecosystem-settlement-once.test.ts` now drive the real work-order / soil-test path | both files: 15 pass, 0 fail |
+| EWQ-15 | Low | Implemented and verified | `verifyEcosystemCreditsFromState` returns `contract_expired` when `ecosystemRecordExpired(record, clock)` | EWQ-15 (`contract_expired` before any credit is issued) |
+
+### Intentional behaviour changes
+
+- **EWQ-02:** the one-season `enroll_ecosystem_market_season` option keeps a
+  1-year contract term and now carries the catalog 3-year permanence; both the
+  annual and season terms are published in the catalog view
+  (`contractYears`, `seasonContractYears`). The published term and the
+  enrolled record agree and the permanence clawback window is not truncated.
+- **EWQ-06:** a soil test whose sampling conditions invalidated nitrate/all
+  analytes no longer satisfies the measurement gate at any credit; the record
+  stays `enrolled` and reports `missing_soil_test` until a usable retest is
+  taken.
+- **EWQ-09:** `cancel_ecosystem_enrollment` always cancels the record; a
+  verified record past permanence exits with `reason: 'none'` and zero
+  clawback instead of an `OK` no-op.
+
+### Verification run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/programs-eco-water-quality.test.ts` | 26 pass, 0 fail |
+| `bun test tests/unit/engine/ecosystem-settlement-once.test.ts tests/ecosystem-evidence.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/ecosystem-settlement-once.test.ts tests/ecosystem-evidence.test.ts tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts tests/unit/entity-readiness/programs-eco-biodiversity.test.ts` | 52 pass, 0 fail |
+| `bun test tests/unit/engine/enh-eco-clawback.test.ts tests/unit/engine/p0-energy-ecosystem-integrity.test.ts tests/unit/agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts tests/unit/engine/ecosystem-sales-readiness.test.ts` | 35 pass, 2 fail (unrelated: power-export `PHASE_NOT_ALLOWED` in `p0-energy-ecosystem-integrity`; concurrent-worker power tool change, out of this entity's scope) |
+| `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts tests/unit/engine/crp-carbon-double-dip.test.ts tests/unit/fail-closed-evidence.test.ts` | 21 pass, 2 fail (unrelated: A10 `appeal_contract_default` / `quote_elevator_inspection` `INVARIANT_VIOLATION` from a concurrent invariant edit, out of this entity's scope; the ecosystem tests in that file pass) |
+| `bunx biome check src/farmbench/engine/ecosystem-markets.ts src/farmbench/tools/registry/advanced-systems.ts tests/unit/entity-readiness/programs-eco-water-quality.test.ts` | 0 errors, 4 warnings (3 pre-existing `noShadow` in `advanced-systems.ts`, 0 in the new test) |
+| scoped `tsc --noEmit` over the three touched files | no diagnostics emitted within the 240 s cap (environment-limited; repo type check is multi-minute) |
+
+Golden/reference artifacts: no golden or reference-year artifact depends on
+these behaviours; none were regenerated (`golden:update`, `reference:year` and
+`api:manifest` were not run, per the task bounds).

@@ -6,6 +6,26 @@ against the current tree on **2026-12-29**. No source, test, catalog, config or
 
 ## Overall verdict
 
+**Fully functional after the 2026-01-02 implementation pass.** All six findings
+(F01–F06) are implemented and verified by targeted regression tests; see
+[findings-and-fixes.md](findings-and-fixes.md) "Implementation status
+(2026-01-02)". The top-level gaps recorded by the original audit (below, kept as
+audit evidence) are closed:
+
+- the 400 kg hopper now caps a single lime order (a larger request is refused
+  with `LIME_HOPPER_CAPACITY_EXCEEDED` and an `apply_lime` enabling hint);
+- an in-band pH field is refused with `LIME_AGRONOMIC_WINDOW_CLOSED`, and stale
+  lime warns with `soil_test` as the enabling tool;
+- the worn-spreader rate penalty is derived from the persisted machine condition
+  (caller flags land in `ignoredArgs`), and the spreader's own condition slows a
+  lime pass in the scheduler;
+- `apply_lime` auto-binds the kitted spreader (12.2 m working width) and returns
+  `IMPLEMENT_INCOMPATIBLE` (not `phase_capacity`) when no spreader/power-unit
+  pairing can run the order;
+- lime never lowers an in-band pH.
+
+### Original audit verdict (2026-12-29 snapshot, preserved)
+
 **Partially functional** — the catalog identity, acquisition, configuration, fuel,
 wear, service, repair, lay-up, resale/auction and ledger/scoring chain are wired
 end to end in current source, but the spreader-specific agronomy is only
@@ -23,11 +43,15 @@ partially consequential:
 
 ### Technical support vs. economic viability
 
-- **Technical support:** Partially supported (source-verified). 11 of 13 stage
-  paths are source-wired; two stages carry material gaps (hopper/refill and
-  spreader-condition authority).
+- **Technical support:** Fully supported (verified by targeted source and test
+  evidence after the 2026-01-02 pass).
 - **Economic viability:** **Not verified** — no fixed-seed 365-day run was
-  probed. Only source-derived unit arithmetic is reported (`verification.md`).
+  probed. Only source-derived unit arithmetic and targeted unit/dispatcher tests
+  are reported (`verification.md`).
+
+Stage pages below were written against the 2026-12-29 snapshot; where they say
+"Partially functional", the finding they cite is now closed (see the
+Implementation status table in findings-and-fixes.md).
 
 ## Evidence classes used
 

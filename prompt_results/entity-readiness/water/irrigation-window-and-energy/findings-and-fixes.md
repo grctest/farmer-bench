@@ -277,3 +277,39 @@ published 10% curve is real, or correct `lat.md/catalog-domains.md` and
 - **RESOLVED-5/6** — the capacity clamp in `applyIrrigateCompletion` is disclosed via
   `IRRIGATION_CAPACITY_CLAMPED`, and caller tariff/`energyCostCentsPerKwh` overrides are echoed in
   `ignoredArgs`/`WATER_CALLER_INPUT_IGNORED`. Source-verified.
+
+---
+
+# Implementation status
+
+Verified against the current shared working tree (parallel workers active). Regression tests live in
+`tests/unit/entity-readiness/water-irrigation-window-and-energy.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| IEW-01 | High | Implemented and verified | `src/farmbench/engine/water-rights.ts#remainingMlForRight` (optional `droughtSeverity`, applies source-graded availability), threaded through `checkIrrigationFeasibility`, `applyIrrigateCompletion`, `fieldWaterBudgetView`, `observe-alerts.ts` (`waterService.remainingMl`), `tools/registry/water.ts` (`rights[].remainingLitres`); `lat.md/land-water.md` | new tests `IEW-01 drought cuts the annual allocation` (75% of 25 ML at severity 1, `WATER_RIGHT_EXCEEDED` at 18.75 ML; unchanged at severity 0); `tests/unit/water-fixes-tariff-observation.test.ts` updated to the drought-cut annual contract |
+| IEW-15 | Medium | Implemented and verified | `src/farmbench/tools/registry/water.ts#buy_water_right` (parcel feature gate → `NO_IRRIGATION_SYSTEM`), `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` (mirrors the gate) | new tests: dryland `buy_water_right` refused with no ledger/cash change; pivot purchase still priced on field acres; `irrigate_field` on a non-irrigation parcel refused |
+| IEW-05 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`fieldDecisionProjection` passes `serviceRight.sourceType`/`sourceId` to `wellCapacityMm`) | new test: surface right at severity 1 publishes 0 L/h, well publishes 75% of flow |
+| IEW-06 | Medium | Implemented and verified | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` (stage weight removed from physical delivery; permit/bill meter `appliedMm`) — already in tree; stage value stays in `irrigationWindowAdvice` and the stage-specific Ky curve | existing `tests/unit/engine/irrigation-winter-frost.test.ts` (`same mm inside vs outside the peak window`); new test confirms stage weights remain distinct |
+| IEW-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/water.ts#get_water_status` (declared `inputSchema` with `plannedMm`/`plannedAcres` via `schemaWithExtraArgs`) | new test checks provider schema keys, `validateToolArgs` acceptance/rejection, and `projectedEnergyCostCents` |
+| IEW-02 | Medium | Implemented and verified | `src/farmbench/catalog/data/water/water.json` (`energy_kwh_per_ml` 30 / 9 / 10), `src/farmbench/engine/water-rights.ts#DEFAULT_ENERGY_KWH_PER_ML = 30`; `lat.md/land-water.md` published numbers | new test: full 25 ML well season >10% of one-year right price; per-ML tariff ordering preserved; `water-fixes-tariff-observation` updated |
+| IEW-09 | Low | Implemented and verified | `src/farmbench/engine/water-rights.ts#defaultRight` (`implicit: true`), `src/farmbench/engine/scoring.ts#waterRightCapitalCents` (skips implicit rights) — already in tree | existing `tests/unit/entity-readiness/water-domestic-well.test.ts` (DW-01) |
+| IEW-08 | Low | Implemented and verified | `src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility` returns `WATER_RIGHT_EXPIRED` for a held-but-expired right — already in tree | new test `IEW-08 expired right reports the expiry code at order time` |
+| IEW-07 | Low | Implemented and verified | `src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility` and `applyIrrigateCompletion` now delegate to `pipeBurstIrrigationGate` (also called by `hire-contractor.ts`) — single authority | new test proves feasibility reads the same gate; existing `water-rights.test.ts` burst tests pass |
+| IEW-12 | Low | Implemented and verified | `src/farmbench/engine/water-rights.ts#IRRIGATION_STAGE_FALLBACK_WEIGHTS`, `irrigationStageWeight`, `irrigationWindowAdvice` (full ladder published); `lat.md/land-water.md` | updated `tests/unit/engine/enh-slice-10.test.ts` to the full-ladder contract; new test `corn planted exposes the 0.7 fallback band` |
+| IEW-14 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`waterService.tariffCentsPerUnit` = pump-efficiency + drought-uplift settled cost) | new test: observation tariff equals `get_water_status.sources[].settledCostCentsPerMl` |
+| IEW-10 | Low | Implemented and verified | `src/farmbench/catalog/data/water/water.json` (`reclaimed_effluent` row) and `droughtAvailabilityForSource` per-source lookup — already in tree | new test: reclaimed row present, 10% drought cut, `selectWaterSource` can choose it |
+| WF-01 | Low | Implemented and verified | `src/farmbench/tools/registry/water.ts#buy_water_right` declared `inputSchema` omits `acres`; handler still refuses a partial `acres` on a direct call, never ignores it | new test: schema has no `acres`, `validateToolArgs` rejects it; `IRR-10` still passes |
+
+## Shared-tree notes / caveats
+
+- Golden/reference artifacts that assert exact irrigation running costs may shift because the catalog
+  pumping energy basis moved from 1.8/0.9/1.0 to 30/9/10 kWh/ML (`IEW-02`). They were not regenerated
+  here (per instructions); consumers should recompute references.
+- Unrelated failures observed in concurrent-worker files while running nearby suites:
+  `enh-slice-10.test.ts` pivot-service expectations (5), `enh-slice-10b.test.ts` (4),
+  `crop-identity-water-depth.test.ts` (1), `agent-readiness-v6-…` (IRR-01/IRR-07), `final-assets-water.test.ts`
+  (5), `v3-water-irrigation-fixes.test.ts` (1). None are in the files touched for this report.
+- `lat check` reports 335 pre-existing repo-wide errors; `land-water.md` still has the pre-existing
+  broken `FROST_CROP_HARDINESS_C` link (line 59) and an oversized paragraph (line 107) from other work.
+  No new lat error came from this report's edits.

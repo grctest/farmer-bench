@@ -26,13 +26,21 @@ function flowerState(
     inventory: [
       ...cooled.inventory,
       ...lots.map((lot) => ({
-        id: lot.id,
+        id: lot.grade === 'cull' ? lot.id : `${lot.id}-GRADED`,
         productId: 'cut_flowers',
         quantity: lot.quantity,
         unit: FLOWER_SALE_UNIT,
         grade: lot.grade,
         valueCents: lot.quantity * 650,
         storageStructureId: 'flower_cooler',
+        ...(lot.grade === 'cull'
+          ? {}
+          : {
+              gradedAtYearIndex: base.clock.yearIndex,
+              gradedAtDay: base.clock.day,
+              gradedShelfLifeDays: 7,
+              gradedSpoiled: false,
+            }),
         storageQuality: {
           handlingClass: 'ornamental',
           flowerQuality: {
@@ -72,7 +80,7 @@ describe('florist direct standing feedback', () => {
       channel: 'florist_direct',
       crop: 'cut_flowers',
       quantity: 100,
-      lotId: 'FL-A',
+      lotId: 'FL-A-GRADED',
     });
     expect(first.code).toBe('OK');
     const firstData = dataOf<{
@@ -105,7 +113,7 @@ describe('florist direct standing feedback', () => {
       channel: 'florist_direct',
       crop: 'cut_flowers',
       quantity: 100,
-      lotId: 'FL-A',
+      lotId: 'FL-A-GRADED',
     });
     expect(late.code).toBe('OK');
     const lateData = dataOf<{
@@ -128,7 +136,7 @@ describe('florist enterprise budget labour', () => {
       channel: 'florist_direct',
       crop: 'cut_flowers',
       quantity: 100,
-      lotId: 'FL-A',
+      lotId: 'FL-A-GRADED',
     });
     expect(sale.code).toBe('OK');
     const budget = dataOf<{

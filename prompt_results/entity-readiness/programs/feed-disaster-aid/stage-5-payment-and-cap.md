@@ -42,3 +42,7 @@ filing acreage bounded by a double-counted farm total (FD-03). The income postin
 `gov_payments` (an income account) rather than a literal `other_income` account; both
 are taxable, so this is a labelling detail, not a defect.
 
+
+## Post-remediation status
+
+FD-03 acre ceiling is implemented and verified; see findings-and-fixes.md implementation status.

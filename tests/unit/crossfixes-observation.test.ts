@@ -238,7 +238,7 @@ describe('crossfix credential and postharvest hints', () => {
     expect(credentials.certifications[0]!.cropIds).toContain('corn');
     expect(observation.sales.programHints ?? []).toContainEqual({
       id: 'crp:signup',
-      enablingTool: 'enroll_crp',
+      enablingTool: 'get_programs',
     });
   });
 

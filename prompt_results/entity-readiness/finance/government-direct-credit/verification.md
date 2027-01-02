@@ -106,3 +106,46 @@ No runtime probe, no `bun test`, no full check chain and no live model provider 
 - lat.md references unresolved: 0.
 - Overall verdict recorded: **Partially functional**.
 
+---
+
+## Implementation verification (2027-01-02)
+
+Re-ran the focused checks after implementing GDC-01..GDC-09. The commands and results below are
+the exact commands executed (no full-suite or golden regeneration was run, per instructions).
+
+| Command | Result |
+|---|---|
+| `bun test tests/credit-authority.test.ts --timeout 120000` | 21 pass, 0 fail (includes the GDC-01..GDC-09 regressions) |
+| `bun test tests/credit-authority.test.ts tests/unit/tools/government-guarantee-principal.test.ts --timeout 120000` | 22 pass, 0 fail |
+| `bun test tests/unit/engine/credit-insurance-specialty-contracts.test.ts --timeout 60000` | 16 pass, 0 fail |
+| `bun test tests/unit/v6-finance-lease-insurance.test.ts -t "guarantee approval" --timeout 120000` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/finance-credit-chunk24.test.ts -t "government_direct is denied" --timeout 120000` | 1 pass, 0 fail |
+| `bun test tests/unit/runner/finance-obligations-tools.test.ts --timeout 120000` | 5 pass, 0 fail |
+| `bunx tsc --noEmit --pretty false` | exit 0 |
+| `bunx biome check` on the eight touched code/test files | 0 errors, 1 pre-existing warning (`noNonNullAssertion` at `tests/unit/v6-finance-lease-insurance.test.ts:76`) |
+| `lat check` | repo-wide unrelated pre-existing diagnostics remain; the touched `lat.md/finance.md` and `lat.md/tests/unit-root.md` sections produce no diagnostics |
+
+### Runtime probes added (all now in `tests/credit-authority.test.ts`)
+
+- GDC-01: default state `request_credit(government_guaranteed)` → `CREDIT_DENIED` /
+  `COMMERCIAL_DENIAL_REQUIRED`, nothing scheduled; gated state → `OK`.
+- GDC-02: leveraged B-rated `equipment_term` → `CREDIT_DENIED` + `commercial_denial:equipment_term`;
+  default state → `OK` with no marker.
+- GDC-03: guaranteed rate = `(prime + 1.5) * 100` bps; equipment stays `(prime + 4.0) * 100`.
+- GDC-04: rating A `creditDecision` lag equals `creditProcessingLagDays` (21 guaranteed, 7 equipment).
+- GDC-05: direct denial advertises the guaranteed product lag (21) and schedules nothing.
+- GDC-06: `get_credit_status.pendingDisbursements` and `upcomingObligationItems` expose the
+  pending disbursement with the same `dueDay`/`loanId`; settlement clears the pending list and
+  creates the term loan.
+- GDC-07: `creditProductAvailable` returns `FILING_REQUIRED` without filings and `available: true`
+  with them.
+- GDC-08: a prior-year farm plan does not satisfy the current year; a current-year plan does.
+- GDC-09: an approved request reports `nextApplicationDay: 1` and `nextApplicationYearIndex = year + 1`.
+
+### Golden / reference artifacts
+
+Not regenerated (per instructions). Any golden/reference artifact covering a credit-request
+scenario is expected to move because of the intended GDC-01..GDC-09 behavior changes; the
+comparability impact is confined to credit-request paths and is documented in
+[findings-and-fixes.md](findings-and-fixes.md).
+

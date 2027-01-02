@@ -129,6 +129,7 @@ describe('F3/F4 - reachable handles for complaint answers and reputation', () =>
       neighbourId: 'neighbour-hansen',
       kind: 'noise',
       magnitude: 1,
+      evidence: state.fields[0]?.id ?? '',
     });
     const complaintId = (filed.data as { readonly complaintId?: string })
       .complaintId;

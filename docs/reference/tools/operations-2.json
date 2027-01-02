@@ -36,6 +36,14 @@
           "type": "string",
           "maxLength": 65536
         },
+        "dutyKind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "duty_kind": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "event": {
           "type": "string",
           "maxLength": 65536
@@ -375,110 +383,22 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "airflowHours": {
-          "type": "number"
-        },
-        "allowCapacityRegression": {
-          "type": "boolean"
-        },
-        "animal_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
         "capacity": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
           "type": "number"
         },
         "capacityUnit": {
           "type": "string",
           "maxLength": 65536
         },
-        "colony_id": {
+        "unit": {
           "type": "string",
           "maxLength": 65536
         },
-        "contract_id": {
+        "structureId": {
           "type": "string",
           "maxLength": 65536
         },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "crop_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cursor": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "exposureHours": {
-          "type": "number"
-        },
-        "extraStorageKg": {
-          "type": "number"
-        },
-        "field_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "herd_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "hours": {
-          "type": "number"
-        },
-        "hours_to_incorporation": {
-          "type": "number"
-        },
-        "implement_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "inventoryLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "machine_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "mineralLotId": {
+        "structure_id": {
           "type": "string",
           "maxLength": 65536
         },
@@ -486,102 +406,9 @@
           "type": "string",
           "maxLength": 65536
         },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "policy_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "premises_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "price_basis": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "product_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "program_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "proteinLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "seed_lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "sourceLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "storageBookedLb": {
-          "type": "number"
-        },
-        "structure_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "supplier_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "transportHours": {
-          "type": "number"
-        },
-        "unit": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "unitStructure": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "verb": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "wage_cents_per_hour": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "worker_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string",
-          "maxLength": 65536
+        "costCents": {
+          "type": "number",
+          "readOnly": true
         },
         "dry_run": {
           "type": "boolean",
@@ -869,6 +696,215 @@
     },
     "outputSchema": {
       "title": "bin_entryOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "register_infrastructure_asset",
+    "description": "Register an infrastructure asset (ditch, culvert, lane, field_entrance, fence, gate, barn, silo, grain_bin, well, pump, generator, flower_cooler) at the published registration cost; the engine sets condition, annual due day and repair cost from the kind, so caller-supplied conditionPct, dueDay and repairCostCents are ignored and echoed in ignoredArgs. An optional fieldId must name an existing field, and the inventory is capped. A registered generator installs hardware only: install the generator_auto_transfer automation via buy_automation so it can carry a grid outage.",
+    "domain": "operations",
+    "action": "register_infrastructure",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "register_infrastructure_assetInput",
+      "description": "Register an infrastructure asset (ditch, culvert, lane, field_entrance, fence, gate, barn, silo, grain_bin, well, pump, generator, flower_cooler) at the published registration cost; the engine sets condition, annual due day and repair cost from the kind, so caller-supplied conditionPct, dueDay and repairCostCents are ignored and echoed in ignoredArgs. An optional fieldId must name an existing field, and the inventory is capped. A registered generator installs hardware only: install the generator_auto_transfer automation via buy_automation so it can carry a grid outage.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "asset_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "ditch",
+            "culvert",
+            "lane",
+            "field_entrance",
+            "fence",
+            "gate",
+            "barn",
+            "silo",
+            "grain_bin",
+            "well",
+            "pump",
+            "generator",
+            "flower_cooler"
+          ],
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "required": [],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "assetId"
+              ],
+              "properties": {
+                "assetId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "asset_id"
+              ],
+              "properties": {
+                "asset_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "ditch",
+                    "culvert",
+                    "lane",
+                    "field_entrance",
+                    "fence",
+                    "gate",
+                    "barn",
+                    "silo",
+                    "grain_bin",
+                    "well",
+                    "pump",
+                    "generator",
+                    "flower_cooler"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "register_infrastructure_assetOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "inspect_infrastructure_asset",
+    "description": "Inspect an infrastructure asset and roll a condition/overdue driven failure. Requires a run seed for deterministic risk.",
+    "domain": "operations",
+    "action": "inspect_infrastructure",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "inspect_infrastructure_assetInput",
+      "description": "Inspect an infrastructure asset and roll a condition/overdue driven failure. Requires a run seed for deterministic risk.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "asset_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "required": [],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "assetId"
+              ],
+              "properties": {
+                "assetId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "asset_id"
+              ],
+              "properties": {
+                "asset_id": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "inspect_infrastructure_assetOutput",
       "type": "object",
       "properties": {
         "ok": {

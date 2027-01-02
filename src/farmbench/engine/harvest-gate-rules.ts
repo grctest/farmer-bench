@@ -7,7 +7,10 @@
  * `registry/machinery/hire-contractor.ts` both call `harvestGateOutcome`.
  */
 
-import { cropCalendarWindow } from '../catalog/crops.ts';
+import {
+  cropCalendarWindow,
+  cropHarvestRunDayWindow,
+} from '../catalog/crops.ts';
 import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { handHarvestCrewCovered } from './harvest-logistics.ts';
 import { frostBufferC } from './protected-cultivation.ts';
@@ -57,10 +60,10 @@ export function harvestHorizonDaysForCrop(
 
 /**
  * Catalog harvest-window gate shared by whole-field and zoned harvest. Dry
- * beans, sugar beets, canola, corn and oats publish a dated window that is
- * enforced here, and a year-offset window needs a horizon a 365-day run
- * cannot reach; an early mature stand waits instead of silently paying
- * shatter/delay loss.
+ * beans, sugar beets, canola, corn, oats, potatoes, pumpkins, sorghum, soybeans
+ * and sunflower publish a dated window that is enforced here, and a year-offset
+ * window needs a horizon a 365-day run cannot reach; an early mature stand
+ * waits instead of silently paying shatter/delay loss.
  * Other crops keep their legacy maturity/trafficability/frost-only gating.
  */
 export function harvestWindowBlock(
@@ -99,15 +102,28 @@ export function harvestWindowBlock(
       crop.id !== 'corn' &&
       crop.id !== 'corn_early' &&
       crop.id !== 'oats' &&
+      crop.id !== 'potato' &&
+      crop.id !== 'pumpkin' &&
+      crop.id !== 'sorghum' &&
+      crop.id !== 'soybean' &&
+      crop.id !== 'sunflower' &&
       (datedHarvest.year_offset ?? 0) < 1)
   ) {
     return null;
   }
   const yearOffset = datedHarvest.year_offset ?? 0;
-  const window = cropCalendarWindow(datedHarvest.window, yearOffset);
+  const plantingYear =
+    yearOffset >= 1
+      ? (state.fields.find((field) => field.id === fieldId)?.cropStand
+          ?.plantingYear ?? 0)
+      : 0;
+  const window = cropHarvestRunDayWindow(
+    datedHarvest.window,
+    yearOffset,
+    plantingYear,
+  );
   const absoluteDay = state.clock.yearIndex * 365 + state.clock.day;
-  const startOrdinal =
-    yearOffset >= 1 ? 365 + window.startDay : window.startDay;
+  const startOrdinal = window.startDay;
   const endOrdinal = window.endDay;
   const outside =
     yearOffset >= 1

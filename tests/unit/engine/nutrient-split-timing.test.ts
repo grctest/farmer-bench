@@ -197,13 +197,14 @@ describe('spreader uniformity and product handling', () => {
       isFertilizerProductExpired({ expiredStock: true, currentDay: 100 })
         .blocked,
     ).toBe(true);
+    // Caller overrides are ignored: only persisted lot state can clear expiry.
     expect(
       isFertilizerProductExpired({
         expiredStock: true,
         currentDay: 100,
         expiredOverride: true,
       }).blocked,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       isFertilizerProductExpired({ expiryDay: 90, currentDay: 100 }).expired,
     ).toBe(true);
@@ -218,7 +219,7 @@ describe('spreader uniformity and product handling', () => {
       inventory: [
         ...run.state.inventory,
         {
-          id: 'L-N',
+          id: 'L-N-EXPIRED',
           productId: 'fertilizer-n',
           quantity: 5_000,
           unit: 'lb',
@@ -226,8 +227,32 @@ describe('spreader uniformity and product handling', () => {
         },
       ],
     };
+    // Expiry is a persisted lot marker: the caller flag is ignored and echoed.
     const blocked = createFertilizerWorkOrder(
       state,
+      {
+        field_id: field.id,
+        product_id: 'fertilizer-n',
+        rate_lb_ac: 100,
+      },
+      { catalog, seed: run.seed },
+    );
+    expect(blocked.code).toBe('EXPIRED_PRODUCT');
+    const fresh = {
+      ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-N-FRESH',
+          productId: 'fertilizer-n',
+          quantity: 5_000,
+          unit: 'lb',
+          valueCents: 50_000,
+        },
+      ],
+    };
+    const allowed = createFertilizerWorkOrder(
+      fresh,
       {
         field_id: field.id,
         product_id: 'fertilizer-n',
@@ -236,7 +261,7 @@ describe('spreader uniformity and product handling', () => {
       },
       { catalog, seed: run.seed },
     );
-    expect(blocked.code).toBe('EXPIRED_PRODUCT');
+    expect(['OK', 'QUEUED']).toContain(allowed.code);
   });
 
   test('mixing-pad spill posts cleanup instead of washing away', () => {

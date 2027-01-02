@@ -1,25 +1,18 @@
 # FarmBench entity audit — waste duty (`waste duty`, duty)
 
-Audit of the single manure/waste entity **`waste duty` (Waste duty, duty)** against `prompts/plan-prompt/manure-06-waste-duty.md`. Re-derived from current source on **2026-12-29**. No runtime probe was run.
+Audit of the single manure/waste entity **`waste duty` (Waste duty, duty)** against `prompts/plan-prompt/manure-06-waste-duty.md`. Audit re-derived from source on **2026-12-29**; post-implementation verification re-run on **2027-01-02**.
 
 ## Verdict
 
-**Partially functional** — source-only verdict.
+**Fully functional** — every finding from the original audit is implemented and verified by targeted tests (see "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md)).
 
-- **Technical support: partially supported.** The waste-duty catalogue (`WASTE_DUTY_KINDS` = 11 duties), the 500¢ spill base, the 7-day collection cadence, the 24–72 h dead-stock window and the 14-day notice-to-comply constant are all source-wired; `collect_waste`/`record_spill`/`contain_spill`/`get_waste_status`/`get_spill_status` are provider-visible and reachable; `advanceWasteNightTick` runs from `finance/lending-night.ts#covenantsNight`; `wasteInspectionOutcome` runs from `automation.ts#runNightAutomations`; and the manure seam (`dailyManureKg` → `advanceManureStorageNight` → `haulManure`/`buildCompostPile`/`turnCompost`/`applyFinishedCompost` → `applySoilAmendment`) is live from the Night tick. Material defects remain:
+- **Technical support: fully supported.** The waste-duty entity is the published `WASTE_DUTY_KINDS` catalogue plus the seeded `extendedSystems.waste` state seam, and is now exposed consistently through `get_waste_status`, `manage_manure status`, `get_mmp_status` and `get_observation` (`wasteDutySummary`). `collect_waste`/`record_spill`/`contain_spill`/`get_waste_status`/`get_spill_status` are provider-visible and schema-complete; spill liability posts once per spill under the per-tick cap and net of a rider cover that is consumed once; a missed duty produces a dated `NOTICE_TO_COMPLY` whose 14-day deadline fines daily and is stoppable through `file_report report_type=notice_to_comply`; a missed pickup charges its duty once (not twice through the inspection pass); dead stock, spreader capacity, a seeded waste seam and every previously uncalled helper are live. The manure seam (`dailyManureKg` → `advanceManureStorageNight` → `haulManure`/`buildCompostPile`/`turnCompost`/`applyFinishedCompost` → `applySoilAmendment`) remains live from the Night tick.
 
-  - **WD-01 (Critical):** spill liability is charged twice on the same Night and then repeatedly, uncapped: `automation.ts#advanceWasteInspectionNight` pays `pollutionLiabilityCents` in full every Night with no stamp, while `waste-system.ts#advanceWasteNightTick` also accrues the capped, tracked penalty for the same spill.
-  - **WD-02 (High):** `NOTICE_TO_COMPLY` has no producer anywhere in `src/`; the 14-day notice-to-comply deadline and its daily fine are unreachable for an agent (tests inject the notice manually).
-  - **WD-03 (High):** the pollution rider's cover is subtracted per spill with no consumed-cap state (WD-01 in the prompt notes), and the automation inspection path ignores the rider entirely.
-  - **WD-04 (High):** `waste duty` is not a registered facility kind, profile or state record: `MANURE_STORAGE_KINDS` has pit/lagoon/stockpile, `MANURE_PROFILE_BANDS` has four species bands, and no `WASTE_DUTY_REGULATIONS` key is named `waste_duty`; there is no registration path, capacity or mass for a "waste duty".
-  - **WD-05 (Medium):** provider schema parity gaps in the waste tools (optional duty arguments not advertised; `get_waste_status` advertises `day` that the handler rejects).
-  - **WD-06 (Medium):** the "insufficient spreader capacity" failure mode is not modelled — `apply_manure` has no spreader-capacity gate and returns `laborMachineryAndSpreadingCost: 'not_modeled'`.
-  - **WD-07 (Medium):** the `DEAD_STOCK_OVERDUE` notice is gated on `herd.predation !== undefined`, so a death on a herd without predation state can pass without the deadline notice until an inspection sample catches it.
-  - **WD-08 (Medium):** `advanceWasteNightTick` and `advanceWasteInspectionNight` emit two `WASTE_INSPECTION` notices for the same Night when both fire.
-  - **WD-09 (Low):** `nextCollectionDay`, `wasteDutyTotalCents` and `expiredProductApplied` are documented/re-exported helpers with no live in-engine caller.
-  - **WD-10 (Low):** `extendedSystems.waste` is only created by a spill or a collection, so a fresh farm has no waste record and the Night waste tick is a no-op until the first event.
+- **Economic result: deterministic duty costs unchanged.** The published duty table still charges once per `collect_waste` call (4,000 c default `container_return`; 8,000 c `manure_storage`; 45,000 c `spill_cleanup`; 350,000 c `well_decommission`), a reportable spill's base penalty is `spillSize × 500 c` capped at 50,000 c per tick per spill and no longer repeats after the penalty is posted, and the pollution rider absorbs up to its consumed cap once. One fixed seed cannot establish entity profitability.
 
-- **Economic result: not runtime-probed.** Source-derived arithmetic (below) shows the duty costs are charged once per `collect_waste` call (4,000 c default `container_return`; 8,000 c `manure_storage`; 45,000 c `spill_cleanup`; 350,000 c `well_decommission`) and a reportable spill's base penalty is `spillSize × 500 c`; because WD-01 repeats that penalty nightly while uncontained, a fixed-seed year's waste cost cannot be reconciled from source alone. One seed cannot establish entity profitability.
+### Original audit snapshot (2026-12-29, all items now resolved)
+
+At the audit date the verdict was source-only partial support with ten open findings: WD-01 spill liability double-charged/uncapped; WD-02 no `NOTICE_TO_COMPLY` producer; WD-03 rider cap re-subtracted per spill; WD-04 waste duty not a registered entity; WD-05 provider schema parity gaps; WD-06 spreader capacity unmodelled; WD-07 dead-stock notice gated on predation state; WD-08 duplicate `WASTE_INSPECTION` notices; WD-09 uncalled helpers; WD-10 lazily created waste state. Each is now implemented and covered by `tests/unit/entity-readiness/waste-duty.test.ts` or an existing regression; exact evidence is in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Audit scenario record
 
@@ -34,6 +27,8 @@ Audit of the single manure/waste entity **`waste duty` (Waste duty, duty)** agai
 Source-derived arithmetic: the published duty table (cents per occurrence) is `container_return` 4,000 · `chemical_disposal` 12,000 · `spill_cleanup` 45,000 · `used_oil` 2,500 · `tyres_batteries` 3,000 · `plastic_twine` 1,500 · `dead_stock` 22,000 · `manure_storage` 8,000 · `dust_control` 6,000 · `well_decommission` 350,000 · `noxious_weeds` 9,000. A weekly `collect_waste` with the default duty is 52 × 4,000 = **208,000 c/year**; with `manure_storage` it is 52 × 8,000 = **416,000 c/year**. A single reportable spill of 10 quantity units has a base penalty of 10 × 500 = **5,000 c**, but WD-01 charges that amount again on every uncontained Night.
 
 ## Stage verdicts
+
+The table preserves the 2026-12-29 audit snapshot. After implementation (2027-01-02) every defect recorded in these stages is fixed and covered by targeted regression tests; see "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md).
 
 | Stage | Result | Evidence | Document |
 |---|---|---|---|
@@ -64,7 +59,8 @@ Source-derived arithmetic: the published duty table (cents per occurrence) is `c
 
 ## Method
 
-- Evidence classes: `source-verified` for every check in this pass; no `runtime-probed` claims.
+- Original audit evidence class: `source-verified` (2026-12-29).
+- Post-implementation evidence: targeted `bun test` runs on the touched files, recorded in [verification.md](verification.md).
 - Every cited `src/...ts#symbol` was checked for file presence, symbol presence, export status and caller occurrences in `src/`.
-- No files outside this folder were modified. `prior/` and `probes/` (when present) were left untouched.
-- No `bun test`, check chain or live model provider was run.
+- No files outside this folder were modified during the audit; implementation changes are listed in [findings-and-fixes.md](findings-and-fixes.md).
+- No live model provider was run and golden/reference artifacts were not regenerated.

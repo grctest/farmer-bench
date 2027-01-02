@@ -76,3 +76,60 @@ All other named helpers have at least one live caller (`applyMachineWear` ←
 - Profit conclusions are arithmetic illustrations only; no seed was run.
 - "Prior reports" in this folder were replaced by this report; the historical files were
   not used as evidence.
+
+## Implementation verification (2027-01-02)
+
+Commands run (targeted only, nothing repo-wide):
+
+| Command | Result |
+|---|---|
+| `bun run tmp-probe-mulch.ts` (probe: bare tractor `machineCapabilityVerdict` for `mulch` and `terminate_cover`) | pass — both return `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'` |
+| `bun test tests/unit/entity-readiness/equipment-mulcher.test.ts` | 27 pass / 2 fail — the 2 failures are the pre-existing, unrelated MUL-009 intercrop-N assertions (see below); the other 27 include all new MULCHER-* regressions |
+| `bun test tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` | 40 pass / 0 fail (covers the `SPECIALTY_FOR_OPERATION` change) |
+| `bun test tests/unit/tools/schema-handler-parity.test.ts` | 6 pass / 3 fail — pre-existing failures in unrelated tool schemas (`spray_field.windMs`, `repair_tile.repairCostCents`, global key vocabulary), identical with and without this change |
+
+Probe evidence (before the fix a bare tractor fell through to the generic
+`NO_CAPABLE_EQUIPMENT` gate; after the fix):
+
+```
+bare tractor mulch verdict:
+  {"ok":false,"code":"IMPLEMENT_INCOMPATIBLE","data":{"operation":"mulch",
+   "machineId":"utility_tractor_75","reason":"mulch requires a mounted implement on a
+   tractor with enough horsepower","enablingTool":"configure_machine"}}
+bare tractor terminate_cover verdict:
+  {"ok":false,"code":"IMPLEMENT_INCOMPATIBLE","data":{"operation":"terminate_cover",
+   "machineId":"utility_tractor_75","reason":"terminate_cover requires a mounted
+   implement on a tractor with enough horsepower","enablingTool":"configure_machine"}}
+```
+
+New regression tests (all in `tests/unit/entity-readiness/equipment-mulcher.test.ts`):
+
+- `MULCHER-H-01 ...` — owned mulcher on the 75 hp tractor passes; 60 hp tractor refused
+  `IMPLEMENT_INCOMPATIBLE`; bare tractor refused for both operations with
+  `configure_machine`.
+- `MULCHER-M-01 ...` — overdue `calibrationDays.mulcher` loses 5% residue and emits
+  `MULCHER_UNCALIBRATED`; a fresh stamp leaves residue at 1000 and emits no notice.
+- `MULCHER-M-02 ...` — `exportToolSchemas()` `start_work_order.operation.enum` contains
+  `mulch` and `terminate_cover`; `validateToolArgs` refuses an unknown operation.
+- `MULCHER-L-01 ...` — `requiredSpecialtyForOperation('terminate_cover')` is
+  `machine_operator`.
+- `MULCHER-L-02 ...` — binding the tankless mulcher alone returns `IMPLEMENT_INCOMPATIBLE`
+  (`configure_machine`); a refuelled tractor + mulcher still passes the fuel gate.
+- Pre-existing `MUL-001 negative` now expects `IMPLEMENT_INCOMPATIBLE` (the new, specific
+  refusal) instead of the generic `NO_CAPABLE_EQUIPMENT`.
+
+Not run (environment/parallel-worker constraints): whole-repo type check, full test
+suite, `lat check`, golden regeneration. `lat.md` was not edited; the only related claim
+(`lat.md/machinery-labor.md`: mulch is bound to the bound machine's own catalog
+capabilities/attachment/required_power_hp) stays true.
+
+### Pre-existing failures observed (unrelated, left untouched)
+
+- `MUL-009 ... positive: a work-order completion banks the companion N and residue` —
+  companion N credit is biomass-gated (`field.forageKgHa === 0` in the fixture), so the
+  assertion `N > 95` fails at 95; present in `HEAD`.
+- `MUL-009 ... negative: direct terminate_intercrop without a bound machine is refused` —
+  the handler now returns `PRECONDITION_FAILED` from the age gate before the
+  enabling-tool branch.
+- `schema-handler-parity.test.ts` 3 failures — unrelated tool schema drift from
+  concurrent workers.

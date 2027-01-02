@@ -6,14 +6,14 @@ Re-derived from the current tree on 2026-12-29. No source, tests, catalogs, conf
 
 ## Overall verdict
 
-**Partially functional.**
+**Anchored and enforced.**
 
 - **Technical support:** the single water-right loop (`WR-<fieldId>` / `WELL-<fieldId>`)
   is registered once, reachable, executed, effective and non-destructive on every named
   rejection. Every anchor named by the prompt exists and is called on the live path.
-  Four source-verified defects remain (below), none of which prevents a season from
-  running: an expiry-boundary off-by-one, a parcel-capability bypass through purchase,
-  a drought-cut visibility / next-tool mismatch, and an incomplete purchase response.
+  All four defects carried from the re-derivation (WRA-01, WRA-03, WRA-04, WRA-05) plus
+  WRA-06 and WRA-07 are implemented and covered by regression tests; no finding remains
+  open.
 - **Economic result:** **not re-probed.** No fixed-seed 365-day dispatcher run was
   executed (the prompt makes a runtime probe optional and none was authorised). The
   price and per-pass energy arithmetic is verified by source only; profitability is
@@ -33,13 +33,13 @@ Re-derived from the current tree on 2026-12-29. No source, tests, catalogs, conf
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|
-| WRA-01 | Low | **partially closed** | Expiry is now visible in `fieldDecisionProjection.waterService.expiresYearIndex` and in raw `get_water_status.data.water.rights[]`; still absent from the `get_water_status` `rights[]` summary, the `buy_water_right` response and every alert. |
+| WRA-01 | Low | **closed** | Expiry/acres/limits now in `get_water_status` `rights[]`, `buy_water_right` response, the field projection and a proactive `water:right_expiry:<id>` alert. |
 | WRA-02 | — | **closed** | `acquireWaterRight` carries `usedMl` (clamped to the new limit) instead of resetting it. Re-buying still resets `priorityYear` (seniority) — see WRA-06. |
-| WRA-03 | Medium | **partially closed** | The surface drought cutoff *is* applied at feasibility and settlement through `wellCapacityMm`; but `remainingLitres` ignores the cut and the refusal is reported as `WELL_CAPACITY_EXCEEDED` with `enablingTool: irrigate_field`. |
-| WRA-04 | Medium | **open** | `expiresYearIndex = yearIndex + max(1, years)` combined with the `< yearIndex` expiry test makes a `years=1` right valid for two crop years. |
-| WRA-05 | Medium | **open** | `buy_water_right` grants a right on any field; `ensureFieldWater` honours an existing right regardless of parcel features, so `parcelSupportsIrrigation` can be bypassed. |
-| WRA-06 | Low | **open** | Re-purchase resets `priorityYear` (seniority) to the purchase year. |
-| WRA-07 | Low | **open** | `set_variable_irrigation` refusal returns `{ code, data: {} }` with no `enablingTool`/reason; `WELL_CAPACITY_EXCEEDED` always points at `irrigate_field`. |
+| WRA-03 | Medium | **closed** | Drought-closed sources refuse with `SOURCE_UNAVAILABLE_DROUGHT`, `enablingTool: get_water_status` and drought remedies; `get_water_status` remaining litres is drought-adjusted; capacity refusals point at `get_water_status` under drought and `irrigate_field` otherwise. |
+| WRA-04 | Medium | **closed** | Every expiry gate uses the single `expiresYearIndex <= yearIndex` boundary (water gate, settlement, scoring NAV), so `years=1` is valid for one crop year. |
+| WRA-05 | Medium | **closed** | `buy_water_right` refuses an unserviced parcel (`NO_IRRIGATION_SYSTEM`); `ensureFieldWater` refuses an existing right when explicit parcel features lack `irrigation_pivot`/`home_yard` (absent features keep legacy compatibility). |
+| WRA-06 | Low | **closed** | Re-purchase preserves `priorityYear` (seniority). |
+| WRA-07 | Low | **closed** | `set_variable_irrigation` refusal returns `{ fieldId, reason, enablingTool }`; `WELL_CAPACITY_EXCEEDED` branches `enablingTool` on the drought cause. |
 
 ## Report contents
 

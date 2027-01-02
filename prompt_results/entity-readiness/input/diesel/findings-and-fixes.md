@@ -130,3 +130,31 @@ The cited prior caveat "full-tank winter swap destroys litres" is **not present*
 - D-04: extend the scheduler/work-order cost test to assert `fuel` cents for a tankless operation equal `burn × undelivered quote`.
 - D-05: assert `order_input` rejects `diesel` and that `refuel` remains the sole graded delivery path.
 - D-07/D-08: loader observation test with a modified diesel base/fee.
+
+---
+
+## Implementation status (2027-01-01)
+
+All findings below were re-checked against the current tree, fixed at the root cause, and verified with targeted tests. Regression tests live in `tests/unit/entity-readiness/input-diesel.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+| --- | --- | --- | --- | --- |
+| D-02 | High | Implemented and verified | `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` (accepts finite non-negative fractional litres and rounds integer cents); `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` (pump cost rounded with `Math.round`) | `input-diesel.test.ts` "D-02 fractional refuel shortfall settles cleanly" (fractional yard stock → 99.5 L shortfall settles in integer cents; fractional space is a domain code, not `RangeError`); `tests/fuel-pricing.test.ts`, `tests/unit/w3-fuel.test.ts` unchanged and passing |
+| D-04 | High | Implemented and verified | New `src/farmbench/engine/fuel-pricing.ts#fuelBurnPriceCentsPerL` (re-exported from `machinery.ts`); used in `src/farmbench/engine/machinery.ts#fuelConsumptionPosting`, `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts`, `src/farmbench/engine/animal-enterprises.ts#postFishHarvestCosts`, `src/farmbench/engine/workforce.ts#estimatedWorkOrderCostCents` and the TMR path in `src/farmbench/tools/registry/inputs.ts` | `input-diesel.test.ts` "D-04 burn is priced at the undelivered quote" (7 L → 840 c, tankless work-order debit = `round(7 × quote)`); `w3-fuel.test.ts` still green |
+| D-05 | High | Implemented and verified (fixed in-tree before this pass) | `src/farmbench/engine/input-market.ts#placeInputOrder` (`TANK_CAPACITY` 2,000 L guard, 15 c/L fee, macro quote), `#deliverDueInputOrders` (`storageStructureId: 'fuel_tank'`, `fuelGrade: 'summer'`) | `input-diesel.test.ts` "D-05 single graded diesel delivery path holds"; `tests/unit/agent-readiness-v6-input-bulk-buyer-farmer.test.ts` IB-F01/IB-F03 (order_input diesel burnable, cap refused, fee+tier charged) |
+| D-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` uses `refuelTank(…, true)` and returns `TANK_OVERFILL` with `requestedL`/`spaceL`/`overflowL` before any mutation; `TANK_OVERFILL` registered in `src/farmbench/tools/tool-codes.ts` (`BOUNDARY_RESULT_CODES` and `DOMAIN_REJECTION_CODES`) | `input-diesel.test.ts` "D-03 overfill is refused specifically" (rejection leaves 190/200 L tank, ledger and cash unchanged; exact-space fill still reaches capacity) |
+| D-07 | Medium | Implemented and verified | New catalog resolvers in `src/farmbench/engine/fuel-pricing.ts`: `fuelDeliveryFeeCentsPerL`, `elevatorPumpPremiumCentsPerL`, `fuelBulkDiscountTiers`, `fuelDeliveryPricingConfig`; `fuelBulkDiscountRate`/`fuelDeliveryCostCents` accept resolved fee/tiers; wired through `machinery-logistics.ts` (`refuelToolEntry`, `orderYardFuel`, `scheduleFuelDelivery`) and `observe.ts` (fuel delivery ladder) | `input-diesel.test.ts` "D-07 catalog rows are the live delivery authority" (published rows equal the fallback constants; editing only `fuel.json` `yard-delivery-fee` to 18 moves the refuel cost and the observation `deliveryFeeCentsPerL` to 18) |
+| D-08 | Medium | Implemented and verified (fixed in-tree before this pass) | `src/farmbench/engine/observe.ts#v6ObservationViews` receives the catalog diesel product and supplier policy; `fuel.quoteCentsPerL` built from `dieselQuoteBreakdown` | `input-diesel.test.ts` "D-08 observation quote shares the catalog diesel row" (150 c/L catalog base drives both observation and refuel quotes) |
+| D-06 | Low | Implemented and verified | `src/farmbench/engine/machinery.ts#dieselQuoteBreakdown`; `fuelPricing` block added to `refuel` result (pump and yard), `orderYardFuel` and `get_observation.fuel`; `financial-report.ts` already maps both `fuel` and `fuel_expense` into one fuel category | `input-diesel.test.ts` "D-06 refuel publishes an attributed fuelPricing block" (base/fee/tier/delivered price sum to `costCents`; observation exposes the same quote components) |
+| D-09 | Low | Implemented and verified | `src/farmbench/engine/supply-shocks.ts#supplyShockRationingPct` accepts an optional clock and filters expired records when supplied; live callers in `machinery-logistics.ts` and `input-market.ts` pass the clock | `input-diesel.test.ts` "D-09 rationing helper honours an explicit clock" (raw record on its expiry day yields 100% cap; in-window still 60%) |
+| D-01 | — | Not reproducible (no code change) | `refuelToolEntry` now also supports `drainFirst` to dispose of a summer tank at the quoted price before a winter refill; no silent litre destruction | source inspection; `TANK_FULL` behaviour retained |
+
+### Intentional behavior changes
+
+- `refuel` now returns `TANK_OVERFILL` (registered result code) instead of silently clamping a top-up larger than remaining capacity.
+- Operating burn (tankless machines, TMR, fish-harvest settlement, workforce cost estimate) is priced at the live diesel quote without the delivery fee or bulk tier; delivered purchases keep fee + tier.
+- `get_observation.fuel` adds `fuelPricing` and now reads delivery fee / pump premium / bulk tiers from the catalog rows.
+
+### Reference/golden artifacts
+
+Behavior-changing edits alter fuel settlement cents, refuel result data and observation payloads. Any golden/reference artifact capturing a run with tankless burn, `refuel` results or observation fuel blocks is stale relative to this tree: `docs/reference/scripted-year-baseline.json`, `docs/reference/consequence-wheat-730d-baseline.json` and the tool reference snapshots under `docs/reference/tools/`. Artifacts were not regenerated (per instructions), so comparisons across this change should be re-baselined before being treated as regressions.

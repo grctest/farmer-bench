@@ -122,3 +122,30 @@ identifier.
 - Runtime route not re-probed: all dispatcher/tick/settlement claims are
   `source-verified` only
 - Files modified outside `prompt_results/entity-readiness/equipment/mechanical-weeder/`: none
+
+## Implementation pass verification (2027-01-02)
+
+Ran against the shared, parallel-worker-dirty tree after the F-01..F-04 fixes.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-mechanical-weeder-readiness.test.ts` | PASS — 11 pass, 0 fail (F-01 ×4, F-02 ×3, F-03 ×1, F-04 ×3) |
+| `bunx biome check tests/unit/entity-readiness/equipment-mechanical-weeder-readiness.test.ts` | PASS — 0 errors (3 warnings, variable-name suggestions) |
+| `bunx biome check src/farmbench/engine/observe-views.ts src/farmbench/tools/registry-work-order-activation.ts src/farmbench/engine/machinery.ts tests/unit/entity-readiness/equipment-mechanical-weeder-readiness.test.ts` | PASS after formatting fix — 0 errors |
+| `bun test tests/unit/entity-readiness/equipment-mechanical-weeder.test.ts` | Pre-existing failures outside this pass: MW-25-05 (alert id/severity), MW-25-07 (`configure_machine` payload `switchHours`), MW-25-15 (source-string assertion in `machinery-auction.ts`); none touch the changed code paths. 19 pass, 3 fail. |
+| `bun test tests/unit/entity-readiness/equipment-row-hoe.test.ts` | Pre-existing failures from another worker's `observe-views.ts` edit (`gddForDay` RangeError in `floweringProjectionFor`), RH-002, RH-014; unrelated to F-01..F-04. 18 pass, 4 fail. |
+| `bun test tests/unit/engine/scheduler-gate.test.ts` | Pre-existing failures in spray certification / capacity / trafficability tests from parallel worker edits; unrelated. 9 pass, 9 fail. |
+
+Observed behavioral evidence (from the F-01..F-04 test file):
+
+- fresh standard scenario field (no persisted `weedSeedbank`) → `weedStage: 'small'`,
+  `weedPressure: 0.25`, `weedControl.nextEnablingTool: 'start_work_order'`.
+- persisted `weedSeedbank: 0.4` → `weedStage: 'medium'`, `weedPressure: 0.6`;
+  `0.9` → `weedStage: 'large'` with no `weedControl`; raw seedbank never published.
+- `start_work_order(operation:'weed', tool:'mechanical_weeder')` then
+  `activate_work_order(machineId: 75 hp tractor, operatorId: 'W-owner')` →
+  `switchHoursPending = 0.5`, `configuredAttachmentId = 'mechanical_weeder'`.
+- tractor already stamped `attachmentId: 'mechanical_weeder'` → `switchHoursPending = 0`.
+- unowned implement → `VALIDATION_ERROR`, state untouched.
+- `weatherWearMultiplier`: mud+frozen = 2.5; mud+frozen+override = 3.75;
+  frozen only = 1.6; dry warm = 1.

@@ -11,7 +11,6 @@ import coverMixCatalog from '../../catalog/data/crops/cover_mix.json' with {
 };
 import {
   CALIBRATED_PROGRAMS,
-  CRP_PAYMENT_DAY,
   crpPaymentDay as calibratedCrpPaymentDay,
   crpAnnualPaymentCents,
 } from '../calibrated-finance.ts';
@@ -23,7 +22,7 @@ import {
   THEFT_EXPOSURE_CENTS,
   theftDeterrenceFactor,
 } from '../farm-security.ts';
-import { applyLeaseClawback } from '../lease-engine.ts';
+import { applyLeaseClawback, type LeaseAgreement } from '../lease-engine.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
@@ -409,19 +408,158 @@ function crpCoverCashCropBreached(
   });
 }
 
+/** A lease has CRP cover only when its conservation restriction is CRP_COVER. */
+function crpActiveLease(
+  state: FarmState,
+  parcelId: string,
+): LeaseAgreement | undefined {
+  return (state.leases?.agreements ?? []).find(
+    (lease) =>
+      (lease.parcelId ?? lease.leaseId) === parcelId &&
+      !lease.terminated &&
+      lease.conservationRestriction?.code === CRP_COVER_RESTRICTION_CODE,
+  );
+}
+
+/**
+ * Unenrolls one parcel key from the CRP contract and its term marker.
+ * Shared by the payment sweep and the post-payment breach reconciliation so
+ * both routes clear exactly the same persisted state.
+ */
+function unenrollCrpParcel(next: FarmState, key: string): FarmState {
+  const parcelId = key.slice('crp:'.length);
+  const applications = (next.programsState?.applications ?? []).filter(
+    (application) =>
+      application !== key &&
+      !(
+        application.startsWith('crp_contract:') &&
+        application.slice(
+          'crp_contract:'.length,
+          application.lastIndexOf(':'),
+        ) === parcelId
+      ),
+  );
+  return {
+    ...next,
+    programsState: {
+      applications,
+      funds: next.programsState?.funds ?? {},
+    },
+  };
+}
+
+/**
+ * Reconciles a CRP breach that happened after the October rental sweep: the
+ * rental already booked must be clawed back, the fine or lease clawback
+ * posted, and the parcel unenrolled — once per parcel and crop year.
+ */
+function crpBreachReconciliation(
+  state: FarmState,
+  clock: FarmState['clock'],
+): FarmState {
+  const enrolled = (state.programsState?.applications ?? []).filter(
+    (application) => application.startsWith('crp:'),
+  );
+  if (enrolled.length === 0) return state;
+  let next = state;
+  const paidKey = crpPaidKey(clock.yearIndex);
+  for (const key of enrolled) {
+    const parcelId = key.slice('crp:'.length);
+    const parcel = next.land.parcels.find(
+      (candidate) => candidate.parcelId === parcelId,
+    );
+    if (parcel === undefined) continue;
+    const activeLease = crpActiveLease(next, parcelId);
+    if (parcel.tenure === 'leased' && activeLease === undefined) continue;
+    const clawbackOnceKey = `settlement:crp-breach-clawback:${parcelId}:${clock.yearIndex}`;
+    if (hasLedgerOnceKey(next.ledger, clawbackOnceKey)) continue;
+    if (!crpCoverCashCropBreached(next, parcelId, clock.yearIndex)) continue;
+    // Reverse the rental posting booked earlier this year, if one exists.
+    const posted = next.ledger.postings.find(
+      (posting) => posting.onceKey === `${paidKey}:${parcelId}`,
+    );
+    const rentalCents =
+      posted?.entries
+        .filter(
+          (entry) => entry.accountId === 'cash' && entry.direction === 'debit',
+        )
+        .reduce((total, entry) => total + entry.amountCents, 0) ?? 0;
+    if (rentalCents > 0) {
+      const ledger = payOrAccrue(
+        next.ledger,
+        clock,
+        `CRP breach clawback: ${parcelId}`,
+        'gov_payments',
+        rentalCents,
+        { onceKey: clawbackOnceKey },
+      );
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
+    }
+    if (activeLease !== undefined) {
+      next = applyLeaseClawback(next, activeLease.leaseId, clock);
+    } else {
+      const ledger = payOrAccrue(
+        next.ledger,
+        clock,
+        `CRP breach: ${parcelId}`,
+        'fines',
+        25000,
+        { onceKey: `settlement:crp-breach:${parcelId}:${clock.yearIndex}` },
+      );
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
+    }
+    next = unenrollCrpParcel(next, key);
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-CRP-BREACH-${parcelId}-${clock.yearIndex}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'CRP_BREACH',
+          message: `CRP cover on ${parcelId} was planted after the rental sweep; rental clawed back, parcel unenrolled`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
 /** Pays CRP annual rental, withholding on planted-cover breaches. */
 export function crpRentalNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
-  // CRP annual rental: enrolled parcels pay on the October sweep, leased
-  // conservation-restricted parcels included; a provisional $150/acre cannot persist.
-  // Cash-crop planting voids it: no payment, a $250 fine (or lease clawback), unenrollment.
+  // CRP annual rental: enrolled parcels pay on the calibrated October sweep
+  // (crpPaymentDay, day 275), leased conservation-restricted parcels included,
+  // at the calibrated band rate under the annual cap.
+  // Cash-crop planting voids it: no payment, a 25,000-cent fine (or lease
+  // clawback) and unenrollment.
   const clock = ctx.clock;
   let next = state;
   const paidKey = crpPaidKey(clock.yearIndex);
-  if (crpPaidForYear(next.programsState?.funds, clock.yearIndex)) return next;
-  if (clock.day === crpPaymentDay() || clock.day === CRP_PAYMENT_DAY) {
+  if (crpPaidForYear(next.programsState?.funds, clock.yearIndex)) {
+    // The rental for this year is already booked: reconcile any breach that
+    // happened after the sweep so a post-payment planting cannot retain it.
+    return crpBreachReconciliation(next, clock);
+  }
+  if (clock.day === crpPaymentDay()) {
     const enrolled = (next.programsState?.applications ?? []).filter(
       (application) => application.startsWith('crp:'),
     );
@@ -521,11 +659,24 @@ export function crpRentalNight(
       };
     }
     if (unenrolled.length > 0) {
+      const unenrolledParcels = new Set(
+        unenrolled.map((key) => key.slice('crp:'.length)),
+      );
       next = {
         ...next,
         programsState: {
           applications: (next.programsState?.applications ?? []).filter(
-            (application) => !unenrolled.includes(application),
+            (application) =>
+              !unenrolled.includes(application) &&
+              !(
+                application.startsWith('crp_contract:') &&
+                unenrolledParcels.has(
+                  application.slice(
+                    'crp_contract:'.length,
+                    application.lastIndexOf(':'),
+                  ),
+                )
+              ),
           ),
           funds: next.programsState?.funds ?? {},
         },

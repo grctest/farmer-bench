@@ -163,7 +163,12 @@ describe('biofixes: wildlife model', () => {
       goose: 0,
     });
     expect(targeted.preventableLossCentsPerAcre).toBeGreaterThan(0);
-    expect(targeted.treat).toBe(true);
+    // Payback prices the season loss the damage path actually applies, so a
+    // 0.9 crow sighting does not repay a 3,400 c/acre net on a 100,000 c/acre
+    // crop; the threshold sits far above the attainable pressure band.
+    expect(targeted.treat).toBe(false);
+    expect(targeted.economicThreshold).toBeGreaterThan(1);
+    expect(targeted.netBenefitCentsPerAcre).toBeLessThan(0);
     expect(targetObservedPressure(birdNet, { deer: 0.9, crow: 0 })).toBe(0);
   });
 
@@ -192,7 +197,11 @@ describe('biofixes: wildlife model', () => {
       'deer_fence',
       baseClock,
     );
-    expect(duplicate).toEqual({ ok: false, code: 'DUPLICATE_CONTROL' });
+    expect(duplicate).toMatchObject({
+      ok: false,
+      code: 'DUPLICATE_CONTROL',
+      data: { enablingTool: 'get_wildlife_status' },
+    });
     expect(isKnownToolCode('DUPLICATE_CONTROL')).toBe(true);
     expect(isDomainRejectionCode('DUPLICATE_CONTROL')).toBe(true);
     const below = installWildlifeControl(
@@ -202,8 +211,13 @@ describe('biofixes: wildlife model', () => {
       baseClock,
       { requireEconomicPayback: true },
     );
-    // A 0.9 deer observation clears payback; lowering it must refuse.
-    expect(below.ok).toBe(true);
+    // Payback prices the integrated season loss: a 0.9 deer sighting cannot
+    // repay a 5,200 c/acre fence on a 100,000 c/acre crop either.
+    expect(below).toMatchObject({
+      ok: false,
+      code: 'BELOW_ECONOMIC_THRESHOLD',
+      data: { enablingTool: 'scout_wildlife', observedPressure: 0.9 },
+    });
     const noPayback = installWildlifeControl(
       {
         ...withSeam,

@@ -374,6 +374,21 @@ describe('v6 manure F-06: storage status and apply expose settlement detail', ()
       ...session.run.state,
       clock: clockAtTick((0 * 365 + 150 - 1) * 4),
       fields: [safeField],
+      machinery: {
+        ...session.run.state.machinery,
+        machines: [
+          ...session.run.state.machinery.machines,
+          {
+            machineId: 'SPREADER-COMPOST',
+            equipmentId: 'lime_capable_spreader',
+            condition: 100,
+            engineHours: 0,
+            lastServiceEngineHours: 0,
+            fullConditionValueCents: 2_400_000,
+            resaleValueCents: 2_400_000,
+          } as never,
+        ],
+      },
       extendedSystems: {
         ...session.run.state.extendedSystems,
         manureStorage: {

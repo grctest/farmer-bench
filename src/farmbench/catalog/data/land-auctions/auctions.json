@@ -56,8 +56,8 @@
       "opening_bid_cents": 26000,
       "reserve_price_cents": 28000,
       "rent_cents_per_acre": 28000,
-      "opens_day": 250,
-      "closes_day": 265,
+      "opens_day": 40,
+      "closes_day": 55,
       "neighbour_bid_increment_pct": 3,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
@@ -71,6 +71,18 @@
       "opens_day": 120,
       "closes_day": 135,
       "neighbour_bid_increment_pct": 5,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "auction_dads_place_rent",
+      "parcel_id": "dads_place_240",
+      "kind": "rent",
+      "opening_bid_cents": 24000,
+      "reserve_price_cents": 25533,
+      "rent_cents_per_acre": 25533,
+      "opens_day": 250,
+      "closes_day": 265,
+      "neighbour_bid_increment_pct": 3,
       "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]

@@ -267,3 +267,90 @@ and remove it from `settleStripTrialsNight`.
 - High: 2 (STN-01, STN-02)
 - Medium: 4 (STN-03, STN-04, STN-05, STN-06)
 - Low: 4 (STN-07, STN-08, STN-09, STN-10)
+
+## Implementation status (2027-01-02)
+
+Every finding was re-checked against the current tree before editing. STN-02,
+STN-06, STN-07 and STN-08 were already resolved in the current source
+(single `soilTestNitrateCreditForDecision` rule, explicit `get_soil_report`
+`fieldId` schema, `appliedNitrateCreditKgHa: 0` at sampling, and
+`appliedKgHa`/`poolBeforeKgHa`/`poolAfterKgHa` on the settlement) and are
+confirmed here with the regressions below.
+
+| Id | Severity | Status | Files / symbols changed |
+|---|---|---|---|
+| STN-01 | High | Implemented and verified | `src/farmbench/engine/soil-test.ts#soilTestNitrateCreditForRecommendation` (new), `#soilTestNitrateCreditForDecision`, `#settleSoilTestNitrateCredits`; `src/farmbench/tools/registry/observe.ts` band + soil report; `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` |
+| STN-02 | High | Already resolved in tree; verified | `soilTestNitrateCreditForDecision` (single freshness rule) used by band, order, soil report and settlement |
+| STN-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` `soil_test` handler: owner hours via `addOwnerHours`, `ownerDailyHourCeiling` refusal (`NO_OPERATOR`, `enablingTool: hire_worker`), `workerHours`/`workerSource` in response |
+| STN-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` `soil_test` handler: ledger posted through `applyEffects` so `finance.cashCents` is derived from `accountBalanceCents(ledger, 'cash')` |
+| STN-05 | Medium | Implemented and verified | `src/farmbench/engine/soil-test.ts#soilTestScopeShare` (new), `#soilTestNitrateCreditForDecision`, `#settleSoilTestNitrateCredits`, `#assertSoilTestRecord`; `src/farmbench/tools/registry/field-work.ts` `soil_test` handler (zone acres + description) |
+| STN-06 | Medium | Already resolved in tree; verified | `get_soil_report` explicit `inputSchema` with `fieldId`/`field_id` + description |
+| STN-07 | Low | Already resolved in tree; verified | `soil_test` returns `appliedNitrateCreditKgHa: 0`; no immediate-credit branch |
+| STN-08 | Low | Already resolved in tree; verified | `nitrateCreditSettlement.appliedKgHa`/`poolBeforeKgHa`/`poolAfterKgHa`, validated by `assertSoilTestRecord`, surfaced by `get_soil_report` |
+| STN-09 | Low | Implemented (documentation); verified | No code change; chain documented here and in the stage-5 report (`applyCropNutrientUptake` → `dailyQualityProduct` → `seasonQualityIndex` → `biologicalYield` / `grainTestWeightBand`) |
+| STN-10 | Low | Implemented and verified | `src/farmbench/engine/finance-system.ts` new `soilTests` Night pass; `src/farmbench/engine/strip-trials.ts#settleStripTrialsNight` no longer calls `settleSoilTestNitrateCredits`; `tests/unit/engine/night-pass-order.test.ts` pinned order updated |
+
+### STN-01 — one measurement, one accounting authority
+
+`soilTestNitrateCreditForRecommendation(record, clock, fieldAcres?)` computes
+the decision credit and, when the record already carries a
+`nitrateCreditSettlement`, nets the stamped `appliedKgHa` out of the measured
+stock before re-applying the freshness factor. `get_corn_mrtn_n_rate_band`,
+`get_soil_report` per-test `nitrateCredit` and `createFertilizerWorkOrder` all
+consume this helper, so the pool top-up plus the recommendation credit can no
+longer exceed the single measurement. `soilTestNitrateCreditForDecision`
+remains the settlement-side authority.
+
+### STN-03 — owner sampling labour is charged
+
+An unbound `soil_test` now adds the computed sampling `workerHours` to
+`extendedSystems.wellbeing.workedHoursToday` (`addOwnerHours`) and refuses
+with `NO_OPERATOR` + `enablingTool: hire_worker` when the owner's daily
+ceiling would be exceeded. The response publishes `workerHours` and
+`workerSource` (`owner` / `hired`). A bound `workerId` path is unchanged
+(charges the worker's shift and respects the daily cap).
+
+### STN-04 — cash follows the ledger
+
+The handler posts the soil-testing debit/credit through `applyEffects`, which
+derives `finance.cashCents` from `accountBalanceCents(ledger, 'cash')` and
+runs `assertStateInvariants`; the manual ledger/cash write was removed.
+
+### STN-05 — zone scope is real
+
+A `zoneId`-scoped `soil_test` resolves the zone, sizes its composites from the
+zone's acres (`zone.acres`) and stores `zoneId`. `soilTestScopeShare` returns
+the sampled share (`zone acres / field acres`) for a zoned record;
+`soilTestNitrateCreditForDecision` scales `creditedKgHa` by that share, and
+`settleSoilTestNitrateCredits` multiplies the pool gap by the share. The
+record invariant accepts a zone-scoped composite set whose sampled acres are
+bounded by the parent field's acres. Unknown `zoneId` still returns
+`ZONE_NOT_FOUND` before any charge.
+
+### STN-10 — soil-test settlement owns a Night pass
+
+`FINANCE_NIGHT_PASSES` gains a `soilTests` pass (`settleSoilTestNitrateCredits`)
+immediately before `stripTrials`; `settleStripTrialsNight` no longer calls the
+soil-test settlement (so a strip-trial early return cannot disable it). The
+pinned pass-order test was updated.
+
+### Regression evidence
+
+New test file `tests/unit/entity-readiness/seams-soil-test-nitrate-credit-recommendation.test.ts`
+covers STN-01, STN-03, STN-04, STN-05 and STN-10 (9 tests). STN-02 is covered
+by the existing `V29-04` test and STN-06 by the existing
+`get_soil_report and its alias both accept fieldId` test.
+
+### Golden / reference artifacts affected (not regenerated)
+
+- `docs/reference/tools.json`, `docs/reference/tools/field-work.json`: the
+  `soil_test` description and response now include zone-share scoping and
+  owner-hours fields (`workerHours`, `workerSource`).
+- `docs/reference/observation-delta-seed1.json` / nightly observation
+  baselines: `nightPassOrder.finance` gains the `soilTests` pass id.
+- Any reference replay hashes that include a `soil_test` invocation change
+  because owner hours are now charged and the description/schema changed.
+
+These are documentation/reference artifacts; they were not regenerated per the
+task's instruction not to run `bun run golden:update`, `bun run reference:year`
+or `bun run api:manifest`.

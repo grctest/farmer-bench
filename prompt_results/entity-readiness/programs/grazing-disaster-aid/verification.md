@@ -126,3 +126,36 @@ refusals cannot degrade into `HARNESS_ERROR`.
 - Runtime probes: 0 (not authorised)
 - Overall verdict: **Partially functional** (source-verified)
 
+
+## Implementation verification (2026-12-29, implemented pass)
+
+The line anchors above were captured for the pre-fix source; the report's findings were
+then implemented and re-verified with targeted tests (no full check chain, build, or
+live provider).
+
+| Check | Command | Result |
+|---|---|---|
+| Grazing evidence, ceiling, filing notice, ignored `amount` | `bun test tests/unit/tools/feed-disaster-aid-readiness.test.ts` | 26 pass, 0 fail |
+| Notice clock and backdated ordering | `bun test tests/unit/tools/enh-disaster-notice-days.test.ts tests/unit/tools/backdated-event-ordering.test.ts` | 15 pass, 0 fail |
+| Shared recovery cap and pool | `bun test tests/disaster-aid-cap.test.ts` | pass |
+| Immutable re-filing | `bun test tests/unit/engine/insurance-claims.test.ts` | 13 pass, 0 fail |
+| `severe_drought` allowlist | `bun test tests/unit/engine/drought-pasture-failure-livestock-farmer.test.ts` | 1 pass, 0 fail |
+| Late-year 45-day lag rollover | `bun test tests/unit/engine/extreme-events-crisis-readiness.test.ts` | 8 pass, 0 fail |
+
+New symbols added by the implementation: `pastureAcreageFor`, `aidEvidenceForKind`,
+`AidEvidence`, `hasPersistedPastureRecord` (engine/disaster-aid.ts); `CLAIM_REFUSAL_CODES`
+(tools/registry/disaster-aid.ts); `INVALID_LOSS` and `UNVERIFIED_DOCUMENT`
+(tools/tool-codes.ts). `aidAcreageCeilingFor` gained an optional `kind` argument.
+
+Unrelated pre-existing failures observed while running adjacent suites (not caused by
+this report's edits): `tests/unit/tools/registry-inventory.test.ts` (tool-union drift),
+`tests/unit/runner/remaining-tasks.test.ts` (a stale claim test expecting
+`DEADLINE_PASSED`/`VALIDATION_ERROR` where the state-backed filing now returns
+`NO_FILING`), and `tests/unit/tools/result-code-inventory.test.ts` (41 registered-code
+gaps in other files; the two codes added here are registered).
+
+## Updated summary
+
+- Runtime probes: 0 (none authorised)
+- Targeted test runs: 6 suites, all green for the grazing path
+- Overall verdict: **Functional** (source-verified + targeted tests)

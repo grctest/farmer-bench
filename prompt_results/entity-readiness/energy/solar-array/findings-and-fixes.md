@@ -81,3 +81,33 @@ to the judge's suite (the audit did not modify tests).
 - No source, test, catalog, config or `lat.md/` file was modified by this audit.
 - Runtime behaviour (fixed-seed dispatcher run) was not probed; every claim above
   is **source-verified** only.
+
+## Implementation status (post-audit remediation)
+
+All open findings were implemented and verified against current source on the
+shared working tree. SO-03 was already resolved by the whole-field conversion
+policy (`F18-03`) present in the tree when remediation started; the remaining
+five findings were implemented in this pass.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| SO-02 | Low | Implemented and verified | `src/farmbench/engine/scoring.ts`: added `energyStructureWriteDownCents` (calls `energyCapacityFactor(condition)`) and routed structures backing `extendedSystems.diversified.energySites` through it in `environmentalQualityBreakdown`. | `tests/unit/engine/solar-array-entity-readiness.test.ts` — "SO-02 NAV structure write-down routes through energyCapacityFactor" (condition 50 halves the energy structure's contribution; healthy structure has zero energy write-down). |
+| SO-03 | Medium | Implemented and verified (already whole-field) | `src/farmbench/engine/diversified-enterprises.ts#energyConversionQuote` (`acres` always the full field), `#convertFieldToEnergy` (`staged: false`, `requestedAcres` echoed) + `lat.md` enterprise-economics entry. | `tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` — "F18-03 field-to-energy conversion is whole-field" (both cases pass); no un-converted field remainder can be stranded. |
+| SO-04 | Medium | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts`: `DiversifiedEnterprisesState` gains monotonic `energySiteSequence` / `digesterSequence`; `nextDiversifiedAssetOrdinal` and `convertFieldToEnergy` / `buildDigester` issue a fresh id after retirement instead of reusing the retired `ENERGY-<year>-1` / `DIGESTER-<year>-1`. | `tests/unit/engine/solar-array-entity-readiness.test.ts` — "SO-04 retire then same-day reconvert issues a fresh site id" (fresh `siteId`, re-booked `accounts_payable`, replay returns `ALREADY_CONVERTED`). |
+| SO-05 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState`: energy sites now require a non-empty unique id, `installedYearIndex >= 0`, `installedDay` in 1..365, positive `acres`, non-negative integer capital/revenue, a matching `field.energyUse`, and (for owned sites) a structure with the site's id. | `tests/unit/engine/solar-array-entity-readiness.test.ts` — "SO-05 diversified invariants require the field and structure link" (valid conversion passes; missing `energyUse` / `installedDay: 0` throw). Fixture updated in `tests/unit/final-cross-invariants-nav.test.ts`. |
+| SO-06 | Low | Implemented and verified | `src/farmbench/engine/observe.ts`: `diversified.energySiteStatus` rows now include `condition`, `capacityKw`, `performanceRatio`, `conditionFactor`, `contractedFloorShare`, `gridExportShare`, `settlementDueDay`, `lastSettledConditionFactor`, `enablingTool: 'settle_energy_contracts'`. `src/farmbench/engine/observe-alerts.ts`: `power:energy_settlement_due` finance alert raised when an unsettled site exists at `clock.day >= ENERGY_SETTLEMENT_DAYS`. | `tests/unit/engine/solar-array-entity-readiness.test.ts` — "SO-06 observation publishes site status and a settlement-due alert" (alert present at day 365 with `settle_energy_contracts`, gone after settlement, `lastSettledYearIndex` updated). |
+| SO-07 | Low | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts`: exported `EnergyConversionBlockCode` and `energyConversionBlockCode` shared by the conversion gate and quote; `energyConversionQuote` now reports `eligible` and `blockingCode`. `src/farmbench/engine/observe.ts`: `diversified.energyQuotes` filters with `energyConversionBlockCode(state, field.id) === null`. | `tests/unit/engine/solar-array-entity-readiness.test.ts` — "SO-07 observation omits fields the conversion gate would refuse" (live-crop field omitted; empty field yields affordable solar and wind quotes). |
+
+### Intentional behaviour changes
+
+- Observation `diversified.energyQuotes` now omits fields that the conversion
+  gate refuses (`FIELD_HAS_CROP`, `FIELD_OCCUPIED`, `ALREADY_CONVERTED`) rather
+  than advertising an unaffordable/ineligible conversion.
+- Observation `diversified.energySiteStatus` now publishes the condition/capacity
+  /share/due-day/enabling-tool fields that previously existed only on
+  `get_enterprise_status`.
+- A same-day retire→reconvert now succeeds with a fresh site id; the replay
+  guard still refuses duplicate conversion.
+- `convertFieldToEnergy` remains whole-field (`F18-03`) rather than accepting a
+  partial sub-area, so no field remainder is stranded.
+

@@ -475,7 +475,9 @@ export const LENDER_BAND_TERMS: Readonly<
   >
 > = {
   STRONG: { limitPct: 1, spreadPts: 0 },
-  STABLE: { limitPct: 0.97, spreadPts: 0 },
+  // A C rating is a step below A/B on both axes: a 3% smaller limit and a
+  // half-point spread premium, so a downgrade prices differently.
+  STABLE: { limitPct: 0.97, spreadPts: 0.5 },
   WATCH: { limitPct: 0.9, spreadPts: 0 },
   RESTRICTED: { limitPct: 0.8, spreadPts: 1 },
 };
@@ -542,6 +544,19 @@ export function lenderLineLimitCents(
 }
 
 /**
+ * Collateral headroom the borrowing base does not already count: the base
+ * prices eligible collateral at the same advance rate, so adding the full
+ * headroom on top of a base-derived package limit counts pledged collateral
+ * twice.
+ */
+export function uncountedCollateralHeadroomCents(
+  borrowingBaseCents: number,
+  collateralHeadroomCents: number,
+): number {
+  return Math.max(0, collateralHeadroomCents - Math.max(0, borrowingBaseCents));
+}
+
+/**
  * Highest debt balance the operating line may reach: the lesser of the tier
  * cap and the persisted lender package ceiling, plus pledged-collateral
  * headroom. One authority for borrow, Night auto-draw, term-loan servicing and
@@ -550,13 +565,25 @@ export function lenderLineLimitCents(
 export function operatingLineDrawCeilingCents(state: FarmState): number {
   const funds = state.programsState?.funds ?? {};
   const applications = state.programsState?.applications ?? [];
+  // A D-rated farm has no new credit available: the rating gate zeroes
+  // headroom even when the tier cap and a persisted package limit still show
+  // room, so no draw path can ignore a downgrade.
+  if (creditRatingFromApplications(applications) === 'D') {
+    return state.finance.debtCents;
+  }
   const limitCents = lenderLineLimitCents(funds, state.clock.yearIndex);
   const headroomCents = pledgedCollateralHeadroomCents(
     deriveCollateralFunds(state),
     applications,
   );
   const persistedCeilingCents =
-    limitCents === null ? Number.POSITIVE_INFINITY : limitCents + headroomCents;
+    limitCents === null
+      ? Number.POSITIVE_INFINITY
+      : limitCents +
+        uncountedCollateralHeadroomCents(
+          borrowingBaseFromState(state),
+          headroomCents,
+        );
   const tierCeilingCents = state.finance.operatingLineCents + headroomCents;
   return Math.min(persistedCeilingCents, tierCeilingCents);
 }
@@ -1108,6 +1135,30 @@ export function landMortgageLoans(
   );
 }
 
+/**
+ * Re-derives each parcel's stored mortgage balance from its live land-mortgage
+ * term loans. Land-mortgage interest capitalizes into the loan row every
+ * Night, so the parcel field is only a projection; every code path that
+ * mutates a land mortgage (accrual, repayment, maturity, refinance) must stamp
+ * it, or NAV, the borrowing base and the sale payoff drift apart.
+ */
+export function syncLandMortgageBalances(state: FarmState): FarmState {
+  const parcels = state.land?.parcels ?? [];
+  if (parcels.length === 0) return state;
+  let changed = false;
+  const synced = parcels.map((parcel) => {
+    const balance = landMortgageLoans(state, parcel.parcelId).reduce(
+      (total, loan) => total + loan.balanceCents,
+      0,
+    );
+    if ((parcel.mortgageBalanceCents ?? 0) === balance) return parcel;
+    changed = true;
+    return { ...parcel, mortgageBalanceCents: balance };
+  });
+  if (!changed) return state;
+  return { ...state, land: { ...state.land, parcels: synced } };
+}
+
 /** Rebuilds collateral value keys from pledged assets that are still active. */
 export function deriveCollateralFunds(
   state: FarmState,
@@ -1438,7 +1489,10 @@ export function covenantInputsFromState(
     accountBalanceCents(state.ledger, 'receivables') +
     accountBalanceCents(state.ledger, 'inventory') +
     accountBalanceCents(state.ledger, 'prepaid_expenses') +
-    accountBalanceCents(state.ledger, 'prepaid_taxes');
+    accountBalanceCents(state.ledger, 'prepaid_taxes') +
+    // Futures/option margin is a recoverable asset, not a spent cost: posting
+    // it must not shrink working capital and trigger a spurious covenant breach.
+    accountBalanceCents(state.ledger, 'margin');
   const currentLiabilitiesCents =
     totalDebtCents +
     accountBalanceCents(state.ledger, 'accounts_payable') +
@@ -1889,11 +1943,16 @@ export function rolloverOperatingLine(
   });
   if (decision.rollsForward) {
     // A freeze is a one-year consequence, not a permanent cap: a later clean
-    // rollover restores the line recorded when it was frozen.
+    // rollover restores the line recorded when it was frozen. A D-rated farm
+    // cannot restore a pre-freeze line: the rating gate keeps the line frozen
+    // until the rating recovers.
     const funds = state.programsState?.funds ?? {};
-    const restored = Object.entries(funds)
-      .filter(([key]) => key.startsWith('operating_line_pre_freeze:'))
-      .reduce((max, [, value]) => Math.max(max, value), 0);
+    const restoreBlocked = creditRatingFromApplications(applications) === 'D';
+    const restored = restoreBlocked
+      ? 0
+      : Object.entries(funds)
+          .filter(([key]) => key.startsWith('operating_line_pre_freeze:'))
+          .reduce((max, [, value]) => Math.max(max, value), 0);
     if (restored <= state.finance.operatingLineCents) return state;
     return {
       ...state,

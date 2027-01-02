@@ -1022,7 +1022,7 @@ Covers [[tests/unit/engine/finance-night-subsystems.test.ts]] with 2 tests.
 
 ## emergency micro-loan tool and Night accrual
 
-Verifies emergency micro-loan tool and Night accrual: caps the draw at $5k and issues a zero-rate term loan; rejects non-positive draws.
+Verifies emergency micro-loan tool and Night accrual: caps the draw at $5k and issues a term loan carrying the disclosed annual equivalent; rejects non-positive draws.
 
 Covers [[tests/unit/engine/finance-night-wiring.test.ts]] with 3 tests.
 
@@ -3422,9 +3422,9 @@ Covers [[tests/unit/engine/ecosystem-settlement-once.test.ts]] with 3 tests.
 
 ## emergency-micro-loan
 
-Verifies emergency micro-loan state: records the drawn principal and refuses a second draw; a stale sequence counter cannot reuse a repaid loan id; repays in full, closes the id and stamps a receipt.
+Verifies emergency micro-loan state: the draw, second-draw guard, id reuse, repayment with the period charge, the refinance refusal and the default cure.
 
-Covers [[tests/unit/engine/emergency-micro-loan.test.ts]] with 8 tests.
+Covers [[tests/unit/engine/emergency-micro-loan.test.ts]] with 16 tests.
 
 ## enh-advice-journal-outcomes
 

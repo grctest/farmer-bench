@@ -95,3 +95,46 @@ Ranked: **Critical** (core-loop blocker, state corruption, harness crash or mone
 - Prior report contents were replaced: this run re-derives findings from the current tree only.
 - Runtime probes (fixed-seed dispatcher runs) were not performed in this pass, so no finding is claimed as runtime-probed.
 - Cross-checked against the prompt's current implementation notes: `advanceWasteNightTick` live from `finance-system.ts`, `pollutionRiderPremiumCents`/`activatePollutionRider` live, `manureStorageSafe`/`manureReconciliation` live, and WD-01's rider-cap caveat are all confirmed from source.
+
+---
+
+## Implementation status (2027-01-02)
+
+Every finding below was re-checked against the current tree, fixed at the root cause where still open, and verified with targeted tests. New regression coverage lives in `tests/unit/entity-readiness/waste-duty.test.ts` (9 named tests, all passing) plus the updated `tests/unit/waste-spill-liability-accrual.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| WD-01 | Critical | Implemented and verified (fixed in tree before this pass) | `src/farmbench/engine/automation.ts` no longer has `advanceWasteInspectionNight`; the only Night liability writer is `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` using `wasteLiabilityPostedKey`/`wasteLiabilityStamp` and `wasteNightLiabilityAccrualCents` | `waste-duty.test.ts` "WD-01 a spill penalty posts once and never repeats on later nights" (10-unit spill = 5,000c once, second Night 0c, one `SPILL_PENALTY` notice); `waste-spill-liability-accrual.test.ts` (2 pass) |
+| WD-02 | High | Implemented and verified | `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` emits a dated `NOTICE_TO_COMPLY` once per crop year for a missed duty (producer was added in-tree by the concurrent stockpile work) and the fine sweep is now year-aware and skips complied notices via `noticeToComplyComplyKey`; `src/farmbench/tools/registry/compliance.ts#file_report` adds `report_type=notice_to_comply` filing (optional `noticeId`) | `waste-duty.test.ts` "WD-02 an overdue notice-to-comply fines once and file_report stops it" (notice issued, day-16 `NOTICE_FINE` 500c, `file_report` OK, day-17 no fine) |
+| WD-03 | High | Implemented and verified | `src/farmbench/engine/waste-system.ts` `ExtendedSystemsState.pollutionRider.remainingCapCents`, `wasteLiabilityCoverKey`, `activatePollutionRider` (initialises remaining cap), `pollutionRiderFor` (returns `remainingCapCents`), `advanceWasteNightTick` consumes cover once per spill and persists the remaining cap; preview reads (`operations.ts`, inspection block) use the remaining cap | `waste-duty.test.ts` "WD-03 one rider cap is consumed once across spills" (10,000c cap; spill A 10,000c absorbed, spill B 10,000c charged; remaining cap 0; cover keys stamped) |
+| WD-04 | High | Implemented and verified (doc retarget + state exposure) | New `src/farmbench/engine/waste-system.ts#wasteDutySummary` publishes the `waste_duty` identity, 11/12-duty catalogue, 500c spill base, cadence/deadline constants, state-derived default duty, due date and open spills; wired into `src/farmbench/tools/registry/operations.ts#get_waste_status`, `src/farmbench/tools/registry/manure-storage.ts#manage_manure status`, `src/farmbench/tools/registry/compliance.ts#get_mmp_status` and `src/farmbench/engine/observe.ts#manureReadinessObservation`; `lat.md/environmental-systems.md` retargets the entity identity to `WASTE_DUTY_KINDS` + `extendedSystems.waste` (a published duty catalogue, not a storage facility kind) | `waste-duty.test.ts` "WD-04 every read surface exposes the waste duty identity from state" (`get_waste_status`, `manage_manure status`, `get_mmp_status`, `get_observation` all expose the identity/duties) |
+| WD-05 | Medium | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` `TOOL_ARG_KEYS_BY_NAME`: `collect_waste` now records `duty`/`dutyKind`, `contain_spill` records `dutyKind`/`duty_kind`, `file_report` records `noticeId`/`notice_id`; `get_waste_status` already omits the rejected `day` from its generated read schema | `waste-duty.test.ts` "WD-05 waste tool schemas admit duty selectors" (`collect_waste {duty:'manure_storage'}` OK, `contain_spill {dutyKind:'used_oil'}` OK, `get_waste_status {day:3}` → `VALIDATION_ERROR`) |
+| WD-06 | Medium | Implemented and verified (fixed in tree before this pass) | `src/farmbench/tools/registry/manure.ts#hasManureSpreader` gate returning `INSUFFICIENT_CAPACITY` on `apply_manure`; `MANURE_SPREAD_COST_CENTS_PER_ACRE` posts the spread cost; `applyFinishedCompost` shares the same spreader gate | Existing `LAG-05` and `PIT-04` regressions in `tests/unit/entity-readiness/manure-lagoon.test.ts` and `manure-pit.test.ts` (both pass) |
+| WD-07 | Medium | Implemented and verified (fixed in tree before this pass) | `src/farmbench/engine/predation.ts#advancePredationNight` runs the dead-stock gate over every herd after the predation loop (no `herd.predation !== undefined` gate on the notice) | `waste-duty.test.ts` "WD-07 a herd without predation state still raises DEAD_STOCK_OVERDUE" |
+| WD-08 | Medium | Implemented and verified (fixed in tree before this pass) | Only `waste-system.ts#advanceWasteNightTick` emits `WASTE_INSPECTION`; the automation inspection path was removed | `waste-duty.test.ts` "WD-08 one Night emits a single WASTE_INSPECTION notice" |
+| WD-09 | Low | Implemented and verified | `nextCollectionDay` and `wasteDutyTotalCents` wired into `get_waste_status` data (`nextCollectionDay`, `dutyCatalogueTotalCents`) and `wasteDutySummary`; `expiredProductApplied` wired into `src/farmbench/engine/nutrient-timing.ts#isFertilizerProductExpired` | `waste-duty.test.ts` "WD-09 collection and expiry helpers are wired to live reads" |
+| WD-10 | Low | Implemented and verified (fixed in tree before this pass) | `src/farmbench/engine/scenario.ts#buildStartingState` seeds `extendedSystems.waste = { spills: [] }` so a fresh farm's Night waste tick is live | `waste-duty.test.ts` "WD-10 a fresh run has a seeded waste seam" |
+| ORCH-01 | High | Implemented and verified (orchestrator finding) | `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` records the duty charged by the missed-pickup block (`missedPickupDutyCharged`) and the inspection loop skips charging the same duty kind in the same Night | `manure-lagoon.test.ts -t "full lagoon defaults"` passes; full `manure-lagoon.test.ts` 16 pass / 0 fail (one 8,000c charge per missed pickup) |
+
+### Verification commands and results
+
+- `bun test tests/unit/entity-readiness/waste-duty.test.ts` → **9 pass / 0 fail**
+- `bun test tests/unit/waste-spill-liability-accrual.test.ts` → **2 pass / 0 fail**
+- `bun test tests/unit/entity-readiness/manure-lagoon.test.ts` → **16 pass / 0 fail**
+- `bun test tests/unit/entity-readiness/manure-pit.test.ts tests/unit/entity-readiness/manure-management-plan.test.ts tests/unit/engine/compost-windrow-readiness.test.ts` → **37 pass / 0 fail**
+- `bun test tests/unit/waste-collection-year-aware.test.ts tests/unit/final-pest-manure-waste.test.ts` → pass (when run together with `manure-fixes-settlement.test.ts`, that file has 2 pre-existing `INVARIANT_VIOLATION` failures caused by concurrent tree changes in unrelated herd housing invariants, reproduced without this report's paths)
+- `bunx biome check <touched files>` → 0 errors, 5 pre-existing warnings
+- `bun run types` → started; see `verification.md` for status (environment-limited / concurrent-tree noise if it did not finish)
+
+### Intentional behaviour changes
+
+- `file_report` now accepts `report_type=notice_to_comply` (optional `noticeId`/`notice_id`) and marks the notice complied; a complied notice stops the daily overdue fine and allows a new notice to be issued for a later missed duty in the same crop year.
+- The notice-to-comply fine sweep is year-aware (absolute crop-day ordinal), so a notice issued near the year boundary still fines after its 14-day deadline.
+- A pollution rider's cover is consumed once per spill (`wasteLiabilityCoverKey`) instead of re-subtracting the full cap on every spill; `pollutionRiderFor` now reports `remainingCapCents`.
+- A missed waste pickup and the nightly inspection pass can no longer charge the same duty kind twice in one Night.
+- `collect_waste` schema now advertises `duty`/`dutyKind`, `contain_spill` advertises `dutyKind`/`duty_kind`; `get_waste_status` no longer advertises the rejected `day`.
+- `get_waste_status`, `manage_manure status`, `get_mmp_status` and observation now include the `wasteDuty` summary (and `get_waste_status` also returns `nextCollectionDay` and `dutyCatalogueTotalCents`).
+
+### Reference/golden artifacts
+
+These behaviour changes alter read payloads (`get_waste_status`, `manage_manure status`, `get_mmp_status`, observation `manureReadiness`/`waste`) and fine/cover settlement. Any golden/reference artifact capturing those payloads or a year with spill/notice activity is stale relative to this tree: `docs/reference/tools/operations.json` and `docs/reference/scripted-year-baseline.json` in particular were not regenerated (per instructions). Comparisons should be re-baselined before treating them as regressions.

@@ -156,3 +156,48 @@ functions; they are reachable through `TOOL_REGISTRY` and the schema exporter.
 - Findings: 1 Critical (FG-01), 4 High (FG-02..FG-05), 4 Medium (FG-06..FG-09), 1 Low (FG-10)
 - Overall verdict: **Partially functional** (source-verified only)
 
+## Post-implementation verification (2027-01-02)
+
+Commands run after the fixes (all from repo root):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/processing-flower-grading-line.test.ts` | 10 pass, 0 fail (FG-01..FG-10 regression tests) |
+| `bun test tests/unit/engine/value-added-processing.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/processing-fixes-idempotence.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/processing-cheese-line.test.ts` | 9 pass, 0 fail |
+| `bun test tests/flower-cooler.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-florist-direct.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-flower-grade-premium.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-flower-holiday-demand.test.ts` | 6 pass, 0 fail |
+| `bun test tests/flower-demand.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/engine/flower-enterprise-budget-entity.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/cut-flowers-entity-readiness.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/enh-flower-cost-stack.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/engine/enh-bouquet-grade.test.ts` | 2 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-mixed-flower-oilseed-farmer.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-flower-bouquet-value-added.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-flower-cull-compost-farmer.test.ts` | 13 pass, 0 fail |
+| `bunx biome check <13 touched files>` | 0 errors, 17 pre-existing `noShadow` warnings |
+| `bunx tsc --noEmit -p tsconfig.json` (filtered to touched files) | no diagnostics in touched files |
+
+Shared-tree failures observed without relation to this report (see
+`findings-and-fixes.md` § Shared-tree blockers):
+
+- `tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` — module cycle
+  (`Cannot access 'observeToolEntries' before initialization`).
+- `tests/unit/v6-minimum-input-flower-farmer.test.ts` — same module cycle.
+- `tests/unit/v6-flower-farmer.test.ts` — concurrent removal of
+  `gradedLotPriceCentsPerKg` from `value-added-processing.ts`.
+- `tests/unit/engine/graded-lot-expiry.test.ts` — `NO_CONTRACT` / `UNIT_MISMATCH` from
+  concurrent market-sale changes.
+- `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` VA-16 — double florist
+  grade haircut from a concurrent processing-path change.
+- `tests/unit/tools/registry-inventory.test.ts` — canonical tool union behind
+  `settle_negotiated_input`.
+- `tests/unit/engine/sunflower-oil-buyer.test.ts`, `tests/unit/engine/enh-price-authority.test.ts`
+  — unrelated concurrent market-channel/price failures.
+
+No fixed-seed 365-day dispatcher probe was run at implementation time either; the fix
+evidence is targeted unit/engine tests only.
+

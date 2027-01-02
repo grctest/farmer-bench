@@ -92,3 +92,18 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - No fixed-seed dispatcher run: runtime success, the auction win path, the financed purchase path, 365-day terminal state, second-season persistence and economic viability are unproven (DP-12).
 - No schema-count / registry-duplication sweep was executed beyond the targeted per-tool trace.
 
+
+## Post-implementation verification (2026-12-30)
+
+Evidence class: `runtime-probed` for the regression file and targeted probes; `source-verified` for the shared-tree confirmations.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/land-dads-place-240.test.ts` | 10 pass / 0 fail (DP-01 … DP-11 regressions) |
+| `bun test tests/unit/engine/enh-slice-16.test.ts tests/unit/land-auction-fixes.test.ts` | 30 pass / 0 fail once the notice-missed assertions use a post-day-185 clock and the advertised-lot count includes the new rent lot |
+| `bun test tests/unit/land-fixes-zones-advisories.test.ts` | 4 pass / 1 fail — the remaining failure is the unrelated shared-tree `planned zones commit atomically` case (zones, not touched here) |
+| `bun run catalog` | OK — the new `auction_dads_place_rent` row validates (catalog hash 3d6d802e…) |
+| `bunx biome check <touched files>` | clean for this change; one pre-existing formatting diff in `engine/finance.ts` (emergency micro block, another worker) |
+| Fixed-seed probe `dads-place-audit-01` (financed `buy_land` + 30 nights of `endPhase`) | loan grew to 154,740,092¢ and `parcel.mortgageBalanceCents` matched exactly (DP-01) |
+
+Not run: the full 365/730-day dispatcher sweep (environment instruction forbids long sweeps; ~3s per simulated day on this box). The fixed-seed probe above and the regression tests cover the same acquisition → accrual → lease → sale loop at day granularity.

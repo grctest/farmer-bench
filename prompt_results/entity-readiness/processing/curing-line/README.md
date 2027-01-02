@@ -4,10 +4,12 @@ Audit of the single `curing` value-added processing line against the current sou
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (source-verified; implementation status 2027-01-02).**
 
-- Technical support: the curing line is source-wired from `build_processing_line` through `process_value_added_batch`, finished-lot minting, Night shelf-life handling, `sell_direct`/`sell_product`, observation, invariants and NAV. Three material defects stop a fully-functional verdict: the source-grade downgrade never reaches the finished-good sale price (**F-02**), `process_value_added_batch` can return two unregistered result codes that the dispatcher turns into `HARNESS_ERROR` (**F-04**), and six of the ten advertised `curing` input aliases are unreachable (**F-01**).
-- Economic result: source-derived arithmetic on the published constants shows a positive gross margin for the reachable lb-meat inputs (see [stage-09](stage-09-profit-invariants-and-repeatability.md)). No fixed-seed runtime season was executed, so this is not a runtime profitability claim.
+- Technical support: the curing line is source-wired from `build_processing_line` through `process_value_added_batch`, finished-lot minting, Night shelf-life handling, `sell_direct`/`sell_product`, observation, invariants and NAV. All ten findings raised by the 2026-12-29 audit are now implemented and verified: the ten advertised input aliases were reduced to the four catalog lb-priced meat products that `collect unit=kg` can actually book (**F-01**), the source-grade downgrade now reaches the finished-good sale price at both outlets (**F-02**), `process_value_added_batch` no longer emits unregistered result codes (**F-04**), unrelated-herd withdrawals are isolated (**F-03**), expired-lot recovery hints are consistent (**F-05**), `sell_product` honours `lot_id` (**F-06**), batches have an idempotency key (**F-07**), healthy state publishes next-tool hints and sold batches drop out immediately (**F-08**), required args are boundary-validated and `quantity` caps the batch (**F-09**), and post-harvest lines are product-gated (**F-10**).
+- Economic result: source-derived arithmetic on the published constants shows a positive gross margin for the reachable lb-meat inputs (see [stage-09](stage-09-profit-invariants-and-repeatability.md)). The runtime regression suite exercises the curing line end-to-end (build, process, price, sell, idempotency, expiry, disposal hints, status/observation), but no fixed-seed runtime season was executed, so this is not a season-level profitability claim.
+
+The audit-time verdict was "Partially functional"; the original audit evidence is preserved below and in [findings-and-fixes.md](findings-and-fixes.md), which now carries an "Implementation status" section.
 
 ## Evidence scenario
 

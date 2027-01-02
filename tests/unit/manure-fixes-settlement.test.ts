@@ -24,6 +24,7 @@ import {
   createSession,
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../helpers/manure-spreader.ts';
 
 const catalog = await loadCatalogBundle();
 const FACILITY = 'MF-SETTLE';
@@ -158,7 +159,7 @@ describe('manure fixes: single mass drawdown owner', () => {
         },
       },
     };
-    session.run = { ...session.run, state: prepared };
+    session.run = { ...session.run, state: withManureSpreader(prepared) };
     const applied = await invokeTool(session, 'apply_manure', {
       herdId,
       fieldId: prepared.fields[0]?.id ?? 'F-001',

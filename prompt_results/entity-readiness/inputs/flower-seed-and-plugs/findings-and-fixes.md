@@ -376,3 +376,37 @@ fixed-seed 365-day probe when authorized.
 | FLW-17 | Info | calibration | `catalog/data/crops/*.json` |
 
 No source, tests, catalogs, config or `lat.md/` files were modified during this audit.
+
+---
+
+## Implementation status (2027-01-01)
+
+All findings from the 2026-12-29 audit were re-checked against the current tree and
+implemented (or recorded as blocked where the fix requires out-of-scope calibration).
+Regression coverage lives in
+`tests/unit/entity-readiness/flower-seed-and-plugs.test.ts`.
+
+| Finding | Severity | Status | Files / symbols changed | Verification |
+|---|---|---|---|---|
+| FLW-01 | Critical | **Implemented and verified** | `src/farmbench/engine/input-market.ts` (`seedProductMatchesCrop`, `plugProductIdForCrop`, `seedLotsForPlantOrder`, `seedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder`, `requireSeedInventoryForPlantOrder`); `src/farmbench/tools/registry-work-order-planting.ts` (`resolveSeedInventory`); `src/farmbench/catalog/seed-populations.ts` (`PLUG_SEEDS_PER_CELL`, `seedUnitsForSku`) | Regression test "a plug lot satisfies the cut_flowers plant gate and books one seed debit" orders `plug-cut_flowers`, delivers and plants it (OK), consumes the lot once and posts one `seed` debit; short plug lot returns `INSUFFICIENT_INVENTORY` with `enablingTool: order_input`. |
+| FLW-02 | High | **Implemented and verified** | `src/farmbench/tools/registry-work-order-planting.ts` (`flowerTargetPopulationForCrop`, `createZonedPlantingWorkOrder` effect-data target). Existing `crop-zone-commit.ts` → `crop-zones.ts#plantZone` forwarding now receives the value. | Same plug test: commits both zones via `applyZoneDECommit` and asserts `zone.cropStand.targetPlantsPerAcre === 45000` (inside the 30k–80k band). |
+| FLW-03 | High | **Implemented and verified** | `src/farmbench/catalog/data/products/seed.json` (`saved_seed_allowed`, `trait_seed`); `src/farmbench/catalog/products.ts` (`InputProductSchema`); `src/farmbench/engine/input-market.ts` (`placeInputOrder` rejection `SAVED_SEED_NOT_ELIGIBLE`, `mintOrderedSeedLot` `traitSeed`); `src/farmbench/tools/registry/inputs.ts` (`relicense_seed` guard) | Tests: saved `seed-cut_flowers`/`plug-cut_flowers` refused with `SAVED_SEED_NOT_ELIGIBLE`, saved `seed-barley` accepted and plants without `LICENSE_REQUIRED`, `relicense_seed` rejects a lot with no trait requirement. |
+| FLW-04 | Critical | **Implemented and verified** | `src/farmbench/engine/input-market.ts#isSeedProductId` now includes `plug-*` (covers `cancelInputOrder` and `diversified-enterprises.ts#byproductSaleGate`) | Test: cancelling a `plug-cut_flowers` order forfeits a non-zero deposit fee; `fertilizer-n` still refunds in full with zero fee. |
+| FLW-05 | Critical | **Implemented and verified** | `src/farmbench/engine/input-market.ts#seedLotsForPlantOrder` (named-lot identity check); `src/farmbench/tools/registry-work-order-planting.ts` whole-field and zoned path explicit-lot identity check (`seedProductMatchesCrop`) | Test: `seed-sunflower` lot passed to a zoned `sunflower_flowers` plant returns `VALIDATION_ERROR` and leaves the lot untouched. |
+| FLW-06 | Medium | **Implemented and verified** | `src/farmbench/engine/observe.ts` (`Observation.inputMarket` + `buildObservation` publishes `inputMarketObservation(state)`); `src/farmbench/engine/input-market.ts` (`SEED_ENABLING_TOOL`) | Test: after ordering `seed-cut_flowers`, `buildObservation` reports `scheduledInputOrders > 0` and `inputOrdersInTransitCents > 0`; a short active plant order emits `SEED_INVENTORY_SHORTAGE` with `enablingTool: order_input`. |
+| FLW-07 | Medium | **Implemented and verified** | `src/farmbench/catalog/data/products/seed.json` (all `plug-*` rows carry `seeds_per_unit: 1`); `src/farmbench/catalog/products.ts`; `src/farmbench/catalog/seed-populations.ts` (`seedUnitsForSku`, `seedPopulationFromSku`) | Test: plug SKUs publish `seeds_per_unit === 1`; plug planting converts cells to seed-equivalent units through the same helper. |
+| FLW-08 | Low | **Implemented and verified** | `src/farmbench/engine/varieties.ts` (`VARIETIES` flower rows) | Test: `varietiesForCrop` and `rankVarieties` return the two distinct varieties for both flower crops; unknown crop stays `[]`. |
+| FLW-09 | Medium | **Implemented and verified** | `src/farmbench/engine/state/invariants.ts` (`assertSeedState` registered as `seed state` domain) | Test: unknown consumed work-order id throws `TypeError`; a clean state passes. |
+| FLW-10 | Low | **Implemented and verified** | `src/farmbench/engine/input-market.ts` (`placeInputOrder` idempotency replay + seam persistence); `src/farmbench/engine/state/types.ts` (`inputMarket.idempotencyKeys`); `src/farmbench/tools/registry/inputs.ts` (`order_input` schema + wiring); `src/farmbench/tools/input-schema-fallbacks.ts` (`order_input` arg surface) | Test: same key twice returns the same order id and deposit, adds no scheduled row or ledger posting; dispatcher-boundary test accepts `idempotencyKey` through `invokeTool`. |
+| FLW-11 | Info | **Already enforced / verified** | `inputAvailabilityFactor` already returns `min(1, 0.8 + 0.4 × standing)`, i.e. 1.0 at neutral 50/100 (comment and code agree). | Test: `inputAvailabilityFactor(0.5) === 1` and `inputAvailability(1000, 1000, 0.5) === 1000`. |
+| FLW-12 | Low | **Implemented and verified** | `src/farmbench/catalog/economics.ts` (`seedCostBulkCentsPerAcre`, `CropEconomicIndicators.seedCostBulkCentsPerAcre`) | Test: corn list seed cost stays 10,120c and the bulk-tier cost is 9,108c. |
+| FLW-13 | Low | **Implemented and verified** | `tests/unit/entity-readiness/flower-seed-and-plugs.test.ts` | The FLW-01 plug test asserts one `seed` ledger debit after ordering → delivering → planting. |
+| FLW-14 | Low | **Implemented and verified** | `src/farmbench/engine/input-market.ts#mintOrderedSeedLot` (non-trait saved seed has `traitLicensed` undefined) | Test: saved `seed-barley` lot has `traitLicensed === undefined` and plants without `LICENSE_REQUIRED`. |
+| FLW-15 | Low | **Implemented and verified** | `src/farmbench/engine/input-market.ts` (`SEED_ENABLING_TOOL`, seed shortage alert uses it) | Test asserts `SEED_ENABLING_TOOL === 'order_input'` and the shortage alert carries it. |
+| FLW-16 | Low | **Already documented behavior / verified** | No code change: `deliverDueInputOrders` is morning-only and catches up late deliveries with `INPUT_DELIVERY_LATE`. | Test: an afternoon tick leaves scheduled rows untouched; a skipped morning is caught up with the late notice. |
+| FLW-17 | Info | **Blocked (out of audit scope)** | No code change. | Requires external agronomic provenance sources and a fixed-seed 365-day run to calibrate the flower catalog `estimate`/`low` rows; no network access or authorized 365-day probe budget in this environment. |
+
+### Residual notes
+
+- Catalog `tests/unit/catalog/products.test.ts` asserts a stale product-count constant (expects 68; the tree loads 83) and `tests/unit/engine/planting-establishment.test.ts` has pre-existing unrelated failures (saved-seed `germinationPct` rejection, `seedSource` field, frost/plate fixtures); none were introduced by this work.
+- The committed flower provenance remains `estimate`/`low` (FLW-17); profitability should not be inferred from catalog arithmetic.

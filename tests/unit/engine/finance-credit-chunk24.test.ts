@@ -77,6 +77,12 @@ function invokeFinance(state: FarmState, name: string, args: unknown) {
   return entry.tool.invoke(state, args, undefined);
 }
 
+function firstMachineId(state: FarmState): string {
+  const machineId = state.machinery?.machines?.[0]?.machineId;
+  if (machineId === undefined) throw new Error('state has no machine');
+  return machineId;
+}
+
 // @lat: [[unit-engine#Engine unit tests#government product ledgers]]
 describe('government product ledgers', () => {
   test('equipment_term approves, schedules, and disburses at the per-product rate', async () => {
@@ -86,6 +92,7 @@ describe('government product ledgers', () => {
       amountCents: 200_000,
       rating: 'B',
       primePct: 8,
+      collateralId: firstMachineId(run.state),
     });
     expect(requested.code).toBe('OK');
     const data = requested.data as Record<string, unknown>;
@@ -125,6 +132,7 @@ describe('government product ledgers', () => {
       invokeFinance(nextYear, 'request_credit', {
         product: 'equipment_term',
         amountCents: 200_000,
+        collateralId: firstMachineId(nextYear),
       }).code,
     ).toBe('OK');
     // Equipment financing takes the published 20% down payment, so the loan
@@ -403,6 +411,7 @@ describe('government product ledgers', () => {
     const approved = invokeFinance(rated, 'request_credit', {
       product: 'equipment_term',
       amountCents: 500_000,
+      collateralId: firstMachineId(rated),
     });
     expect(approved.code).toBe('OK');
     expect(
@@ -638,11 +647,12 @@ describe('pledge writer and lien guard', () => {
 
   test('a disbursement with collateralId pledges the borrowing base', async () => {
     const run = await createRun({ seed: 'credit-pledge' });
+    const machineId = firstMachineId(run.state);
     const requested = invokeFinance(run.state, 'request_credit', {
       product: 'dealer_financing',
       amountCents: 80_000,
       rating: 'B',
-      collateralId: 'MACHINE-1',
+      collateralId: machineId,
     });
     expect(requested.code).toBe('OK');
     const data = requested.data as Record<string, unknown>;
@@ -651,7 +661,7 @@ describe('pledge writer and lien guard', () => {
       data['disbursementDay'] as number,
     );
     const apps = settled.programsState?.applications ?? [];
-    expect(isCollateralPledged(apps, 'MACHINE-1')).toBe(true);
+    expect(isCollateralPledged(apps, machineId)).toBe(true);
     expect(
       apps.some((entry) => entry.startsWith('collateral_pledge_pending:')),
     ).toBe(false);

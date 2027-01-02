@@ -8,7 +8,7 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { StrictPolicy } from './field-history.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { economicThresholdPressure } from './pests.ts';
+import { pestStressSensitivity } from './pests.ts';
 import type {
   FieldState,
   WildlifeControlRecord,
@@ -53,10 +53,15 @@ export const WILDLIFE_PROFILES = {
   crow: {
     id: 'crow',
     name: 'Crows',
-    crops: ['corn', 'corn_early', 'soybean', 'sunflower'],
+    // Sunflower bird loss is the separate mature-stand exposure channel
+    // (`birdDamagePctForExposure`), so sunflower is not also a seeded crow
+    // host and the two models never double-count the same crop.
+    crops: ['corn', 'corn_early', 'soybean'],
     peakDay: 200,
     spreadDays: 100,
-    vulnerableFromDay: 40,
+    // The seasonal band is zero before day 100, so the published window
+    // starts where the band does: the band support is 100..260.
+    vulnerableFromDay: 100,
     vulnerableToDay: 260,
     damagePerAnimalDay: 0.025,
   },
@@ -122,6 +127,40 @@ export function wildlifeFlockPhase(
   return day < profile.peakDay ? 'arriving' : 'leaving';
 }
 
+/** Upper bound on retained expired controls per field. Purpose: an expired
+ * control stays readable after a reinstall retires it, without unbounded
+ * growth. Owner: this module; Sync: `installWildlifeControl`. */
+export const MAX_WILDLIFE_CONTROL_HISTORY_PER_FIELD = 16;
+
+/** Last run day a species' seasonal band actually reaches, clipped to its
+ * vulnerable window. Purpose: `peakDay + spreadDays` is a pre-clip band, so
+ * publishing the clipped end keeps the season descriptor honest. */
+export function wildlifeBandEndDay(profile: {
+  readonly peakDay: number;
+  readonly spreadDays: number;
+  readonly vulnerableFromDay: number;
+  readonly vulnerableToDay: number;
+}): number {
+  return Math.min(
+    profile.vulnerableToDay,
+    profile.peakDay + profile.spreadDays,
+  );
+}
+
+/** First run day a species' seasonal band actually reaches, clipped to its
+ * vulnerable window. */
+export function wildlifeBandStartDay(profile: {
+  readonly peakDay: number;
+  readonly spreadDays: number;
+  readonly vulnerableFromDay: number;
+  readonly vulnerableToDay: number;
+}): number {
+  return Math.max(
+    profile.vulnerableFromDay,
+    profile.peakDay - profile.spreadDays,
+  );
+}
+
 /** Stable id order used to address deterministic draws. */
 export const WILDLIFE_IDS = Object.keys(
   WILDLIFE_PROFILES,
@@ -147,6 +186,15 @@ export const WILDLIFE_CONTROLS = {
     persistenceDays: 120,
     habituationPerDay: 0.0005,
   },
+  scare_cannon: {
+    id: 'scare_cannon',
+    name: 'Propane scare cannon',
+    targetIds: ['crow', 'deer'],
+    costCentsPerAcre: 650,
+    efficacy: 0.4,
+    persistenceDays: 45,
+    habituationPerDay: 0.008,
+  },
   repellent: {
     id: 'repellent',
     name: 'Olfactory repellent',
@@ -155,6 +203,15 @@ export const WILDLIFE_CONTROLS = {
     efficacy: 0.38,
     persistenceDays: 30,
     habituationPerDay: 0.009,
+  },
+  rabbit_fence: {
+    id: 'rabbit_fence',
+    name: 'Rabbit exclusion fencing',
+    targetIds: ['rabbit'],
+    costCentsPerAcre: 3200,
+    efficacy: 0.72,
+    persistenceDays: 240,
+    habituationPerDay: 0.0005,
   },
   rodent_control: {
     id: 'rodent_control',
@@ -398,47 +455,178 @@ export function targetObservedPressure(
   return highest;
 }
 
-/** Exposure days shared by the damage and payback paths for one species. */
+/** Seasonal band weight for one run day, shared by `wildlifePressure` and the
+ * season-loss arithmetic so advice prices the band the damage path applies. */
+function wildlifeSeasonalBand(
+  profile: {
+    readonly peakDay: number;
+    readonly spreadDays: number;
+    readonly vulnerableFromDay: number;
+    readonly vulnerableToDay: number;
+  },
+  day: number,
+): number {
+  if (day < profile.vulnerableFromDay || day > profile.vulnerableToDay) {
+    return 0;
+  }
+  return Math.max(0, 1 - Math.abs(day - profile.peakDay) / profile.spreadDays);
+}
+
+/** True when a species' seasonal band is actually positive on a run day.
+ * Purpose: a published window can extend past the band's support (vole's
+ * window spans the year while its band stops at day 149), so "in season" must
+ * read the same band `wildlifePressure` multiplies by. Owner: this module;
+ * Sync: `wildlifeSeasonalBand` and `wildlifePressure`. */
+export function wildlifeInSeasonOnDay(speciesId: string, day: number): boolean {
+  const profile = WILDLIFE_PROFILES[speciesId as WildlifeId];
+  return profile !== undefined && wildlifeSeasonalBand(profile, day) > 0;
+}
+
+/** Exposure days one species is actually vulnerable on: the count of run days
+ * in its published window where the seasonal band is non-zero. */
 export function wildlifeExposureDaysForSpecies(speciesId: string): number {
   const profile = WILDLIFE_PROFILES[speciesId as WildlifeId];
   if (profile === undefined) return 1;
-  return Math.max(
-    1,
-    Math.min(120, profile.vulnerableToDay - profile.vulnerableFromDay),
+  let days = 0;
+  for (
+    let day = profile.vulnerableFromDay;
+    day <= profile.vulnerableToDay;
+    day += 1
+  ) {
+    if (wildlifeSeasonalBand(profile, day) > 0) days += 1;
+  }
+  return Math.max(1, days);
+}
+
+/** Sum of the seasonal band over a species' vulnerable window: the days-
+ * equivalent of full-pressure exposure the season averages over. */
+function wildlifeBandDaySum(
+  profile: (typeof WILDLIFE_PROFILES)[WildlifeId],
+): number {
+  let sum = 0;
+  for (
+    let day = profile.vulnerableFromDay;
+    day <= profile.vulnerableToDay;
+    day += 1
+  ) {
+    sum += wildlifeSeasonalBand(profile, day);
+  }
+  return sum;
+}
+
+/** A full simulated year, the denominator `seasonQualityIndex` averages the
+ * daily pest quality over before it applies the crop's pest exponent. */
+const WILDLIFE_SEASON_DAYS = 365;
+
+/** Season-averaged daily pest-quality deficit one species causes at a constant
+ * pressure. Purpose: mirrors `wildlifeDamageBreakdown` (pressure x damage per
+ * animal-day, capped at `MAX_WILDLIFE_DAMAGE_SHARE`) averaged over the season,
+ * so the payback guard and the settled yield channel agree. Owner: this module;
+ * Sync: `wildlifeDamageBreakdown` and `seasonQualityIndex`. */
+function wildlifeMeanDailyDeficit(speciesId: string, pressure: number): number {
+  const profile = WILDLIFE_PROFILES[speciesId as WildlifeId];
+  if (profile === undefined) return 0;
+  const bounded = Math.max(0, Math.min(1, pressure));
+  return (
+    (bounded * profile.damagePerAnimalDay * wildlifeBandDaySum(profile)) /
+    WILDLIFE_SEASON_DAYS
   );
 }
 
-/** Single authority for the pressure floor where one species' damage repays a
- * control. An omitted control resolves to the cheapest one targeting it. */
+/** Season yield share a species removes at a constant pressure, through the
+ * same mean-quality-then-exponent channel `seasonQualityIndex` settles. */
+export function wildlifeSeasonLossShare(
+  speciesId: string,
+  pressure: number,
+  cropId?: string,
+): number {
+  const deficit = Math.min(
+    MAX_WILDLIFE_DAMAGE_SHARE,
+    wildlifeMeanDailyDeficit(speciesId, pressure),
+  );
+  const sensitivity = pestStressSensitivity(cropId);
+  return 1 - (1 - deficit) ** sensitivity;
+}
+
+/** Season yield share a control recovers for one species at a constant
+ * pressure: untreated minus treated quality raised to the crop's pest weight. */
+export function wildlifeProtectedSeasonShare(input: {
+  readonly speciesId: string;
+  readonly pressure: number;
+  readonly efficacy: number;
+  readonly cropId?: string;
+}): number {
+  const deficit = Math.min(
+    MAX_WILDLIFE_DAMAGE_SHARE,
+    wildlifeMeanDailyDeficit(input.speciesId, input.pressure),
+  );
+  const remaining = deficit * (1 - Math.max(0, Math.min(1, input.efficacy)));
+  const sensitivity = pestStressSensitivity(input.cropId);
+  return Math.max(
+    0,
+    (1 - remaining) ** sensitivity - (1 - deficit) ** sensitivity,
+  );
+}
+
+/** Single authority for the pressure where one species' preventable season
+ * loss repays a control. An omitted control resolves to the cheapest one
+ * targeting the species. Values above 1 mean the control cannot repay at any
+ * attainable pressure and are still scaled by crop value so the crop ranking
+ * stays monotone. */
 export function economicThresholdForSpecies(
   speciesId: string,
   control?: (typeof WILDLIFE_CONTROLS)[WildlifeControlId],
   cropValueCentsPerAcre: number = WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
+  cropId?: string,
 ): number {
   const profile = WILDLIFE_PROFILES[speciesId as WildlifeId];
   if (profile === undefined) return 1;
   const chosen = control ?? cheapestControlForSpecies(speciesId);
-  return economicThresholdPressure({
-    cropValueCentsPerAcre,
-    maxYieldLossPct: Math.min(
-      MAX_WILDLIFE_DAMAGE_SHARE,
-      profile.damagePerAnimalDay * wildlifeExposureDaysForSpecies(speciesId),
-    ),
-    treatmentCostCentsPerAcre: chosen?.costCentsPerAcre ?? 0,
-    treatmentEfficacy: chosen?.efficacy ?? 1,
-  });
+  const cost = Math.max(0, chosen?.costCentsPerAcre ?? 0);
+  const efficacy = Math.max(0, Math.min(1, chosen?.efficacy ?? 1));
+  if (cost <= 0) return 0;
+  if (!(cropValueCentsPerAcre > 0) || !(efficacy > 0)) return 1;
+  const required = cost / cropValueCentsPerAcre;
+  const share = (pressure: number): number =>
+    wildlifeProtectedSeasonShare({
+      speciesId,
+      pressure,
+      efficacy,
+      cropId,
+    });
+  if (share(1) >= required) {
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 60; step += 1) {
+      const mid = (low + high) / 2;
+      if (share(mid) >= required) high = mid;
+      else low = mid;
+    }
+    return Math.round(high * 1000) / 1000;
+  }
+  // Unattainable inside 0..1: extrapolate the p=0 slope
+  // (sensitivity x deficit-per-pressure x efficacy) so the published threshold
+  // stays proportional to control cost and crop value.
+  const slope =
+    pestStressSensitivity(cropId) *
+    wildlifeMeanDailyDeficit(speciesId, 1) *
+    efficacy;
+  if (!(slope > 0)) return 1;
+  return Math.round((required / slope) * 1000) / 1000;
 }
 
 /** Economic threshold and payback for one vertebrate control on a field.
  * When per-species observations are supplied only the control's targets count;
  * a bare number remains supported for legacy callers. Supplying acres adds
- * whole-field loss/benefit totals beside the per-acre figures. */
+ * whole-field loss/benefit totals beside the per-acre figures. Supplying the
+ * crop id prices through that crop's pest-stress exponent. */
 export function wildlifeTreatmentDecision(
   control: (typeof WILDLIFE_CONTROLS)[WildlifeControlId],
   observedPressure: number,
   cropValueCentsPerAcre: number = WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
   observations?: Readonly<Record<string, number>>,
   acres?: number,
+  cropId?: string,
 ): {
   readonly treat: boolean;
   readonly economicThreshold: number;
@@ -454,26 +642,36 @@ export function wildlifeTreatmentDecision(
     observations === undefined
       ? observedPressure
       : targetObservedPressure(control, observations);
-  const maxLossPct = Math.min(
+  const efficacy = Math.max(0, Math.min(1, control.efficacy));
+  let untreatedDeficit = 0;
+  let treatedDeficit = 0;
+  for (const id of targets) {
+    // A partial observation map must not price a missing species at the
+    // highest observed target: only species actually observed count.
+    const pressure =
+      observations === undefined ? observedPressure : (observations[id] ?? 0);
+    const deficit = wildlifeMeanDailyDeficit(id, pressure);
+    untreatedDeficit += deficit;
+    treatedDeficit += deficit * (1 - efficacy);
+  }
+  const boundedUntreated = Math.min(
     MAX_WILDLIFE_DAMAGE_SHARE,
-    targets.reduce((total, id) => {
-      const pressure = observations?.[id] ?? effectivePressure;
-      return (
-        total +
-        pressure *
-          WILDLIFE_PROFILES[id].damagePerAnimalDay *
-          wildlifeExposureDaysForSpecies(id)
-      );
-    }, 0),
+    untreatedDeficit,
+  );
+  const boundedTreated = Math.min(MAX_WILDLIFE_DAMAGE_SHARE, treatedDeficit);
+  const sensitivity = pestStressSensitivity(cropId);
+  const protectedShare = Math.max(
+    0,
+    (1 - boundedTreated) ** sensitivity - (1 - boundedUntreated) ** sensitivity,
   );
   const economicThreshold = Math.max(
     0,
     ...targets.map((id) =>
-      economicThresholdForSpecies(id, control, cropValueCentsPerAcre),
+      economicThresholdForSpecies(id, control, cropValueCentsPerAcre, cropId),
     ),
   );
   const preventableLossCentsPerAcre = Math.round(
-    cropValueCentsPerAcre * maxLossPct * control.efficacy,
+    cropValueCentsPerAcre * protectedShare,
   );
   const netBenefitCentsPerAcre =
     preventableLossCentsPerAcre - control.costCentsPerAcre;
@@ -535,8 +733,11 @@ export const BIRD_DAMAGE_PCT_PER_DAY = 0.8;
 /**
  * Bounded exposure-driven bird damage for a sunflower stand left standing past
  * maturity. Purpose: an unnetted field past the harvest window loses quantity
- * and grade that no caller label can restore. Owner: wildlife; Sync: percent
- * 0..BIRD_DAMAGE_MAX_PCT, netting keeps the profile efficacy share of control.
+ * and grade that no caller label can restore. This is the separate generic
+ * bird-exposure channel, not the seeded `crow` pressure: sunflower is not a
+ * `WILDLIFE_PROFILES.crow` host, so the two models never double-count it.
+ * Owner: wildlife; Sync: percent 0..BIRD_DAMAGE_MAX_PCT, netting keeps the
+ * profile efficacy share of control.
  */
 export function birdDamagePctForExposure(input: {
   readonly cropId: string;
@@ -600,14 +801,13 @@ export interface WildlifeDamageShareView {
   readonly remaining: number;
 }
 
-/** Breakdown of the wildlife yield factor. Purpose: one authority for the
- * aggregate factor and the per-species damage attribution published by status
- * reads; `species` is empty and `factor` is 1 while the field has no seam, no
- * sighting or no planted stand. Owner: this module; Sync: `wildlifeFieldFactor`. */
-export function wildlifeDamageBreakdown(
+/** Shared breakdown arithmetic for a per-species pressure map. Owner: this
+ * module; Sync: `wildlifeDamageBreakdown` (hidden settlement) and
+ * `wildlifeObservedDamageBreakdown` (advisory, from a fresh sighting). */
+function wildlifeDamageBreakdownFromPressures(
   field: FieldState,
   clock: SimClock,
-  seed: string,
+  pressure: Readonly<Record<string, number>>,
   policy?: StrictPolicy,
 ): {
   readonly factor: number;
@@ -625,7 +825,6 @@ export function wildlifeDamageBreakdown(
   }
   const requireControl =
     policy === 'strict' || wildlife.strictDamageGate === true;
-  const pressure = wildlifePressure(seed, clock, field);
   const species: WildlifeDamageShareView[] = [];
   let damage = 0;
   for (const id of WILDLIFE_IDS) {
@@ -651,6 +850,47 @@ export function wildlifeDamageBreakdown(
     totalDamageShare: Math.round(capped * 1000) / 1000,
     species,
   };
+}
+
+/** Settlement breakdown of the wildlife yield factor (hidden seeded pressure).
+ * Purpose: the yield channel and the per-species attribution the settlement
+ * applies. Owner: this module; Sync: `wildlifeFieldFactor`. */
+export function wildlifeDamageBreakdown(
+  field: FieldState,
+  clock: SimClock,
+  seed: string,
+  policy?: StrictPolicy,
+): {
+  readonly factor: number;
+  readonly totalDamageShare: number;
+  readonly species: readonly WildlifeDamageShareView[];
+} {
+  return wildlifeDamageBreakdownFromPressures(
+    field,
+    clock,
+    wildlifePressure(seed, clock, field),
+    policy,
+  );
+}
+
+/** Advisory breakdown derived from the latest fresh scouting sighting, never
+ * from the hidden draw. Purpose: status reads and the field observation may
+ * show attributable damage without leaking the seeded pressure; an empty
+ * breakdown (factor 1) means there is no fresh sighting to price. Owner: this
+ * module; Sync: `freshWildlifeObservation`. */
+export function wildlifeObservedDamageBreakdown(
+  field: FieldState,
+  clock: SimClock,
+): {
+  readonly factor: number;
+  readonly totalDamageShare: number;
+  readonly species: readonly WildlifeDamageShareView[];
+} {
+  const observation = freshWildlifeObservation(field, clock);
+  if (observation === undefined) {
+    return { factor: 1, totalDamageShare: 0, species: [] };
+  }
+  return wildlifeDamageBreakdownFromPressures(field, clock, observation.values);
 }
 
 /** Whole-field yield multiplier from vertebrate damage (1 when unmodelled).
@@ -825,21 +1065,52 @@ export function installWildlifeControl(
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   const profile = WILDLIFE_CONTROLS[controlId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
-  const controls = (field.wildlife?.controls ?? []).filter(
+  const storedControls = field.wildlife?.controls ?? [];
+  const controls = storedControls.filter(
     (control) => controlEfficacy(control, clock) > 0,
   );
+  const retiredControls = storedControls.filter(
+    (control) => controlEfficacy(control, clock) <= 0,
+  );
+  const controlHistory = [
+    ...(field.wildlife?.controlHistory ?? []),
+    ...retiredControls,
+  ].slice(-MAX_WILDLIFE_CONTROL_HISTORY_PER_FIELD);
   if (controls.some((control) => control.controlId === controlId)) {
-    return { ok: false, code: 'DUPLICATE_CONTROL' };
+    return {
+      ok: false,
+      code: 'DUPLICATE_CONTROL',
+      data: {
+        enablingTool: 'get_wildlife_status',
+        activeControlId: controlId,
+      },
+    };
   }
-  // The four-profile catalogue plus the duplicate refusal above is the
-  // effective live cap; MAX_WILDLIFE_CONTROLS_PER_FIELD bounds corrupt state
-  // in `assertCropAnimalCareState` rather than an unreachable handler branch.
+  if (controls.length >= MAX_WILDLIFE_CONTROLS_PER_FIELD) {
+    return {
+      ok: false,
+      code: 'RECORD_CAP_EXCEEDED',
+      data: {
+        enablingTool: 'get_wildlife_status',
+        activeControls: controls.length,
+        maxControlsPerField: MAX_WILDLIFE_CONTROLS_PER_FIELD,
+      },
+    };
+  }
   const costCents = Math.max(
     1,
     Math.round(field.acres * profile.costCentsPerAcre),
   );
   if (state.finance.cashCents < costCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: costCents,
+        cashCents: state.finance.cashCents,
+      },
+    };
   }
   const enforcePayback = options.requireEconomicPayback === true;
   const fresh = freshWildlifeObservation(field, clock);
@@ -873,6 +1144,7 @@ export function installWildlifeControl(
           cropValueCentsPerAcre,
           observations,
           field.acres,
+          field.cropStand?.cropId,
         );
   if (enforcePayback && decision !== null && !decision.treat) {
     return {
@@ -888,9 +1160,10 @@ export function installWildlifeControl(
       },
     };
   }
-  const taken = state.fields.flatMap(
-    (candidate) => candidate.wildlife?.controls ?? [],
-  );
+  const taken = state.fields.flatMap((candidate) => [
+    ...(candidate.wildlife?.controls ?? []),
+    ...(candidate.wildlife?.controlHistory ?? []),
+  ]);
   const controlSequence = nextSequenceAfter(
     'WC',
     taken,
@@ -921,6 +1194,14 @@ export function installWildlifeControl(
     wildlife: {
       controls: [...controls, control],
       observations: field.wildlife?.observations ?? [],
+      ...(controlHistory.length > 0
+        ? { controlHistory }
+        : field.wildlife?.controlHistory === undefined
+          ? {}
+          : { controlHistory: field.wildlife.controlHistory }),
+      ...(field.wildlife?.strictDamageGate === true
+        ? { strictDamageGate: true }
+        : {}),
     },
   };
   return {
@@ -941,6 +1222,15 @@ export function installWildlifeControl(
       acres: field.acres,
       cropValueCentsPerAcre,
       cropValueBasis,
+      ...(retiredControls.length > 0
+        ? {
+            retiredControls: retiredControls.map((retired) => ({
+              ...wildlifeControlStatus(retired, clock),
+              expired: true,
+            })),
+            controlHistoryRetained: controlHistory.length,
+          }
+        : {}),
       ...(decision === null
         ? {
             economicPayback: null,
@@ -976,6 +1266,7 @@ export function recordWildlifeObservation(
   values: Readonly<Record<string, number>>,
   clock: SimClock,
   policy?: StrictPolicy,
+  options: { readonly allowZero?: boolean } = {},
 ):
   | { readonly ok: true; readonly state: FarmState; readonly recorded: boolean }
   | { readonly ok: false; readonly code: string } {
@@ -996,11 +1287,15 @@ export function recordWildlifeObservation(
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   if (
-    (field.wildlife?.observations.length ?? 0) === 0 &&
+    options.allowZero !== true &&
     Object.values(values).every((value) => value === 0)
   ) {
-    // Nothing observed and no seam to attach to: the caller must not treat
-    // this as a recorded observation (or charge for it).
+    // A scout that observed no animals outside an in-season host window is a
+    // fee-free no-op on any field, seamed or not: the caller must not treat
+    // this as a recorded observation (or charge for it), so an out-of-season
+    // draw cannot bill an existing seam. An in-season host scout passes
+    // `allowZero` so seam activation never depends on whether the noisy draw
+    // happened to round to zero.
     return { ok: true, state, recorded: false };
   }
   const taken = state.fields.flatMap(
@@ -1023,6 +1318,9 @@ export function recordWildlifeObservation(
     wildlife: {
       controls: field.wildlife?.controls ?? [],
       observations: [...observations, record],
+      ...(field.wildlife?.controlHistory === undefined
+        ? {}
+        : { controlHistory: field.wildlife.controlHistory }),
       ...(policy === 'strict' ? { strictDamageGate: true } : {}),
       ...(field.wildlife?.strictDamageGate === true
         ? { strictDamageGate: true }
@@ -1060,22 +1358,71 @@ export function wildlifeAlerts(state: FarmState): readonly {
   for (const field of state.fields) {
     if (field.wildlife === undefined) continue;
     const observation = freshWildlifeObservation(field, state.clock);
-    if (observation === undefined) continue;
+    if (observation === undefined) {
+      // A seamed field with a stale sighting keeps settling hidden damage, so
+      // nudge a re-scout while a host species is in season. The alert carries
+      // no pressure value and never triggers a community complaint.
+      const hasStaleSighting = (field.wildlife.observations ?? []).length > 0;
+      const inSeason = WILDLIFE_IDS.some((id) =>
+        wildlifeVulnerableOnDay(id, field, state.clock),
+      );
+      if (hasStaleSighting && inSeason) {
+        alerts.push({
+          id: `wildlife:${field.id}:rescout`,
+          kind: 'event',
+          message: `Wildlife sighting on ${field.id} is stale; use scout_wildlife to refresh pressure`,
+          severity: 'low',
+          enablingTool: 'scout_wildlife',
+        });
+      }
+      continue;
+    }
     const pressure = observedWildlifePressure(field, state.clock);
     if (pressure < 0.3) continue;
     const species = Object.entries(observation.values).sort(
       (left, right) => right[1] - left[1],
     )[0];
-    const hasActiveControls = field.wildlife.controls.some(
-      (control) => controlEfficacy(control, state.clock) > 0,
-    );
-    const enablingTool = hasActiveControls
+    // Coverage is per species: an active control aimed at another animal
+    // (a vole bait, say) never means the driving species is protected.
+    const speciesId = species?.[0];
+    const covered = field.wildlife.controls.some((control) => {
+      const controlProfile =
+        WILDLIFE_CONTROLS[control.controlId as WildlifeControlId];
+      return (
+        controlProfile !== undefined &&
+        speciesId !== undefined &&
+        (controlProfile.targetIds as readonly string[]).includes(speciesId) &&
+        controlEfficacy(control, state.clock) > 0
+      );
+    });
+    const enablingTool = covered
       ? 'scout_wildlife'
       : 'install_wildlife_control';
+    const threshold =
+      speciesId === undefined
+        ? null
+        : economicThresholdForSpecies(
+            speciesId,
+            undefined,
+            WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
+            field.cropStand?.cropId,
+          );
+    const activeControls = field.wildlife.controls.filter(
+      (control) => controlEfficacy(control, state.clock) > 0,
+    ).length;
     alerts.push({
       id: `wildlife:${field.id}`,
       kind: 'event',
-      message: `Wildlife pressure ${Math.round(pressure * 100)}% on ${field.id}${species === undefined ? '' : ` (${species[0]})`}; use ${enablingTool}`,
+      message: [
+        `Wildlife pressure ${Math.round(pressure * 100)}% on ${field.id}${species === undefined ? '' : ` (${species[0]})`}`,
+        threshold === null
+          ? null
+          : `economic threshold ${Math.round(threshold * 100)}%`,
+        `active controls ${activeControls}`,
+        `use ${enablingTool}`,
+      ]
+        .filter((part): part is string => part !== null)
+        .join('; '),
       severity: pressure >= 0.55 ? 'high' : 'medium',
       enablingTool,
     });

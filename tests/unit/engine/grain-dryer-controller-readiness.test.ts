@@ -155,9 +155,10 @@ describe('GDC-F1 Night overflow fuel matches the manual drying authority', () =>
 });
 
 describe('GDC-F2 SCALE_NOT_MET names an acreage-raising tool', () => {
-  test('the refusal names create_lease and 120 acres succeeds', async () => {
+  test('the refusal names create_lease and the 40 ac opening can buy once', async () => {
     const run = await createRun({ seed: 'gdc-f2' });
-    const small = baseState();
+    const base = baseState();
+    const small: FarmState = { ...base, fields: [] };
     const refused = await invokeTool(
       createSession({ ...run, state: small }),
       'buy_automation',
@@ -166,13 +167,12 @@ describe('GDC-F2 SCALE_NOT_MET names an acreage-raising tool', () => {
     expect(refused.code).toBe('SCALE_NOT_MET');
     expect(dataOf(refused)['enablingTool']).toBe('create_lease');
 
-    const large = withExtraAcres(small, 80);
-    const bought = await invokeTool(
-      createSession({ ...run, state: large }),
+    const opening = await invokeTool(
+      createSession({ ...run, state: base }),
       'buy_automation',
       { assetKind: 'grain_dryer_controller' },
     );
-    expect(bought.code).toBe('OK');
+    expect(opening.code).toBe('OK');
   });
 });
 

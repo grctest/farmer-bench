@@ -3,6 +3,9 @@
  * annual rent but take a field out of crop production; hunting leases pay a
  * smaller fee with a safety obligation. Both are optional and bounded.
  */
+import { isSpecialtyCrop } from '../catalog/crops.ts';
+import { cropEconomicIndicators } from '../catalog/economics.ts';
+import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -145,6 +148,13 @@ export interface LandEnrollment {
   readonly annualPaymentCents: number;
   readonly paymentDueDay?: number;
   readonly paymentDueDayAdvisory?: boolean;
+  /**
+   * Cumulative cents already clawed back from this annual payment by a duty
+   * breach. Purpose: caps the total debited for one enrollment at the greater
+   * of the published early-exit share and the unearned rent, so a breach
+   * followed by an early exit cannot debit the same rent twice.
+   */
+  readonly clawedBackCents?: number;
   readonly expiresYearIndex: number;
   readonly duties: readonly LandEnterpriseDuty[];
 }
@@ -245,10 +255,15 @@ function earlyExitClawbackCents(
     EARLY_EXIT_CLAWBACK_SHARE,
     Math.min(1, unearnedShare),
   );
-  return Math.min(
+  const grossCents = Math.min(
     enrollment.annualPaymentCents,
     Math.round(enrollment.annualPaymentCents * clawbackShare),
   );
+  // CE-10: a duty breach may already have debited part of this payment. The
+  // total debited for one enrollment never exceeds the greater of the
+  // published share and the unearned rent, so the exit only takes the rest.
+  const alreadyClawed = enrollment.clawedBackCents ?? 0;
+  return Math.max(0, grossCents - alreadyClawed);
 }
 
 /**
@@ -565,7 +580,7 @@ export function terminateLandEnterprise(
         ]),
       },
     },
-    data: { enrollment, amountCents: -clawbackCents },
+    data: { enrollment, amountCents: clawbackCents === 0 ? 0 : -clawbackCents },
   };
 }
 
@@ -699,6 +714,11 @@ function evaluateLandEnterpriseDuties(
       duties: enrollment.duties.map((duty) =>
         breachedCodes.has(duty.code) ? { ...duty, breached: true } : duty,
       ),
+      ...(clawbackCents > 0
+        ? {
+            clawedBackCents: (enrollment.clawedBackCents ?? 0) + clawbackCents,
+          }
+        : {}),
     };
     updated = (updated ?? enrollments).map((entry) =>
       entry.id === enrollment.id ? revised : entry,
@@ -826,6 +846,8 @@ export interface LandEnterpriseStatusView {
   readonly bands: ReturnType<typeof publishedLandEnterpriseBands>;
   readonly validKinds: readonly LandEnterpriseId[];
   readonly clawbackPreviews: readonly LandEnterpriseClawbackPreview[];
+  /** Published rent per acre against the best catalog crop margin (CE-05). */
+  readonly opportunityCost?: readonly LandEnterpriseOpportunityCost[];
   readonly enrolledAcresByField: readonly {
     readonly fieldId: string;
     readonly enrolledAcres: number;
@@ -866,14 +888,87 @@ export function landEnterpriseClawbackPreviewCents(
   }
   return earlyExitClawbackCents(enrollment, state.clock);
 }
+/** One enrollment's published rent compared with an estimated crop margin. */
+export interface LandEnterpriseOpportunityCost {
+  readonly fieldId: string;
+  readonly kind: LandEnterpriseId;
+  readonly enrolledAcres: number;
+  readonly annualPaymentCents: number;
+  readonly paymentCentsPerAcre: number;
+  readonly bestCropId: string | null;
+  readonly bestCropGrossMarginCentsPerAcre: number | null;
+  readonly marginDifferenceCentsPerAcre: number | null;
+  readonly direction:
+    | 'above_best_crop_margin'
+    | 'below_best_crop_margin'
+    | 'unknown';
+  readonly basis: string;
+}
+
+const OPPORTUNITY_COST_BASIS =
+  'catalog gross-margin estimate for annual field crops (yield ceiling x base price less seed and nitrogen cost); an estimate, not a forecast';
+
+/**
+ * Read-only comparison of the published per-acre rent with the best catalog
+ * crop gross margin. Purpose: gives the agent the forgone-cropping direction
+ * of an enrollment without a live market forecast (CE-05).
+ */
+function landEnterpriseOpportunityCost(
+  state: FarmState,
+  catalog: LoadedCatalogBundle | undefined,
+): readonly LandEnterpriseOpportunityCost[] | undefined {
+  const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
+  if (catalog === undefined || enrollments.length === 0) return undefined;
+  let best: { readonly cropId: string; readonly margin: number } | undefined;
+  for (const crop of catalog.crops.crops) {
+    // Specialty crops carry multi-year establishment economics that a
+    // one-year field rotation cannot compare against annual rent.
+    if (isSpecialtyCrop(crop.id)) continue;
+    const margin = cropEconomicIndicators(
+      crop,
+      catalog.products,
+      catalog.equipment,
+    ).grossMarginCentsPerAcre;
+    if (margin === null || margin <= 0) continue;
+    if (best === undefined || margin > best.margin) {
+      best = { cropId: crop.id, margin };
+    }
+  }
+  return enrollments.map((entry) => {
+    const paymentCentsPerAcre =
+      LAND_ENTERPRISES[entry.kind].annualPaymentCentsPerAcre;
+    const margin = best?.margin ?? null;
+    return {
+      fieldId: entry.fieldId,
+      kind: entry.kind,
+      enrolledAcres: entry.acres,
+      annualPaymentCents: entry.annualPaymentCents,
+      paymentCentsPerAcre,
+      bestCropId: best?.cropId ?? null,
+      bestCropGrossMarginCentsPerAcre: margin,
+      marginDifferenceCentsPerAcre:
+        margin === null ? null : paymentCentsPerAcre - margin,
+      direction:
+        margin === null
+          ? 'unknown'
+          : paymentCentsPerAcre >= margin
+            ? 'above_best_crop_margin'
+            : 'below_best_crop_margin',
+      basis: OPPORTUNITY_COST_BASIS,
+    };
+  });
+}
+
 /**
  * Status-facing readout publishing the bands, the valid kinds and a clawback
  * preview alongside enrollments and alerts. Enrollment and termination tool
  * payloads can source `bands`/`validKinds`/`clawbackCents` from this helper
- * instead of duplicating the published terms.
+ * instead of duplicating the published terms. Passing the catalog adds the
+ * read-only `opportunityCost` comparison; callers without a catalog omit it.
  */
 export function landEnterpriseStatusView(
   state: FarmState,
+  catalog?: LoadedCatalogBundle,
 ): LandEnterpriseStatusView {
   const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
   return {
@@ -886,6 +981,10 @@ export function landEnterpriseStatusView(
       enrollmentId: entry.id,
       clawbackCents: landEnterpriseClawbackPreviewCents(state, entry.id),
     })),
+    ...(() => {
+      const opportunityCost = landEnterpriseOpportunityCost(state, catalog);
+      return opportunityCost === undefined ? {} : { opportunityCost };
+    })(),
     enrolledAcresByField: enrollments.map((entry) => {
       const field = state.fields.find(
         (candidate) => candidate.id === entry.fieldId,
@@ -916,10 +1015,24 @@ export function landEnterpriseStatusView(
 /** Haircut-bucket key for the land-enterprise NAV line. */
 export const LAND_ENTERPRISE_NAV_HAIRCUT_KEY = 'landEnterprise' as const;
 
-/** Contracted annual value of active enrollments, before any forced-sale haircut. */
+/**
+ * Unpaid contracted rent owed to the farm. Enrollment books the annual
+ * payment in full (`paymentAuthority: 'enrollment'`), so an active enrollment
+ * has no receivable: its whole payment is already inside `cash`. Reporting the
+ * paid contract value here would label the same cash twice (CE-11).
+ */
 function landEnterpriseNavCents(state: FarmState): number {
+  const booked = new Set(
+    state.ledger.postings
+      .map((posting) => posting.onceKey)
+      .filter(
+        (key): key is string =>
+          typeof key === 'string' && key.startsWith('land-payment:'),
+      ),
+  );
   return (state.extendedSystems?.landEnterprises?.enrollments ?? [])
     .filter((entry) => entry.expiresYearIndex >= state.clock.yearIndex)
+    .filter((entry) => !booked.has(`land-payment:${entry.id}`))
     .reduce((total, entry) => total + entry.annualPaymentCents, 0);
 }
 

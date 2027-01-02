@@ -90,7 +90,7 @@ describe('field companion ribbon', () => {
       }) as never,
     );
     expect(text).toContain('Companion cover');
-    expect(text).toContain('F-001 · clover');
+    expect(text).toContain('Field F-001 · Clover companion');
     expect(text).toContain('Graze cover crop');
     expect(text).toContain('Terminate intercrop');
     expect(text).not.toContain('Spray a field');

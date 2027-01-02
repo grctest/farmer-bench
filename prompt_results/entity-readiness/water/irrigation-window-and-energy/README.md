@@ -4,7 +4,28 @@ Audit of `prompts/plan-prompt/water-04-irrigation-window-and-energy.md`, re-deri
 `src/` and `lat.md/` tree on 2026-12-29. Source-only pass: **no fixed-seed dispatcher probe was run**,
 and no live model provider was called.
 
-## Overall verdict
+## Post-implementation verdict
+
+**Fully functional (all findings fixed and verified).**
+
+Every finding in `findings-and-fixes.md` is implemented and covered by a regression test:
+
+- the annual allocation is drought-cut through the same source-graded curve as daily capacity (IEW-01);
+- `parcelSupportsIrrigation` now gates a purchased right and an irrigation order (IEW-15);
+- the observation uses the right's source type/source id for capacity (IEW-05) and publishes the
+  settled tariff (IEW-14);
+- the stage weight is an advisory value weight only and no longer mints physical water (IEW-06), and the
+  full stage ladder is published (IEW-12);
+- `get_water_status` advertises `plannedMm`/`plannedAcres` so the projected-energy advisory is reachable (IEW-04);
+- pumping energy is calibrated so a full 25 ML well season is >10% of the right purchase (IEW-02);
+- implicit rights carry no NAV (IEW-09), expired rights report `WATER_RIGHT_EXPIRED` at order time (IEW-08),
+  `pipeBurstIrrigationGate` is the single live burst authority (IEW-07), reclaimed water is a real catalog
+  source with its 10% curve (IEW-10), and `buy_water_right` no longer advertises its ignored `acres` argument (WF-01).
+
+Remaining caveat: golden/reference artifacts that pin exact irrigation energy costs may be stale after
+the catalog recalibration (IEW-02) and were not regenerated here.
+
+## Original audit verdict (pre-fix)
 
 **Partially functional.**
 

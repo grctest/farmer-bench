@@ -6,19 +6,23 @@ source on 2026-12-29. No runtime probe was executed (see [verification.md](verif
 
 ## Verdict
 
-**Partially functional** — the core plant-to-stand loop for `planter_16row` is
-wired end to end in current source (catalog → acquisition → attachment → work
-order → scheduler → completion → stand/compaction → wear/service/repair →
-resale/auction), and every prompt-named anchor resolves. Several advertised
-behaviours do not hold as described, and one live calibration gap makes a
-leased planter start overdue.
+**Fully functional (structurally)** — every finding flagged by the original
+audit is now implemented and verified (see the "Implementation status" section
+of [findings-and-fixes.md](findings-and-fixes.md)). The core plant-to-stand loop
+for `planter_16row` is wired end to end (catalog → acquisition → attachment →
+work order → scheduler → completion → stand/compaction → wear/service/repair →
+resale/auction), and every prompt-named anchor resolves.
 
-- Technical support: **present with named gaps** — 42/42 prompt anchors resolve;
-  see the nine open findings (Medium/Low) below.
-- Economic result: **not re-probed** — no fixed-seed dispatcher run was executed;
-  a source-only audit cannot assert profitability.
+- Technical support: **complete with named semantics** — 9/9 findings
+  implemented and verified; the planter's own condition now scales planting
+  throughput, leased units deliver calibration-fresh, the no-till coulter has a
+  residue effect, planting bookings expose the 9 ac/h seed buffer, the
+  underpowered refusal carries structured hp data, and `calibrate_equipment` is
+  idempotent within the day.
+- Economic result: **not re-probed** — no fixed-seed dispatcher run was
+  executed; a source+unit-level verification cannot assert profitability.
 
-## Open findings (full detail in [findings-and-fixes.md](findings-and-fixes.md))
+## Findings (original audit — all addressed; see implementation status in [findings-and-fixes.md](findings-and-fixes.md))
 
 | ID | Severity | Finding |
 |---|---|---|

@@ -57,4 +57,34 @@ export function assertSeedSkuCoverage(
       `seed_skus coverage mismatch: missing=${missing.join(',') || 'none'}; phantom=${phantom.join(',') || 'none'}`,
     );
   }
+  const badCount = seedSku.rules.find(
+    (rule) =>
+      typeof rule.value === 'number' &&
+      (!Number.isFinite(rule.value) || rule.value <= 0),
+  );
+  if (badCount !== undefined) {
+    throw new TypeError(
+      `seed_skus seeds-per-pound value is invalid for ${badCount.id}`,
+    );
+  }
+}
+
+/**
+ * Seeds per pound published by the loaded `seed_skus` realism rows, keyed by
+ * crop id (derived from `<seed SKU>`). Purpose: one authority for the
+ * seeds/lb conversion the seed-population checks read; the provisional table
+ * in `seed-populations.ts` is the fallback when a crop has no published row.
+ */
+export function seedSkuSeedCounts(
+  catalogs: readonly RealismCatalog[],
+): ReadonlyMap<string, number> {
+  const seedSku = catalogs.find((catalog) => catalog.domain === 'seed_skus');
+  const counts = new Map<string, number>();
+  if (seedSku === undefined) return counts;
+  for (const rule of seedSku.rules) {
+    if (typeof rule.value !== 'number' || rule.value <= 0) continue;
+    if (!rule.id.startsWith('seed-')) continue;
+    counts.set(rule.id.slice('seed-'.length), rule.value);
+  }
+  return counts;
 }

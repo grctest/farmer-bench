@@ -4,13 +4,28 @@ Static audit report for `prompts/plan-prompt/program-01-fsa-arc-plc.md`. Re-deri
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional after the 2026-01-02 implementation pass.**
 
-The ARC/PLC loop exists end to end at source level: `apply_grant` records an election, `file_acreage_report` persists a dated acreage report, `close_program_documents` records the document closure, Night (`settlementSweepsNight` → `postFsaArcPlc`) pays on day 215 with sequestration, and reads (`get_programs`, `get_fsa_payment`) share the same state authorities. It is not fully functional because two material defects survive in current source: the ARC benchmark price/yields are **caller-supplied** (`record_arc_benchmark`, FA-01), and the $125,000 payment limit is applied **per crop** rather than as a shared per-person cap (FA-02). Observation also discloses nothing about ARC/PLC before enrolment (FA-03) and eligibility rejection codes collapse to `PROGRAM_CONFLICT` (FA-04).
+The ARC/PLC loop exists end to end and every defect the 2026-12-29 audit raised is now
+closed and covered by executed regressions: the ARC benchmark price is bracketed by the
+calibrated reference (and rejects a crop with no reference-yield evidence) (FA-01), the
+$125,000 payment limit is one shared per-person cap across elected crops (FA-02),
+`get_programs`/observation publish ARC/PLC drafts and the election deadline before
+enrolment (FA-03), each eligibility reason names its own result code (FA-04), the document
+closure marker is year-scoped (FA-05), the readout uses the shared spot tolerance constant
+(FA-06), the FSA constants read the single calibrated rule table (FA-07), the numeric terms
+are published by `get_programs` and `get_fsa_payment` (FA-08), a ledger once-key replay no
+longer emits a phantom `FSA_PAYMENT` notice (FA-09), and the nightly
+`PROGRAM_APPLICATION_PENDING` notice clears after document closure and dedupes per
+crop-year (FA-10). No finding is blocked.
+
+The original 2026-12-29 audit text below is retained as the historical evidence for the
+findings it raised. See `findings-and-fixes.md#implementation-status-2026-01-02` for the
+per-finding status, files and test evidence, and `verification.md` for the commands run.
 
 - Technical support: source-verified live and reachable; all six tools exist once, are provider-visible and phase-reachable.
-- Economic result: source-derived; not established by a fixed-seed run. No runtime probe was performed.
-- Evidence classes used: `source-verified` (current source), `committed-artifact` (existing unit tests read, not executed). No `runtime-probed` claims.
+- Economic result: state-derived and regression-tested in-process (shared cap, benchmark band); no fixed-seed model-provider role-play run was executed.
+- Evidence classes used: `source-verified` (current source), `committed-artifact` (existing unit tests) and `runtime-probed` (targeted bun tests and in-process probes run on 2026-01-02).
 
 ## Seed, ruleset, scenario and horizon
 

@@ -53,6 +53,14 @@ export const ERROR_CODES = [
 /** Union of stable protocol codes; sync with ERROR_CODES and ERROR_MESSAGES. */
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
+/**
+ * Named constant for the lien-release refusal code. Purpose: callers and
+ * documentation that anchor `errors.ts#SALE_REQUIRES_LIEN_RELEASE` resolve the
+ * same literal the error-code union carries. Owner: core/errors. Sync: equals
+ * the `SALE_REQUIRES_LIEN_RELEASE` member of `ERROR_CODES`.
+ */
+export const SALE_REQUIRES_LIEN_RELEASE = 'SALE_REQUIRES_LIEN_RELEASE' as const;
+
 /** Shared error messages constant used across errors calculations. */
 export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   VALIDATION_ERROR: 'The request failed validation.',

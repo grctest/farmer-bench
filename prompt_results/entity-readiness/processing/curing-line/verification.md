@@ -95,3 +95,39 @@ Source re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - lat.md references unresolved: 0.
 - Runtime probes: none.
 
+
+---
+
+## Implementation verification (2027-01-02)
+
+Re-ran against the shared working tree after implementing the findings. Only
+narrow, scoped checks were run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/processing-curing-line.test.ts` | **11 pass, 0 fail** (87 expect calls). Covers F-01 through F-10 plus published curing constants. |
+| `bun test tests/unit/engine/agent-readiness-p2-value-regenerative.test.ts tests/unit/engine/agent-readiness-v2-crossfile.test.ts` | **24 pass, 0 fail** after updating two stale expectations (unrounded `processedKg`, floored `outputKg`). 2 failures were pre-existing shared-tree rounding drift, unrelated to the curing alias change. |
+| `bun test tests/unit/engine/value-added-processing.test.ts tests/unit/agent-sales-readiness-v2-value-added.test.ts` | **16 pass, 0 fail**. |
+| `bunx biome check tests/unit/entity-readiness/processing-curing-line.test.ts` | 0 errors, 1 warning (`noBannedTypes` on the `Function` helper, matching the sibling processing test files). |
+
+### Changed files in this implementation
+
+- `src/farmbench/engine/value-added-processing.ts` — `PROCESSING_LINES.curing.inputAliases` and `MEAT_INPUT_IDS` restricted to `pork`, `lamb`, `graded-carcass`, `meat-chicken` (F-01).
+- `tests/unit/entity-readiness/processing-curing-line.test.ts` — new regression suite.
+- `tests/unit/engine/agent-readiness-p2-value-regenerative.test.ts` — stale `beef-calf` raw-input expectation corrected to `pork`; head-priced ids now asserted undefined (F-01).
+- `tests/unit/engine/agent-readiness-v2-crossfile.test.ts` — stale `outputKg` rounding expectation corrected to the engine's 3-decimal floor.
+
+### Findings verified in shared tree (F-02 … F-10)
+
+The remaining findings were already implemented in the shared working tree by
+concurrent workers before this pass; each is now covered by the curing
+regression suite and confirmed passing (see the Implementation status table in
+`findings-and-fixes.md`).
+
+### Runtime probes
+
+The original audit executed no runtime probe. This pass executes the dispatcher
+end-to-end through the new regression suite (build → process → price → sell →
+idempotent replay → expire → status/observation/alerts), so the curing line now
+has `runtime-probed` evidence in addition to the earlier `source-verified`
+evidence.

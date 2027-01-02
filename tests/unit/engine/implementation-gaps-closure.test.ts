@@ -18,7 +18,7 @@ function trustedSession(run: Awaited<ReturnType<typeof createRun>>) {
         ...(run.state.reputation ?? { counterparties: {} }),
         counterparties: {
           ...(run.state.reputation?.counterparties ?? {}),
-          input_supplier: {
+          'input_supplier:coop_standard': {
             score: 100,
             defaults: 0,
             violations: 0,
@@ -26,6 +26,15 @@ function trustedSession(run: Awaited<ReturnType<typeof createRun>>) {
             lastUpdateDay: 1,
             lastReason: 'trusted supplier fixture',
           },
+          'input_supplier:chemical_dealer': {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+
         },
       },
     },

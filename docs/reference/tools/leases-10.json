@@ -1,0 +1,113 @@
+[
+  {
+    "name": "decide_rent_renegotiation",
+    "description": "Accept or refuse a pending rent-renegotiation request before its decision deadline. Acceptance applies the engine-priced rent to both installments and the parcel; refusal leaves rent unchanged. Expired or already-decided requests are rejected.",
+    "domain": "leases",
+    "action": "decide_rent_renegotiation",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "decide_rent_renegotiationInput",
+      "description": "Accept or refuse a pending rent-renegotiation request before its decision deadline. Acceptance applies the engine-priced rent to both installments and the parcel; refusal leaves rent unchanged. Expired or already-decided requests are rejected.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "request_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "accept",
+            "refuse"
+          ],
+          "maxLength": 65536
+        },
+        "answer": {
+          "type": "string",
+          "enum": [
+            "accept",
+            "refuse"
+          ],
+          "maxLength": 65536
+        },
+        "managerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "manager_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "requestId"
+          ],
+          "properties": {
+            "requestId": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "required": [
+            "request_id"
+          ],
+          "properties": {
+            "request_id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "decide_rent_renegotiationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

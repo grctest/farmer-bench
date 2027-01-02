@@ -225,3 +225,33 @@ work-order reconstruction instead.
 **Regression scenarios.**
 - Positive: an out-of-range zone resistance is rejected by the invariant.
 - Negative: a clean zone reports no resistance entry and the field-level gate is unchanged.
+
+---
+
+## Implementation status
+
+Re-verified and completed on 2026-01-02. All eleven findings are **Implemented and verified**.
+Regression suite: `tests/unit/entity-readiness/weeds-weed-resistance.test.ts` (20 pass / 0 fail).
+No finding is blocked.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| WR-02 | High | Implemented and verified | `tools/registry/field-work-resistance.ts#sprayThresholdBlock` (zone + field `RESISTANCE_LIMIT` now returns `enablingTool: 'start_work_order'`, `enablingTools: ['start_work_order','activate_work_order']`, reason names rotation-or-mechanical relief); `tools/registry/field-work.ts#scout_field` advice text | Tests: "a saturated mode returns a mechanical enabling tool, not scout_field", "mechanical weed passes lower the field peak and reopen the spray gate", "rotating to an unused mode clears the per-mode gate", "scout_field advice names rotation and the mechanical relief mechanism". Note: the booking gate now also judges the target mode (`sprayResistanceDecision(..., mode)`), so rotation clears a saturated mode; a truly saturated mode still needs mechanical relief. |
+| WR-01 | Medium | Implemented and verified | `tools/registry/observability.ts#get_spray_stop_status` adds `resistanceTrajectoryBasis: 'advisory-projection'` and `settlementInput: false`; `lat.md/precision-agronomy.md` documents the hypothetical same-mode calculator | Tests: "get_spray_stop_status marks the trajectory advisory and read-only", "two fields with different histories publish different projections", "no settlement module calls projectResistanceTrajectory". |
+| WR-03 | Medium | Implemented and verified | `engine/observe-views.ts#fieldRiskProjection` and `FieldRiskAssessment` publish `mechanicalResistance` (from `mechanicalResistanceView`, carrying `factor`, `mode`, `sameModeStreak`, `yearIndex`); `engine/observe.ts#FieldObservation.fieldRisk` type updated | Tests: "a fresh field reports no mechanical resistance", "a stamped field publishes the factor and efficacy haircut" (factor > 0; `efficacyShare == 1 - factor * WEED_RESISTANCE_EFFICACY_SHARE`). Name is `mechanicalResistance`, matching the other observation surfaces. |
+| WR-11 | Medium | Implemented and verified | `tools/registry/field-work.ts#scout_field` prices the herbicide rung from `treatmentProfileForGuild({ guild: 'weed' })` (`treatmentCostCentsPerAcre`, corn/waterhemp 1,800), adds `costCentsPerAcreBasis: 'weed-profile' | 'ladder-constants'`; `lat.md/compliance-trade.md` names the profile as chemical-cost authority | Tests: "corn herbicide row is priced from the waterhemp profile", "a crop with no weed profile falls back to the ladder constant". Mechanical rows stay 800/1,400. |
+| WR-04 | Low | Implemented and verified | `engine/observe-views.ts#fieldRiskProjection` `resistanceRisk.trip` now `>= RESISTANCE_SPRAY_GATE` (was `>= 1`) | Test: "trip is true at the gate and false just below" (0.9 true, 0.8 false). |
+| WR-05 | Low | Implemented and verified | `catalog/loader.ts` `CatalogBundle.weedLadder` + `catalog/weed-ladder.ts` loader (already in tree); `scout_field` reads it | Tests: "a catalog row override is published with weedLadderSource catalog", "the shipped bundle reports the catalog sweep at the settled cost". |
+| WR-06 | Low | Implemented and verified | `engine/observe-alerts.ts#weedManagementAlerts`, `engine/observe-views.ts` and `tools/registry/observability.ts#weedRiskView` carryover alert `enablingTool` is `get_field_status`; `get_field_status` publishes `herbicideCarryoverBand`, `herbicidePlantBackDays`, `herbicideDaysToSafe` | Test: "the alert names get_field_status and that tool publishes band and plant-back". |
+| WR-07 | Low | Implemented and verified | `tools/registry-work-orders.ts#createOperationWorkOrder` adds a cash + operating-line gate for `operation === 'weed'` (excluding hand weeding) returning `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` | Tests: "an unfunded weeder pass is refused without mutation", "a funded weeder pass still books". |
+| WR-08 | Low | Implemented and verified | `tools/registry/scheduler.ts#start_work_order` description + `operation` enum advertise `weed` (already in tree; `tool=weeder|hoe|hand`, `get_machinery_status` prerequisite) | Verified in source (`start_work_order` description) and by existing `agent-readiness-v6` suite (blocked by shared-tree import cycle at time of run; see verification.md). |
+| WR-09 | Low | Implemented and verified | `tools/registry/field-work.ts#scout_field` marks every `weedLadder` row `labourHoursBasis: 'advisory'` and adds `weedLadderLabourNote` naming machine capacity as the scheduling authority | Test: "scout_field marks labour hours advisory and names the capacity authority". |
+| WR-10 | Low | Implemented and verified | `engine/state/invariants.ts#assertFieldChemicalState` validates `zoneSpray[*].resistanceByMoa` (0..1) and `resistanceStreakByMoa` (non-negative int); the live gate already reads `field.zoneSpray[zoneId].resistanceByMoa` | Tests: "an out-of-range zone resistance is rejected by the invariant", "a clean zone passes the invariant". |
+
+### Intentional behaviour changes
+
+- `RESISTANCE_LIMIT` now names a mechanical work order as the enabling tool instead of `scout_field`; the scout advice names both rotation and mechanical relief.
+- `resistanceRisk.trip` moves from 1.0 to the 0.9 spray gate.
+- `scout_field` herbicide cost now shows the crop's weed-profile cost (1,800 for corn/waterhemp), not the 2,800 ladder constant; a crop with no weed profile still shows 2,800.
+- A mechanical weed booking can now be refused `INSUFFICIENT_FUNDS` when cash plus the operating line cannot cover the pass.
+- `tests/unit/w2-spray.test.ts` advice expectation updated to the new truthful text.

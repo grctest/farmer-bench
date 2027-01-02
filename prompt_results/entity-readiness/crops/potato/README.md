@@ -4,10 +4,17 @@ Audit of `prompts/plan-prompt/crops-12-potato.md`, re-derived from current sourc
 
 ## Overall verdict
 
+**Fully functional (technical support)** — post-remediation, 2027-01-02. Every defect originally reported in F-01…F-09 is implemented and verified against the current tree; the previously partial/contradictory mechanics (contract settlement, cure clock, harvest window, early-lift caps, digger bruise, blight peak, cure band, soil-temp gate authority, grade ladder) are now enforced through the public surface.
+
+- **Technical support:** the potato entity has a complete, exposed and wired loop: catalog row, GDD/stand advance, planting calendar and 7.2 °C seedbed gate, 200 lb/ac N reference, late-blight pressure (peak-persisted), cure/storability grading with a 13–16 °C cure clock, Aug 15–Oct 15 harvest window and reachable early-lift caps, crop-scoped harvest gate with digger/stone bruise, one contract settlement decision, storage rot by condition, grade spread and invariants. See [findings-and-fixes.md](findings-and-fixes.md) "Implementation status".
+- **Economic result:** **not claimed**. No fixed-seed 365-day dispatcher run was performed in this pass (no operator authorization), so realised profit, the reference 550 cwt/ac × 1,200¢/cwt gross and repeat-season economics remain unprobed.
+
+### Pre-remediation audit verdict (superseded)
+
 **Partially functional** (source-verified; no runtime probe).
 
-- **Technical support:** the potato entity has a real, exposed and mostly wired loop — catalog row, GDD/stand advance, planting calendar and 7.2 °C seedbed gate, 200 lb/ac N reference, late-blight quality, cure/storability grading, crop-scoped harvest gate, contract settlement, storage rot and invariants. Several advertised mechanics are partial, contradictory or unreachable through the public surface (see findings).
-- **Economic result:** **not verified**. No fixed-seed 365-day dispatcher run was performed in this pass (no operator authorization), so realised profit, the reference 550 cwt/ac × 1,200¢/cwt gross and repeat-season economics are not claimed.
+- **Technical support:** the potato entity had a real, exposed and mostly wired loop — catalog row, GDD/stand advance, planting calendar and 7.2 °C seedbed gate, 200 lb/ac N reference, late-blight quality, cure/storability grading, crop-scoped harvest gate, contract settlement, storage rot and invariants. Several advertised mechanics were partial, contradictory or unreachable through the public surface (see findings).
+- **Economic result:** **not verified** at audit time.
 
 ## Scope and method
 
@@ -35,6 +42,20 @@ Audit of `prompts/plan-prompt/crops-12-potato.md`, re-derived from current sourc
 | Stage 11 storage | Partially functional — cellar rot clock live; 13–16 °C cure penalised, cure is static (F-02) |
 | Stage 12 unsellable output | Functional source-side — hard refusal, disposal path, invariants prevent double sale |
 | Stage 13 profit/repeatability | Not verified — no fixed-seed probe; arithmetic only |
+
+### Post-remediation evidence summary (2027-01-02)
+
+All previously partial stages are now enforced; targeted regression tests (runtime-probed, `tests/unit/entity-readiness/crops-potato-impl.test.ts`) cover F-01…F-09.
+
+| Stage | Pre-remediation | Post-remediation |
+|---|---|---|
+| 1 identity/catalog | Partially functional (F-02/F-07) | Functional — cure band published; cure clock + band implemented |
+| 5 management | Partially functional (F-05) | Functional — digger/stone bruise wired end to end |
+| 7 growth/monitoring | Partially functional (F-06) | Functional — blight pressure peak published and used |
+| 8 harvest timing | Partially functional (F-03/F-04) | Functional — Aug 15–Oct 15 window enforced; early-lift caps reachable + reported |
+| 10 sale economics | Partially functional (F-01) | Functional — one contract decision used by harvest + sale; grade ladder published |
+| 11 storage | Partially functional (F-02) | Functional — 13–16 °C cure clock, post-cure rot, cure-phase observation |
+| 13 profit/repeatability | Not verified | Not runtime-probed (economic result still unclaimed) |
 
 ## Findings
 

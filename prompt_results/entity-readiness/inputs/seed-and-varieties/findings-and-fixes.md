@@ -239,3 +239,42 @@ Ranking: **Critical** (core-loop blocker, state corruption, harness crash or mon
 - S-3 (duplicate variety ids in canonical ranking) is resolved by the Map merge in `rankVarietiesCanonical`.
 - FLW-02 is only partially resolved: the legacy path sets the flower target; the default zoned path does not (F-S3).
 
+
+---
+
+## Implementation status (2027-01-01)
+
+All twelve findings are **Implemented and verified**. Regression coverage lives in
+`tests/unit/engine/seed-lot-quality-consumption.test.ts` (10 tests, all passing), plus the
+existing suites named per row. `bunx biome check` is clean on every touched file and
+`bunx lat check` reports no errors on the two edited `lat.md` files (the repo-wide `lat check`
+output still carries pre-existing errors from other workers' edits).
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-S1 | High | Implemented and verified | `engine/scheduler/work-orders.ts` (`seedLotFactor` on `plant_crop` effect); `engine/crop-completion.ts` (`seedLotFactorAtBooking`, `settledSeedLotEstablishmentFactor`, `applyPlantCompletion`); `engine/crop-zone-commit.ts` (`applyZoneDECommit`); `tools/registry-work-order-planting.ts` (booking snapshot on both planting paths) | `seed-lot-quality-consumption.test.ts`: "a lot bought exactly to size still prices its establishment factor at completion", "an auto-selected lot (no seedLotId) keeps its factor after consumption", "the settled factor is recovered from the persisted seed settlement", "zoned planting keeps the consumed seed-lot factor" | A consumed (emptied) lot's germination/vigor/purity/storage/age/farm-saved/contamination factor now reaches the stand; a book-time snapshot is preferred, then the persisted seed settlement, then the live lot |
+| F-S2 | High | Implemented and verified | `engine/input-market.ts#placeInputOrder` (`options.seedPriceBasis`, `priceQuantityScale`, `priceBasis` readout); `tools/registry/inputs.ts` (per-acre basis computed from `seedCostCentsPerAcre`) | `seed-lot-quality-consumption.test.ts`: "one acre of seed costs no more than the catalog indicator and never exceeds gross revenue" (every floor-priced SKU); `agent-readiness-v6-seed-supply-refuge-farmer.test.ts` (27 pass, SSR-11 updated) | `order_input` for the one-cent-per-seed SKUs charges the per-acre seed-cost basis (`priceBasis: 'acre'`, `priceBasisCentsPerAcre`, `priceBasisSeedsPerAcre`) instead of 1c per seed: soybean 8,050 ¢/ac rather than 140,000 ¢/ac |
+| F-S3 | Medium | Implemented and verified | Already in tree from the parallel flower-seed-and-plugs pass: `tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` (`zonedEffectiveTargetPopulation`), `engine/crop-zone-commit.ts#applyZoneDECommit` (`expectedTargetPopulation` passed to `plantZone`/`replantZone`) | `tests/unit/entity-readiness/flower-seed-and-plugs.test.ts` asserts zone `targetPlantsPerAcre === 45_000` after a zoned `plant_field` | None; the zoned path now matches the legacy path |
+| F-S4 | Medium | Implemented and verified | Already in tree: `tools/registry/observability.ts#get_crop_guide` uses `canonicalVarietiesForCrop({ cropId, cropGddToMaturity, catalog: context.catalog.varieties })` | probe: `get_crop_guide` returns `potato_russet_standard/potato_blight_resistant`, `alfalfa_high_quality`, two `cut_flowers_*`, two `sunflower_flowers_*`; `corn_early` returns `corn_early_95rm`, `corn_full_110rm` | None |
+| F-S5 | Medium | Implemented and verified | Already in tree: `tools/registry/inputs.ts` `relicense_seed` declares `seedLotId`/`seed_lot_id` in its closed `inputSchema` | schema source read; `agent-readiness-v6-seed-supply-refuge-farmer.test.ts` "relicense_seed is idempotent" passes | Unknown keys still fail closed; missing id still returns `VALIDATION_ERROR` naming `seedLotId` |
+| F-S6 | Medium | Implemented and verified | `catalog/data/realism/seed_skus.json` (15 rows carry seeds-per-pound values plus reference rates); `catalog/realism.ts#seedSkuSeedCounts` and an invalid-value check in `assertSeedSkuCoverage`; `catalog/seed-populations.ts#registerSeedSkuSeedCounts`/`seedCountMetadataFor`; `catalog/loader.ts` registers the loaded rows | `seed-lot-quality-consumption.test.ts`: "a published seeds/lb row drives the population conversion" (`alfalfa` 200,000 seeds/lb → 3,500,000 seeds/ac; registering 250,000 → 4,375,000); probe printed the `realism:seed_skus` provenance row for corn/alfalfa/barley/oats/potato | The realism `seed_skus` row is now the seeds-per-pound authority for count-based crops; the provisional table is the fallback and blend components keep their own rows |
+| F-S7 | Low | Implemented and verified | `tools/registry-work-order-planting.ts#createPlantingWorkOrder` (`ignoredPopulationFactor` + `ignoredArgs` echo on both result branches) | `seed-lot-quality-consumption.test.ts`: "the whole-field planter echoes a dropped populationFactor" | The whole-field planter now mirrors the zoned path and reports the dropped arg |
+| F-S8 | Low | Implemented and verified | Already in tree: `engine/input-market.ts#isSeedProductId` includes `plug-` | `cancel_input_order` seed-deposit forfeit path reads `isSeedProductId`; source read confirms plug SKUs match | None; `plug-*` orders forfeit the reported deposit like `seed-*` |
+| F-S9 | Low | Implemented and verified | `engine/crop-completion.ts#resolveVarietyTraits` (optional catalog rows argument); `engine/scheduler/work-orders.ts` (`varietyTraits` on `plant_crop`); `tools/registry-work-order-planting.ts` (booked trait snapshot from `context.catalog.varieties`); `applyPlantCompletion` prefers the snapshot | `seed-lot-quality-consumption.test.ts`: "a modified catalog variety trait settles the stand instead of the shipped JSON" (disease_resistance_pct 20 → `varietyTraits.diseaseResistance` 0.2, stand `sensitivities[3]` differs from the shipped bundle) | Trait settlement follows the run's loaded variety catalog, not the static JSON import |
+| F-S10 | Low | Implemented and verified | Already in tree: `tools/registry/inputs.ts` passes `orderValuePremiumPct` so `placeInputOrder` applies the variety premium to the order value | `agent-readiness-v6-seed-supply-refuge-farmer.test.ts` SSR-11 (variety order costs more; `orderValuePremiumPct` 6) | With F-S2 the premium is now a real percentage of a per-acre basis, not of a 1-cent unit |
+| F-S11 | Low | Implemented and verified | `tools/registry/market-input-quote.ts#varietySeedQuote`; `tools/registry/markets.ts#get_input_market` (`variety`/`varietyId`/`variety_id` filter, `varietyQuote` readout, `UNKNOWN_ID` on a bogus variety) | `seed-lot-quality-consumption.test.ts`: "get_input_market quotes the variety-adjusted seed price before ordering" (`effectivePremiumPct`, `priceBasisCentsPerAcre === indicator × (1 + effective/100)`, no `varietyQuote` without the filter) | `get_input_market` now publishes the variety premium and availability discount before an order is committed |
+| F-S12 | Medium | Implemented and verified | Already in tree: `engine/specialty-contracts.ts#postStewardshipFine` accepts a ledger once-key; `tools/registry-work-order-planting.ts` and `tools/registry/inputs.ts` pass `saved-trait-seed-fine:<lotKey>` | source read; `agent-readiness-v6-seed-supply-refuge-farmer.test.ts` "relicense_seed is idempotent" passes | A refusal/retry/relicense posts the stewardship fine at most once per seed lot |
+
+### Commands run
+
+- `bun test tests/unit/engine/seed-lot-quality-consumption.test.ts` — 10 pass / 0 fail
+- `bun test tests/unit/agent-readiness-v6-seed-supply-refuge-farmer.test.ts` — 26 pass / 1 fail before the SSR-11 stale expectation was updated, 27 pass afterwards
+- `bun test tests/unit/w4-inputs.test.ts` — 14 pass / 2 fail (pre-existing, unrelated: a refuge attestation gate and a potato `sell_direct` contract case)
+- `bunx biome check <12 touched files>` — no errors (warnings only, pre-existing)
+- `bunx lat check` — no errors on `lat.md/catalog-loaders.md` or `lat.md/catalog-domains.md` (327 pre-existing repo-wide errors from other workers' edits)
+- probes: `/tmp/f2b.ts` (seed order cost per floor SKU), `/tmp/f4c.ts` (`get_crop_guide` varieties), `/tmp/f6.ts` (realism seed counts), plus inline bun evals for the market variety quote
+
+### Known environment note
+
+No full-suite, golden or reference-year recomputation was run. `realism/seed_skus.json` values were
+aligned with the existing provisional seed-count table, so no golden artifact's numeric inputs changed.

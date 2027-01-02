@@ -4,10 +4,10 @@ Audit of the `farm_weather_station` installed-sensor entity, re-derived from cur
 
 ## Verdict
 
-**Partially functional** — the catalog → purchase → farm-wide install → accuracy-derived band → decision reach → once-only settlement chain exists, is exposed and is reachable, but two advertised seams are incomplete: the station multiplier is not applied to the forecast bands published inside `get_observation`/the day prompt (only to the explicit `get_weather_forecast`/advice/imagery paths), and station drift is accrued and priced for recalibration without ever widening a weather band.
+**Functional (all flagged findings fixed and verified)** — the catalog → purchase → farm-wide install → accuracy-derived band → decision reach → once-only settlement chain is exposed, reachable and now consistent on every band surface: the station multiplier reaches the `get_observation`/day-prompt forecast bands as well as `get_weather_forecast`, weather `get_advice` and imagery, and station drift now widens those bands until `recalibrate_sensor` narrows them again. All six open findings (WST-04 High … WST-09 Low) are implemented and covered by `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts`; no finding is left partial.
 
-- **Technical support:** the acquisition, binding, duplicate guard, band computation, persistence and NAV residual resolve in source. The remaining gaps are partial band coverage on the observation surface, the dual `info.sensors` / `state.sensors` seam, and two helper/schema drifts (below).
-- **Economic result:** not re-probed. Source-only: the station costs 65,000¢ and 4 owner-hours, is carried at full catalog cost in NAV while live (so the purchase is NAV-neutral until expiry), and halves the forecast interval on the explicit forecast/advice/imagery paths. No fixed-seed 365-day economic result was established.
+- **Technical support:** acquisition, binding, duplicate guard, band computation, drift-aware service curve, persistence and NAV residual resolve and are runtime-verified by the targeted tests below. No finding remains Blocked.
+- **Economic result:** the station costs 65,000¢ and 4 owner-hours, is carried at full catalog cost in NAV while live (the purchase is NAV-neutral until expiry), and halves the forecast interval on every published band (observation, forecast, advice, imagery) until nightly drift widens it. No fixed-seed 365-day economic sweep was run in this pass.
 
 ## Evidence basis
 
@@ -47,3 +47,24 @@ Audit of the `farm_weather_station` installed-sensor entity, re-derived from cur
 - **Residual pricing (resolved):** `sensorResidualCents('weather_station')` returns the `farm_weather_station` catalog cost (65,000¢) and `sensorCapitalCents` (`src/farmbench/engine/scoring.ts:389`) never values a sensor above catalog cost.
 - **Farm-wide binding (resolved):** `buy_sensor` sets `fieldScope = null` for `coverageAcres === null` (`src/farmbench/tools/registry/info-economy.ts:332`), so a station bought with a field id stays farm-wide (`tests/duplicate-installs.test.ts`).
 - **`recalibrate_sensor` registration (resolved):** the tool is registered (`src/farmbench/tools/registry/machinery-repair.ts:652`, order 46.75, pulled in through `machineryToolEntries` at `machinery.ts:1729` → `TOOL_REGISTRY`), so the prior "not registered" caveat is stale. The drift-to-weather-band gap remains (WST-05).
+
+## Implementation status (2026-12-29 implementation pass)
+
+All six open findings were implemented and verified; see
+[findings-and-fixes.md](findings-and-fixes.md) "Implementation status" for the
+per-finding file/symbol detail and the regression scenarios.
+
+| ID | Status | Regression test |
+|---|---|---|
+| WST-04 | Implemented and verified | `tests/unit/engine/owned-sensor-noise-farmer.test.ts` F-02 |
+| WST-05 | Implemented and verified | `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` |
+| WST-06 | Implemented and verified | `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` |
+| WST-07 | Implemented and verified | `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` |
+| WST-08 | Implemented and verified | `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` |
+| WST-09 | Implemented and verified | `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` |
+
+No finding is Blocked. No golden/reference artifact was regenerated; the
+generated provider schema now advertises `buy_sensor.sensor`/`field` (and
+`get_sensors.field`), so `docs/reference/tools.json` and the API manifest will
+change when next regenerated (comparability: tool-surface only, no state-hash
+or economic change).

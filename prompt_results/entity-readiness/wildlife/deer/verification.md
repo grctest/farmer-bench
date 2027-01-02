@@ -106,3 +106,21 @@ The following remain open for a future authorized runtime probe:
 4. Actual dispatcher idempotency/retry behavior for repeated install calls.
 
 No runtime success is claimed for any of these.
+
+---
+
+## Implementation verification (2026-01-02)
+
+Post-implementation checks actually executed in this workspace (after prior parallel-worker fixes plus this pass's changes):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/wildlife-deer.test.ts` | 7 pass / 0 fail (41 expect calls) |
+| `bun test tests/unit/entity-readiness/wildlife-crow.test.ts tests/unit/engine/wildlife-scout-noop.test.ts` | 13 pass / 0 fail (70 expect calls) |
+| `bun test tests/unit/engine/wildlife.test.ts` | 18 pass / 0 fail (91 expect calls) |
+| `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` | 6 pass / 0 fail (23 expect calls) |
+| `bunx biome check src/farmbench/engine/wildlife.ts src/farmbench/engine/spatial/grid-tick.ts src/farmbench/tools/registry.ts tests/unit/entity-readiness/wildlife-deer.test.ts` | exit 0 (3 pre-existing warnings, 1 info) |
+
+New regression coverage lives in `tests/unit/entity-readiness/wildlife-deer.test.ts` (DEER-01..DEER-07). Files touched in this pass: `src/farmbench/engine/spatial/grid-tick.ts` (DEER-03), `src/farmbench/engine/wildlife.ts` (DEER-07), `src/farmbench/tools/registry.ts` (DEER-06 required args).
+
+Runtime verification of the fixed paths is now exercised through the dispatcher by the new tests (scout → status → install sequences and grid tick), closing the previously "runtime-probed: no" items for these paths.

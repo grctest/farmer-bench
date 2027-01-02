@@ -122,3 +122,54 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - `lat.md` references unresolved: 0
 - Findings: 3 High, 5 Medium, 4 Low (see `findings-and-fixes.md`)
 - Overall verdict: **Partially functional**
+
+---
+
+# Post-implementation verification (2027-01-02)
+
+Implemented all twelve findings from [findings-and-fixes.md](findings-and-fixes.md); see its "Implementation status" section. Every check below was run against the shared tree after the edits.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/pests-gray-leaf-spot.test.ts` | **20 pass / 0 fail** (new GLS-01..GLS-12 regression suite) |
+| `bun test tests/unit/engine/pest-advisory-pressure.test.ts tests/unit/engine/pest-profile-pressure-ids.test.ts` | 6 pass / 0 fail |
+| `bun test tests/unit/final-pest-pressure.test.ts tests/unit/engine/finaleng-pest-economics.test.ts` | 10 pass / 0 fail |
+| `bun test tests/unit/final-pest-economy.test.ts tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts` | 22 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/pests-corn-rootworm.test.ts tests/unit/engine/potato-late-blight-zoned.test.ts` | 17 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/pests-dry-bean-sclerotinia-impl.test.ts tests/unit/engine/pests.test.ts` | 32 pass / 1 fail — pre-existing shared-tree failure: `sclerotiniaHostCropIds()` now includes `canola` while the stale test expects `['dry_bean','sunflower']` |
+| `bun test tests/unit/information-roi-fixes.test.ts tests/unit/engine/enh-wave-a-explain-pest-labels.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/engine/humidity-leaf-wetness-disease.test.ts` | **Blocked by shared-tree module cycle**: `ReferenceError: Cannot access 'COUNTERFACTUAL_LENSES' before initialization` in `src/farmbench/validity/reference-artifact.ts:50` (failed twice). The F1 dry-tick assertion was updated from `toBe(0)` to assert bounded decay; the same logic is covered by `pests-gray-leaf-spot.test.ts` GLS-07 |
+| `bun test tests/unit/engine/w5-crop-environment-wiring.test.ts` | **Blocked by shared-tree module cycle**: `ReferenceError: Cannot access 'FLOWER_CUT_CREW_SIZE' before initialization` in `src/farmbench/engine/scheduler/capacity.ts:228`. `cropWeatherStress` parity is covered by `pests-gray-leaf-spot.test.ts` GLS-02 and GLS-07 |
+| `bunx biome check --diagnostic-level=error <touched files>` | No error in `pests.ts`, `work-orders.ts`, `field-work.ts`, `field-work-resistance.ts`, or the new test. Pre-existing format/organize-import diagnostics remain in `crop-completion-harvest.ts:2175`, `crop-zone-commit.ts:950`, `crop-operations.ts` (organize imports), all in lines not touched by this work |
+| `bunx lat check` | 334 pre-existing shared-tree errors; grep of the output for `precision-agronomy`, `INFECTION_PRESSURE`, `recentSprayControl`, `persistedProfileIdForGuild`, `gray_leaf_spot`, `sprayThresholdBlock` matched nothing — no new lat errors from the doc updates |
+| `bun run types` | **Environment-limited**: timed out after ~180 s (`EXIT:124`) in the busy shared tree; no type diagnostics were emitted before termination. Changed signatures were exercised by the passing Bun test runs above |
+| `bun -e` source probe: `pestEconomicThresholdPressure`/`pestTreatmentDecision` for `gray_leaf_spot` at 101,200¢/acre | before the fix the new quality-exponent model returned threshold **1** (never treatable); after the disease-guild linear-band fix the threshold is **0.253**, `treat` is false just below it and true just above it (asserted in the GLS-12 regression test) |
+
+## Source files changed
+
+- `src/farmbench/engine/pests.ts` — `persistedProfileIdForGuild`, disease-guild `pestTreatmentDecision`, per-guild `pestObservationAlerts`
+- `src/farmbench/engine/crop-zones.ts` — `INFECTION_PRESSURE_DAILY_DECAY`, `recentSprayControlEfficacy`, bounded accumulator and washoff-scaled control in `cropWeatherStressForStand`
+- `src/farmbench/engine/crop-operations.ts` — `SprayCompletionStamp`, `stampSprayCompletion`, efficacy/washoff persistence in `applySprayWorkOrderCore` and both wrappers
+- `src/farmbench/engine/scheduler/work-orders.ts` — `spray_field` `efficacyFactor` / `washoffFactor`
+- `src/farmbench/engine/crop-completion-harvest.ts` — guild-checked persisted settlement profile; harvest disease profile ignores the harvest-day stage gate
+- `src/farmbench/engine/crop-zone-commit.ts` — same guild check + stage-independent disease profile
+- `src/farmbench/engine/observe-alerts.ts` — per-guild `pestForecastAlerts`
+- `src/farmbench/engine/observe-views.ts` — guild-checked persisted disease profile in `harvestExplainView`; generic advisory degree-day band loop
+- `src/farmbench/tools/registry/field-work.ts` — `scout_field` uses `cropRelevantBeneficialSuppression` over pressured guild ids
+- `src/farmbench/tools/registry/info-economy.ts` — `scout_field_visit` uses the same suppressed-guild set
+- `src/farmbench/tools/registry/field-work-resistance.ts` — zone `resistanceByMoa` consumer in `sprayThresholdBlock`
+- `lat.md/precision-agronomy.md`, `lat.md/crops.md` — accumulator, stamped spray efficacy, guild-checked persisted profile, per-guild forecast alerts, per-zone resistance gate
+- `tests/unit/entity-readiness/pests-gray-leaf-spot.test.ts` — new regression suite (20 tests)
+- `tests/unit/engine/humidity-leaf-wetness-disease.test.ts` — F1 dry-tick expectation updated for the bounded decay accumulator
+
+## Environment blockers (shared tree, not caused by this work)
+
+- Module-initialization cycles in `src/farmbench/validity/reference-artifact.ts` and `src/farmbench/engine/scheduler/capacity.ts` break two unrelated test files when loaded in this concurrent-worker tree.
+- `tests/unit/engine/pests.test.ts` fails one stale assertion because the shared Sclerotinia profile now includes `canola` (concurrent dry-bean work).
+- `lat check` reports 334 pre-existing errors from concurrent doc/test edits.
+
+## Final verdict
+
+**Fully functional (source-verified and regression-tested)**. Runtime 365-day profitability remains not probed (outside this task's probe scope).

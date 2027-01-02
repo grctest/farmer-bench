@@ -126,3 +126,41 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - `NOTICE_TO_COMPLY` producers in `src/`: 0
 - lat.md references unresolved: 0
 - Runtime probes executed: 0
+
+---
+
+## Post-implementation verification (2027-01-02)
+
+All commands below were run from `/workspace/farmer-bench` after the WD fixes were applied.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/waste-duty.test.ts` | **9 pass / 0 fail** (WD-01..WD-05, WD-07..WD-10) |
+| `bun test tests/unit/waste-spill-liability-accrual.test.ts` | **2 pass / 0 fail** |
+| `bun test tests/unit/entity-readiness/manure-lagoon.test.ts` | **16 pass / 0 fail** (`LAG-11` missed pickup charges once; orchestrator finding verified) |
+| `bun test tests/unit/entity-readiness/manure-pit.test.ts tests/unit/entity-readiness/manure-management-plan.test.ts tests/unit/engine/compost-windrow-readiness.test.ts` | **37 pass / 0 fail** |
+| `bun test tests/unit/waste-collection-year-aware.test.ts tests/unit/final-pest-manure-waste.test.ts` | **pass** (all tests in both files) |
+| `bun test tests/unit/manure-fixes-settlement.test.ts` | 3 pass / 2 fail — both failures are `INVARIANT_VIOLATION` from unrelated concurrent tree changes (herd housing/invariants), not touched by this report |
+| `bun test tests/unit/tools/wave6-tool-contract-parity.test.ts` | 5 pass / 1 fail — `immediate contractor spray records a work order` has a pre-existing cash mismatch from concurrent contractor changes; waste schema test `get_waste_status admits the collectionDay it advertises` still passes |
+| `bunx biome check <touched files>` | 0 errors, 5 pre-existing lint warnings |
+| `bun run types` | started; did not complete within ~4 min and was interrupted (environment-limited); no type errors were reported before interruption |
+
+### Changed source symbols
+
+- `src/farmbench/engine/waste-system.ts` — `wasteDutySummary`, `wasteLiabilityCoverKey`, `noticeToComplyComplyKey`, `pollutionRiderFor` (`remainingCapCents`), `activatePollutionRider`, `advanceWasteNightTick` (cover consumption, missed-duty dedupe, year-aware compliance-aware notice fine, notice producer consumption).
+- `src/farmbench/engine/nutrient-timing.ts` — `isFertilizerProductExpired` now routes through `expiredProductApplied`.
+- `src/farmbench/engine/observe.ts` — `manureReadinessObservation` exposes `wasteDuty` and `pollutionRider.remainingCapCents`.
+- `src/farmbench/tools/registry/operations.ts` — `get_waste_status` exposes `nextCollectionDay`, `dutyCatalogueTotalCents`, `wasteDuty`; preview rider uses remaining cover.
+- `src/farmbench/tools/registry/manure-storage.ts` — `manage_manure status` exposes `wasteDuty`.
+- `src/farmbench/tools/registry/compliance.ts` — `file_report` handles `report_type=notice_to_comply`; `get_mmp_status` exposes `wasteDuty`.
+- `src/farmbench/tools/input-schema-fallbacks.ts` — schema keys for `collect_waste` (`duty`, `dutyKind`), `contain_spill` (`dutyKind`, `duty_kind`) and `file_report` (`noticeId`, `notice_id`).
+- `lat.md/environmental-systems.md` — waste-duty identity, consumed rider cover, notice-to-comply filing and live helper claims corrected.
+
+### New/updated test files
+
+- `tests/unit/entity-readiness/waste-duty.test.ts` (new, 9 tests).
+- `tests/unit/waste-spill-liability-accrual.test.ts` (rollover assertion updated to isolate spill-penalty postings from the now-live notice-to-comply fine).
+
+### Golden/reference artifacts
+
+Not regenerated (per instructions). `docs/reference/tools/operations.json` and `docs/reference/scripted-year-baseline.json` may be stale because read payloads and fine/cover settlement changed.

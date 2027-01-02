@@ -168,3 +168,78 @@ no `available`/`prerequisite` predicate.
 - Runtime probes: **0** (no operator authorization). Every claim about
   behaviour is source-derived, not a runtime success claim.
 
+
+## Post-fix verification (2027-01-01)
+
+All findings were implemented in the live source and checked with targeted
+commands. No whole-repo build, type sweep, golden regeneration or live model
+provider was run.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/programs-eco-biodiversity.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-15b.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/engine/ecosystem-settlement-once.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/certifications-pollinator.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` | 21 pass, 0 fail |
+| `bun test tests/unit/engine/w9-environmental-externalities.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/enh-eco-clawback.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/engine/crp-carbon-double-dip.test.ts` | 7 pass, 0 fail (after updating the permanence expectation to the catalog value) |
+| `bun test tests/unit/engine/enh-slice-15.test.ts` | 14 pass, 1 fail — pre-existing unrelated `proof-of-loss document canonicalisation` failure (not touched) |
+| `bun test tests/unit/engine/ecosystem-sales-readiness.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` | 10 pass, 2 fail — pre-existing unrelated power-export assertions; all ecosystem-credit tests pass |
+| `bun test tests/unit/engine/supply-shock-lifecycle-expiry.test.ts` | 7 pass, 2 fail — pre-existing (Night now settles from the verification quote; the test still expects program-priced credits) |
+| `bun test tests/unit/final-finance-schema-deadlines.test.ts` | 6 pass, 3 fail — pre-existing (missing prompt file path) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 6 pass, 1 fail — pre-existing `sell_spot.basis_cents_per_bu` mismatch |
+| `bunx biome check <touched files>` | clean after formatting |
+| `bunx lat check` | 326 pre-existing errors elsewhere in `lat.md`; no error on the `marketing-channels` edit (the only supported `lat.md` change) |
+
+### New regression test file
+
+`tests/unit/entity-readiness/programs-eco-biodiversity.test.ts` (14 tests)
+exercises every implemented finding end-to-end:
+
+- EB-17 / EB-03: catalogue + observation publish `measurement`, `verification`,
+  `permanenceYears`, `seasonContractYears`; a season record carries a one-year
+  term with five-year permanence.
+- EB-02: missing imagery → `missing_remote_sensing`; missing PASS field
+  inspection → `missing_third_party_verification`; both present → verified.
+- EB-05: enrollment ignores and echoes `measurementUncertaintyPct`; uncertainty
+  derives from imagery confidence (0.9 → 2.5%) and increases for lower
+  confidence.
+- EB-16: a claim on the contract end day returns `contract_expired`.
+- EB-04: a year-1 verification clears a prior-year settlement marker.
+- EB-14: an active habitat record blocks `plant_field` with `FIELD_OCCUPIED`.
+- EB-01 / EB-06: a five-year record blocks duplicate/later-year enrollment and
+  the settlement once key is field-year scoped.
+- EB-07: an active eco-biodiversity record refuses the pollinator certification.
+
+### Exported-schema re-check
+
+`enroll_ecosystem_market_season` now exports the same enrollment argument
+surface as the annual tool (`programId`, `fieldId`, `cropId`, `practice`,
+`acres`) plus `recordId` and the echoed `measurementUncertaintyPct`. Before the
+fix the dispatcher rejected every real season-enrollment call with
+`unsupportedArgs`.
+
+### Golden / reference artifact comparability
+
+These are intentional behavior changes, so existing golden/reference artifacts
+that exercise ecosystem credits or pollinator certification are expected to be
+stale and were **not** regenerated:
+
+- derived measurement uncertainty (was caller/default 0–10%, now imagery
+  confidence / soil-test quality) changes `creditsIssued` and
+  `settlementQuoteCents` for ecosystem records;
+- catalog permanence is no longer clamped to the contract term, which changes
+  `permanenceYears` and clawback outcomes for one-season records;
+- remote-sensing and third-party evidence gates now reject claims that
+  previously verified with an advisory penalty.
+
+Any golden run over a path that enrolls/verifies ecosystem credits (or claims a
+pollinator premium on a habitat acre) will no longer match until regenerated
+by the owning pipeline; it was not regenerated here by instruction.

@@ -44,6 +44,7 @@ export function isCreditProduct(value: string): value is CreditProduct {
 const REQUIRES_COMMERCIAL_DENIAL: ReadonlySet<CreditProduct> = new Set([
   'government_direct',
   'government_direct_ownership',
+  'government_guaranteed',
 ]);
 
 /** Products that require a rating of B or better. */
@@ -63,7 +64,6 @@ const SCREENED_COMMERCIAL_PRODUCTS: ReadonlySet<CreditProduct> = new Set([
   'dealer_financing',
   'supplier_credit',
   'storage_facility',
-  'government_guaranteed',
 ]);
 
 /** Published processing lag in days, by product and rating. */
@@ -78,8 +78,6 @@ const BASE_LAG_DAYS: Readonly<Record<CreditProduct, number>> = {
   dealer_financing: 2,
   supplier_credit: 1,
 };
-
-export const CREDIT_FALLBACK_ADVISORY_LAG_DAYS = 14;
 
 export const CREDIT_RATE_TENOR_ARG_KEYS = [
   'rateBps',
@@ -337,6 +335,8 @@ export interface CreditPrerequisites {
   readonly promotionalRateOffered?: boolean;
   /** Whether the supplier has placed a hold after a returned payment. */
   readonly supplierHold?: boolean;
+  /** Whether an eligible collateral asset backs a purchase-money term. */
+  readonly collateralOnOffer?: boolean;
 }
 
 /** Outcome of an underwriting decision. */
@@ -394,7 +394,9 @@ export function creditRatePct(
     throw new RangeError('prime rate must be finite and non-negative');
   }
   if (product === 'emergency_micro') {
-    return EMERGENCY_MICRO_PERIOD_PCT * 36.5;
+    // The flat 8% period charge repeats every ten days, so the published
+    // annual equivalent is the single rate authority for this product.
+    return EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT;
   }
   if (product === 'government_direct') {
     return CALIBRATED_LENDERS.fsaDirectOperating.ratePct;
@@ -402,16 +404,54 @@ export function creditRatePct(
   if (product === 'government_direct_ownership') {
     return CALIBRATED_LENDERS.fsaDirectOwnership.ratePct;
   }
+  if (product === 'government_guaranteed') {
+    return primePct + CALIBRATED_LENDERS.fsaGuaranteed.primeSpreadPct;
+  }
+  if (product === 'equipment_term') {
+    // The calibrated equipment-term band is the published all-in range, so
+    // the rating spread positions the loan inside it instead of stacking on
+    // prime (which put every rating above the band ceiling).
+    const band = CALIBRATED_LENDERS.equipmentTerm;
+    const fraction =
+      (creditRateSpreadPct(rating) - creditRateSpreadPct('A')) /
+      (creditRateSpreadPct('C') - creditRateSpreadPct('A'));
+    return band.minRatePct + fraction * (band.maxRatePct - band.minRatePct);
+  }
   return primePct + creditRateSpreadPct(rating);
 }
 
 // @lat: [[finance#Finance and capital#Credit and debt]]
 /**
+ * Shared gate for products that require a documented commercial denial plus
+ * resolved cash-flow projection and farm-plan filings. Reports the refusal
+ * reason, or null when the prerequisites are met.
+ */
+function commercialDenialGate(
+  product: CreditProduct,
+  prerequisites: CreditPrerequisites,
+): string | null {
+  if (!requiresCommercialDenial(product)) return null;
+  if (prerequisites.commercialDenialOnRecord !== true) {
+    return 'COMMERCIAL_DENIAL_REQUIRED';
+  }
+  if (prerequisites.commercialDenialScreen === null) {
+    return 'NO_COMMERCIAL_DENIAL';
+  }
+  if (
+    prerequisites.cashFlowProjectionFiled !== true ||
+    prerequisites.farmPlanFiled !== true
+  ) {
+    return 'FILING_REQUIRED';
+  }
+  return null;
+}
+
+/**
  * Determines whether requested credit satisfies the lender's underwriting rules.
  *
  * Government direct products are refused until a commercial denial is on record
  * together with the filed cash-flow projection and farm plan; the refusal names
- * the guaranteed product as the fallback and carries its own lag.
+ * the guaranteed product as the fallback and carries its published lag.
  */
 export function creditDecision(
   rating: 'A' | 'B' | 'C',
@@ -429,43 +469,23 @@ export function creditDecision(
   }
   const product = requestedProduct;
 
-  if (product === 'government_direct') {
-    if (prerequisites.commercialDenialOnRecord !== true) {
-      return {
-        approved: false,
-        product: 'government_guaranteed',
-        amountCents,
-        lagDays: CREDIT_FALLBACK_ADVISORY_LAG_DAYS,
-        reason: 'COMMERCIAL_DENIAL_REQUIRED',
-      };
-    }
-    if (prerequisites.commercialDenialScreen === null) {
-      return {
-        approved: false,
-        product: 'government_guaranteed',
-        amountCents,
-        lagDays: CREDIT_FALLBACK_ADVISORY_LAG_DAYS,
-        reason: 'NO_COMMERCIAL_DENIAL',
-      };
-    }
-    if (
-      prerequisites.cashFlowProjectionFiled !== true ||
-      prerequisites.farmPlanFiled !== true
-    ) {
-      return {
-        approved: false,
-        product: 'government_guaranteed',
-        amountCents,
-        lagDays: CREDIT_FALLBACK_ADVISORY_LAG_DAYS,
-        reason: 'FILING_REQUIRED',
-      };
-    }
-    return {
-      approved: true,
-      product: 'government_direct',
-      amountCents,
-      lagDays: creditProcessingLagDays('government_direct', rating),
-    };
+  const denialGate = commercialDenialGate(product, prerequisites);
+  if (denialGate !== null) {
+    return product === 'government_direct'
+      ? {
+          approved: false,
+          product: 'government_guaranteed',
+          amountCents,
+          lagDays: creditProcessingLagDays('government_guaranteed', rating),
+          reason: denialGate,
+        }
+      : {
+          approved: false,
+          product,
+          amountCents,
+          lagDays: creditProcessingLagDays(product, rating),
+          reason: denialGate,
+        };
   }
 
   if (
@@ -501,6 +521,20 @@ export function creditDecision(
     };
   }
 
+  if (
+    product === 'equipment_term' &&
+    CALIBRATED_LENDERS.equipmentTerm.purchaseMoneySecurityInterest &&
+    prerequisites.collateralOnOffer !== true
+  ) {
+    return {
+      approved: false,
+      product,
+      amountCents,
+      lagDays: creditProcessingLagDays(product, rating),
+      reason: 'COLLATERAL_REQUIRED',
+    };
+  }
+
   if (product === 'supplier_credit' && prerequisites.supplierHold === true) {
     return {
       approved: false,
@@ -530,10 +564,7 @@ export function creditDecision(
     approved: true,
     product: requestedProduct,
     amountCents,
-    lagDays:
-      rating === 'A'
-        ? 3
-        : creditProcessingLagDays(product as CreditProduct, rating),
+    lagDays: creditProcessingLagDays(product, rating),
   };
 }
 
@@ -727,6 +758,7 @@ export function recordLoanDefaultConsequences(
     applyCreditRatingEvent(state, 'defaulted_loan'),
     counterpartyId,
     lostCents,
+    'loan defaulted',
   );
 }
 
@@ -764,6 +796,7 @@ export function applyOverdraftDistress(
   if (
     !(
       state.finance.cashCents < 0 &&
+      state.finance.operatingLineCents > 0 &&
       state.finance.debtCents >= state.finance.operatingLineCents
     )
   ) {
@@ -839,17 +872,9 @@ export function creditProductAvailable(
   if (rating === 'D') {
     return { available: false, reason: 'NO_NEW_CREDIT', lagDays };
   }
-  if (
-    requiresCommercialDenial(product) &&
-    prerequisites.commercialDenialOnRecord !== true
-  ) {
-    return { available: false, reason: 'COMMERCIAL_DENIAL_REQUIRED', lagDays };
-  }
-  if (
-    requiresCommercialDenial(product) &&
-    prerequisites.commercialDenialScreen === null
-  ) {
-    return { available: false, reason: 'NO_COMMERCIAL_DENIAL', lagDays };
+  const denialGate = commercialDenialGate(product, prerequisites);
+  if (denialGate !== null) {
+    return { available: false, reason: denialGate, lagDays };
   }
   if (
     SCREENED_COMMERCIAL_PRODUCTS.has(product) &&
@@ -890,6 +915,60 @@ export const CREDIT_PRODUCT_TERM_DAYS: Readonly<Record<CreditProduct, number>> =
     dealer_financing: 1095,
     supplier_credit: 90,
   };
+
+/**
+ * Number of level instalments in a credit product's amortisation schedule.
+ * `0` marks a single-maturity (bullet or flat-period) product that is serviced
+ * once at its due day instead of amortising monthly.
+ */
+export const CREDIT_PRODUCT_AMORTIZATION: Readonly<
+  Record<CreditProduct, number>
+> = {
+  operating_line: 0,
+  equipment_term: 60,
+  emergency_micro: 0,
+  government_direct: 84,
+  government_direct_ownership: 120,
+  government_guaranteed: 60,
+  storage_facility: 84,
+  dealer_financing: 36,
+  supplier_credit: 0,
+};
+
+/** Days between amortising term-loan instalments. */
+export const CREDIT_INSTALLMENT_INTERVAL_DAYS = 30;
+
+/** Resolves the credit product behind a disbursed loan id, or null. */
+export function creditLoanProductFromId(loanId: string): CreditProduct | null {
+  if (!loanId.startsWith(CREDIT_LOAN_PREFIX)) return null;
+  const rest = loanId.slice(CREDIT_LOAN_PREFIX.length);
+  for (const product of CREDIT_PRODUCTS) {
+    if (rest === product || rest.startsWith(`${product}-`)) return product;
+  }
+  return null;
+}
+
+/**
+ * Level monthly payment that amortises `principalCents` over `count`
+ * instalments at the loan's annual rate. Interest on the outstanding balance
+ * is capitalised nightly, so the payment is computed on the periodic rate and
+ * the final instalment clears whatever rounding difference remains.
+ */
+export function creditInstallmentCents(
+  principalCents: number,
+  annualInterestBps: number,
+  count: number,
+): number {
+  if (count <= 1) return Math.max(0, Math.round(principalCents));
+  if (!Number.isFinite(principalCents) || principalCents <= 0) return 0;
+  if (!Number.isFinite(annualInterestBps) || annualInterestBps <= 0) {
+    return Math.ceil(principalCents / count);
+  }
+  const periodsPerYear = DAYS_PER_CROP_YEAR / CREDIT_INSTALLMENT_INTERVAL_DAYS;
+  const periodRate = annualInterestBps / 10_000 / periodsPerYear;
+  const growth = (1 + periodRate) ** count;
+  return Math.ceil((principalCents * periodRate * growth) / (growth - 1));
+}
 
 /** Scheduled-item kind for a pending approved-credit disbursement. */
 export const CREDIT_DISBURSEMENT_KIND = 'credit_disbursement';
@@ -987,6 +1066,42 @@ export function creditRateBps(
   primePct: number,
 ): number {
   return Math.round(creditRatePct(product, rating, primePct) * 100);
+}
+
+/**
+ * Rate discount in bps at full guarantee coverage, mirrored from
+ * `lender.ts#GUARANTEE_RATE_DISCOUNT_BPS` because importing the lender module
+ * here would create a top-level import cycle.
+ */
+const GUARANTEE_QUOTE_RATE_DISCOUNT_BPS = 200;
+
+/**
+ * The all-in rate a disbursement will actually charge for a product at the
+ * farm's current standing: the published product rate, the government
+ * guarantee's rate discount when applicable, and the persisted lender standing
+ * factor that `issueTermLoan` applies at disbursement. Both `request_credit`
+ * and `get_credit_status` quote this one helper so the read matches the charge.
+ */
+export function quotedCreditRateBps(
+  state: FarmState,
+  product: CreditProduct | string,
+  rating: 'A' | 'B' | 'C',
+  primePct: number = DEFAULT_PRIME_PCT,
+): number | null {
+  if (!isCreditProduct(product)) return null;
+  const baseRateBps = creditRateBps(product, rating, primePct);
+  const guaranteedRateBps =
+    product === 'government_guaranteed'
+      ? Math.max(
+          0,
+          Math.round(
+            baseRateBps -
+              GUARANTEE_QUOTE_RATE_DISCOUNT_BPS *
+                (CALIBRATED_LENDERS.fsaGuaranteed.federalGuaranteePct / 100),
+          ),
+        )
+      : baseRateBps;
+  return Math.round(guaranteedRateBps * lenderStandingTermFactor(state));
 }
 
 // @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]

@@ -31,6 +31,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../../helpers/manure-spreader.ts';
 
 // @lat: [[unit-engine#Engine unit tests#calibrated manure and NMP rules (Plan 29 batch 2)]]
 describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
@@ -273,7 +274,7 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
     };
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         clock: clockAtTick(0),
         livestock: [herd],
@@ -290,7 +291,7 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
             ],
           },
         },
-      },
+      }),
     });
     const applied = await invokeTool(session, 'apply_manure', {
       herd_id: herd.id,
@@ -330,11 +331,11 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
     };
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         clock: clockAtTick(300 * 4),
         livestock: [herd],
-      },
+      }),
     });
     const base = {
       herd_id: herd.id,

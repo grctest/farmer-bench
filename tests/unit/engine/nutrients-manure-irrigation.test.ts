@@ -43,6 +43,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../../helpers/manure-spreader.ts';
 import {
   createFertilizerWorkOrder,
   createWinteriseIrrigationWorkOrder,
@@ -188,7 +189,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
     }
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         livestock: run.state.livestock.map((candidateHerd) =>
           candidateHerd.id === herd.id
@@ -196,7 +197,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
             : candidateHerd,
         ),
         fields: [{ ...field, distanceToWaterM: 5 }],
-      },
+      }),
     });
     const applied = await invokeTool(session, 'apply_manure', {
       herd_id: herd.id,
@@ -232,7 +233,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
     }
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         clock: { ...run.state.clock, day: 150, phase: 'morning' as const },
         livestock: run.state.livestock.map((candidateHerd) =>
@@ -247,7 +248,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
             soil: { ...field.soil, temperatureC: 15 },
           },
         ],
-      },
+      }),
     });
     const applied = await invokeTool(session, 'apply_manure', {
       herd_id: herd.id,
@@ -496,7 +497,7 @@ describe('setbacks and incorporation timing', () => {
     }
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         clock: { ...run.state.clock, day: 100, phase: 'morning' as const },
         livestock: run.state.livestock.map((candidateHerd) =>
@@ -505,7 +506,7 @@ describe('setbacks and incorporation timing', () => {
             : candidateHerd,
         ),
         fields: [{ ...field, distanceToWaterM: 5 }],
-      },
+      }),
     });
     const first = await invokeTool(session, 'apply_manure', {
       herd_id: herd.id,

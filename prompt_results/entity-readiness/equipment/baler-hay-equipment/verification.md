@@ -157,3 +157,12 @@ Commands run against the shared working tree after the fixes in `findings-and-fi
 ### Not run (by instruction)
 
 Full test suite, whole-repo `bun run types`, golden/reference regeneration (`golden:update`, `reference:year`, `api:manifest`), 365/730-day sweeps, builds, benchmarks, and any fixed-seed 365-day runtime probe. Golden/reference comparability impact is documented at the end of `findings-and-fixes.md`.
+
+## Post-implementation audit regression fix (2027-01-02)
+
+`implementArg` had been dropped from `implementIds` in
+`src/farmbench/tools/registry-work-orders.ts#planOperationCapacity`, so a caller-named
+attachment no longer resolved its catalog width/speed row and `BALER-004` regressed.
+`attachmentArg` restored to the list; the catalog row is again authoritative over caller
+`implementWidthM`/`speedKmh` (echoed in `ignoredArgs`).
+`bun test tests/unit/entity-readiness/equipment-baler-hay-equipment.test.ts` -> 35 pass, 0 fail.

@@ -1,13 +1,20 @@
 /** Emergency micro-loan structured state, second-draw guard, repayment and observation. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { PHASES_PER_DAY } from '../../../src/farmbench/core/calendar.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
+  creditRateBps,
+  creditRatePct,
   EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
   EMERGENCY_MICRO_LOAN_PREFIX,
   emergencyMicroCreditObservation,
 } from '../../../src/farmbench/engine/credit.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { statusNoticesNight } from '../../../src/farmbench/engine/finance/compliance-night.ts';
 import {
+  accrueTermLoanInterest,
+  issueTermLoan,
   repayTermLoan,
   requestEmergencyMicro,
   serviceDueTermLoans,
@@ -15,7 +22,12 @@ import {
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { accruedLiabilitiesCents } from '../../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-engine#Engine unit tests#emergency-micro-loan]]
@@ -46,6 +58,29 @@ function withCash(state: FarmState, cashCents: number): FarmState {
   return {
     ...state,
     finance: { ...state.finance, cashCents },
+    ledger,
+  };
+}
+
+/** A tick-consistent clock for a crop-year day, morning phase. */
+function clockForDay(day: number) {
+  return clockAtTick((day - 1) * PHASES_PER_DAY);
+}
+
+/** Tops cash up through the ledger so postings preserve the balance. */
+function addCash(state: FarmState, cents: number): FarmState {
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    'Test cash top-up',
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: cents },
+      { accountId: 'utilities', direction: 'credit', amountCents: cents },
+    ],
+  );
+  return {
+    ...state,
+    finance: { ...state.finance, cashCents: state.finance.cashCents + cents },
     ledger,
   };
 }
@@ -100,21 +135,25 @@ describe('emergency micro-loan state', () => {
     const drawn = requestEmergencyMicro(base, 100_000, base.clock);
     const cashBefore = drawn.state.finance.cashCents;
     const repaid = repayTermLoan(drawn.state, drawn.loanId);
-    expect(repaid.paidCents).toBe(100_000);
+    // A repayment inside the first ten-day period settles the flat 8% charge
+    // before principal, so the interest-free window is closed.
+    expect(repaid.paidCents).toBe(108_000);
+    expect(repaid.interestPortionCents).toBe(8_000);
+    expect(repaid.principalPortionCents).toBe(100_000);
     expect(repaid.remainingCents).toBe(0);
     expect(repaid.closed).toBe(true);
     expect(repaid.state.finance.termLoans ?? []).toHaveLength(0);
-    expect(repaid.state.finance.cashCents).toBe(cashBefore - 100_000);
+    expect(repaid.state.finance.cashCents).toBe(cashBefore - 108_000);
     expect(
       repaid.state.programsState?.funds?.[`term_loan_repaid:${drawn.loanId}`],
-    ).toBe(100_000);
+    ).toBe(108_000);
 
     const again = requireTool('repay_term_loan').invoke(repaid.state, {
       loanId: drawn.loanId,
     });
     expect(again.code).toBe('ALREADY_CLOSED');
     const data = again.data as Record<string, unknown>;
-    expect(data['paidCents']).toBe(100_000);
+    expect(data['paidCents']).toBe(108_000);
     expect(again.state).toBe(repaid.state);
   });
 
@@ -123,13 +162,19 @@ describe('emergency micro-loan state', () => {
     const drawn = requestEmergencyMicro(base, 100_000, base.clock);
     const repaid = repayTermLoan(drawn.state, drawn.loanId, 30_000);
     expect(repaid.closed).toBe(false);
-    expect(repaid.remainingCents).toBe(70_000);
-    expect(repaid.principalPortionCents).toBe(30_000);
+    expect(repaid.interestPortionCents).toBe(8_000);
+    expect(repaid.remainingCents).toBe(78_000);
+    expect(repaid.principalPortionCents).toBe(22_000);
     const loan = (repaid.state.finance.termLoans ?? []).find(
       (candidate) => candidate.id === drawn.loanId,
     );
-    expect(loan?.balanceCents).toBe(70_000);
-    expect(loan?.principalCents).toBe(70_000);
+    expect(loan?.balanceCents).toBe(78_000);
+    expect(loan?.principalCents).toBe(78_000);
+    // The period charge was settled by the first payment, so a second payment
+    // inside the same period does not charge it again.
+    const second = repayTermLoan(repaid.state, drawn.loanId);
+    expect(second.paidCents).toBe(78_000);
+    expect(second.interestPortionCents).toBe(0);
   });
 
   test('refuses a repayment the farm cannot fund and leaves debt unchanged', () => {
@@ -144,7 +189,7 @@ describe('emergency micro-loan state', () => {
     });
     expect(result.code).toBe('INSUFFICIENT_FUNDS');
     const data = result.data as Record<string, unknown>;
-    expect(data['shortfallCents']).toBe(100_000);
+    expect(data['shortfallCents']).toBe(108_000);
     expect(result.state.finance.termLoans).toHaveLength(1);
   });
 });
@@ -218,5 +263,168 @@ describe('emergency micro-loan observation', () => {
     expect(slice?.defaultReceipt?.creditRating).toBe('C');
     expect(slice?.defaultReceipt?.enablingTool).toBe('get_insolvency_status');
     expect(slice?.openLoans[0]?.defaulted).toBe(true);
+  });
+});
+
+describe('emergency micro-loan review regressions', () => {
+  test('EM-05 refinance_loan refuses an emergency micro loan', () => {
+    const base = buildStartingState(catalog);
+    const drawn = requestEmergencyMicro(base, 100_000, base.clock);
+    const refused = requireTool('refinance_loan').invoke(drawn.state, {
+      loanId: drawn.loanId,
+    });
+    expect(refused.code).toBe('VALIDATION_ERROR');
+    const refusedData = refused.data as Record<string, unknown>;
+    expect(refusedData['reason']).toBe('EMERGENCY_MICRO_NOT_REFINANCEABLE');
+    expect(refusedData['enablingTool']).toBe('repay_term_loan');
+    expect(refused.state).toBe(drawn.state);
+    expect(refused.state.finance.termLoans ?? []).toHaveLength(1);
+
+    // An ordinary term loan still refinances normally.
+    const equipment = issueTermLoan(base, {
+      id: 'EQUIP-REFI-SOURCE',
+      balanceCents: 100_000,
+      annualInterestBps: 800,
+      dueYearIndex: base.clock.yearIndex + 1,
+      dueDay: 1,
+    });
+    const rolled = requireTool('refinance_loan').invoke(equipment, {
+      loanId: 'EQUIP-REFI-SOURCE',
+    });
+    expect(rolled.code).toBe('OK');
+    const ids = (rolled.state.finance.termLoans ?? []).map((loan) => loan.id);
+    expect(ids.some((id) => id.startsWith('EQUIP-REFI-SOURCE-refi-'))).toBe(
+      true,
+    );
+  });
+
+  test('EM-06 repaying inside the ten-day window settles the flat period charge', () => {
+    const base = buildStartingState(catalog);
+    const drawn = requestEmergencyMicro(base, 100_000, base.clock);
+    const day9: FarmState = {
+      ...drawn.state,
+      clock: clockForDay(9),
+    };
+    const result = requireTool('repay_term_loan').invoke(day9, {
+      loanId: drawn.loanId,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as Record<string, unknown>;
+    expect(data['paidCents']).toBe(108_000);
+    expect(data['interestPortionCents']).toBe(8_000);
+    expect(data['closed']).toBe(true);
+    expect(result.state.finance.termLoans ?? []).toHaveLength(0);
+  });
+
+  test('EM-07 the row discloses the annual equivalent and a pending period charge', () => {
+    const base = buildStartingState(catalog);
+    const drawn = requestEmergencyMicro(base, 100_000, base.clock);
+    const loan = (drawn.state.finance.termLoans ?? [])[0];
+    expect(loan?.annualInterestBps).toBe(29_200);
+    // The pending flat charge is the accrued liability while the period runs.
+    expect(accruedLiabilitiesCents(drawn.state)).toBe(8_000);
+    // The daily annual-rate accrual never adds a second charge on a micro loan.
+    expect(accrueTermLoanInterest(drawn.state)).toBe(drawn.state);
+
+    const status = requireTool('get_credit_status').invoke(drawn.state, {});
+    const data = status.data as Record<string, unknown>;
+    const termLoans = data['termLoans'] as Array<Record<string, unknown>>;
+    expect(termLoans[0]?.['annualInterestBps']).toBe(29_200);
+    expect(termLoans[0]?.['periodRatePct']).toBe(0.08);
+    expect(termLoans[0]?.['periodDays']).toBe(10);
+  });
+
+  test('EM-08 creditRatePct reports the 292% annual equivalent, not 2.92%', () => {
+    expect(creditRatePct('emergency_micro', 'B', 8)).toBe(292);
+    expect(creditRateBps('emergency_micro', 'B', 8)).toBe(29_200);
+    const base = buildStartingState(catalog);
+    const result = requireTool('get_credit_status').invoke(base, {
+      whatIf: true,
+      product: 'emergency_micro',
+    });
+    expect(result.code).toBe('OK');
+    const hypothetical = (result.data as Record<string, unknown>)[
+      'hypothetical'
+    ] as Record<string, unknown>;
+    expect(hypothetical['rateBps']).toBe(29_200);
+  });
+
+  test('EM-10 a solvent, loan-free farm reads the emergency terms', () => {
+    const base = buildStartingState(catalog);
+    const result = requireTool('get_credit_status').invoke(base, {});
+    expect(result.code).toBe('OK');
+    expect(result.state).toBe(base);
+    const terms = (result.data as Record<string, unknown>)[
+      'emergencyMicroTerms'
+    ] as Record<string, unknown>;
+    expect(terms['capCents']).toBe(500_000);
+    expect(terms['periodRatePct']).toBe(0.08);
+    expect(terms['periodDays']).toBe(10);
+    expect(terms['annualEquivalentBps']).toBe(29_200);
+    expect(terms['distressGating']).toBe(true);
+  });
+
+  test('EM-11 a loan default records a loan-default reputation reason', () => {
+    const base = buildStartingState(catalog);
+    const drawn = requestEmergencyMicro(base, 100_000, base.clock);
+    const dueClock = {
+      ...drawn.state.clock,
+      yearIndex: drawn.dueYearIndex,
+      day: drawn.dueDay,
+    };
+    const broke = withCash({ ...drawn.state, clock: dueClock }, 0);
+    const unfunded: FarmState = {
+      ...broke,
+      finance: { ...broke.finance, operatingLineCents: 0, debtCents: 0 },
+    };
+    const defaulted = serviceDueTermLoans(unfunded, unfunded.clock);
+    const lender = defaulted.reputation?.counterparties['lender'];
+    const events = lender?.events ?? [];
+    expect(events.some((event) => event.reason === 'loan defaulted')).toBe(
+      true,
+    );
+  });
+
+  test('EM-12 the draw response publishes the engine per-period charge', () => {
+    const base = buildStartingState(catalog);
+    const distressed: FarmState = {
+      ...base,
+      finance: { ...base.finance, cashCents: -1_000 },
+    };
+    const result = requireTool('request_emergency_micro').invoke(distressed, {
+      amountCents: 123_457,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as Record<string, unknown>;
+    expect(data['interestChargedPerPeriodCents']).toBe(
+      Math.round(123_457 * 0.08),
+    );
+  });
+
+  test('EM-09 a defaulted micro loan is curable through repay_term_loan', async () => {
+    const run = await createRun({ seed: 'emergency-micro-cure' });
+    const drawn = requestEmergencyMicro(run.state, 100_000, run.state.clock);
+    const dueClock = clockForDay(drawn.dueDay);
+    const broke = withCash({ ...drawn.state, clock: dueClock }, 0);
+    const unfunded: FarmState = {
+      ...broke,
+      finance: { ...broke.finance, operatingLineCents: 0, debtCents: 0 },
+    };
+    const defaulted = serviceDueTermLoans(unfunded, unfunded.clock);
+    expect(defaulted.finance.defaultedLoanId).toBe(drawn.loanId);
+    const funded = addCash(defaulted, 200_000);
+    const session = createSession({ ...run, state: funded });
+
+    // A non-cure mutation stays blocked under the terminal contract.
+    const blocked = await invokeTool(session, 'plant_field', {});
+    expect(blocked.ok).toBe(false);
+
+    const cure = await invokeTool(session, 'repay_term_loan', {
+      loanId: drawn.loanId,
+    });
+    expect(cure.ok).toBe(true);
+    expect((cure.data as Record<string, unknown>)['clearedDefault']).toBe(true);
+    expect(session.run.state.finance.defaultedLoanId).toBeUndefined();
+    expect(session.run.state.finance.termLoans ?? []).toHaveLength(0);
   });
 });

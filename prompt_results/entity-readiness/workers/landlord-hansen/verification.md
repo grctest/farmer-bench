@@ -112,3 +112,32 @@ All non-test Markdown directly under `lat.md/` was read, including: `community-w
 - No second-season runtime persistence check (source: state survives tick/phase/year and
   `assertStandingReloadRoundTrip` pins reload — `source-verified`, not `runtime-probed`).
 
+
+---
+
+## Post-implementation verification (2026-01-02)
+
+All commands run against the current working tree from `/workspace/farmer-bench`.
+Targeted only (no full suite, no whole-repo type check, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-landlord-hansen.test.ts` | pass — 26 tests, 0 fail (63 expect() calls) |
+| `bun test tests/unit/entity-readiness/workers-landlord-hansen.test.ts tests/unit/entity-readiness/workers-landlord.test.ts` | pass — 78 tests, 0 fail |
+| `bun test tests/lease-settlement.test.ts` | pass — 7 tests, 0 fail |
+| `bunx biome check src/farmbench/engine/lease-engine.ts` | pass — 0 errors, 1 pre-existing warning |
+| `bunx biome check src/farmbench/engine/reputation.ts src/farmbench/engine/scoring.ts src/farmbench/engine/observe-views.ts src/farmbench/tools/registry/leases.ts src/farmbench/tools/registry/community.ts tests/unit/entity-readiness/workers-landlord-hansen.test.ts` | 0 errors on changed regions; 1 pre-existing format error in `community.ts` (coopTickets block, untouched by this pass) |
+| `bun test tests/standing-pricing.test.ts` | 1 pre-existing unrelated failure (`T03-04 lender reputation terms ... expected 5001644, received 5001164`); not caused by these files. |
+
+### New regression suite
+
+`tests/unit/entity-readiness/workers-landlord-hansen.test.ts` — 26 tests covering every
+LHS finding (LHS-C1, H1–H5, M1–M7, L1–L4), including dispatch through
+`validateToolArgs` + `findTool(...).invoke` for `decide_rent_renegotiation`, day-185
+renewal of `home_place_40`, refused-renewal ground release, multi-lessor NAV, the
+`get_lease_status` + observation standing disclosure, and the `negotiate_lease` alias.
+
+### What is intentionally not covered
+
+- A fixed-seed 365-day dispatcher run was not executed (environment-limited per the
+  orchestrator instructions: no long-running sweeps).

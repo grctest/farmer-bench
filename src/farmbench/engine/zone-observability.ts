@@ -6,6 +6,7 @@
  * legacy-identical totals.
  */
 
+import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import { growingCropValueCents } from './crop-valuation.ts';
 import { rotationPenaltyForZone } from './crop-zones.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
@@ -17,6 +18,7 @@ import {
 import { enterpriseDailyOutput } from './livestock-depth.ts';
 import type { CropStand } from './phenology.ts';
 import { zoneGridQualityFactor } from './realism/zone-nav.ts';
+import { nutrientSufficiency, phQualityFactor } from './soil.ts';
 import {
   ZONE_STRESS_CRITICAL_LEVEL,
   ZONE_STRESS_WARN_LEVEL,
@@ -580,6 +582,9 @@ export function livestockNavLines(
 export const ZONE_ALERT_TYPES: readonly ZoneAlert['type'][] = [
   'ZONE_COMPLETE',
   'ZONE_STRESS_ALERT',
+  'ZONE_ROTATION_ALERT',
+  'ZONE_SOIL_ALERT',
+  'ZONE_SPRAY_RATE_ALERT',
   'PEN_HEALTH_ALERT',
   'WITHDRAWAL_ACTIVE',
   'FLOWER_CUT_STATUS',
@@ -592,6 +597,8 @@ export interface ZoneAlert {
     | 'ZONE_COMPLETE'
     | 'ZONE_STRESS_ALERT'
     | 'ZONE_ROTATION_ALERT'
+    | 'ZONE_SOIL_ALERT'
+    | 'ZONE_SPRAY_RATE_ALERT'
     | 'PEN_HEALTH_ALERT'
     | 'WITHDRAWAL_ACTIVE'
     | 'FLOWER_CUT_STATUS';
@@ -628,6 +635,16 @@ const ZONE_ALERT_GUIDANCE: Readonly<
     requires:
       'rotate to a crop whose published interval is satisfied, or wait; intervals and host groups come from get_crop_guide',
     enablingTool: 'get_crop_guide',
+  },
+  ZONE_SOIL_ALERT: {
+    requires:
+      'soil-test the lagging zone and apply that zone lime or fertiliser; field reads use the acreage-weighted zone mean',
+    enablingTool: 'get_zone_detail',
+  },
+  ZONE_SPRAY_RATE_ALERT: {
+    requires:
+      'stop spraying this product on the zone: the crop-year annual label ceiling is already reached',
+    enablingTool: 'get_zone_detail',
   },
   PEN_HEALTH_ALERT: {
     requires: 'manage_livestock action:treat for the low-health cohort',
@@ -980,7 +997,120 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
       }
     }
   }
+  alerts.push(...zoneSoilAndSprayAdvisories(state));
   return alerts;
+}
+
+/** Reference N/P/K targets (kg/ha) used to read a zone soil quality band. */
+const ZONE_SOIL_REFERENCE_KG_HA = {
+  nitrogen: 95,
+  phosphorus: 38,
+  potassium: 200,
+} as const;
+
+/** Zone-soil quality 0..1: the Liebig minimum of the nutrient and pH channels. */
+function zoneSoilQuality(soil: {
+  readonly nitrogenKgHa: number;
+  readonly phosphorusKgHa: number;
+  readonly potassiumKgHa: number;
+  readonly ph: number;
+}): number {
+  const nutrient = Math.min(
+    nutrientSufficiency(soil.nitrogenKgHa, ZONE_SOIL_REFERENCE_KG_HA.nitrogen),
+    nutrientSufficiency(
+      soil.phosphorusKgHa,
+      ZONE_SOIL_REFERENCE_KG_HA.phosphorus,
+    ),
+    nutrientSufficiency(
+      soil.potassiumKgHa,
+      ZONE_SOIL_REFERENCE_KG_HA.potassium,
+    ),
+  );
+  return Math.min(nutrient, phQualityFactor(soil.ph));
+}
+
+/**
+ * Per-zone soil-quality and spray-rate advisories (F-09). The briefing only
+ * reads a zone's own soil against the field mean and a zone's own crop-year
+ * annual rate against the label ceiling, so a field whose zones match the
+ * field mean raises no row.
+ */
+function zoneSoilAndSprayAdvisories(state: FarmState): ZoneAlert[] {
+  const out: ZoneAlert[] = [];
+  for (const field of state.fields) {
+    const zones = (field.zones ?? []) as readonly {
+      readonly id: string;
+      readonly acres: number;
+    }[];
+    const zoneSoils = field.zoneSoils;
+    if (zoneSoils !== undefined) {
+      // Compare each zone against the acreage-weighted zone mean (the same
+      // roll-up the NAV bucket prices), never against the field mean, so an
+      // opening whose zones carry different soil test levels stays silent.
+      let weightedQuality = 0;
+      let totalAcres = 0;
+      const qualities = new Map<string, number>();
+      for (const zone of zones) {
+        const soil = zoneSoils[zone.id];
+        if (soil === undefined) continue;
+        const quality = zoneSoilQuality(soil);
+        qualities.set(zone.id, quality);
+        if (!(zone.acres > 0)) continue;
+        weightedQuality += quality * zone.acres;
+        totalAcres += zone.acres;
+      }
+      const meanQuality = totalAcres > 0 ? weightedQuality / totalAcres : 0;
+      for (const zone of zones) {
+        const soil = zoneSoils[zone.id];
+        const quality = qualities.get(zone.id);
+        if (soil === undefined || quality === undefined) continue;
+        if (!(meanQuality - quality >= 0.15)) continue;
+        out.push({
+          id: `ZONE_SOIL_ALERT:${field.id}:${zone.id}`,
+          type: 'ZONE_SOIL_ALERT',
+          severity: 'warn',
+          message: `Zone ${zone.id} on ${field.id} soil quality ${Math.round(quality * 100)}% lags the zone mean ${Math.round(meanQuality * 100)}% (N ${Math.round(soil.nitrogenKgHa)}, P ${Math.round(soil.phosphorusKgHa)}, K ${Math.round(soil.potassiumKgHa)}, pH ${Math.round(soil.ph * 10) / 10}).`,
+          causeChain: [
+            `zone ${zone.id} soil quality ${Math.round(quality * 100)}%`,
+            `field ${field.id} acreage-weighted zone mean ${Math.round(meanQuality * 100)}%`,
+            'zone soil truth overrides the field mean for this zone',
+          ],
+          ...zoneAlertGuidance('ZONE_SOIL_ALERT'),
+          zoneId: zone.id,
+          fieldId: field.id,
+        });
+      }
+    }
+    const zoneSpray = field.zoneSpray ?? {};
+    for (const zone of zones) {
+      const plot = zoneSpray[zone.id];
+      if (plot === undefined) continue;
+      if (plot.sprayRateYearIndex !== state.clock.yearIndex) continue;
+      for (const [productId, applied] of Object.entries(
+        plot.sprayRateByProduct ?? {},
+      )) {
+        const label = CROP_PROTECTION_LABELS[productId];
+        const maxRate = label?.annualMaxRateLbPerAcre ?? label?.maxRateLPerAcre;
+        if (maxRate === undefined || !(maxRate > 0)) continue;
+        if (!(applied > maxRate)) continue;
+        out.push({
+          id: `ZONE_SPRAY_RATE_ALERT:${field.id}:${zone.id}:${productId}`,
+          type: 'ZONE_SPRAY_RATE_ALERT',
+          severity: applied >= maxRate * 1.2 ? 'critical' : 'warn',
+          message: `Zone ${zone.id} on ${field.id} has applied ${Math.round(applied * 100) / 100} L/ac of ${productId} this crop year against the ${maxRate} L/ac annual label ceiling.`,
+          causeChain: [
+            `zone ${zone.id} crop-year ${state.clock.yearIndex} rate ${Math.round(applied * 100) / 100} L/ac`,
+            `label annual ceiling ${maxRate} L/ac for ${productId}`,
+            'further sprays on this zone book as LABEL_VIOLATION when strict',
+          ],
+          ...zoneAlertGuidance('ZONE_SPRAY_RATE_ALERT'),
+          zoneId: zone.id,
+          fieldId: field.id,
+        });
+      }
+    }
+  }
+  return out;
 }
 
 /** Sensor scoping note: sensors improve only covered zones and cells. */

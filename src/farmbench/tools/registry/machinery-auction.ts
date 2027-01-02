@@ -1,5 +1,6 @@
 /** Machinery auction tools: listings, seeded settlement, reserves and relists . */
 import { applyEffects } from '../../engine/effects.ts';
+import { sellMachine } from '../../engine/equipment-acquisition.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
@@ -119,7 +120,12 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'LEASED_MACHINE',
-            data: { machineId, reason: 'leased kit cannot be auctioned' },
+            data: {
+              machineId,
+              reason:
+                'leased kit cannot be auctioned; it is repossessed at lease expiry',
+              enablingTool: 'get_machinery_status',
+            },
           };
         }
         if (
@@ -526,7 +532,10 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
                 },
               ])
             : state;
-        const listings = [...(posted.machineAuctions ?? [])];
+        const soldState = sellMachine(posted, machine.machineId, proceeds, {
+          cashAlreadyPosted: true,
+        });
+        const listings = [...(soldState.machineAuctions ?? [])];
         listings[index] = {
           ...listing,
           status: 'sold',
@@ -534,15 +543,10 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         };
         return {
           state: {
-            ...posted,
-            machinery: {
-              machines: posted.machinery.machines.filter(
-                (item) => item.machineId !== machine.machineId,
-              ),
-            },
+            ...soldState,
             machineAuctions: listings,
             notices: [
-              ...posted.notices,
+              ...soldState.notices,
               {
                 id: `NOTICE-MACHINE-AUCTION-SOLD-${listingId}`,
                 day: state.clock.day,
@@ -643,8 +647,8 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               listingId,
               machineId: listing.machineId,
               reason:
-                'leased kit cannot be relisted; return it at lease expiry',
-              enablingTool: 'terminate_lease',
+                'leased kit cannot be relisted; it is repossessed at lease expiry',
+              enablingTool: 'get_machinery_status',
             },
           };
         }

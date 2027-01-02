@@ -110,3 +110,43 @@ Key live call sites checked:
 - Historical findings re-checked as resolved: 3 (EM-01, EM-02, EM-04).
 - Runtime probes: 0.
 
+
+---
+
+## Post-implementation verification (2026-01-01)
+
+Evidence class for this section: **test-verified** (targeted bun tests and a scoped type check run against the fixed tree). No full test suite, no golden/reference regeneration and no live provider were run.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/emergency-micro-loan.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/finance-night-wiring.test.ts` | 12 pass, 1 fail (unrelated pre-existing covenant-waiver professional-fee count; all emergency micro tests pass) |
+| `bun test tests/unit/engine/enh-slice-03b.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/tools/enh-finance-integrity.test.ts tests/unit/admin-fixes-finance.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/credit-insurance-specialty-contracts.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/tools/bankruptcy-terminal-freeze.test.ts` | 3 pass, 0 fail |
+| `bunx biome check <touched files>` | 0 errors (pre-existing warnings only) |
+| Scoped `tsc --noEmit` over the touched source and test files | exit 0 |
+| `lat check` | 328 pre-existing leading-paragraph-length errors; none introduced by this change |
+
+### New and updated tests
+
+`tests/unit/engine/emergency-micro-loan.test.ts` now carries a `emergency micro-loan review regressions` block with one test per finding (EM-05, EM-06, EM-07, EM-08, EM-09, EM-10, EM-11, EM-12). The EM-09 regression drives the public dispatcher (`createSession` / `invokeTool`), so it is dispatcher-level evidence for the default-cure path.
+
+Existing expectations that encoded the old contract were updated rather than deleted:
+
+- `tests/unit/engine/emergency-micro-loan.test.ts` — full/partial/insufficient repayment amounts now include the flat 8% period charge.
+- `tests/unit/engine/finance-night-wiring.test.ts` — the persisted micro row now carries the disclosed 29,200 bps annual equivalent.
+- `tests/unit/engine/enh-slice-03b.test.ts` — the persisted micro row now carries 29,200 bps.
+
+### Design-doc updates
+
+- `lat.md/finance.md` — refinance refusal for emergency micro-loans, early-repayment charge settlement, the 29,200 bps disclosure row and the `accrueTermLoanInterest` skip.
+- `lat.md/runner-internals.md` — the `isTerminatedLoanDefaultCure` exemption on the terminal gate.
+- `lat.md/tests/unit-engine.md` — refreshed emergency micro-loan section summaries and count (8 → 16 tests).
+
+### Outstanding unrelated failures observed
+
+These failures were present in the working tree from parallel work and are outside this report's scope: `finance-night-wiring.test.ts` covenant waiver fee count, `w2-finance.test.ts` LE-03 oversized commercial loan down payment, `enh-credit-refusal-reasons.test.ts` operating-line payoff `enablingTool`, and `enh-slice-20b.test.ts` power export meter.

@@ -132,3 +132,29 @@ Ranking: **Critical** (core-loop blocker / state corruption / harness crash / mo
 1. Add an end-to-end fixed-seed dispatcher probe: `get_elevator_slots` → `schedule_delivery` → `haul_load` → `settle_elevator` → second `settle_elevator` (expect `ALREADY_SETTLED`) → `get_reputation`.
 2. Run the committed `tests/unit/entity-readiness/workers-elevator-buyer.test.ts` (EB-01..EB-12) as a baseline.
 3. Add positive/negative regression tests for ELEV-H1 and ELEV-M2.
+
+## Implementation status (2026-01-01)
+
+All nine findings are closed with tests that exercise the previously missing behaviour. Verification commands and results are in [verification.md](verification.md).
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| ELEV-H1 | High | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts` — `settleNegotiatedSaleTool` now runs `assertLotSaleable` and returns `ELEVATOR_REJECTED` (it already ran `lotSettlementGuard`, which covers food safety, pest, graded, byproduct, lien and consent) before `sellSpotLot` | `EB-13` in `tests/unit/entity-readiness/workers-elevator-buyer.test.ts`: 24 % lot → `ELEVATOR_REJECTED` + no cash; pledged lot → `SALE_REQUIRES_LIEN_RELEASE` + no cash; clean in-band session settles once and standing rises |
+| ELEV-M1 | Medium | Implemented and verified | `src/farmbench/catalog/schemas.ts` — new `MarketContactSchema` + `MarketCatalogSchema.contacts`; `src/farmbench/catalog/data/markets/markets.json` — `contacts[]` row `elevator-staff` (name `Dale Whitcomb`, role `Elevator buyer`, channel_ids for all four channels); `src/farmbench/tools/registry/community.ts` — `buyerStaffView` reads name/role from the catalog and returns `null` when no contact record exists (no synthesized label) | `EB-14`: `get_community.buyerStaff` carries the catalog name/role and the elevator standing key; stripping `markets.contacts` yields `buyerStaff: null` |
+| ELEV-M2 | Medium | Implemented and verified | Already fixed in the tree: `src/farmbench/tools/registry/logistics.ts#getElevatorMatrix` preview ticket uses `ticketGradeDiscountCents(rawTotal, 0, gradeAdjustedTotal)` (not the buyer offer's moisture `discountCents`) and `settlementCents` is `ticket.netCents` | `EB-15`: wet corn preview prints no `grade_discount` line and its `settlementCents` equals `settle_elevator`'s recorded ticket net |
+| ELEV-M3 | Medium | Implemented and verified | `src/farmbench/engine/negotiation.ts` — `NegotiationProfileTerms` + `PersistedNegotiationSession.profileTerms` populated at `createNegotiationSession`; `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions` echoes `profileTerms` | `EB-16`: `get_negotiation_status` returns `maxRounds 4`, `initialConcessionPct 1.5`, `perRoundConcessionPct 54`, `relationshipWeightPct 20`, `reservationSpreadPct 10`, `expiryDays 5`; `reservationPriceCents` stays absent |
+| ELEV-L1 | Low | Implemented and verified | Already fixed in the tree: `src/farmbench/tools/registry/foundation.ts#get_elevator_slots` declares an explicit `inputSchema` with `day`/`dayIndex` (integer 1..365) | `EB-17`: provider schema advertises both keys; `day: 363` returns that slot; `validateToolArgs({day: 400})` is rejected |
+| ELEV-L2 | Low | Implemented and verified | `src/farmbench/engine/negotiation.ts#counterpartyKind` — `SPOT_ELEVATOR_CHANNEL_ID` added to the buyer branch (imported from `buyer-standing.ts`) | `EB-18`: `counterpartyKind('spot_elevator') === 'buyer'`, `npc-other` stays `npc_farm` |
+| ELEV-L3 | Low | Implemented and verified | `src/farmbench/engine/elevator.ts#buyerDispositionForMoisture` doc comment now states it is a pure alias of `elevatorMoistureDisposition` (same function object) and that the live gates call the latter directly | `EB-19`: identical classifications (reject/accept/dry) and `===` identity with `elevatorMoistureDisposition` |
+| ELEV-L4 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#negotiationToolEntries` doc comment now states it is a public projection while the registry consumes `advancedSystemsToolEntries` | `EB-20`: the projected list contains `open_negotiation`, `make_negotiation_offer`, `settle_negotiated_sale` and every name resolves through `findTool` |
+| ELEV-L5 | Low | Implemented and verified | `src/farmbench/tools/registry/logistics.ts#settle_elevator` response adds `handlingCentsPerBu`, `handlingFeePostedBy: 'haul_completion'` and `handlingFeeNote`; `src/farmbench/engine/elevator.ts#SettlementTicketInput.handlingCents` documents that no live caller sets it (the fee posts once at haul completion) | `EB-21`: settle_elevator reports the split and the receipt prints no `handling_fee` line |
+
+### Intentional behaviour changes
+
+- A negotiated output sale now refuses a severe-moisture or non-bushel subject lot with `ELEVATOR_REJECTED` (and a pledged lot with `SALE_REQUIRES_LIEN_RELEASE`) exactly like `settle_elevator`/`sell_spot`, instead of settling through `sellSpotLot`.
+- `get_community.buyerStaff` publishes the catalog contact's `name`/`role` and `channelIds`; with no catalog contact record it is `null` rather than a synthesized "<channel> buyer contact" string.
+- Negotiation session payloads gain `profileTerms` (six profile values; the seeded reservation price remains hidden).
+
+### Golden/reference artifacts made stale (not regenerated)
+
+- `tests/golden/canary-hashes.ts` `NOOP_GOLDEN_CATALOG_HASH`: the added `markets.contacts[]` row changes the catalog bundle hash (`18c213e6f6fc8771401f1f4c3ba47d4cc8a578f37b5a15a6c45b1f9604fee84f` vs the pinned `f213f8c1...`). The noop-run golden test will not reproduce until the hash is regenerated; it was left untouched per the implementation brief. Comparability impact: the catalog identity pin only; no engine behaviour change.

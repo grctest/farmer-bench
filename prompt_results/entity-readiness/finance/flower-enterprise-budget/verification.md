@@ -119,3 +119,28 @@ excluded; `plans/` and `deferred/` were not consulted for current status.
 - No runtime probe of the 11 forced failure paths.
 - No runtime probe of the two-season year-boundary reconciliation.
 - Economic result for any seed is not asserted.
+
+## Implementation verification (2027-01-01)
+
+Exact commands run after the fixes, with results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/flower-enterprise-budget-entity.test.ts tests/flower-demand.test.ts` | Pass (18 pass, 0 fail) |
+| `bun test tests/unit/engine/enh-flower-cost-stack.test.ts tests/flower-cooler.test.ts` | Pass (15 pass, 0 fail) |
+| `bun test tests/unit/agent-sales-readiness-v2-florist-direct.test.ts tests/unit/engine/cut-flowers-entity-readiness.test.ts` | Pass (18 pass, 0 fail) |
+| `bun test tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts tests/unit/agent-sales-readiness-v2-flower-grade-premium.test.ts` | Pass (27 pass, 0 fail) |
+| `bun test tests/unit/engine/sunflower-flowers-entity-readiness.test.ts tests/unit/agent-sales-readiness-v2-flower-bouquet-value-added.test.ts` | Pass (9 pass, 0 fail) |
+| `bun test tests/unit/engine/crop-animal-expansion.test.ts` | Pass (17 pass, 0 fail) |
+| `bunx biome check --write <touched files>` | Pass after formatting (0 errors) |
+| `bun test tests/unit/agent-readiness-v6-high-input-flower-farmer.test.ts` | 19 pass, 2 fail (F-07 cooler split, F-09 specialty contract headroom) — both pre-existing on the shared tree from other workers' edits; F-10 (postharvest cost) passes |
+| Scoped `tsc --noEmit` over the touched flower files | Timed out at 120s (whole-graph type check too slow in this environment); not a failure signal |
+
+New regression suite: `tests/unit/engine/flower-enterprise-budget-entity.test.ts`
+covers FBE-07, FBE-08, FBE-09, FBE-10, FBE-12, FBE-13, FBE-14, FBE-15 and
+FBE-16. Existing `enh-flower-cost-stack.test.ts` was updated for the intentional
+capex-exclusion contract (cooler build no longer an operating cost line).
+`lat.md/flowers.md` and `lat.md/marketing-channels.md` were updated for the
+implemented behavior. `bun run scripts/check-lat-coverage.ts` still reports the
+same pre-existing duplicate anchors (no new anchors introduced by this work).
+

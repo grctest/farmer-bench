@@ -101,13 +101,17 @@ import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import {
   OPTION_MARGIN_CURE_DAYS,
   OPTION_MARGIN_ENABLING_TOOL,
+  optionMaintenanceFloorCents,
   optionMaintenanceMarginPct,
-  optionMaintenanceRequiredCents,
   optionMarginCallCents,
   optionMarkValueCents,
   optionNightMark,
 } from './options.ts';
-import { COUNTERPARTY, getReputationScore } from './reputation.ts';
+import {
+  COUNTERPARTY,
+  getReputationScore,
+  recordDefaultReputation,
+} from './reputation.ts';
 import {
   SPECIALTY_DELIVERY_WINDOW_GRACE_DAYS,
   SPECIALTY_PROGRAMME_TERMS,
@@ -129,13 +133,19 @@ import {
 } from './storage-logistics.ts';
 import { advanceSupplyShocks } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
+import { upsertWorkerSeam } from './task-assignments.ts';
 import type { TickSystem } from './tick.ts';
 import { spotSaleFrictionCents } from './transaction-friction.ts';
 import {
   finishedGoodSaleGate,
+  finishedGoodSaleRefusal,
   gradedLotSettlementBlock,
 } from './value-added-processing.ts';
 import { weatherForStateRead } from './weather.ts';
+import {
+  PERFORMANCE_EWMA_WEIGHT,
+  performanceScore,
+} from './worker-performance.ts';
 
 declare module './markets.ts' {
   interface FuturesPosition {
@@ -1270,7 +1280,7 @@ export function applyDeliveryWindowMisses(
       } as (typeof notices)[number];
     }
   }
-  return {
+  const missedState: FarmState = {
     ...state,
     ledger,
     finance: posted.finance,
@@ -1285,6 +1295,53 @@ export function applyDeliveryWindowMisses(
       },
     },
   };
+  return attributeMissedWindowsToDrivers(missedState, missed);
+}
+
+/**
+ * Folds each missed delivery window into the performance record of the driver
+ * who last held a haul order for that buyer, so a late load costs the bound
+ * hand's score and incident count instead of only buyer standing. A booking
+ * with no bound haul order (or an owner-run haul) leaves worker seams alone.
+ */
+function attributeMissedWindowsToDrivers(
+  state: FarmState,
+  missed: readonly FarmState['scheduled'][number][],
+): FarmState {
+  let next = state;
+  for (const item of missed) {
+    const buyer = item.rankedBuyerId ?? item.productId ?? 'elevator';
+    for (let index = state.workOrders.length - 1; index >= 0; index -= 1) {
+      const order = state.workOrders[index];
+      if (
+        order === undefined ||
+        order.operation !== 'haul' ||
+        order.effectData?.kind !== 'haul_grain' ||
+        order.effectData.dest !== buyer ||
+        order.operatorId === null ||
+        order.operatorId === 'W-owner'
+      ) {
+        continue;
+      }
+      const workerId = order.operatorId;
+      const seam = next.workerSeams?.find(
+        (entry) => entry.workerId === workerId,
+      );
+      const score =
+        Math.round(
+          (performanceScore(seam) * (1 - PERFORMANCE_EWMA_WEIGHT) +
+            0.3 * PERFORMANCE_EWMA_WEIGHT) *
+            100,
+        ) / 100;
+      next = upsertWorkerSeam(next, {
+        ...(seam ?? { workerId }),
+        performanceScore: score,
+        incidentCount: (seam?.incidentCount ?? 0) + 1,
+      });
+      break;
+    }
+  }
+  return next;
 }
 
 /**
@@ -1598,6 +1655,7 @@ export function depositFuturesMargin(
   positionId: string,
   amountCents: number,
   clock: SimClock,
+  depositId?: string,
 ):
   | {
       readonly ok: true;
@@ -1606,10 +1664,20 @@ export function depositFuturesMargin(
         readonly positionId: string;
         readonly amountCents: number;
         readonly marginCents: number;
+        readonly replayed?: boolean;
       };
     }
   | { readonly ok: false; readonly code: string } {
   const market = state.market ?? createMarketState();
+  // A caller-supplied deposit id makes the transfer idempotent: a retried
+  // cure with the same id finds the posting's once key and posts nothing.
+  const onceKey =
+    depositId !== undefined && depositId.length > 0
+      ? `FUTURES-DEPOSIT:${positionId}:${depositId}`
+      : undefined;
+  const replayed =
+    onceKey !== undefined &&
+    state.ledger.postings.some((entry) => entry.onceKey === onceKey);
   const index = (market.positions ?? []).findIndex(
     (candidate) => candidate.id === positionId,
   );
@@ -1624,6 +1692,18 @@ export function depositFuturesMargin(
     const optionPosition = optionPositions[optionIndex];
     if (optionPosition === undefined) {
       return { ok: false, code: 'UNKNOWN_POSITION' };
+    }
+    if (replayed) {
+      return {
+        ok: true,
+        state,
+        data: {
+          positionId,
+          amountCents,
+          marginCents: optionPosition.marginCents ?? 0,
+          replayed: true,
+        },
+      };
     }
     if (
       optionPosition.side !== 'short' ||
@@ -1642,6 +1722,7 @@ export function depositFuturesMargin(
         { accountId: 'margin', direction: 'debit' as const, amountCents },
         { accountId: 'cash', direction: 'credit' as const, amountCents },
       ],
+      onceKey,
     );
     const underlyingPriceCents = marketPrice(
       state.market ?? createMarketState(),
@@ -1654,6 +1735,7 @@ export function depositFuturesMargin(
       },
       underlyingPriceCents,
       maintenancePct: optionMaintenanceMarginPct(),
+      standingScore: getReputationScore(state, COUNTERPARTY.processor),
     });
     const cured = dueAfter <= 0;
     const optionPositionsAfter = optionPositions.map(
@@ -1688,6 +1770,18 @@ export function depositFuturesMargin(
       },
     };
   }
+  if (replayed) {
+    return {
+      ok: true,
+      state,
+      data: {
+        positionId,
+        amountCents,
+        marginCents: position.marginCents,
+        replayed: true,
+      },
+    };
+  }
   if (
     !Number.isSafeInteger(amountCents) ||
     amountCents <= 0 ||
@@ -1711,6 +1805,7 @@ export function depositFuturesMargin(
         amountCents,
       },
     ],
+    onceKey,
   );
   // A deposit only cures the call when the resulting equity actually reaches
   // the standing-aware maintenance floor; a token deposit must not restart
@@ -1896,6 +1991,14 @@ function enforceFuturesMaintenance(
         },
       ],
     };
+    // A forced liquidation is a remembered default: the broker's standing
+    // drops so the wider maintenance floor and later terms reflect it.
+    next = recordDefaultReputation(
+      next,
+      COUNTERPARTY.processor,
+      Math.max(0, -unrealized),
+      'futures position liquidated below maintenance',
+    );
   }
   return next;
 }
@@ -2118,7 +2221,7 @@ function limitOrderFillHandling(
       block: {
         code: 'SALE_REQUIRES_LIEN_RELEASE',
         reason: lien.reason ?? 'lien release required',
-        enablingTool: 'release_lien',
+        enablingTool: lien.enablingTool ?? 'release_lien',
       },
     };
   }
@@ -2164,12 +2267,13 @@ function limitOrderFillHandling(
   if (lot.productId.startsWith('processed_')) {
     const block = finishedGoodSaleGate(state, lot, clock);
     if (block !== null) {
+      const refusal = finishedGoodSaleRefusal(block, lot.id);
       return {
         ...empty,
         block: {
-          code: block,
-          reason: 'finished-good sale gate blocked the lot',
-          enablingTool: 'process_value_added_batch',
+          code: refusal?.code ?? block,
+          reason: refusal?.reason ?? 'finished-good sale gate blocked the lot',
+          enablingTool: refusal?.enablingTool ?? 'get_food_safety_status',
         },
       };
     }
@@ -2549,6 +2653,7 @@ export function futuresPositionMarks(
 
 /** Mark value, unrealized P&L and maintenance floor for one open option. */
 function optionMarkOf(
+  state: FarmState,
   market: NonNullable<FarmState['market']>,
   position: OptionsPositionState,
   clock: SimClock,
@@ -2574,11 +2679,12 @@ function optionMarkOf(
     pnlCents: Math.round(markValueCents - entryValueCents),
     marginFloorCents:
       position.side === 'short'
-        ? optionMaintenanceRequiredCents({
+        ? optionMaintenanceFloorCents(
+            state,
             position,
             underlyingPriceCents,
-            maintenancePct: optionMaintenanceMarginPct(),
-          })
+            optionMaintenanceMarginPct(),
+          )
         : 0,
   };
 }
@@ -2592,7 +2698,7 @@ export function optionPositionMarks(
   return (state.options?.positions ?? [])
     .filter((position) => position.status === 'open')
     .map((position) => {
-      const mark = optionMarkOf(market, position, clock);
+      const mark = optionMarkOf(state, market, position, clock);
       return {
         positionId: position.id,
         pnlCents: mark.pnlCents,
@@ -2788,7 +2894,7 @@ export function markOptionsToMarket(
   const market = state.market ?? createMarketState();
   const marked = positions.map((position) => {
     if (position.status !== 'open') return position;
-    const mark = optionMarkOf(market, position, clock);
+    const mark = optionMarkOf(state, market, position, clock);
     return {
       ...position,
       ...optionNightMark({
@@ -2832,6 +2938,7 @@ export function postOptionMarginCalls(
       position: current,
       underlyingPriceCents,
       maintenancePct: optionMaintenanceMarginPct(),
+      standingScore: getReputationScore(next, COUNTERPARTY.processor),
     });
     if (dueCents <= 0) {
       if (

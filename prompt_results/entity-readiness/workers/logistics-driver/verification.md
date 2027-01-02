@@ -119,3 +119,45 @@ behaviour; no test was executed.
   season is **not established**.
 - Runtime effect of the LOG-01/LOG-02/LOG-04 defects on live settlement is
   established only by source reading.
+
+---
+
+## Implementation verification (2026-01-02)
+
+All commands below were run from `/workspace/farmer-bench` against the current dirty
+working tree (other entity-readiness workers were editing shared files in parallel).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-logistics-driver.test.ts` | **36 pass / 0 fail** (includes new `LOG-IMPL-01`..`LOG-IMPL-12`) |
+| `bun test tests/unit/entity-readiness/equipment-grain-truck-25t.test.ts` | **25 pass / 0 fail** (GT-002 updated for grain+tare GVW) |
+| `bun test tests/unit/catalog/markets.test.ts` | **4 pass / 0 fail** (export_terminal channel validation) |
+| `bun test tests/unit/catalog/equipment.test.ts` | **5 pass / 0 fail** (`tare_lb` schema validation) |
+| `bun test tests/unit/entity-readiness/contractors-custom-hauling.test.ts tests/unit/entity-readiness/contractors-custom-trucking.test.ts` | 56 pass / 1 fail — unrelated `CH-06` dispatcher enabling-tool expectation (`advance_one_day` vs `end_phase`) |
+| `bun test tests/unit/entity-readiness/equipment-second-grain-truck.test.ts tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` | 19 pass / 4 fail — unrelated `sell_spot` scheduling returning `PRECONDITION_FAILED` in the shared dirty tree |
+| `bunx biome check <16 touched source/test files>` | **0 errors** (29 warnings in shared files) |
+| `timeout 120 bunx tsc --noEmit` | **timed out (environment-limited)**; no diagnostics printed before the limit. Scoped unit tests exercised every changed path instead. |
+| `/tmp/probe-log.ts`, `/tmp/probe-log2.ts` | confirmed `haul_load` returns `OK` for a qualified driver, `REGULATORY_BLOCK` for export_terminal without CDL, and `INSUFFICIENT_SKILL` only for a genuinely under-skilled hand |
+
+### Per-finding evidence
+
+| Finding | Test(s) that would have caught the original defect |
+|---|---|
+| LOG-01 | `LOG-IMPL-01` (soybean 892 bu refused; verdict weighs crop test weight) |
+| LOG-02 | `LOG-IMPL-02` (export terminal bookable; `REGULATORY_BLOCK` without CDL, OK with CDL) |
+| LOG-03 | `LOG-IMPL-03` (every enabling tool resolves via `findTool`) |
+| LOG-04 | `LOG-IMPL-04` (gross includes 30,000 lb tare; high-payload rig breaches GVW) |
+| LOG-05 | `LOG-IMPL-05` (`HAUL_MIN_SKILL` 0.6; 0.5 rejected, 0.6 accepted) |
+| LOG-06 | `LOG-IMPL-06` (higher-skill driver receives higher realised lot value) |
+| LOG-07 | `LOG-IMPL-07` (missed window lowers score + incident; orphan booking leaves seams unchanged) |
+| LOG-08 | `LOG-IMPL-08` (`operator_no_show` → `delegate_work_order`; activeLoad has queueWaitHours) |
+| LOG-09 | `LOG-IMPL-09` (`verify_task` records haulReview on a `transport_machine` order) |
+| LOG-10 | `LOG-IMPL-10` (`fallbackArgKeysFor('haul_load')` admits `destination`/`operator`) |
+| LOG-11 | `runNightDomainPasses` is exported from `engine/labor-system.ts` (verified by grep) |
+| LOG-12 | `LOG-IMPL-12` (housing `none` vs unhoused Night morale equal) |
+
+### Environment-limited items
+
+- No fixed-seed 365-day dispatcher probe was executed (would exceed the targeted-check
+  budget; no profitability claim is made).
+- `lat.md` was not modified; no existing claim became false from these changes.

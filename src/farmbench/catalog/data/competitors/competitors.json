@@ -4,7 +4,7 @@
   "competitors": [
     {
       "id": "npc-hansen",
-      "name": "Hansen Family Farm",
+      "name": "Hansen Family Farm (rival)",
       "acres": 640,
       "starting_nav_cents": 420000000,
       "starting_parcel_ids": ["dads_place_240"],

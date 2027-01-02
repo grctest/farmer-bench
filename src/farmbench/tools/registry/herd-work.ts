@@ -107,6 +107,24 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
         const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
+        // An omitted operator binds to the hand already assigned to the
+        // session's herd_work order instead of silently falling back to the
+        // owner, so a non-stockperson bound to a muster cannot complete it.
+        const sessionId = stringArgAny(input, 'sessionId', 'session_id');
+        const boundOperatorId =
+          operatorId.length > 0 || sessionId.length === 0
+            ? operatorId
+            : (() => {
+                const session = herdWorkFor(state).sessions.find(
+                  (entry) => entry.id === sessionId,
+                );
+                const orderId = session?.workOrderId;
+                if (orderId === undefined) return '';
+                const order = state.workOrders.find(
+                  (entry) => entry.id === orderId,
+                );
+                return order?.operatorId ?? '';
+              })();
         // Caller skill is never an authority: name the exact supplied keys so
         // a successful call echoes what it ignored instead of dropping them.
         const ignoredOperatorArgs = ['skill', 'operatorSkill'].filter(
@@ -118,13 +136,13 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
             : { ignoredArgs: ignoredOperatorArgs };
         if (
           MUTATING_HERD_WORK_ACTIONS.has(action) &&
-          !stockOperatorQualified(state, operatorId)
+          !stockOperatorQualified(state, boundOperatorId)
         ) {
           return {
             state,
             code: 'OPERATOR_NOT_QUALIFIED',
             data: {
-              operatorId,
+              operatorId: boundOperatorId,
               action,
               enablingTool: 'manage_workforce',
               ...(ignoredOperatorArgs.length === 0

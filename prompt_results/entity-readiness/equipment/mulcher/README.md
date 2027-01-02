@@ -5,16 +5,21 @@ Re-derived from the current tree on 2026-12-29.
 
 ## Verdict
 
-**Partially functional**
+**Fully enforced after implementation (2027-01-02).** All six findings from the
+2026-12-29 audit are implemented and covered by paired positive/negative regressions in
+`tests/unit/entity-readiness/equipment-mulcher.test.ts`; nothing in this report remains
+open.
 
 - **Technical support:** the catalog row, both operations (`mulch`, `terminate_cover`),
   acquisition (new/used/lease), configuration, 8 ac/h capacity, weather/wear/breakdown,
   repair-as-time, lay-up/cold exposure, cover termination N/residue, resale, auction,
-  ledger settlement and invariants all resolve to live, called code. However the
-  capability gate omits the mounted mulcher from the `mountedOperation` set, so a bare
-  tractor can bind and run a `mulch`/`terminate_cover` order **without owning the mulcher**
-  (High), the mulcher calibration debit has no settlement consumer (Medium), and the two
-  operations are not discoverable from the provider schemas (Medium).
+  ledger settlement and invariants all resolve to live, called code. The mulcher is now
+  a required mounted implement: a bare tractor is refused `IMPLEMENT_INCOMPATIBLE`
+  (`configure_machine`) for both operations, binding the tankless mulcher alone fails
+  closed with the same recoverable code, the overdue mulcher calibration debit settles a
+  bounded 5% residue loss with a `MULCHER_UNCALIBRATED` notice, `terminate_cover` carries
+  the `machine_operator` specialty, and `start_work_order.operation` publishes the
+  discoverable `WORK_ORDER_OPERATIONS` enum naming both operations.
 - **Economic result:** **not established** by this pass. No fixed-seed dispatcher probe was
   executed. Source arithmetic on the 40-acre opening field (see
   [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md)) shows the

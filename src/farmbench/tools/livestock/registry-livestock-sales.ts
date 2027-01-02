@@ -113,6 +113,7 @@ import {
   processorCapacityForState,
   processorDailyCapacity,
   processorPickupFromSale,
+  resolveProcessorDeliveryTerms,
   withProcessorSlotBooking,
 } from '../../engine/livestock-processing.ts';
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
@@ -143,8 +144,8 @@ import { withdrawalCauseView } from '../../engine/observe-views.ts';
 import { ensurePoultryCycleForPurchase } from '../../engine/poultry.ts';
 import {
   COUNTERPARTY,
-  processorReputationKey,
   recordSaleReputation,
+  recordWelfareReputation,
 } from '../../engine/reputation.ts';
 import {
   authoritativeApiaryBuyerBand,
@@ -799,10 +800,22 @@ export function sellLivestockProduct(
         : '';
   // A blacklisted counterparty is refused before any lot, inventory or
   // book-value work; the buyer key matches the standing the sale records.
+  // The processor channel prices through the same standing authority as every
+  // other processor outlet.
+  const processorSaleId =
+    context?.catalog?.markets.processors?.[0]?.id ?? DEFAULT_PROCESSOR_ID;
+  const processorSaleTerms =
+    saleChannel === 'processor'
+      ? resolveProcessorDeliveryTerms(
+          state,
+          processorSaleId,
+          context?.catalog?.markets.processors,
+        )
+      : null;
   const productBuyerKey =
     options?.buyerId ??
-    (saleChannel === 'processor'
-      ? processorReputationKey(context?.catalog?.markets.processors?.[0]?.id)
+    (processorSaleTerms !== null
+      ? processorSaleTerms.standingKey
       : COUNTERPARTY.elevator);
   const productBuyerBlock = buyerStandingBlock(state, productBuyerKey);
   if (productBuyerBlock !== null) {
@@ -1685,7 +1698,8 @@ export function sellLivestockProduct(
     welfareMultiplier *
     (honeyGate?.priceMultiplier ?? 1) *
     preventiveProgrammePremium *
-    (productId === 'eggs' ? shellQualityMultiplier * eggHousingPremium : 1);
+    (productId === 'eggs' ? shellQualityMultiplier * eggHousingPremium : 1) *
+    (processorSaleTerms?.priceMultiplier ?? 1);
   // Reported product-quality factor: canonical grade ratio times the
   // product-specific quality stage (egg shell). Settlement applies the same
   // terms through `settlementStageMultiplier`; this is a readout, not a base.
@@ -2160,32 +2174,46 @@ export function sellLivestockProduct(
           },
         }
       : extendedSystemsWithSlot;
-  return {
-    state: recordSaleReputation(
-      {
-        ...state,
-        ...(nextExtendedSystems === state.extendedSystems
-          ? {}
-          : { extendedSystems: nextExtendedSystems }),
-        finance: {
-          ...state.finance,
-          cashCents:
-            pickupItem === null
-              ? accountBalanceCents(ledger, 'cash')
-              : state.finance.cashCents,
-        },
-        inventory,
-        ledger,
-        livestock,
-        ...(pickupItem === null
-          ? {}
-          : { scheduled: [...state.scheduled, pickupItem] }),
+  const processorWelfareHead = welfareHerds.reduce(
+    (total, herd) => total + Math.max(0, herd.head),
+    0,
+  );
+  const soldState = recordSaleReputation(
+    {
+      ...state,
+      ...(nextExtendedSystems === state.extendedSystems
+        ? {}
+        : { extendedSystems: nextExtendedSystems }),
+      finance: {
+        ...state.finance,
+        cashCents:
+          pickupItem === null
+            ? accountBalanceCents(ledger, 'cash')
+            : state.finance.cashCents,
       },
-      saleChannel === 'processor'
-        ? COUNTERPARTY.processor
-        : COUNTERPARTY.elevator,
-      revenueCents,
-    ),
+      inventory,
+      ledger,
+      livestock,
+      ...(pickupItem === null
+        ? {}
+        : { scheduled: [...state.scheduled, pickupItem] }),
+    },
+    saleChannel === 'processor'
+      ? COUNTERPARTY.processor
+      : COUNTERPARTY.elevator,
+    revenueCents,
+  );
+  return {
+    state:
+      processorSaleTerms !== null && welfareScore !== null
+        ? recordWelfareReputation(
+            soldState,
+            welfareHerds[0]?.id ?? productId,
+            welfareScore,
+            processorWelfareHead > 0 ? processorWelfareHead : quantity,
+            processorSaleId,
+          )
+        : soldState,
     code: 'OK',
     data: {
       productId,

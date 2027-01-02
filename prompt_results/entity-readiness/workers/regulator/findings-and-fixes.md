@@ -301,3 +301,39 @@ traceability only.
 | Medium | REG-01, REG-05, REG-07, REG-10 |
 | Low | REG-02, REG-03, REG-08, REG-09, REG-11, REG-12, REG-13, REG-14 |
 | Resolved | REG-04 |
+
+## Implementation status
+
+Implemented 2026-12-30 in the shared `src/` tree; every finding is now **IMPLEMENTED** except
+where noted. Targeted unit suite:
+`tests/unit/entity-readiness/workers-regulator-impl.test.ts` — **21 pass / 0 fail**.
+
+| ID | Status | Files changed | Verification |
+|---|---|---|---|
+| REG-06 | **IMPLEMENTED** | `src/farmbench/engine/reputation.ts` (`REGULATOR_CLEAN_YEAR_CREDIT`, `regulatorCleanYearKey`, `recordRegulatorCleanYearCredit`), `src/farmbench/engine/compliance.ts` (`auditComplianceFilings`), `lat.md/community-welfare.md` | clean year credits +2 once (marker guarded); a year with a violation credits nothing; audit window applies it. Tests pass. |
+| REG-01 | **IMPLEMENTED** | `src/farmbench/engine/reputation.ts` (`REGULATOR_AWAITING_INSPECTION_STATUS`, validated read tool, `readOnlyHint`), `src/farmbench/engine/compliance.ts` (`complianceRequirements`), `lat.md/community-welfare.md` | open violation returns the honest non-tool status (not in `providerVisibleTools()`); clean view returns `get_nmp_status` with `readOnlyHint`. Tests pass. |
+| REG-05 | **IMPLEMENTED** | `src/farmbench/engine/compliance.ts` (`sweepComplianceFilings`) | zero-penalty late/missing obligations apply the once-keyed `recordViolationReputation` hit; replay is a no-op; on-time filing scores 0. Tests pass. |
+| REG-07 | **IMPLEMENTED** | `src/farmbench/engine/state/community-state.ts` (`ViolationHitMark`, `ReputationState.violationMarks`), `src/farmbench/engine/state/types.ts`, `src/farmbench/engine/reputation.ts` (`adjustReputation` spreads prior reputation; marks merged), `src/farmbench/engine/state/invariants-community.ts` (validates marks) | three writes in one tick keep all three marks; same-day replay hits once; invalid mark throws. Tests pass. |
+| REG-10 | **IMPLEMENTED** | `src/farmbench/engine/water-rights.ts` (third field setback breach → `recordViolation` once per field/year), `lat.md/land-water.md` | 1–2 breaches create none; third creates exactly one; a fourth adds none. Tests pass. |
+| REG-13 | **IMPLEMENTED** | `src/farmbench/engine/observe-alerts.ts` (`namedDeadlines` + `environmentalReadinessAlerts`) | open violation appears as `compliance_violation` deadline (honest status) and alert; inspected row disappears. Tests pass. |
+| REG-02 | **IMPLEMENTED** | `lat.md/community-welfare.md` (documented abstract-key choice) | `get_reputation('regulator')` returns stable `id: regulator`, band `neutral`. Test passes. |
+| REG-03 | **IMPLEMENTED** | `src/farmbench/engine/compliance.ts` (`sweepMmpDeadlines` → `recordViolationReputation`) | late MMP annual update increments `violations` and writes `violationMarks['mmp_annual_update']`. Test passes. |
+| REG-08 | **IMPLEMENTED** | `src/farmbench/tools/registry/compliance.ts` (named filing increments `compliance.filings`) | `regulatorStanding.filings` increments on `file_report(acreage_report)`. Test passes. |
+| REG-09 | **IMPLEMENTED** | `src/farmbench/tools/registry/compliance.ts` (ALREADY_FILED guard), `src/farmbench/engine/compliance.ts` (`complianceFiledDay` earliest for every requirement) | re-file on day 300 returns `ALREADY_FILED`, day 100 stands. Test passes. |
+| REG-11 | **IMPLEMENTED** | `src/farmbench/engine/emergency-response.ts` (`markSpillReported`, `REGULATOR_SPILL_REPORT_CREDIT`) | `notify` persists `spill_reported:<id>`, +1 regulator standing, `SPILL_REPORTED` notice; replay blocked. Test passes. |
+| REG-12 | **IMPLEMENTED (already in tree)** | none needed — `waste-system.ts` issues `NOTICE_TO_COMPLY` on a missed duty and `file_report(report_type: 'notice_to_comply')` acknowledges it; fine notice's `enablingTool: file_report` resolves | uncontained spill issues the notice; `file_report` clears it. Test passes. |
+| REG-14 | **IMPLEMENTED** | `src/farmbench/tools/registry/community.ts` (`get_reputation` returns `UNKNOWN_COUNTERPARTY`) | `regulator` resolves; `regulatorx` returns `UNKNOWN_COUNTERPARTY` with state unchanged. Test passes. |
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-regulator-impl.test.ts` | **pass** (21 pass / 0 fail) |
+| `bun test tests/unit/agent-readiness-v6-reputation-as-collateral-farmer.test.ts` | **pass** (21 pass / 0 fail) |
+| `bun test tests/unit/engine/enh-slice-17.test.ts -t 'regulator standing view'` | **pass** (2 pass / 0 fail) |
+| `bun test tests/unit/w2-compliance.test.ts` | **pass** (5 pass / 0 fail) |
+
+Unrelated failures observed in the shared tree while running the ambient suites (not caused by
+these edits): `enh-slice-17` certification-audit-draw and donation-cap assertions, and
+`manure-water-setbacks` clock-fixture invariant failures plus a transient `scheduler/capacity.ts`
+circular-init error from a concurrent worker. They were left untouched.

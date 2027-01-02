@@ -4,10 +4,10 @@ Audit of the `utility_tractor_75` machine ("Utility tractor (75 hp)"), re-derive
 
 ## Verdict
 
-**Partially functional** — source-only verification. The tractor's catalog, acquisition, capability gating, wear/fuel/service/breakdown, calibration, lay-up/cold-start, repair, auction and NAV paths all exist and are wired into live handlers and the Night pass; the audit found several materially wrong or misleading economics/behaviour points and several low-severity policy/documentation drift points. No dispatcher probe was executed, so no runtime success is claimed.
+**Functional — findings fixed and verified by targeted tests.** All seven findings in [findings-and-fixes.md](findings-and-fixes.md) are closed; the tree already carried the fixes for F-UT75-01/03/04/05 and F-UT75-02/F-UT75-06/F-UT75-07 were implemented in `src/`. Targeted `bun test` runs pass (35/35 for the tractor suite, 30/30 for the shared road-haul/repair guard). No fixed-seed 365-day dispatcher run was executed, so entity profitability is still not claimed.
 
-- **Technical support:** substantially present from source (every prompt anchor resolved; every stage has a live handler → mutation → observation → ledger chain); defects are recorded in [findings-and-fixes.md](findings-and-fixes.md).
-- **Economic result:** not verifiable from source alone. No fixed-seed 365-day run was executed; no entity profitability claim is made.
+- **Technical support:** present and regression-covered (see the Implementation status table in [findings-and-fixes.md](findings-and-fixes.md)).
+- **Economic result:** not claimed here — no fixed-seed 365-day run was executed.
 
 ## Probe parameters (recorded, not executed)
 
@@ -47,19 +47,19 @@ Audit of the `utility_tractor_75` machine ("Utility tractor (75 hp)"), re-derive
 
 | Stage | Technical | Notes |
 |---|---|---|
-| 1 Identity, catalog, acquisition | Partially functional | Used-purchase NAV basis far below its 1,470,000¢ price (F-UT75-01) |
-| 2 Work enabled, compatibility | Partially functional | Power/capability gates live; 30 kph catalog speed reaches switch travel only (F-UT75-02) |
+| 1 Identity, catalog, acquisition | Functional | Used purchase mints at the engine basis (F-UT75-01 fixed, tested) |
+| 2 Work enabled, compatibility | Functional | Power/capability gates live; 30 kph travel rating drives switch travel and road fuel burn (F-UT75-02 fixed) |
 | 3 Field conditions | Fully functional (source) | Wear, multipliers, grounding and 7 L/h burn wired |
 | 4 Settings and calibration | Fully functional (source) | Calibration stamp resets 365-day clock; overdue planter penalty persists |
-| 5 Operation, capacity, buffers, refuelling | Partially functional | 70 L tank, 5 L reserve, 2,000 L yard, bulk tiers live; delivery quote floors at 120¢ (F-UT75-05) |
+| 5 Operation, capacity, buffers, refuelling | Functional | 70 L tank, 5 L reserve, 2,000 L yard, bulk tiers live; delivery uses the quoted price (F-UT75-05 fixed) |
 | 6 Wear, service, breakdown | Fully functional (source) | 100 h / 500 km service, maintenance quote, 0.25/0.6 hazard, outage recovery |
-| 7 Repair and parts | Partially functional | Downtime/express/yard/parts live; yard owner skill gap and netNav report (F-UT75-06) |
+| 7 Repair and parts | Functional | Downtime/express/yard/parts live; owner exemption documented and totals reconcile (F-UT75-06/07 fixed) |
 | 8 Winter lay-up and cold start | Fully functional (source) | 8,500¢ lay-up at Night, 0.25 cold-start risk, 6-night annual exposure cap |
 | 9 Enterprise interaction | Fully functional (source) | Tractor counted as real machine capacity; grounded/laid-up fail safe; contractor fallback |
-| 10 Resale, auction, NAV | Partially functional | Commission/transport/noise/lien/relist live; legacy 4%/yr constants stale (F-UT75-04) |
+| 10 Resale, auction, NAV | Functional | Commission/transport/noise/lien/relist live; live 5%/yr appraisal curve only (F-UT75-04 fixed) |
 | 11 Failure modes and recovery | Fully functional (source) | Specific codes, enabling tools, non-destructive rejections |
 | 12 Profit, invariants, repeatability | Not verifiable | Source settles NAV/invariants; no 365-day probe executed |
 
 ## Method
 
-Source-first. Read `lat.md/`, `README.md` and `CHANGELOG.md`, then traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/scoring → invariants. No `bun test`, full check chain, or provider was run. `src/`, tests, catalogs, config and `lat.md/` were not modified.
+Source-first. Read `lat.md/`, `README.md` and `CHANGELOG.md`, then traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/scoring → invariants. The implementation pass then applied the fixes recorded in [findings-and-fixes.md](findings-and-fixes.md) and verified them with the targeted `bun test` runs listed there (no full check chain or provider was run).

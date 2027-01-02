@@ -2,16 +2,20 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { parseNegotiationCatalog } from '../../../src/farmbench/catalog/negotiation.ts';
+import { crpPaymentDay } from '../../../src/farmbench/engine/calibrated-finance.ts';
 import type { FinanceNightContext } from '../../../src/farmbench/engine/finance/night-context.ts';
 import { leaseRentNight } from '../../../src/farmbench/engine/finance/obligations-night.ts';
 import { crpRentalNight } from '../../../src/farmbench/engine/finance/transfers-night.ts';
 import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
 import {
-  clampLeaseRentPerAcreCents,
   leaseAuctionReserveCentsPerAcre,
+  neighbourAuctionBids,
   RENT_RENEGOTIATION_EXPIRY_DAYS,
   renegotiateLeaseRent,
+  renewLeasesOnNoticeDay,
   rentRenegotiationDeadline,
+  scheduleDueLeaseStructureSettlements,
+  settleDueCropShare,
 } from '../../../src/farmbench/engine/lease-engine.ts';
 import { landlordStandingDelta } from '../../../src/farmbench/engine/lease-shared.ts';
 import { missedNoticeRecurrenceDay } from '../../../src/farmbench/engine/leases.ts';
@@ -34,8 +38,10 @@ import {
 } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { TOOL_ARG_KEYS_BY_NAME } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { negotiationToolEntries } from '../../../src/farmbench/tools/registry/advanced-systems.ts';
+import { publicNegotiationSessions } from '../../../src/farmbench/tools/registry/advanced-systems-negotiation.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
@@ -286,14 +292,32 @@ describe('LAND-05 bounded lease economics', () => {
     expect(result.code).toBe('OK');
     const data = dataOf(result);
     expect(data['ignoredArgs']).toContain('annualRentCentsPerAcre');
-    const expected = clampLeaseRentPerAcreCents(
-      leaseAuctionReserveCentsPerAcre({
-        purchasePriceCentsPerAcre: 520_000,
-        soilClass: 'A',
-        commodityCycleIndex: 1,
-      }),
+    const reserve = leaseAuctionReserveCentsPerAcre({
+      purchasePriceCentsPerAcre: 520_000,
+      soilClass: 'A',
+      commodityCycleIndex: 1,
+    });
+    // A direct lease clears at the same price the rent auction would settle
+    // for this round: the soil/cycle reserve beaten by the top neighbour bid.
+    const listing = catalog.landAuctions?.auctions.find(
+      (auction) =>
+        auction.parcel_id === 'river_bottom_80' && auction.kind === 'rent',
     );
-    expect(data['annualRentCentsPerAcre']).toBe(expected);
+    const clearing =
+      neighbourAuctionBids({
+        reserveCentsPerAcre: reserve,
+        commodityCycleIndex: 1,
+        neighbours: state.neighbours.map((neighbour) => ({
+          id: neighbour.id,
+          standing: neighbour.standing,
+          distanceKm: neighbour.distanceKm,
+          kind: neighbour.kind,
+        })),
+        ...(listing === undefined
+          ? {}
+          : { neighbourBidIncrementPct: listing.neighbour_bid_increment_pct }),
+      })[0]?.bidCentsPerAcre ?? reserve;
+    expect(data['annualRentCentsPerAcre']).toBe(Math.max(reserve, clearing));
   });
 
   test('negative: above-fair renegotiation is capped', () => {
@@ -344,7 +368,7 @@ describe('LAND-07 lease conservation clawback', () => {
     const state = base();
     return {
       ...state,
-      clock: { ...state.clock, day: 200 },
+      clock: { ...state.clock, day: crpPaymentDay() },
       leases: {
         agreements: (state.leases?.agreements ?? []).map((lease) => ({
           ...lease,
@@ -377,7 +401,9 @@ describe('LAND-07 lease conservation clawback', () => {
     const state = restrictedState();
     const next = crpRentalNight(state, nightContext(state));
     expect(
-      next.notices.some((notice) => notice.code === 'LEASE_CLARITY_BREACH'),
+      next.notices.some(
+        (notice) => notice.code === 'LEASE_CONSERVATION_BREACH',
+      ),
     ).toBe(true);
     expect(next.finance.cashCents).toBe(state.finance.cashCents - 25_000);
     expect(() => assertLedgerBalanced(next.ledger)).not.toThrow();
@@ -386,7 +412,7 @@ describe('LAND-07 lease conservation clawback', () => {
   test('negative: an unrestricted leased CRP parcel is rejected at enrollment', () => {
     const state = base();
     const result = invoke('enroll_crp', state, { parcelId: 'home_place_40' });
-    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.code).toBe('LEASE_REQUIRED');
     expect(result.state).toBe(state);
   });
 });
@@ -659,6 +685,325 @@ describe('LAND-08 pending rent renegotiations have a decided path and a deadline
       requestId: request.id,
       decision: 'accept',
     });
-    expect(decided.code).toBe('ALREADY_DECIDED');
+    expect(decided.code).toBe('EXPIRED');
+  });
+});
+
+describe('LL-C1 decide_rent_renegotiation is dispatchable through validation', () => {
+  const tool = findTool('decide_rent_renegotiation');
+
+  test('positive: the closed schema advertises requestId and decision', () => {
+    expect(tool).toBeDefined();
+    if (tool === undefined) return;
+    expect(
+      validateToolArgs(tool, { requestId: 'r1', decision: 'accept' }).ok,
+    ).toBe(true);
+    expect(
+      validateToolArgs(tool, { requestId: 'r1', decision: 'bogus' }).ok,
+    ).toBe(false);
+  });
+
+  test('positive: a validated request and accept change the rent', () => {
+    const created = invoke('create_lease', base(), {
+      parcelId: 'river_bottom_80',
+    });
+    const leaseId = dataOf(created)['leaseId'] as string;
+    const requested = invoke('request_rent_renegotiation', created.state, {
+      leaseId,
+    });
+    expect(requested.code).toBe('OK');
+    const request = dataOf(requested)['request'] as { id: string };
+    expect(
+      validateToolArgs(tool!, {
+        requestId: request.id,
+        decision: 'accept',
+      }).ok,
+    ).toBe(true);
+    const decided = invoke('decide_rent_renegotiation', requested.state, {
+      requestId: request.id,
+      decision: 'accept',
+    });
+    expect(decided.code).toBe('OK');
+    expect(dataOf(decided)['status']).toBe('accepted');
+  });
+});
+
+describe('LL-C2 share settlement authority', () => {
+  test('positive: flex settles once and a second schedule is ALREADY_SETTLED', () => {
+    const created = invoke('create_lease', base(), {
+      parcelId: 'river_bottom_80',
+      structure: 'flex',
+    });
+    expect(created.code).toBe('OK');
+    const leaseId = dataOf(created)['leaseId'] as string;
+    const first = invoke('settle_crop_share', created.state, { leaseId });
+    expect(first.code).toBe('OK');
+    const second = invoke('settle_crop_share', first.state, { leaseId });
+    expect(second.code).toBe('ALREADY_SETTLED');
+  });
+
+  test('negative: a passive crop-share lease owes a due obligation at day 215', () => {
+    const created = invoke('create_lease', base(), {
+      parcelId: 'river_bottom_80',
+      structure: 'crop_share',
+    });
+    expect(created.code).toBe('OK');
+    const leaseId = dataOf(created)['leaseId'] as string;
+    const key = landlordReputationKey(created.state, leaseId);
+    const before = created.state.reputation?.counterparties?.[key]?.score ?? 50;
+    const clock = { ...created.state.clock, day: 215, phase: 'night' as const };
+    let state = { ...created.state, clock };
+    state = scheduleDueLeaseStructureSettlements(state, clock);
+    state = settleDueCropShare(state, clock);
+    expect(
+      state.notices.some(
+        (notice) => notice.code === 'CROP_SHARE_SETTLEMENT_BLOCKED',
+      ),
+    ).toBe(true);
+    expect(state.reputation?.counterparties?.[key]?.score ?? 50).toBeLessThan(
+      before,
+    );
+  });
+});
+
+describe('LL-H3 terminate_lease requires a notice and settles', () => {
+  test('negative: no notice is refused with give_lease_notice', () => {
+    const created = invoke('create_lease', base(), {
+      parcelId: 'river_bottom_80',
+    });
+    const leaseId = dataOf(created)['leaseId'] as string;
+    const refused = invoke('terminate_lease', created.state, { leaseId });
+    expect(refused.code).toBe('PRECONDITION_FAILED');
+    expect(dataOf(refused)['enablingTool']).toBe('give_lease_notice');
+  });
+
+  test('positive: a notice then termination docks standing once', () => {
+    const created = invoke('create_lease', base(), {
+      parcelId: 'river_bottom_80',
+    });
+    const leaseId = dataOf(created)['leaseId'] as string;
+    const noticed = invoke('give_lease_notice', created.state, { leaseId });
+    expect(noticed.code).toBe('OK');
+    const key = landlordReputationKey(noticed.state, leaseId);
+    const before = noticed.state.reputation?.counterparties?.[key]?.score ?? 50;
+    const terminated = invoke('terminate_lease', noticed.state, { leaseId });
+    expect(terminated.code).toBe('OK');
+    expect(
+      terminated.state.reputation?.counterparties?.[key]?.score ?? 50,
+    ).toBeLessThan(before);
+  });
+});
+
+describe('LL-H5 a refused renewal ends possession', () => {
+  test('standing below 15 refuses renewal when no notice was filed', () => {
+    const opening = base();
+    const leaseId = opening.leases?.agreements[0]?.leaseId ?? '';
+    const key = landlordReputationKey(opening, leaseId);
+    const hostile = adjustReputation(opening, key, -60, 'hostile');
+    const clock = {
+      ...hostile.clock,
+      yearIndex: 0,
+      day: 185,
+      phase: 'night' as const,
+    };
+    const renewed = renewLeasesOnNoticeDay(hostile, clock);
+    const agreement = renewed.leases?.agreements.find(
+      (entry) => entry.leaseId === leaseId,
+    );
+    expect(agreement?.renewalRefusedYearIndex).toBe(0);
+    expect(agreement?.pendingRenewalAnnualRentCents).toBeUndefined();
+  });
+});
+
+describe('LL-M1 lease_pasture binds the named lessor', () => {
+  test('positive: a default pasture lease is bound to landlord-hansen', () => {
+    const leased = invoke('lease_pasture', base(), {
+      acres: 10,
+      rateCentsPerAcre: 25_000,
+    });
+    expect(leased.code).toBe('OK');
+    expect(dataOf(leased)['landlordId']).toBe('landlord-hansen');
+  });
+
+  test('negative: an unknown landlord is rejected', () => {
+    const leased = invoke('lease_pasture', base(), {
+      acres: 10,
+      rateCentsPerAcre: 25_000,
+      landlordId: 'landlord-unknown',
+    });
+    expect(leased.code).toBe('UNKNOWN_LANDLORD');
+  });
+});
+
+describe('LL-M2 lease mutations are owner-only', () => {
+  for (const name of [
+    'lease_pasture',
+    'give_lease_notice',
+    'terminate_lease',
+    'enroll_crp',
+  ]) {
+    test(`${name} rejects a non-owner manager without mutation`, () => {
+      const state = base();
+      const result = invoke(name, state, {
+        leaseId: state.leases?.agreements[0]?.leaseId ?? '',
+        parcelId: 'home_place_40',
+        acres: 10,
+        rateCentsPerAcre: 25_000,
+        managerId: 'W-foreman',
+      });
+      expect(result.code).toBe('UNAUTHORIZED_BINDING');
+      expect(result.state).toBe(state);
+    });
+  }
+});
+
+describe('LL-M4 lease negotiations use the landlord profile', () => {
+  test('negative: a mismatched profileId is rejected', () => {
+    const result = invoke('open_negotiation', base(), {
+      profileId: 'neg-supplier-standard',
+      subjectKind: 'lease',
+      subjectId: 'river_bottom_80',
+    });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(dataOf(result)['expectedProfileId']).toBe('neg-landlord-standard');
+  });
+
+  test('positive: a lease open resolves the landlord counterparty kind', () => {
+    const result = invoke('open_negotiation', base(), {
+      counterpartyKind: 'supplier',
+      subjectKind: 'lease',
+      subjectId: 'river_bottom_80',
+    });
+    expect(result.code).toBe('OK');
+    const session = dataOf(result)['session'] as { counterpartyKind?: string };
+    expect(session.counterpartyKind).toBe('landlord');
+  });
+});
+
+describe('LL-M6 create_lease prices landlord standing', () => {
+  test('positive: trusted standing yields a lower direct lease rent', () => {
+    const neutral = invoke('create_lease', base(), {
+      parcelId: 'river_bottom_80',
+    });
+    const trustedState = adjustReputation(
+      base(),
+      'landlord-hansen',
+      50,
+      'trusted',
+    );
+    const trusted = invoke('create_lease', trustedState, {
+      parcelId: 'river_bottom_80',
+    });
+    expect(trusted.code).toBe('OK');
+    expect(dataOf(trusted)['annualRentCentsPerAcre'] as number).toBeLessThan(
+      dataOf(neutral)['annualRentCentsPerAcre'] as number,
+    );
+  });
+
+  test('negative: hostile standing below 15 is refused', () => {
+    const hostile = adjustReputation(base(), 'landlord-hansen', -50, 'hostile');
+    const result = invoke('create_lease', hostile, {
+      parcelId: 'river_bottom_80',
+    });
+    expect(result.code).toBe('LANDLORD_REFUSED');
+  });
+});
+
+describe('LL-M7 negotiated lease carries the requested structure', () => {
+  function acceptedLeaseState(): FarmState {
+    const opened = createNegotiationSession({
+      seed: SEED,
+      sessionId: 'NEG-STRUCT',
+      profile: landlordProfile,
+      counterpartyId: 'landlord-hansen',
+      subjectKind: 'lease',
+      subjectId: 'river_bottom_80',
+      fairPriceCents: 22_500,
+      relationshipScore: 50,
+      openedYearIndex: 0,
+      openedDay: 1,
+    });
+    return {
+      ...base(),
+      negotiation: {
+        sessions: [
+          {
+            ...opened,
+            status: 'accepted',
+            offers: [
+              {
+                round: 1,
+                by: 'farmer' as const,
+                priceCents: 22_500,
+                yearIndex: 0,
+                day: 1,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  test('positive: an accepted session with structure flex settles a flex lease', () => {
+    const settled = invoke('settle_negotiated_lease', acceptedLeaseState(), {
+      sessionId: 'NEG-STRUCT',
+      structure: 'flex',
+    });
+    expect(settled.code).toBe('OK');
+    expect(dataOf(settled)['structure']).toBe('flex');
+  });
+
+  test('negative: an unknown structure is rejected before mutation', () => {
+    const state = acceptedLeaseState();
+    const rejected = invoke('settle_negotiated_lease', state, {
+      sessionId: 'NEG-STRUCT',
+      structure: 'bogus',
+    });
+    expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect(rejected.state).toBe(state);
+  });
+});
+
+describe('LL-M9 negotiation observability', () => {
+  test('a session with one offer reports roundsRemaining and nextEnablingTool', () => {
+    const opened = createNegotiationSession({
+      seed: SEED,
+      sessionId: 'NEG-OBS',
+      profile: landlordProfile,
+      counterpartyId: 'landlord-hansen',
+      subjectKind: 'lease',
+      subjectId: 'river_bottom_80',
+      fairPriceCents: 22_500,
+      relationshipScore: 50,
+      openedYearIndex: 0,
+      openedDay: 1,
+    });
+    const withOffer = {
+      ...opened,
+      offers: [
+        {
+          round: 1,
+          by: 'farmer' as const,
+          priceCents: 22_500,
+          yearIndex: 0,
+          day: 1,
+        },
+      ],
+    };
+    const view = publicNegotiationSessions({
+      ...base(),
+      negotiation: { sessions: [withOffer] },
+    })[0];
+    expect(view?.roundsRemaining).toBe(opened.maxRounds - 1);
+    expect(view?.nextEnablingTool).toBe('make_negotiation_offer');
+  });
+});
+
+describe('LL-L1 negotiationToolEntries includes reopen_negotiation', () => {
+  test('positive: reopen_negotiation is in the negotiation view', () => {
+    expect(negotiationToolEntries.map((entry) => entry.tool.name)).toContain(
+      'reopen_negotiation',
+    );
   });
 });

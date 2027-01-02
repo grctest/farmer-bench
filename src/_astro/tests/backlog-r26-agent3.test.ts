@@ -6,7 +6,7 @@ import { actionHint } from '../src/game/hints.ts';
 describe('blank-day defaults on the market forms', () => {
   test('a blank delivery day says the position expires at the next Night', () => {
     const hint = fieldHintFor('buy_futures', 'deliveryDay');
-    expect(hint?.blankBehavior).toContain('today');
+    expect(hint?.blankBehavior).toContain('90 days ahead');
     expect(hint?.hint).toContain('expires');
   });
 

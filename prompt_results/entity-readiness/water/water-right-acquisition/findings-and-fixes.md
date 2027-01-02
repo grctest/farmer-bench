@@ -156,3 +156,40 @@ boundary (intended). **Do not re-report.**
 
 No Critical or High findings were found.
 
+
+---
+
+## Implementation status (2027-01-02)
+
+All findings carried by this report are implemented and verified. The tree had already
+moved on WRA-01, WRA-03 (drought-adjusted remaining volume), WRA-04 (boundary) and
+WRA-05 (`buy_water_right` parcel check) since the 2026-12-29 audit; the remaining pieces
+were completed below. Regression coverage lives in
+`tests/unit/entity-readiness/water-right-acquisition.test.ts` and the updated
+`tests/unit/water-fixes-tariff-observation.test.ts` (WF-08).
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| WRA-01 | Low | Implemented and verified | `tools/registry/water.ts#get_water_status` (`rights[]` adds `acres`, `annualLimitMl`, `usedMl`, `expiresYearIndex`, `expired`), `buy_water_right` response adds `acres`, `expiresYearIndex`; `engine/observe-alerts.ts#waterRightExpiryAlerts` (new); `engine/observe-views.ts` alert fan-in | `water-right-acquisition.test.ts` WRA-01 (2 tests): buy → summary row term/acres; expiry alert present with purchased right and absent with no right |
+| WRA-02 | — | Already closed (carried `usedMl`) | — | Existing `water-fixes-winterisation`/acquisition tests remain green |
+| WRA-03 | Medium | Implemented and verified | `engine/water-rights.ts#checkIrrigationFeasibility` (`SOURCE_UNAVAILABLE_DROUGHT` gate, drought-specific `enablingTool`/`remedies` on `WELL_CAPACITY_EXCEEDED`), `IrrigationFeasibility` union; `engine/observe-alerts.ts#WATER_REJECTION_SENTENCES` and `waterRejectionEnablingTool`; `tools/tool-codes.ts` | `water-right-acquisition.test.ts` WRA-03 (2 tests); `water-fixes-tariff-observation.test.ts` WF-08 updated from the old `WATER_RIGHT_EXCEEDED` expectation to `SOURCE_UNAVAILABLE_DROUGHT` |
+| WRA-04 | Medium | Already closed in tree, regression added | Boundary is `expiresYearIndex <= yearIndex` in `ensureFieldWater`, `applyIrrigateCompletion` and `scoring.ts#waterRightCapitalCents` | `water-right-acquisition.test.ts` WRA-04 (2 tests): 1-year expires in year 1 + NAV 0; 2-year valid in year 1 |
+| WRA-05 | Medium | Implemented and verified | `engine/water-rights.ts#ensureFieldWater` refuses an existing right when explicit `parcelFeatures` lack pivot/home_yard; `tools/registry/water.ts#buy_water_right` already returns `NO_IRRIGATION_SYSTEM` for an unserviced parcel | `water-right-acquisition.test.ts` WRA-05 (2 tests): flood_risk parcel refuses, irrigation_pivot succeeds; existing right ignored when features explicit, honoured when absent (legacy) |
+| WRA-06 | Low | Implemented and verified | `engine/water-rights.ts#acquireWaterRight` (`priorityYear: priorRight?.priorityYear ?? yearIndex`) | `water-right-acquisition.test.ts` WRA-06: renewal at year 5 keeps the original priority year |
+| WRA-07 | Low | Implemented and verified | `tools/registry/crop-animal-expansion.ts#set_variable_irrigation` refusal returns `{ fieldId, reason, enablingTool }`; `checkIrrigationFeasibility` branches `enablingTool` on drought | `water-right-acquisition.test.ts` WRA-07 (2 tests): factor 0.4 returns reasoned error; non-drought capacity refusal keeps `irrigate_field` |
+
+### Intentional behaviour change
+
+- A drought-closed source now refuses irrigation with `SOURCE_UNAVAILABLE_DROUGHT`
+  instead of `WATER_RIGHT_EXCEEDED`; the old expectation in
+  `tests/unit/water-fixes-tariff-observation.test.ts` (which encoded the audit finding)
+  was updated to the new contract.
+- A re-purchased right keeps its original `priorityYear` (renewal preserves seniority).
+- A field with explicitly unserviced parcel features no longer irrigates from a legacy
+  right; fields with no recorded features still resolve as before.
+
+### Environment note
+
+`tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts` IRR-01 fails on
+the shared dirty tree with `paused_operator` (operator scheduling, unrelated to these
+water changes); it failed identically before and after the edits. Not a water defect.

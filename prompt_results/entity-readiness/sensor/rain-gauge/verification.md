@@ -112,7 +112,46 @@ Supplementary symbols verified for the loop (not named in the prompt):
 - Prompt anchors checked: 9; missing: 0; unexported: 0; zero-caller: 0.
 - Supplementary symbols verified: 12.
 - lat.md references unresolved: 0.
-- Open findings: RG-04 (High), RG-05 (Medium), RG-06 (Low), RG-07 (Low),
-  RG-08 (Low).
-- Overall verdict: **Partially functional** (source-verified); economic result
-  not established.
+- Open findings: none — RG-04 (High), RG-05 (Medium), RG-06 (Low), RG-07
+  (Low), RG-08 (Low) are implemented and verified (see the post-fix section
+  below).
+- Overall verdict: **Fully functional** (source-verified + runtime-probed
+  regression tests); economic result not established.
+
+---
+
+## Post-fix verification (2027-01-02)
+
+The source-only pass above is preserved as the original audit. After
+implementation, the findings were re-verified with runtime regression probes
+against the fixed tree (seed `rain-gauge-readiness`).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/sensor-rain-gauge.test.ts` | **pass** — 7 tests, 58 assertions (RG-04 positive/negative + description, RG-05, RG-06, RG-07, RG-08) |
+| `bun test tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` | **pass** — 6 tests (includes WST-06 rain-gauge moisture scouting) |
+| `bun test tests/unit/engine/sensor-service-state.test.ts` | **pass** — 8 tests (drift/accuracy/expiry reach irrigation advice) |
+| `bun test tests/duplicate-installs.test.ts tests/unit/entity-readiness/sensor-market-data-terminal.test.ts` | **pass** — 16 tests |
+| `bun test tests/unit/tools/information-economy.test.ts tests/unit/information-roi-fixes.test.ts` | 21 pass, 2 fail — both failures (`sensor-tightened tMinC` p90 sign, `strip trials` empty `get_trial_results`) are outside this entity's code path and stem from the shared dirty tree; `information-roi-fixes` (RG-06 `list_sensors` guard) passes |
+| `bunx biome check src/farmbench/engine/info-sensors.ts src/farmbench/engine/sensor-irrigation.ts src/farmbench/tools/registry/info-records.ts src/farmbench/engine/state/invariants-sensing-marketing-water.ts tests/unit/entity-readiness/sensor-rain-gauge.test.ts` | no errors; 1 pre-existing `noShadow` warning in `sensor-irrigation.ts` |
+| `bun run lat check` | exit 1 with 334 pre-existing tree-wide leading-paragraph errors from concurrent workers; no finding references the new `sensor-rain-gauge` section |
+| `bun run types` | terminated by the 240 s cap under concurrent-worker load (environment-limited); touched modules compile and execute under `bun test` |
+
+### Finding status after the fix pass
+
+| Id | Status |
+|---|---|
+| RG-04 | Implemented and verified |
+| RG-05 | Implemented and verified |
+| RG-06 | Implemented and verified |
+| RG-07 | Implemented and verified |
+| RG-08 | Implemented and verified |
+
+### Residual gaps
+
+- Economic viability (365-day fixed-seed profit/NAV) was not re-probed; this
+  was outside the audit's open findings and is not a functional defect.
+- `bun run types` could not complete within the time cap due to concurrent
+  worker load; scoped runtime compilation covers the touched files.

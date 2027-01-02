@@ -112,3 +112,46 @@ and NAV paths are present and have live consumers.
 - Existing placeholder files in this folder were overwritten.
 - No `prior/` or `probes/` subdirectory existed; none was created.
 - No source, test, catalog, config or `lat.md/` file was modified.
+
+## Post-implementation verification (2027-01-02)
+
+The original audit read-only checks above remain the audit record. After
+implementing CH12-001..007, the following narrow checks were run against the
+working tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-chisel-plow-12ft.test.ts` | **Pass** — 38 pass, 0 fail (94 expects) |
+| `bun test tests/unit/v6-markets-storage.test.ts` | **Pass** — 13 pass |
+| `bun test tests/unit/engine/p0-machinery-integrity.test.ts` | **Pass** — 8 pass |
+| `bun test tests/unit/engine/equipment-labour-input-safety-wellbeing.test.ts` | **Pass** — 2 pass |
+| `bunx biome check --write <touched source/test files>` | **Pass** (3 files formatted; remaining 12 warnings are pre-existing lint warnings) |
+| `bun run catalog` | **Pass** — catalog schema check, 36 machines / 10 starting fleet |
+| scoped `tsc --noEmit` over the touched files (temporary tsconfig, removed) | **Pass** — exit 0 |
+
+New regression tests added in `equipment-chisel-plow-12ft.test.ts`:
+
+- `CH12-001`: an overdue 375-day `cultivator_depth` stamp raises the tractor
+  tank draw by the shared 3% calibration uplift versus a fresh stamp.
+- `CH12-002`: the status projection's chisel `acresPerHour` equals the
+  `createOperationWorkOrder` plan `areaRateAcH` and explicit published rates
+  (planter 16-row = 9) are unchanged.
+- `CH12-003`: the published 2200 kg catalog weight applies; a zero configure
+  weight is floored to 2200 kg; an explicit 4000 kg configure wins.
+- `CH12-004`: engine `buyMachine` throws `duplicate equipment` for an owned
+  chisel and still purchases a new equipment id.
+- `CH12-005`: replaying the same till order does not re-apply residue or
+  compaction; a distinct second order does apply a second pass.
+- `CH12-006`: a completed till appends one bounded `tillageHistory` row with
+  depth, passes and seedbed quality (bounded to 8 entries).
+- `CH12-007`: the published 8 kph chisel speed drives the capacity plan; a
+  null speed row keeps the 6 kph fallback.
+
+### Artifact notes
+
+- Catalog data changed (`catalogHash` moved), so committed golden/reference/API
+  manifest artifacts that embed catalog-derived chisel capacity are stale. They
+  were not regenerated.
+- No whole-repo type check, full test suite, build or benchmark was run.
+- No fixed-seed 365-day runtime probe was run; economic profitability remains
+  unprobed.

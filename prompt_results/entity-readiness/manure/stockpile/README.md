@@ -2,7 +2,28 @@
 
 Audit of the single manure/waste entity **`stockpile` (Solid stockpile, `MANURE_STORAGE_KINDS.stockpile`)** against `prompts/plan-prompt/manure-03-manure-stockpile.md`. Re-derived from current `src/` and `lat.md/` on **2026-12-29**. Source-only: no fixed-seed dispatcher probe was executed (no operator authorization was recorded).
 
-## Verdict
+## Verdict (post-implementation, 2026-01-02)
+
+**Fully functional (source-verified + targeted dispatcher regression tests).** Every finding
+STK-01 through STK-18 from the original audit has been implemented and verified. The storage
+seam is wired end to end: registration, nightly fill, overflow fine, haul/export, compost cure,
+repair, disposal, setback/winter gates, spreader gate + spread cost, MMP deadlines and fines,
+waste duties and notice-to-comply fines, observation, mass conservation and NAV.
+
+- **Technical support: supported.** Verified by
+  `tests/unit/entity-readiness/manure-stockpile.test.ts` (21 tests, 71 assertions), plus the
+  existing pit/lagoon/storage regressions which pass against the same shared code.
+- **Economic result: not runtime-probed on a 365-day seed.** Source-derived pricing stands:
+  25,000 kg stockpile registration = 10,000 ¢ (cheapest of the three kinds); export = 2 ¢/kg;
+  home compost spreads at `finishedKg × 5 ¢` (not the 4,200 ¢/acre purchased-compost tariff).
+  One seed cannot establish profitability.
+- **Source-derived AU note:** the shared tree uses the 180-day storage-design conversion
+  (`1 / (25 kg/day × 180 days)`), so the 500 AU MMP threshold needs ~2.25M kg of design
+  capacity, not 25,000 kg as the original audit arithmetic assumed.
+
+The original audit verdict below is preserved as historical evidence.
+
+### Historical audit verdict (2026-12-29, source-only, preserved)
 
 **Partially functional** — source-only verdict. The storage seam is wired end to end (registration, nightly fill, overflow fine, haul/export, compost cure, setback/winter gates, alerts, mass conservation and NAV), but several gates and deadlines are dead or misleading in the current source. No runtime success is claimed.
 
@@ -44,6 +65,13 @@ Audit of the single manure/waste entity **`stockpile` (Solid stockpile, `MANURE_
 | 7. Observation and alerts | Partially functional | [stage-07](stage-07-observation-alerts.md) |
 | 8. Failure modes and recovery | Partially functional | [stage-08](stage-08-failure-modes-recovery.md) |
 | 9. Profit, invariants, repeatability | Not runtime-verified | [stage-09](stage-09-profit-invariants-repeatability.md) |
+
+> Post-implementation (2026-01-02): the stage tables above are the preserved 2026-12-29 audit
+> evidence. Stages 1, 3, 4, 5, 7 and 8 are now fully implemented and covered by
+> `tests/unit/entity-readiness/manure-stockpile.test.ts` (see
+> [findings-and-fixes.md](findings-and-fixes.md) "Implementation status"). Stage 9 remains
+> "not runtime-probed on a 365-day seed": targeted regression proofs exist, but no full
+> season run was executed.
 
 ## Report contents
 

@@ -37,19 +37,34 @@ function closeState() {
 describe('w2 finance', () => {
   test('LE-03: an oversized commercial loan is capped by a finite maxCents', () => {
     expect(Number.isFinite(COMMERCIAL_CREDIT_MAX_CENTS)).toBe(true);
-    const result = requireTool('request_credit').invoke(
-      buildStartingState(catalog),
-      { product: 'equipment_term', amountCents: 900_000_000, rating: 'A' },
-    );
+    const base = buildStartingState(catalog);
+    const machineId = base.machinery?.machines?.[0]?.machineId;
+    if (machineId === undefined) throw new Error('no starting machine');
+    const state = {
+      ...base,
+      finance: {
+        ...base.finance,
+        cashCents: Math.max(base.finance.cashCents, 200_000_000),
+      },
+    };
+    const result = requireTool('request_credit').invoke(state, {
+      product: 'equipment_term',
+      amountCents: 900_000_000,
+      rating: 'A',
+      collateralId: machineId,
+    });
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
-    expect(data['amountCents']).toBe(COMMERCIAL_CREDIT_MAX_CENTS);
     expect(data['capCents']).toBe(COMMERCIAL_CREDIT_MAX_CENTS);
     expect(data['cappedFromCents']).toBe(900_000_000);
+    expect(data['amountCents']).toBe(
+      COMMERCIAL_CREDIT_MAX_CENTS -
+        Math.round(COMMERCIAL_CREDIT_MAX_CENTS * 0.2),
+    );
     const scheduled = result.state.scheduled.find(
       (item) => item.id === data['scheduledId'],
     );
-    expect(scheduled?.amountCents).toBe(COMMERCIAL_CREDIT_MAX_CENTS);
+    expect(scheduled?.amountCents).toBe(data['amountCents']);
   });
 
   test('LM-8: the projected balance discloses a payables-only basis', () => {

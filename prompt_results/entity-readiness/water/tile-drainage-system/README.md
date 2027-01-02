@@ -5,6 +5,19 @@ Re-derived from current source on 2026-12-29.
 
 ## Overall verdict
 
+**Fully functional — all nine audit findings implemented and verified (2026-01-02).**
+Every defect flagged in the 2026-12-29 audit is now fixed in the shared engine
+and covered by targeted regression tests
+(`tests/unit/entity-readiness/water-tile-drainage-system.test.ts`, 15 tests)
+plus the existing drainage suites. No finding is left partially implemented or
+blocked. See the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
+
+The original 2026-12-29 audit verdict is preserved below for traceability.
+
+### Original audit verdict (2026-12-29)
+
 **Partially functional** (source-verified; no runtime probe).
 
 - **Technical support**: the core 365-day loop exists and is wired end to end
@@ -58,3 +71,6 @@ Re-derived from current source on 2026-12-29.
 | F-07 | Low | Winterisation `dueCount` counts dryland fields |
 | F-08 | Low | Second install / unknown field return generic `VALIDATION_ERROR` |
 | F-09 | Low | Unreachable `UNKNOWN_ID` branch in `get_drainage_status` |
+
+All nine rows above are now **Implemented and verified** — see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-02).

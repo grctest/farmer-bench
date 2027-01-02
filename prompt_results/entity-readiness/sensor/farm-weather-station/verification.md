@@ -80,3 +80,31 @@ These are committed tests, not executed in this pass.
 - Open findings: 6 (1 High, 2 Medium, 3 Low)
 - Runtime probe: not performed — no `runtime-probed` claims made.
 
+
+## Implementation-pass verification (2026-12-29)
+
+Narrow, targeted checks only (no full-suite, no golden/API regeneration).
+
+| Command | Result |
+|---|---|
+| `bunx biome check src/farmbench/engine/info-sensors.ts ... (13 touched files)` | 2 formatting errors (auto-fixed with `bunx biome check --write` on info-sensors.ts + info-economy.ts), then clean |
+| `bun test tests/unit/engine/sensor-service-state.test.ts tests/duplicate-installs.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` | 6 pass, 0 fail (new regression file for WST-05..WST-09) |
+| `bun test tests/unit/engine/owned-sensor-noise-farmer.test.ts` | 6 pass, 1 fail — F-01 (`weatherSignalRequests` expected 2, received 0) fails in the shared dirty tree; it exercises the paid-weather-advice lag path, not the sensor seam changed here. Re-verified F-02 (observation bands) passes. |
+| `bun test tests/unit/tools/information-economy.test.ts` | 13 pass, 2 fail — "sensor-tightened tMinC keeps a signed p10 below zero" (unstationed seed-1 day-15 `tMinC.p90` is already −1.5, a shared-tree weather change) and "strip trials ..." (`trials[0]` undefined). Neither touches the sensor changes here. |
+| `bun test tests/unit/agent-readiness-v6-paid-information-portfolio-farmer.test.ts` | 12 pass, 0 fail (covers `get_sensors.noiseByFocus`) |
+| `bunx tsc --noEmit -p tsconfig.json` (240 s budget) | exit 0, no diagnostics |
+| `bun run types` | terminated after 400 s by timeout (environment-limited: repo-wide tsc under parallel worker load); superseded by the scoped `bunx tsc` run above |
+
+New regression tests in `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts`:
+
+- `WST-05: station drift widens the weather band and recalibration narrows it`
+- `WST-06: a rain gauge tightens a moisture scouting visit`
+- `WST-07: farm-wide purchase reports and stores a null field scope`
+- `WST-07: createInstalledSensor coerces a farm-wide device to a null field`
+- `WST-08: get_sensors publishes a real residual by catalog id and the focus multipliers`
+- `WST-09: buy_sensor accepts the bare sensor/field aliases and keeps its guards`
+
+Not regenerated (out of scope per instructions): golden hashes, reference-year
+artifact, API manifest, `docs/reference/tools.json` (the buy_sensor and
+get_sensors provider schemas gained the `sensor` / `field` aliases).

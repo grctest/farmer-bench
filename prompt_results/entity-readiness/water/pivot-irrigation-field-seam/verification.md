@@ -112,3 +112,31 @@ All directly referenced documents resolve in the current tree (`lat.md/land-wate
   runtime witnesses in the regression scenarios are proposed, not observed.
 - `plans/` and `deferred/` were not consulted for current status.
 
+
+---
+
+## Post-implementation verification (2027-01-02)
+
+All sixteen findings (SEAM-01 … SEAM-16) were implemented and verified on 2026-01-02; the
+audit-time `source-verified` claims above are historical and describe the pre-implementation
+state. See the "Implementation status (2026-01-02)" section in `findings-and-fixes.md` for the
+per-finding record (files, symbols, evidence).
+
+### Command run
+
+```bash
+bun test tests/unit/entity-readiness/water-pivot-irrigation-field-seam.test.ts
+```
+
+### Result
+
+```
+20 pass
+0 fail
+57 expect() calls
+Ran 20 tests across 1 file. [20.49s]
+```
+
+Exit code 0. The regression suite created for this report
+(`tests/unit/entity-readiness/water-pivot-irrigation-field-seam.test.ts`) passes in full,
+covering SEAM-01 through SEAM-16.

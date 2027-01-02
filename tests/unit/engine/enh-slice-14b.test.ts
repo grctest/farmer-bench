@@ -359,7 +359,7 @@ describe('perennial block hints and status pricing', () => {
 });
 
 describe('structure sale book basis', () => {
-  test('an opening structure books no basis and realizes its proceeds as income', () => {
+  test('an opening structure retires its booked book value instead of realizing income', () => {
     const state = base();
     const stale: FarmState = {
       ...state,
@@ -386,11 +386,14 @@ describe('structure sale book basis', () => {
       proceedsCents: number;
     };
     expect(data.grossCents).toBeGreaterThan(1_000_000);
-    expect(data.bookValueCents).toBe(0);
-    expect(data.gainCents).toBe(data.proceedsCents);
-    expect(data.lossCents).toBe(0);
+    // The opening balance books the barn's condition-scaled carrying value, so
+    // the sale retires that book value and books the commission + transport as
+    // a loss instead of inflating `other_income`.
+    expect(data.bookValueCents).toBe(1_750_000);
+    expect(data.gainCents).toBe(0);
+    expect(data.lossCents).toBe(data.bookValueCents - data.proceedsCents);
     expect(accountBalanceCents(result.state.ledger, 'structures')).toBe(
-      structuresBefore,
+      structuresBefore - 1_750_000,
     );
   });
 });

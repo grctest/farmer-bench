@@ -4,6 +4,13 @@ Audit of the single **herbicide carryover** entity (a 0–1 soil residue that de
 
 ## Overall verdict
 
+**Enforced and verified** (all findings HC-01..HC-07 implemented and covered by committed regression tests; see "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md)).
+
+- **Technical support — Complete.** The residue is persisted engine state (`FieldState.herbicideCarryover`, 0–1), the decay tick is live, the planting-time plant-back gate is live and now anchored on the persisted herbicide stamp (a fungicide/insecticide pass never resets it), a **zoned** spray writes the field scalar through `applyZonedSprayFieldSettlement`, only **herbicide** products add residue (insecticide/fungicide no longer do), `scout_field` and `get_field_status` publish the residue, band, plant-back days and days-to-safe, and the carryover alert's `enablingTool` resolves to `get_field_status` which carries the same numbers. Weed-pass activation preflights cash and the mechanical weed rejections publish `enablingTool`.
+- **Economics — source-derived, regression-tested.** The residue feeds `soilMemoryYieldFactor` (up to 10 %) in the daily quality product and `plantingFitness` (up to 15 %) at planting, in addition to the hard plant-back gate. The weeding-ladder economics and the per-acre charge are verified by test; a fixed-seed 365-day dispatcher run was not executed in this pass.
+
+### Original audit verdict (kept for history)
+
 **Partially functional** (source-verified; runtime not re-probed).
 
 - **Technical support — Partial.** The residue is persisted engine state (`FieldState.herbicideCarryover`, 0–1), `decayHerbicideCarryover` has a live tick caller in `agronomy.ts` that writes the decayed value every tick, the planting-time plant-back gate is live (`plant_field` → `PLANT_BACK_RESIDUE` via `carryoverPlantBackMet`), the mechanical/chemical ladder economics are live and charge the published per-acre cost through a real work order (`weedCompletionCharges` → `settleAgronomyCharges`), and `buildObservation` / `get_field_status` publish the residue, band, engine plant-back days and days-to-safe. However, the only writer runs in the whole-field completion that the zoned path skips, so the canonical two-zone opening never accumulates residue; the writer is also product-blind (insecticide/fungicide increment carryover), and the plant-back clock is derived from the latest completed spray of any product rather than the latest herbicide or the persisted plant-back stamp.

@@ -74,20 +74,38 @@ const COMMUNITY_COUNTERPARTY_ARG_KEYS: Readonly<
     'action',
     'product',
     'productId',
-    'lotId',
-    'lot_id',
     'quantity',
     'qty',
   ],
   get_reputation: ['counterpartyId', 'counterparty_id', 'id'],
+  pay_town_permit: [
+    'neighbourId',
+    'neighbour_id',
+    'counterparty_id',
+    'permitType',
+    'permit_type',
+    'actingAs',
+    'operator',
+    'operatorId',
+  ],
   share_equipment: [
     'neighbourId',
     'neighbour_id',
     'machineId',
     'machine_id',
+    'neighbourMachineId',
+    'neighbour_machine_id',
     'direction',
     'mode',
     'feeCents',
+  ],
+  notify_neighbour: [
+    'neighbourId',
+    'neighbour_id',
+    'fieldId',
+    'field_id',
+    'cropId',
+    'crop_id',
   ],
 };
 
@@ -179,6 +197,9 @@ const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
     'quarantineCleared',
     'withdrawalCleared',
     'withdrawalComplete',
+    // Optional processor selector for manage_livestock action=processor_delivery.
+    'processorId',
+    'processor_id',
   ],
   cull_livestock: [
     'action',
@@ -347,6 +368,10 @@ const CROSS_CUTTING_HANDLER_ARG_KEYS: Readonly<
     'managerId',
     'manager_id',
     'mode',
+    'evidence',
+    'evidenceId',
+    'evidence_id',
+    'citation',
   ],
   respond_to_complaint: [
     'neighbourId',
@@ -364,6 +389,8 @@ const CROSS_CUTTING_HANDLER_ARG_KEYS: Readonly<
   ],
   establish_perennial_block: ['trainingSystem', 'training_system'],
   thin_perennial_fruit: ['cropLoadPct'],
+  // The harvest handler reads the explicit frost override flags (CH-14).
+  harvest_perennial_block: ['override', 'frost_override'],
 };
 
 const SPRAY_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -388,6 +415,10 @@ const VALUE_ADDED_HANDLER_ARG_KEYS: Readonly<
     'packagingMaterial',
     'packaging_material',
     'packagingId',
+    'idempotencyKey',
+    'idempotency_key',
+    'requestId',
+    'request_id',
     // Caller grade/price marks are accepted and echoed as ignored by the
     // handler; they never set the lot grade or its booked value.
     'grade',
@@ -396,6 +427,7 @@ const VALUE_ADDED_HANDLER_ARG_KEYS: Readonly<
     'valueCents',
   ],
   dispose_expired_finished_good: ['lotId', 'lot_id'],
+  decommission_processing_line: ['lineId', 'line_id'],
 };
 
 const REPRODUCTION_ID_ARG_KEYS: readonly string[] = [
@@ -516,7 +548,12 @@ const PROCESSOR_PICKUP_HANDLER_ARG_KEYS: Readonly<
     // livestock certification premium on processor vs donation/salvage outlets.
     'outlet',
   ],
-  send_to_processing: ['pickupYearIndex', 'pickup_year_index'],
+  send_to_processing: [
+    'pickupYearIndex',
+    'pickup_year_index',
+    'processorId',
+    'processor_id',
+  ],
   // Reschedule/cancel a booked pickup: handler reads the pickup id aliases
   // plus the target day and optional next-year index.
   manage_pickup: [
@@ -571,6 +608,19 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   Record<string, readonly string[]>
 > = {
   ...raw.tools,
+  // `trade_with_neighbour` reads only these handler arguments; the generated
+  // table carried generic neighbouring-tool vocabulary (lotId, crop_id, ...)
+  // that the handler never reads, so the provider schema advertised keys that
+  // cannot affect the outcome.
+  trade_with_neighbour: [
+    'action',
+    'neighbourId',
+    'neighbour_id',
+    'product',
+    'productId',
+    'quantity',
+    'qty',
+  ],
   // The stop-order tool shares the limit-order handler surface: the same
   // lot/product identity, quantity, crossing threshold and expiry spellings.
   place_stop_order: [
@@ -579,6 +629,84 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   ],
   // Read-only persisted grid replay verification reads one optional snapshot id.
   verify_grid_replay: ['snapshotId', 'snapshot_id'],
+  // The haul handler reads `dest`/`destination` and `operator`/`operatorId`;
+  // the generated table omitted the long-form destination alias.
+  haul_load: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).haul_load ?? []),
+      'destination',
+    ]),
+  ],
+  // Mower calibration persists the cutting-height/conditioner/windrow setup the
+  // forage-quality settlement reads (F-01); the generated table omitted them.
+  calibrate_equipment: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>)
+        .calibrate_equipment ?? []),
+      'cuttingHeightMm',
+      'cutting_height_mm',
+      'conditionerEngaged',
+      'conditioner_engaged',
+      'windrowWidthM',
+      'windrow_width_m',
+    ]),
+  ],
+  // Waste pickup duty selectors: collect_waste reads `duty`/`dutyKind` so a
+  // pickup can settle the obligation it actually owes, and contain_spill reads
+  // the disposal duty for chemical/used-oil containers. They were omitted
+  // from the generated table, so the provider schema rejected them.
+  collect_waste: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).collect_waste ?? []),
+      'duty',
+      'dutyKind',
+    ]),
+  ],
+  contain_spill: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).contain_spill ?? []),
+      'dutyKind',
+      'duty_kind',
+    ]),
+  ],
+  // Disaster-aid filings can anchor to one field so the acre ceiling comes
+  // from that field's persisted area rather than the whole farm.
+  file_disaster_aid_documents: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>)
+        .file_disaster_aid_documents ?? []),
+      'fieldId',
+      'field_id',
+    ]),
+  ],
+  // CRP enrolment reads the parcel and, for a leased parcel, the active lease
+  // that carries the conservation restriction; the generated table omitted it.
+  enroll_crp: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).enroll_crp ?? []),
+      'leaseId',
+      'managerId',
+      'manager_id',
+    ]),
+  ],
+  // Early CRP exit needs the explicit clawback acknowledgement the handler reads.
+  unenroll_crp: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).unenroll_crp ?? []),
+      'acceptClawback',
+      'clawback',
+    ]),
+  ],
+  // The one-season ecosystem enrollment shares the annual tool's enrollment
+  // surface (program/field/crop/practice/acres) plus the season record id.
+  enroll_ecosystem_market_season: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>)
+        .enroll_ecosystem_market ?? []),
+      'recordId',
+      'measurementUncertaintyPct',
+    ]),
+  ],
   // Seed-applied biological treatment is ordered with the seed; the handler
   // reads the flag to price the treated lot once at purchase.
   order_input: [
@@ -586,6 +714,8 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
       ...((raw.tools as Record<string, readonly string[]>).order_input ?? []),
       'seedTreatment',
       'seed_treatment',
+      'idempotencyKey',
+      'idempotency_key',
     ]),
   ],
   // Soil-amendment application reads an inventory-only flag and an explicit
@@ -674,23 +804,36 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
       'work_order_id',
     ]),
   ],
-  // `file_report` reads a nested `answers` object for the NMP planned-N rates.
+  // `file_report` reads a nested `answers` object for the NMP planned-N rates
+  // and an optional notice id when filing a notice-to-comply.
   file_report: [
     ...new Set([
       ...((raw.tools as Record<string, readonly string[]>).file_report ?? []),
       'answers',
+      'noticeId',
+      'notice_id',
     ]),
   ],
   // `manage_fish_pond` reads an optional partial-repair point budget.
   manage_fish_pond: ['action', 'pondId', 'ration', 'points'],
   // `manage_storage` action=hold_flowers accepts an optional partial bunch
-  // quantity so a cut bigger than one cooler can be cooled a slice at a time.
+  // quantity so a cut bigger than one cooler can be cooled a slice at a time;
+  // action=set_cooler_setpoint reads the structure id and its two setpoints.
   manage_storage: [
     ...new Set([
       ...((raw.tools as Record<string, readonly string[]>).manage_storage ??
         []),
       'quantity',
       'qty',
+      'structureId',
+      'structure_id',
+      'holdingTempC',
+      'temperatureC',
+      'holdingRhPct',
+      'relativeHumidityPct',
+      'humidityPct',
+      'amountCents',
+      'amount_cents',
     ]),
   ],
   // `manage_bees` contract actions declare a shared `verb` alias for `action`
@@ -772,6 +915,10 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
       ...((raw.tools as Record<string, readonly string[]>).lease_pasture ?? []),
       'parcelId',
       'parcel_id',
+      'landlordId',
+      'landlord_id',
+      'managerId',
+      'manager_id',
     ]),
   ],
   // Both renegotiation tools are owner-only; `managerId` reaches the handler's
@@ -787,7 +934,45 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   ],
   // `give_lease_notice` reads `leaseId` and echoes a caller `filedDay` (the
   // clock day is authoritative); the generated table carried no entry.
-  give_lease_notice: ['action', 'leaseId', 'lease_id', 'filedDay', 'filed_day'],
+  give_lease_notice: [
+    ...new Set([
+      'action',
+      'leaseId',
+      'lease_id',
+      'filedDay',
+      'filed_day',
+      'managerId',
+      'manager_id',
+    ]),
+  ],
+  // `terminate_lease` is owner-only and requires a filed notice; the handler
+  // reads `managerId` for the binding gate.
+  terminate_lease: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).terminate_lease ??
+        []),
+      'action',
+      'leaseId',
+      'lease_id',
+      'managerId',
+      'manager_id',
+    ]),
+  ],
+  // A negotiated lease settles with the structure negotiated on the session.
+  settle_negotiated_lease: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>)
+        .settle_negotiated_lease ?? []),
+      'action',
+      'sessionId',
+      'session_id',
+      'leaseId',
+      'lease_id',
+      'structure',
+      'managerId',
+      'manager_id',
+    ]),
+  ],
   // `settle_crop_share` provides its own hand-written closed schema; the
   // commented entry keeps the fallback inspector honest for direct callers.
   settle_crop_share: [
@@ -805,11 +990,26 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
     'clampCondition',
     'frostProtection',
   ],
+  // Loader construct booking reads sub-task, load and attachment scope so the
+  // binding-time suitability/overload gate is live on the public path.
+  start_work_order: [
+    ...((raw.tools as Record<string, readonly string[]>).start_work_order ??
+      []),
+    'subTask',
+    'sub_task',
+    'actualLoadT',
+    'actual_load_t',
+    'misuseOverride',
+    'misuse_override',
+  ],
   // `configure_machine` reads the rock-trap engagement switch and persists the
   // five combine settings (with their snake/short aliases) accepted on harvest.
   configure_machine: [
     ...((raw.tools as Record<string, readonly string[]>).configure_machine ??
       []),
+    'trailer',
+    'trailerConfig',
+    'trailer_config',
     'rockTrapEngaged',
     'rock_trap_engaged',
     'cylinderConcave',
@@ -831,6 +1031,19 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
     'baleDensityKgPerM3',
     'bale_density_kg_per_m3',
     'baleDensity',
+    'rowSpacing',
+    'rowSpacingM',
+    'row_spacing_m',
+    'workingDepth',
+    'workingDepthM',
+    'working_depth_m',
+    // Loader construct suitability + overload gate inputs read by the handler.
+    'subTask',
+    'sub_task',
+    'actualLoadT',
+    'actual_load_t',
+    'misuseOverride',
+    'misuse_override',
   ],
   set_yard_containment: [
     'contained',
@@ -1042,6 +1255,17 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
       disposition: 'honoured',
       evidence:
         'w3-read-tools lifecycleDutiesTool reads chainId/chain_id to filter one chain',
+    },
+  ],
+  // Deposit idempotency: the cure deposit carries an optional caller-supplied
+  // id that becomes the ledger posting's once key, so a retried
+  // `deposit_futures_margin` posts nothing rather than transferring cash twice.
+  deposit_futures_margin: [
+    {
+      keys: ['depositId', 'deposit_id', 'onceKey', 'once_key'],
+      disposition: 'honoured',
+      evidence:
+        'registry/markets.ts deposit_futures_margin reads depositId/deposit_id and onceKey/once_key and passes it to depositFuturesMargin as the FUTURES-DEPOSIT once key',
     },
   ],
   get_observation: [
@@ -1565,6 +1789,22 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
       evidence: 'labor.ts get_hire_market stringArg(seasonPhase, season_phase)',
     },
   ],
+  buy_sensor: [
+    {
+      keys: ['sensor', 'field'],
+      disposition: 'honoured',
+      evidence:
+        'registry/info-economy.ts buy_sensor reads stringArgAny(input, sensorId, sensor, sensor_id) and stringArgAny(input, fieldId, field, field_id); both aliases reach the same purchase and duplicate guard',
+    },
+  ],
+  get_sensors: [
+    {
+      keys: ['field'],
+      disposition: 'honoured',
+      evidence:
+        'registry/info-economy.ts get_sensors reads stringArgAny(input, fieldId, field, field_id) to scope the per-focus multipliers',
+    },
+  ],
   mix_tmr: [
     {
       keys: [
@@ -1754,14 +1994,6 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
         'advanced-systems.ts echoes a caller reserve in ignoredArgs; the engine owns the hidden reservation',
     },
   ],
-  open_option: [
-    {
-      keys: ['floorPriceCentsPerUnit'],
-      disposition: 'echoed',
-      evidence:
-        'advanced-systems.ts echoes a plain option floor in ignoredArgs; only structured marketing products use it',
-    },
-  ],
   roll_futures: [
     {
       keys: ['positionId'],
@@ -1894,7 +2126,7 @@ export function handlerArgSurfaceFor(
     .filter((entry) => entry.disposition === 'honoured')
     .flatMap((entry) => entry.keys);
   const keys = strict
-    ? [...recorded, ...auditedHonoured]
+    ? [...recorded, ...handlerExtraArgKeysFor(name), ...auditedHonoured]
     : [...fallbackArgKeysFor(name), ...auditedHonoured];
   const surface = [...aliasExpandedArgKeys(keys)].sort();
   SURFACE_CACHE.set(cacheKey, surface);
@@ -2026,6 +2258,14 @@ export const PRICE_ARGS_USED_BY_TOOL: Readonly<
   // `ignoredArgs`; the engine term-structure/mark quote wins.
   buy_futures: [...FUTURES_CALLER_PRICE_ARG_KEYS],
   close_position: [...FUTURES_CALLER_PRICE_ARG_KEYS],
+  // Sale outlets accept caller price attestations only to echo them in
+  // `ignoredArgs` (the engine quote stays authoritative). Listing them here
+  // keeps the schema-parity gate and `fallbackArgKeysFor` on one allowlist.
+  sell_spot: [...IGNORED_SALE_PRICE_ARGS],
+  settle_elevator: [...IGNORED_SALE_PRICE_ARGS],
+  sell_direct: [...IGNORED_SALE_PRICE_ARGS],
+  sell_product: [...IGNORED_SALE_PRICE_ARGS],
+  process_value_added_batch: [...IGNORED_SALE_PRICE_ARGS],
 };
 
 /**
@@ -2532,6 +2772,7 @@ const SOURCE_HANDLER_ARG_KEYS: readonly string[] = [
   'strict_label_mode',
   'strict_policy',
   'subTask',
+  'sub_task',
   'tagId',
   'target_ph',
   'testKind',
@@ -2779,7 +3020,17 @@ const DEALER_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
 const PROCESS_HARVEST_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
 > = {
-  process_harvest_lot: ['bench', 'method', 'lineId', 'line_id'],
+  process_harvest_lot: [
+    'bench',
+    'method',
+    'lineId',
+    'line_id',
+    'idempotencyKey',
+    'idempotency_key',
+    'requestId',
+    'request_id',
+    'packed',
+  ],
 };
 
 const CONTRACTOR_BOOKING_HANDLER_ARG_KEYS: Readonly<
@@ -2828,6 +3079,20 @@ const CONTRACTOR_BOOKING_HANDLER_ARG_KEYS: Readonly<
   cancel_contractor_booking: ['bookingId', 'booking_id', 'id'],
 };
 
+/**
+ * Sensor-shop handler aliases read by the handler but absent from the
+ * generated table. Purpose: an agent that spells the id `sensor` or `field`
+ * must reach the same handler branch instead of failing the closed schema.
+ * Owner: tools/input-schema-fallbacks. Sync: `stringArgAny` reads in
+ * registry/info-economy.ts `buy_sensor` and `get_sensors`.
+ */
+const SENSOR_SHOP_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  buy_sensor: ['sensor', 'field'],
+  get_sensors: ['field'],
+};
+
 // @lat: [[tool-catalog#Tool catalog#Provider schema surface]]
 /** Fallback argument keys for one tool, including the shared handler keys. */
 /** Sale outlets that accept caller price/grade attestations to echo them. */
@@ -2849,6 +3114,23 @@ const LIQUIDATION_SALE_TOOLS: ReadonlySet<string> = new Set([
 /** Shop open arguments read by the handler but omitted from the generated table. */
 const SHOP_HANDLER_ARG_KEYS: readonly string[] = ['express'];
 
+/**
+ * Tool-specific handler-read keys the generated fallback table omits. Exported
+ * so the strict handler surface and the mutation-tool schema closure use the
+ * same authority (F-SLF-08).
+ */
+export function handlerExtraArgKeysFor(name: string): readonly string[] {
+  return [
+    ...(CONTRACTOR_BOOKING_HANDLER_ARG_KEYS[name] ?? []),
+    ...(SENSOR_SHOP_HANDLER_ARG_KEYS[name] ?? []),
+    ...(DEALER_HANDLER_ARG_KEYS[name] ?? []),
+    ...(PROCESS_HARVEST_HANDLER_ARG_KEYS[name] ?? []),
+    ...(SPRAY_HANDLER_ARG_KEYS[name] ?? []),
+    ...(name === 'manage_shop' ? SHOP_HANDLER_ARG_KEYS : []),
+    ...(name === 'run_herd_diagnostic' ? ['allowEarly'] : []),
+  ];
+}
+
 export function fallbackArgKeysFor(name: string): readonly string[] {
   const allowedPrices = PRICE_ARGS_USED_BY_TOOL[name] ?? [];
   const isLivestock = name === 'manage_livestock';
@@ -2859,12 +3141,7 @@ export function fallbackArgKeysFor(name: string): readonly string[] {
       ...(TOOL_ARG_KEYS_BY_NAME[name] ?? ['action']),
       ...COMMON_TOOL_ARG_KEYS,
       ...(isLivestock ? V6_MANAGE_LIVESTOCK_ACTION_KEYS : []),
-      ...(CONTRACTOR_BOOKING_HANDLER_ARG_KEYS[name] ?? []),
-      ...(DEALER_HANDLER_ARG_KEYS[name] ?? []),
-      ...(PROCESS_HARVEST_HANDLER_ARG_KEYS[name] ?? []),
-      ...(SPRAY_HANDLER_ARG_KEYS[name] ?? []),
-      ...(name === 'manage_shop' ? SHOP_HANDLER_ARG_KEYS : []),
-      ...(name === 'run_herd_diagnostic' ? ['allowEarly'] : []),
+      ...handlerExtraArgKeysFor(name),
       ...(liquidationSale ? ['liquidation'] : []),
     ]),
   ]
@@ -3313,6 +3590,8 @@ const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
 };
 
 const EXTRA_BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
+  'acceptClawback',
+  'clawback',
   'advisory_only',
   'allowCapacityRegression',
   'allow_capacity_regression',
@@ -3403,6 +3682,9 @@ const EXTRA_BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
 ]);
 
 const EXTRA_NUMERIC_TOOL_ARGS: ReadonlySet<string> = new Set([
+  // The crop-insurance APH is a bushels-per-acre yield, not a label; the
+  // enroll_insurance handler reads it as a number and echoes it as ignored.
+  'aph',
   'acresEnrolled',
   'annualRentCentsPerAcre',
   'baseRateBps',

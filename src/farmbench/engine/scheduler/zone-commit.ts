@@ -16,12 +16,21 @@ import {
   type WorkOrderState,
 } from './work-orders.ts';
 
-/** Shared zone committable ops constant used across zone commit calculations. */
+/**
+ * Shared zone committable ops constant used across zone commit calculations.
+ * `weed` is deliberately absent: the whole-field completion (`operation ===
+ * 'weed'` in crop-operations) owns the mechanical seedbank reduction, so a
+ * zone commit must not also apply it (which would double-halve the seedbank).
+ * `roll` is deliberately absent: rolling is one uniform whole-field pass whose
+ * agronomic settlement (crust break, emergence recovery, yield potential) is
+ * single-use per stand and gated on the post-sowing window, so a zoned roll
+ * settles whole-field through `applyFieldOperationCompletion` instead of a
+ * per-zone commit that would drop the stand effect while still stamping
+ * `lastRollDay`.
+ */
 export const ZONE_COMMITTABLE_OPS = [
   'till',
   'mulch',
-  'roll',
-  'weed',
   'stone_pick',
   'bale_straw',
 ] as const;
@@ -181,16 +190,6 @@ function applyProportionalFieldEffect(
           (field.residueKgHa ?? 0) * zoneFactor(0.6, effectiveFraction),
         lastMulchYearIndex: completedClock.yearIndex,
         lastMulchDay: completedClock.day,
-      };
-      return { ...state, fields };
-    }
-    case 'roll': {
-      fields[fieldIndex] = {
-        ...field,
-        residueKgHa:
-          (field.residueKgHa ?? 0) * zoneFactor(0.9, effectiveFraction),
-        lastRollYearIndex: completedClock.yearIndex,
-        lastRollDay: completedClock.day,
       };
       return { ...state, fields };
     }

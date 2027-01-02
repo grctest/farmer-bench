@@ -17,7 +17,17 @@ dispatcher probe were run.
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (post-remediation, 2027-01-02).** Every finding in the
+original audit (PUMP-01..PUMP-12) is implemented and verified; see the
+[Implementation status](findings-and-fixes.md#implementation-status-2027-01-02)
+table and [verification.md](verification.md). Technical support is complete and
+the pump is now economical to own: a healthy pump confers a bounded 5% field
+infrastructure service uplift (PUMP-03), a failure pauses/refuses in-flight
+irrigation (PUMP-02), and the pump/well state is reachable from
+`get_water_status` (PUMP-09). The original source-first audit verdict follows
+unchanged for provenance.
+
+**Original audit verdict (2026-12-29, pre-remediation): Partially functional.**
 
 - **Technical support: partial.** `pump` is a bound, uniquely identified,
   provider-visible infrastructure kind with a 110-day due day, a 100,000c

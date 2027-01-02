@@ -4,78 +4,78 @@
   "rules": [
     {
       "id": "seed-corn",
-      "description": "Corn seed (field hybrid) (corn); 1 cents per seeds",
-      "value": "seeds"
+      "description": "Corn seed (field hybrid) (corn); 1,600 seeds/lb; 33,500 seeds/ac reference rate",
+      "value": 1600
     },
     {
       "id": "seed-corn_early",
-      "description": "Corn seed (early RM) (corn_early); 1 cents per seeds",
-      "value": "seeds"
+      "description": "Corn seed (early RM) (corn_early); 1,600 seeds/lb; 33,500 seeds/ac reference rate",
+      "value": 1600
     },
     {
       "id": "seed-soybean",
-      "description": "Soybean seed (soybean); 1 cents per seeds",
-      "value": "seeds"
+      "description": "Soybean seed (soybean); 2,800 seeds/lb; 140,000 seeds/ac reference rate",
+      "value": 2800
     },
     {
       "id": "seed-winter_wheat",
-      "description": "Winter wheat seed (winter_wheat); 1 cents per seeds",
-      "value": "seeds"
+      "description": "Winter wheat seed (winter_wheat); 14,000 seeds/lb; 96 lb/ac reference rate",
+      "value": 14000
     },
     {
       "id": "seed-oats",
-      "description": "Oats seed (oats); 45 cents per bu",
-      "value": "bu"
+      "description": "Oats seed (oats); 15,500 seeds/lb; 2.5 bu/ac reference rate",
+      "value": 15500
     },
     {
       "id": "seed-sorghum",
-      "description": "Sorghum seed (sorghum); 1 cents per seeds",
-      "value": "seeds"
+      "description": "Sorghum seed (sorghum); 15,000 seeds/lb; 70,000 seeds/ac reference rate",
+      "value": 15000
     },
     {
       "id": "seed-sunflower",
-      "description": "Sunflower seed (sunflower); 1 cents per seeds",
-      "value": "seeds"
+      "description": "Sunflower seed (sunflower); 6,000 seeds/lb; 22,000 seeds/ac reference rate",
+      "value": 6000
     },
     {
       "id": "seed-canola",
-      "description": "Canola seed (canola); 850 cents per lb",
-      "value": "lb"
+      "description": "Canola seed (canola); 110,000 seeds/lb; 5.5 lb/ac reference rate",
+      "value": 110000
     },
     {
       "id": "seed-pumpkin",
-      "description": "Pumpkin seed (pumpkin); 4200 cents per lb",
-      "value": "lb"
+      "description": "Pumpkin seed (pumpkin); 3,500 seeds/lb; 1.5 lb/ac reference rate",
+      "value": 3500
     },
     {
       "id": "seed-dry_bean",
-      "description": "Dry bean seed (dry_bean); 1 cents per seeds",
-      "value": "seeds"
+      "description": "Dry bean seed (dry_bean); 3,500 seeds/lb; 105,000 seeds/ac reference rate",
+      "value": 3500
     },
     {
       "id": "seed-barley",
-      "description": "Barley seed (barley); 50 cents per lb",
-      "value": "lb"
+      "description": "Barley seed (barley); 13,600 seeds/lb; 90 lb/ac reference rate",
+      "value": 13600
     },
     {
       "id": "seed-potato",
-      "description": "Potato seed pieces (potato); 28 cents per lb",
-      "value": "lb"
+      "description": "Potato seed pieces (potato); 8 seeds/lb; 2,200 lb/ac reference rate",
+      "value": 8
     },
     {
       "id": "seed-sugar_beet",
-      "description": "Sugar beet seed (sugar_beet); 1 cents per seeds",
-      "value": "seeds"
+      "description": "Sugar beet seed (sugar_beet); 55,000 seeds/lb; 55,000 seeds/ac reference rate",
+      "value": 55000
     },
     {
       "id": "seed-alfalfa",
-      "description": "Alfalfa seed (alfalfa); 520 cents per lb",
-      "value": "lb"
+      "description": "Alfalfa seed (alfalfa); 200,000 seeds/lb; 17.5 lb/ac reference rate",
+      "value": 200000
     },
     {
       "id": "seed-cover_mix",
-      "description": "Cover mix seed (rye/clover/radish) (cover_mix); 95 cents per lb",
-      "value": "lb"
+      "description": "Cover mix seed (rye/clover/radish) (cover_mix); 18,000 seeds/lb; 70 lb/ac reference blend; rye component",
+      "value": 18000
     },
     {
       "id": "seed-clover",

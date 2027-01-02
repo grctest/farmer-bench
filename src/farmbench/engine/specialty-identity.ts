@@ -4,8 +4,10 @@
  * tool and the elevator malting rail cannot drift. Owner: specialty-identity.
  */
 
+import { produceHoldingProfileForCrop } from './crop-quality.ts';
 import { isFlowerLot, persistedFlowerSaleGrade } from './flower-contract.ts';
 import { marketCrop } from './markets.ts';
+import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   cleanoutEvidenceStatus,
@@ -312,12 +314,49 @@ export function deriveIdentityRecord(
   const gradeCertificate =
     persistedGrade === undefined ||
     persistedGrade.length === 0 ||
-    (flowerLot && persistedGrade === 'cull')
+    (flowerLot && persistedGrade === 'cull') ||
+    ['cull', 'immature', 'sample'].includes(persistedGrade)
       ? undefined
       : persistedGrade;
+  // A fresh-produce cool-holding record is state-backed: the lot must carry a
+  // recorded reading inside the catalog safe band, not a caller/filed claim.
+  const holdingProfile = produceHoldingProfileForCrop(lot.productId);
+  const safeTemp = holdingProfile?.safe_storage_temperature_c;
+  const safeRh = holdingProfile?.safe_storage_relative_humidity_pct;
+  const holdingTempC = lot.storageQuality?.holdingTempC;
+  const holdingRhPct = lot.storageQuality?.holdingRhPct;
+  const coolWindowMet =
+    safeTemp !== null &&
+    safeTemp !== undefined &&
+    safeRh !== null &&
+    safeRh !== undefined &&
+    typeof holdingTempC === 'number' &&
+    typeof holdingRhPct === 'number' &&
+    holdingTempC >= safeTemp.min &&
+    holdingTempC <= safeTemp.max &&
+    holdingRhPct >= safeRh.min &&
+    holdingRhPct <= safeRh.max;
   const coolHoldingLogged = flowerLot
     ? lot.storageQuality?.holdingMode === 'cooler'
-    : undefined;
+    : holdingProfile === undefined
+      ? undefined
+      : coolWindowMet;
+  const harvestYearIndex = lot.harvestReport?.harvestYearIndex;
+  const handHarvestLabourLogged =
+    handHarvestLabourRequirementForCrop(lot.productId) === null
+      ? undefined
+      : (state.extendedSystems?.harvestLogistics?.crews ?? []).some(
+          (crew) =>
+            crew.cropId === lot.productId &&
+            (crew.crewSize ?? 0) > 0 &&
+            (crew.hoursPerAcre ?? 0) > 0 &&
+            (harvestYearIndex === undefined ||
+              (crew.yearIndex ?? state.clock.yearIndex) === harvestYearIndex),
+        );
+  const oilPct =
+    lot.specialtyIdentity?.oilPct ?? field?.specialtyIdentity?.oilPct;
+  const ffaPct =
+    lot.specialtyIdentity?.ffaPct ?? field?.specialtyIdentity?.ffaPct;
   const varietyApproved =
     lot.specialtyIdentity?.varietyApproved === false
       ? false
@@ -335,6 +374,9 @@ export function deriveIdentityRecord(
       : { variety, varietyApproved: varietyApproved === true }),
     ...(gradeCertificate === undefined ? {} : { gradeCertificate }),
     ...(coolHoldingLogged === undefined ? {} : { coolHoldingLogged }),
+    ...(handHarvestLabourLogged === undefined
+      ? {}
+      : { handHarvestLabourLogged }),
     ...(chain.seedLot?.specialtyIdentity?.approvedSkuId === undefined
       ? chain.seedLot?.productId === undefined
         ? {}
@@ -355,6 +397,8 @@ export function deriveIdentityRecord(
     ...(purity === undefined
       ? {}
       : { offTypePct: offTypePctFromSeedPurity(purity) }),
+    ...(oilPct === undefined ? {} : { oilPct }),
+    ...(ffaPct === undefined ? {} : { ffaPct }),
     ...(refugeAcres === undefined ? {} : { refugeAcres }),
     ...(refugeTotalAcres === undefined ? {} : { refugeTotalAcres }),
     stewardshipAuditPassed: !audit.blocked,

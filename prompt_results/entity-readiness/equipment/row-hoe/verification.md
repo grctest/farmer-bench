@@ -127,6 +127,29 @@ internal helpers wrapped by the public tools/Night pass.
 - Missing anchors: 0
 - `lat.md` references unresolved: 0
 - Runtime probes: not performed
-- Overall verdict: **Partially functional** (technical support), economic
-  result not verified.
+- Overall verdict: **Functional** (implementation verified by targeted tests;
+  economic result not verified).
+
+## Implementation verification (2026-12-29 re-implementation pass)
+
+Targeted test file: `tests/unit/entity-readiness/equipment-row-hoe-fixes.test.ts`
+(11 tests, 33 assertions).
+
+| Finding | Test cases | Result |
+|---|---|---|
+| F-01 `weed` → `machine_operator` | positive map/qualification, negative `SPECIALTY_REQUIRED` | 2 pass |
+| F-02 attach switch from `configuredAttachmentId` | positive 0.5 h / +15 km, negative already-stamped 0 | 2 pass |
+| F-03 `rowSpacingM` / `workingDepthM` settings + gates | positive 0.75 m bind, negative `ROW_WIDTH_MISMATCH` / `ROW_SPACING_MISMATCH`, negative `HOE_DEPTH_TOO_DEEP` | 3 pass |
+| F-04 acquisition date + auction age | positive stamps/age/auction discount, negative no-date age 0 | 2 pass |
+| F-05 weed decision band always disclosed | positive opening observation, negative no raw seedbank | 2 pass |
+
+Commands:
+
+- `bun test tests/unit/entity-readiness/equipment-row-hoe-fixes.test.ts` → 11 pass / 0 fail
+- `bun test tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` → 40 pass / 0 fail
+- `bun test tests/unit/entity-readiness/weeds-weed-seedbank.test.ts` → 12 pass / 0 fail
+
+Pre-existing failures in shared, concurrently edited files (reproduced before
+this pass): `equipment-row-hoe.test.ts` (5), `schema-handler-parity.test.ts`
+(3), `machinery-configuration-uptime.test.ts` (2).
 

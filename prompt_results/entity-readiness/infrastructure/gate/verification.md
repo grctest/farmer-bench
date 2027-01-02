@@ -110,3 +110,43 @@ behaviour):
 - Runtime probes: 0
 - Evidence classes present: `source-verified` (all current claims), `committed-artifact` (prior-report cross-check only)
 
+
+---
+
+## Implementation verification (2027-01-02)
+
+Exact commands run against the current working tree and their results.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/gate-entity-readiness.test.ts` | **pass** — 20 tests / 63 expect() calls, 0 fail |
+| `bun test tests/unit/fence-entity-readiness.test.ts tests/unit/ditch-entity-readiness.test.ts` | **pass** — 45 tests, 0 fail (shared-helper regressions still green) |
+| `bun test tests/unit/engine/gate-access-projection.test.ts tests/unit/final-assets-infrastructure.test.ts` | 12 pass, 1 fail — the one failure is a pre-existing `generatorUsable` assertion unrelated to gate changes (no gate file touched the power seam) |
+| `bunx biome check src/farmbench/engine/farm-security.ts src/farmbench/engine/infrastructure-service.ts src/farmbench/engine/infrastructure-assets.ts src/farmbench/engine/observe-views.ts src/farmbench/engine/observe-alerts.ts tests/unit/gate-entity-readiness.test.ts` | **pass for changed code** — 0 errors, 22 pre-existing warnings (unused imports / shadowing in shared files) |
+| `lat check` | 328 pre-existing diagnostics across the shared tree (other in-flight work); no new gate-attributable code-mention error beyond the untracked test-file mention |
+
+### Finding closure evidence
+
+- GATE-01: `tests/unit/gate-entity-readiness.test.ts › GATE-01` (2 tests)
+- GATE-02: `GATE-02` (2 tests) — healthy gate lowers theft factor, failed gate
+  raises it, expected avoided loss ≥ 10,000c/yr
+- GATE-03: `GATE-03` (2 tests) — monthly wear lowers condition, day-1 unchanged
+- GATE-04: `GATE-04` — status/`assets`/`gates` share a signed countdown
+- GATE-05: `GATE-05` — construct completion +10 once, notice, replay no-op
+- GATE-06: `GATE-06` — `constructAvailable:false` / `constructEnablingTool:'buy_machine'`
+- GATE-07: `GATE-07` — failed field-scoped gate lowers persisted field factor
+- GATE-08: `GATE-08` (2 tests) — `FIELD_BLOCKED_BY_GATE`, scheduler pause,
+  construct exempt, repair clears, unscoped gate pasture-only
+- GATE-09: `GATE-09` — re-inspect failed gate stays failed with no second −15
+- GATE-10: `GATE-10` — `PASTURE_ASSET_FAILED` carries id/kind/enabling tool
+- GATE-11: `GATE-11` — dispose restores field factor to 1
+- GATE-12: `GATE-12` — inspection-due medium, constructed mapped, failed-gate high
+- GATE-13: `GATE-13` — assets row exposes overdue/serviceFactor/enabling/lastInspected
+- GATE-14: `GATE-14` — year-scoped inspection stamp
+- GATE-15: `GATE-15` — realized failed-gate uplift 0.06, healthy 0
+- GATE-16: `GATE-16` — runoff stamps still cap flood loss at 15%
+
+### Not run (per task constraints)
+
+Whole-repo `bun run types`, full test suite, builds, and golden/reference
+regeneration were not run. No committed golden artifact was recomputed.

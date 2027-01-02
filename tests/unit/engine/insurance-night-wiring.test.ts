@@ -113,10 +113,28 @@ describe('prevented-planting tool and Night settlement', () => {
         (item) => item.kind === PREVENTED_PLANTING_KIND,
       ),
     ).toBe(false);
+    const enrolled = invokeInsurance(run.state, 'enroll_insurance', {
+      policyId: 'POL-REGRESSION',
+      coverageLevel: 0.8,
+      unitStructure: 'basic',
+      fields: [],
+      insuredAcres: 10,
+    });
+    expect(enrolled.code).toBe('OK');
+    const prepared: FarmState = {
+      ...enrolled.state,
+      programsState: {
+        applications: [
+          ...(enrolled.state.programsState?.applications ?? []),
+          `acreage_report:${enrolled.state.clock.yearIndex}:corn:10`,
+        ],
+        funds: enrolled.state.programsState?.funds ?? {},
+      },
+    };
     const state: FarmState = {
-      ...run.state,
+      ...prepared,
       scheduled: [
-        ...run.state.scheduled,
+        ...prepared.scheduled,
         {
           id: 'PP-REGRESSION-1',
           kind: PREVENTED_PLANTING_KIND,
@@ -126,6 +144,8 @@ describe('prevented-planting tool and Night settlement', () => {
           productId: 'corn',
           quantity: 10,
           unit: 'acre',
+          policyId: 'POL-REGRESSION',
+          eventId: 'flood',
         },
       ],
     };

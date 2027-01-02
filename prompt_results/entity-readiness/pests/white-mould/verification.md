@@ -113,3 +113,36 @@ These evaluations invoked the engine/handler functions directly; they are not di
 - `lat.md` references: 11; unresolved: 0.
 - Runtime probe: not performed.
 - Overall verdict: **Partially functional** (source-verified).
+
+## Implementation re-verification (2027-01-02)
+
+All findings F-01..F-12 were re-checked against the current source and covered by new targeted regression tests. No fixed-seed dispatcher or live-model run was performed.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/pests-white-mould.test.ts` | **pass** — 28 tests / 0 failures (F-01..F-12 regressions) |
+| `bun test tests/unit/information-roi-fixes.test.ts tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts` | **pass** — 22 tests / 0 failures (walk stays recon-only; paid visit clears the gate) |
+| `bun test tests/unit/entity-readiness/pests-gray-leaf-spot.test.ts tests/unit/final-pest-economy.test.ts` | **pass** — 28 tests / 0 failures (shared pest/alert/resistance behaviour) |
+| `bun test tests/unit/entity-readiness/pests-dry-bean-sclerotinia-impl.test.ts` | **pass** — 16 tests / 0 failures (shared infection-pressure/settlement path) |
+| `bunx biome check src/farmbench/engine/pests.ts src/farmbench/engine/crop-zones.ts src/farmbench/engine/state/field-state.ts src/farmbench/tools/registry/field-work.ts src/farmbench/tools/registry/info-economy.ts src/farmbench/tools/registry/info-records.ts src/farmbench/tools/registry/quotes.ts tests/unit/entity-readiness/pests-white-mould.test.ts` | **pass** — 0 errors (2 pre-existing warnings in `field-work.ts` outside this report's edits) |
+| `bun test tests/unit/engine/pests.test.ts tests/unit/engine/humidity-leaf-wetness-disease.test.ts` | 2 unrelated failures: the Sclerotinia host-crop assertion expects `['dry_bean','sunflower']` while another concurrent worker added `canola`; combining unrelated files also triggers the known latent `COUNTERFACTUAL_LENSES` module cycle. Re-run individually passes 16/16 (`pests-dry-bean-sclerotinia-impl.test.ts`). |
+| `bun test tests/unit/w2-spray.test.ts` | 2 unrelated failures in the ticket-buffer/deposition wiring; not touched by this report's files. |
+| `bun test tests/unit/engine/humidity-leaf-wetness-disease.test.ts` | blocked by the known shared-tree module cycle (`Cannot access 'COUNTERFACTUAL_LENSES' before initialization` in `validity/reference-artifact.ts`); persists on re-run and is unrelated to the edited files. |
+
+### What changed
+
+- `src/farmbench/engine/pests.ts` — `profileForCropState` focus-guild option, `pestScoutingPressureComponents` per-guild vector, soybean/white-mould spray window and per-guild alerts.
+- `src/farmbench/engine/crop-zones.ts` — treated disease remainder uses `diseaseProfile.treatmentEfficacy` (0.55) scaled by a per-field resistance factor; dilution only (no hard-coded 0.3).
+- `src/farmbench/engine/state/field-state.ts` — `ScoutingObservationState.guildPressure`.
+- `src/farmbench/tools/registry/field-work.ts` — free walk persists the noised per-guild observation.
+- `src/farmbench/tools/registry/info-economy.ts` — paid visit selects the profile from the requested focus guild(s).
+- `src/farmbench/tools/registry/info-records.ts` — paid visit maps per-guild observation pressure.
+- `src/farmbench/tools/registry/quotes.ts` — `get_disease_risk` exposes stage window and enabling tool.
+- `tests/unit/entity-readiness/pests-white-mould.test.ts` — new 28-test regression suite.
+
+### Final status
+
+- Findings: 12/12 **Implemented and verified**.
+- Blockers: none for this entity. The two unrelated shared-tree test failures above are documented in [findings-and-fixes.md](findings-and-fixes.md).

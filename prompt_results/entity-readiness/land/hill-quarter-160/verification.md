@@ -95,3 +95,22 @@ Audit date: 2026-12-29. Evidence class: **source-verified** only.
 
 All `lat.md/...md#Symbol` anchors cited by the prompt resolve against the current tree (the same `src/` files and exports were located). The previously reported "Not verifiable" shell report was replaced with this source-verified audit.
 
+## Post-implementation verification (2027-01-01)
+
+The original audit above is preserved. The following checks were run after implementing F1–F8.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/land-hill-quarter-160.test.ts` | 9 pass / 0 fail (48 expect calls) — covers F1, F2, F2b, F3, F4, F5, F6, F7, F8 |
+| `bun test tests/unit/engine/enh-slice-16.test.ts` | 14 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-16b.test.ts tests/unit/engine/pure-tenant-farmer-v6.test.ts` | 24 pass / 0 fail |
+| `bun test tests/unit/engine/soil-erosion-runoff-readiness.test.ts` | 6 pass / 0 fail |
+| `bun test tests/unit/engine/v3-owned-fixes.test.ts tests/unit/entity-readiness/workers-landlord.test.ts` | 39 pass / 3 fail — all three are pre-existing shared-tree failures (v3 `trigger-flex` now rejected by the runner unsupported-arg policy for `revenueCents`; LAND-06 relationship score 50 vs 80/20). The updated stale expectations for F3 (`v3` hill rent, LAND-05) pass |
+| `bun test tests/unit/land-fixes-auctions-observation.test.ts` | 5 pass / 2 fail — pre-existing shared-tree gridRef invariant on the cloned `F-901` field (`gridRef.fieldId` is `F-001`) |
+| `bunx biome check <touched src + test files>` | 0 errors; pre-existing `noShadow` / unused-import warnings only |
+| `bun run catalog` | passed (catalog hash 8fa90931…; `erodible` feature validates) |
+| `bun run lat-coverage` | exits 1 on 20 pre-existing duplicate `@lat` targets; no new tag introduced by this change |
+| `bun run types` | terminated at 240 s timeout (SIGTERM) — environment-limited; not verified |
+
+Runtime probe note: no full 365/730-day fixed-seed sweep was run (task forbids long sweeps). Each finding has an end-to-end dispatcher/Night regression test in `land-hill-quarter-160.test.ts`.
+

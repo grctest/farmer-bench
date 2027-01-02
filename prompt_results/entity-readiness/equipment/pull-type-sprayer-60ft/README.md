@@ -7,7 +7,9 @@ no dispatcher probe was run (see `verification.md`).
 
 ## Verdict
 
-**Partially functional**
+**Functional — all flagged findings implemented and verified (2026-12-29 audit, implementation completed 2027-01-02)**
+
+> Implementation update: every finding previously reported as a gap is now enforced in the engine, with regression coverage in `tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts`. A bare tractor cannot bind a spray order (`SPRAYER_REQUIRED`), a spray on bare ground returns `NO_CROP`, the short-tank path returns `INVENTORY_SHORT` with `missingL`, over-application is charged once (inventory) and overlap once (cash, RTK-keyed), the sprayer's own condition scales its work rate, and each winter charges its own lay-up. See `findings-and-fixes.md` → "Implementation status" for the per-finding evidence. The original audit text below is retained verbatim.
 
 The implement is catalogued once, purchasable/leasable with a 7-day lead, binds
 to a 75 hp tractor when the agent configures it, is charged through the tractor's

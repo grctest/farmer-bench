@@ -40,3 +40,52 @@ Low = localized schema/document/helper drift.
 - No runtime probe was executed; every finding above is `source-verified` and states an
   exact fix location plus a positive and a negative regression scenario.
 
+
+---
+
+# Implementation status
+
+Implemented on 2027-01-02 against the current source tree. Every open finding below is
+**Implemented and verified** (targeted `bun test` + scripted probes against the fixed
+source); the report's original audit evidence above is preserved unchanged.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-GT-01 | High | Implemented and verified | `src/farmbench/engine/machinery-system.ts` — `roadHaulBurnL` takes the effect data, uses `haulDistanceKmForDest(dest)` for a live `haul_grain` order (not `chargedRoadKm(order)`) and `workOrderFuelBurnL` passes `input.effectData` so a zero-bushel haul burns 0 L | `GT-001` passes; new `GT-014` (live order burn == 42 km × 0.35 L/km, unchanged when the field plan widens) |
+| F-GT-02 | High | Implemented and verified | `src/farmbench/tools/registry/machinery-logistics.ts` — `unload_grain` accepts a haul truck's cargo bed (`truckLoadMachineId` lots) when the catalog row carries `haul` + payload rating, drops the truck stamp into the bin, stamps bin-entry quality, and feeds the crop test weight into `haulLoadGate` | new `GT-015` (empty truck → `GRAIN_TANK_EMPTY`, loaded bed → bin with `storageStructureId` set and `truckLoadMachineId` cleared); `tests/unit/engine/enh-combine-unload.test.ts` 9 pass |
+| F-GT-03 | Medium | Implemented and verified | `src/farmbench/engine/crop-haul.ts` — `haulBushelWeightLbForCrop` (band max via `publishedTestWeightBandForCrop`) + `haulLoadGate(..., bushelWeightLb)`; `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict` reads the lot crop; `src/farmbench/tools/registry-work-order-activation.ts` axle gate; `src/farmbench/tools/registry/logistics.ts` + `machinery-logistics.ts` call sites | new `GT-016` (850 bu soybean refused `PAYLOAD_EXCEEDED`, 800 bu passes; corn keeps 56 lb/bu); scripted probe confirmed 60 lb/bu |
+| F-GT-04 | Medium | Implemented and verified | `src/farmbench/engine/task-assignments.ts`, `src/farmbench/tools/registry/logistics.ts`, `src/farmbench/engine/crop-haul.ts` — new `export_terminal` destination at 420 km (≈261 mi, outside the 150-mile exemption); `src/farmbench/tools/registry-work-order-activation.ts` — owner haul/transport refusals now reach the CDL gate and return `REGULATORY_BLOCK` with `distanceKm`/`exemptMiles`/`reasons` instead of a phantom `SPECIALTY_REQUIRED` | new `GT-017` (420 km `REGULATORY_BLOCK`; local 18 km activation OK); scripted probe printed `distanceKm: 420, exemptMiles: 150` |
+| F-GT-05 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/work-orders.ts` (haul_grain `queueWaitHours`/`queueIdleCents`), `src/farmbench/tools/registry/logistics.ts` (haul_load stamps the wait, charges it as `switchHoursPending`, publishes `queueIdleCents`/`queueIdleChargedAt: 'haul_completion'`; settle_elevator no longer charges twice and reports `queueIdleChargedAt`/`queueIdleChargedCents`), `src/farmbench/engine/crop-haul.ts` (`applyHaulWorkOrder` posts the idle cents once with `HAUL-QUEUE-<orderId>`, exported `haulQueueIdleOnceKey`), `src/farmbench/engine/state/types.ts` (`ReceivingDeliveryRecord.queueWaitHours/queueIdleCents`) | new `GT-018` (one queue ledger posting keyed by the work order; replay is a no-op) |
+| F-GT-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery/hire-contractor.ts` — an immediate `hauling`/`trucking` hire with `lotId` + `bushels` + an explicit `dest` now settles the grain through `applyHaulWorkOrder` (receipt lot `L-<orderId>-ELEV`, `haulDelivered`, `receiptLotId`, `deliveredBushels`, `effect: 'haul_delivered'`, `recordedOnly: false`); without a named lot/dest the hire stays recorded-only | updated `GT-006` (positive: 400 bu moves, 100 bu left, receipt lot + ticket; negative: no lot stays recorded-only and moves nothing); `tests/unit/entity-readiness/contractors-custom-hauling.test.ts` 28 pass (1 pre-existing unrelated failure) |
+| F-GT-07 | Low | Implemented and verified | `src/farmbench/engine/state/foundation-seams.ts` (`TrailerConfigurationState`, `MachineConfigureState.trailer`), `src/farmbench/engine/crop-haul.ts` (`TRAILER_CONFIGURATIONS`, `trailerAxlesForMachine`, `trailerRatedPayloadTons`; `haulLoadGate` reads them), `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict` + `src/farmbench/tools/registry-work-order-activation.ts` (trailer axles), `src/farmbench/tools/registry/machinery-configure.ts` (validates + stamps `trailer`), `src/farmbench/tools/input-schema-fallbacks.ts` (admits `trailer`/`trailerConfig`/`trailer_config`) | new `GT-019` (valid trailer stamped and published in `get_machinery_status.configure`; unknown label → `VALIDATION_ERROR`, state unchanged) |
+| F-GT-08 | Low | Implemented and verified | `src/farmbench/engine/machinery.ts` — new `appraisalAgeYearsAt` (neutral 0 age when no acquisition date is stamped, since engine hours already carry the wear penalty), used by `realisticResaleValueCents` and `auctionRealisedGrossCents` so NAV, direct sale and the auction hammer share one age basis | new `GT-020` (unstamped 6500 h quote == auction valuation before noise = 660,000¢; the stamped opening truck still ages on the calendar); updated `tests/unit/agent-sales-readiness-v2-machine-age-condition.test.ts`; `tests/unit/machinery-auction-readiness.test.ts` 6 pass |
+
+## Intentional behavior changes
+
+- A live `haul_grain` order now burns `haulDistanceKmForDest(dest) × 0.35 L/km × truck loads`
+  (destination road distance), not the field-geometry plan distance.
+- A haul truck now unloads its cargo bed through `unload_grain` instead of failing on the
+  grain-tank gate.
+- Payload / axle compliance now weighs the hauled crop's published test-weight band max
+  (soybean 60 lb/bu, wheat 60, corn 56) with the legacy 56 lb/bu fallback when the crop is
+  unknown.
+- A new `export_terminal` haul destination (420 km) sits outside the 150-mile farm CDL
+  exemption, so a non-CDL driver/owner activation returns `REGULATORY_BLOCK`.
+- `haul_load` posts the elevator queue idle once at haul completion and carries the queue
+  wait as pending order lateness; `settle_elevator` no longer charges it again.
+- `hire_contractor` `hauling`/`trucking` with `lotId`+`bushels`+`dest` now moves the grain.
+- `configure_machine` accepts a persisted `trailer` configuration; the haul gates read it.
+- `realisticResaleValueCents` / `auctionRealisedGrossCents` no longer derive an appraisal
+  age from engine hours when no acquisition date is stamped.
+
+## Pre-existing failures observed (not caused by these changes)
+
+- `tests/unit/tools/registry-inventory.test.ts > the agent tool set is exactly the canonical
+  union` — two extra tools are present in the shared working tree.
+- `tests/unit/engine/physical-delivery-hauling.test.ts` — the `sell_spot` clock-phase
+  invariant (`evening` without tick) and a `queuedBu` expectation (2250 vs 4500).
+- `tests/unit/entity-readiness/workers-logistics-driver.test.ts` — 5 CDL/dry-run failures.
+- `tests/unit/entity-readiness/equipment-second-grain-truck.test.ts` — 4
+  `PRECONDITION_FAILED` route failures.
+- `tests/unit/entity-readiness/contractors-custom-hauling.test.ts` — 1 dispatcher
+  `enablingTool` naming failure (`advance_one_day` vs `end_phase`).

@@ -93,3 +93,26 @@ probe was executed (`runtime-probed` absent).
 - Runtime probe: not authorized, not run.
 - Files modified by this audit: none outside the report directory.
 
+## Implementation verification (2026-01-02)
+
+Commands run on the current tree after implementing F2, F3 and F4 (all tests
+are focused, not repo-wide):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/seams-collateral-lien-rating-solvency.test.ts` | **9 pass, 0 fail** (new regression file covering F2/F3/F4) |
+| `bun test tests/unit/entity-readiness/finance-operating-line.test.ts` | **17 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-farm-lender.test.ts` | 43 pass, 4 fail (unrelated in-flight shared-tree failures; M-3 band ordering passes) |
+| `bun test tests/unit/engine/finance-night-wiring.test.ts` | 12 pass, 1 fail (unrelated covenant waiver fee) |
+| `bun test tests/unit/engine/collateral-lien-badges.test.ts` | 6 pass, 1 fail (unrelated `LOT_NOT_FROM_LEASE`) |
+| `bunx biome check` on the five touched files | 0 errors (5 pre-existing warnings in `scoring.ts`) |
+| `bun run lat check` | no errors in `lat.md/finance.md` or `lat.md/finance-night.md`; repo-wide 334 pre-existing errors from other in-flight work |
+
+Pre-existing/other-worker failures observed (not caused by this change and not
+reverted): `contractors-farm-lender.test.ts` step-up/capex/rating-recovery
+tests; `finance-night-wiring.test.ts` covenant waiver fee expected 25000 got
+50000; `collateral-lien-badges.test.ts` `LOT_NOT_FROM_LEASE`.
+
+Final status: F1 closed (re-verified); F2, F3, F4 implemented and verified.
+
+

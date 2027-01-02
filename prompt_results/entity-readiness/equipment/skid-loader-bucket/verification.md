@@ -83,3 +83,43 @@ Re-derived on 2026-12-29 from current source for
    `activate_work_order { id, machineId, operatorId: 'W-owner' }`, end phases to
    completion, inspect `structure.condition` and NAV.
 5. Exercise the stage-9 refusals and record the exact codes.
+
+## Post-implementation verification (2026-12-29 re-run)
+
+Targeted `bun test` runs after the SLB fixes (no whole-repo `tsc`, no full
+`bun test`, no `lat check`, no 365-day dispatcher probe):
+
+| Command | Outcome |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-skid-loader-bucket.test.ts` | 8 pass, 0 fail (new SLB-C1/H2/M1/L2 regressions) |
+| `bun test tests/unit/final-equip-skidloader.test.ts` | 5 pass, 0 fail (bucket refused bare, accepted on a skid loader; pre-bind allowed) |
+| `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` | 23 pass, 0 fail (EQ-C1, BLF-H1, BLF-02, BLF-L1) |
+| `bun test tests/unit/asset-fixes-machinery.test.ts` | 4 pass, 0 fail (delivered tank still 70 L, still burns 5 L/h) |
+| `bun test tests/unit/catalog/equipment.test.ts` | 5 pass, 0 fail (the new `loader` mount validates) |
+| `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` | 49 pass, 0 fail (construct annual cap unchanged) |
+| `bun test tests/unit/entity-readiness/equipment-skid-loader.test.ts` | 18 pass, 3 fail — SL-002 (2) and SL-007 (1); see note below |
+
+Anchor changes confirmed in current source:
+
+- `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` is now
+  **exported** (SLB-L3).
+- `src/farmbench/engine/scheduler/machine-capability.ts` has the
+  `COLD_START_REFUSED` gate with `enablingTool: 'refuel'` (SLB-L5), and the
+  attachment refusals carry `enablingTool: 'configure_machine'` (SLB-L4).
+- `src/farmbench/catalog/data/equipment.json` gives `skid_loader_bucket`,
+  `skid_loader_blade` and `skid_loader_forks` `mount: "loader"`;
+  `src/farmbench/catalog/equipment.ts#MountSchema` admits `loader` (SLB-H2).
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`
+  returns `constructionCostCents` and posts the matching `repairs`/`cash`
+  ledger debit (SLB-C1).
+- `src/farmbench/engine/scheduler/index.ts#orderFieldWorkable` and the
+  `frozenPaused` skip in `machinery-system.ts` exempt `construct` from field
+  frost pauses (SLB-M1).
+
+Note on `tests/unit/entity-readiness/equipment-skid-loader.test.ts`: SL-002
+(`repair_structure` gated on a prior construct order) and SL-007 (used-unit
+resale basis) belong to the sibling skid-loader/barn workstreams; the same
+three failures were present before and after the SLB edits (uncommitted
+concurrent changes to `src/farmbench/tools/registry/machinery-repair.ts`
+remove the construct-order precondition). They are not caused by, and not
+fixed by, the SLB findings.

@@ -30,6 +30,19 @@ export function missedNoticeRecurrenceDay(termEndDay: number): number {
   return termEndDay <= 365 ? LEASE_NOTICE_DAY : termEndDay + LEASE_NOTICE_DAY;
 }
 
+/**
+ * Crop year in which a lease taken on `day` of `yearIndex` first carries a
+ * termination-notice deadline. A lease taken after the day-185 notice day has
+ * already missed this crop year's notice window, so its first deadline is the
+ * following crop year's day 185.
+ */
+export function leaseNoticeTermYearIndex(
+  yearIndex: number,
+  day: number,
+): number {
+  return day > LEASE_NOTICE_DAY ? yearIndex + 1 : yearIndex;
+}
+
 /** Structured lease terms exchanged between lease callers. */
 export interface LeaseTerms {
   readonly acres: number;

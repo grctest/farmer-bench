@@ -23,6 +23,7 @@ import {
   recordNeighbourComplaint,
 } from './community.ts';
 import { infrastructureKindFactor } from './infrastructure-assets.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { accountBalanceCents, payOrAccrue } from './ledger.ts';
 import { defaultSireBirthWeightKg } from './livestock-breeding.ts';
 import {
@@ -2375,7 +2376,10 @@ export function stockWaterOutage(
     infrastructureKindFactor(state, 'pump'),
     infrastructureKindFactor(state, 'well'),
   );
-  if ((structure !== undefined && condition <= 0) || serviceFactor <= 0) {
+  if (
+    (structure !== undefined && condition <= STRUCTURE_FAILED_CONDITION_PCT) ||
+    serviceFactor <= 0
+  ) {
     return true;
   }
   const checks = waterOpsFor(state).troughChecks.filter(
@@ -2391,7 +2395,10 @@ export function stockWaterOutage(
 
 export function stockWaterOutageRemedy(state: FarmState): string {
   const structure = state.structures.find((item) => item.id === 'water_system');
-  if (structure !== undefined && structure.condition <= 0) {
+  if (
+    structure !== undefined &&
+    structure.condition <= STRUCTURE_FAILED_CONDITION_PCT
+  ) {
     return 'repair_structure';
   }
   const assets = state.extendedSystems?.infrastructure?.assets ?? [];

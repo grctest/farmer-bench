@@ -62,16 +62,9 @@ async function finishedSession(seed: string, options: FixtureOptions = {}) {
     quantity: 10,
     unit: 'kg',
     grade: 'artisan',
-    processedFromLotId: 'L-RAW-1',
+    ...(options.traceable === false ? {} : { processedFromLotId: 'L-RAW-1' }),
   };
-  const batches = [
-    finishedBatch(
-      'VAL-BATCH-1',
-      line.id,
-      'L-FIN-1',
-      options.traceable === false ? undefined : 'L-RAW-1',
-    ),
-  ];
+  const batches = [finishedBatch('VAL-BATCH-1', line.id, 'L-FIN-1', 'L-RAW-1')];
   const inventory: FarmState['inventory'][number][] = [
     { id: 'L-FIN-1', valueCents: 50_000, ...baseLot },
   ];
@@ -96,6 +89,17 @@ async function finishedSession(seed: string, options: FixtureOptions = {}) {
         ...state.inventory.filter(
           (lot) => lot.id !== 'L-FIN-1' && lot.id !== 'L-FIN-2',
         ),
+      ],
+      structures: [
+        ...state.structures,
+        {
+          id: line.id,
+          name: 'Farmhouse cheese',
+          capacity: 120,
+          capacityUnit: 'kg/day',
+          condition: 100,
+          resaleValueCents: 9_000_000,
+        },
       ],
       extendedSystems: {
         ...state.extendedSystems,

@@ -4,12 +4,12 @@ Audit of `neighbour-town` (Milltown, `kind: town`, 2.5 km south, `DONATION_COUNT
 
 ## Verdict
 
-**Partially functional**
+**Functional (all findings implemented and runtime-verified)**
 
-- **Technical support:** partial — the town is a real catalog id and donation counterparty, discoverable through `get_community`/`buildObservation`, with a persisted standing that flows through the invariant hub and across seasons. Blocked by a Critical equipment lend/return cash+standing mint (`TWN-C1`), a fabricated neutral reputation for a bare id (`TWN-M2`), a schema/handler alias mismatch on `donate` (`TWN-M3`), unbounded receipt growth (`TWN-M4`) and an observation that omits the per-neighbour band/enabling tool (`TWN-M5`).
-- **Economic result:** no town-specific priced outlet exists — donating to the town is a pure cost and its standing is neutralised in NAV, only lifting the farm-wide average (agritourism). Separate from technical support, the entity is not independently profitable; no runtime probe was run.
+- **Technical support:** complete — every finding (TWN-C1, TWN-M1..M5, TWN-L1..L3) is fixed in `src/` and covered by `tests/unit/entity-readiness/workers-neighbour-town.test.ts` (18 tests, 0 failures): equipment lend/return can no longer mint cash/standing (cooldown + one-shot standing + capacity withdrawal + Night overdue sweep), town standing prices `pay_town_permit` through `communityTermsMultiplier`, `get_reputation` resolves bare neighbour ids, `donate` honours `productId`, donation receipts are bounded at 500, per-outlet daily intake windows are separate, the observation publishes per-neighbour `band`/`nextEnablingTool`, a closed window reports `PHASE_NOT_ALLOWED`, and an invariant couples neighbour standing to its reputation mirror.
+- **Economic result:** the town now has an explicit priced consumer (`pay_town_permit` subtracts `TOWN_PERMIT_BASE_FEE_CENTS × termsMultiplier`, cheaper for a friendlier town) alongside the farm-wide agritourism coupling. It remains a cost centre by design (donations and permits are expenses); there is no town-specific revenue outlet.
 
-Audit parameters: seed `workers-18-neighbour-town`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days / 1,460 phases. Evidence class: `source-verified`; no `runtime-probed` claims.
+Audit parameters: seed `workers-18-neighbour-town`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days / 1,460 phases. Evidence class: initially `source-verified`; the post-implementation checks are `runtime-probed` (see [verification.md](verification.md)).
 
 ## Report contents
 
@@ -33,11 +33,11 @@ Audit parameters: seed `workers-18-neighbour-town`, ruleset `standard`, opening 
 | Seeded reputation key | `neighbour:neighbour-town` |
 | Source anchors | 17 checked, 0 missing |
 | lat.md references | 10 checked, 0 unresolved |
-| Runtime probes | 0 |
+| Runtime probes | 1 test file, 18 tests pass (`tests/unit/entity-readiness/workers-neighbour-town.test.ts`) |
 
 ## Method
 
-- Evidence classes: `source-verified` for every claim; no `runtime-probed` claims.
+- Evidence classes: `source-verified` for the audit claims, `runtime-probed` for the post-implementation regressions.
 - Every cited `src/...ts#symbol` was checked for file presence, symbol presence, export status and matching lines across `src/`.
 - Every cited `lat.md` path and anchor was checked against the current documentation tree.
-- Source-derived arithmetic was used to show the equipment double-mint and the 10,000-receipt invariant break; neither proves a dispatcher path succeeds.
+- The equipment lend/return mint, the fabricated neutral reputation, the `donate` `productId` alias, the receipt-window break, the missing observation band/enabling tool, the shared daily intake pool, the standing-mirror gap and the closed-window code are all closed by targeted regressions in `tests/unit/entity-readiness/workers-neighbour-town.test.ts`.

@@ -16,18 +16,20 @@ import {
   carryoverPlantBackMet,
   DUPLICATE_SPRAY,
   duplicateSprayForField,
+  isHerbicideProductId,
   scoutingVisibleResistance,
   sprayDriftDecision,
   sprayLabelPolicy,
   weedEconomicsFromCatalogRow,
   weedLadderCostOrdering,
+  weedStageFromSeedbank,
+  weedToolDecision,
   weedToolEconomics,
 } from '../../engine/application-constraints.ts';
 import {
   activeBeneficialReleaseView,
   BENEFICIAL_PROFILES,
   beneficialEconomicsAdvisory,
-  beneficialFieldFactor,
   beneficialProvenanceId,
   beneficialReleasedToday,
   cropRelevantBeneficialSuppression,
@@ -45,12 +47,12 @@ import {
   cropPlanLedgerVariance,
   latestCropPlan,
   recordCropPlan,
-  withPostingFieldId,
 } from '../../engine/crop-plan.ts';
 import {
   representativeFieldStand,
   sprayControlRecently,
 } from '../../engine/crop-zones.ts';
+import { applyEffects } from '../../engine/effects.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { winterRationForHousing } from '../../engine/grazing.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
@@ -60,6 +62,7 @@ import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
 import {
   OWNER_OPERATOR_BANDS,
+  ownerDailyHourCeiling,
   recordOperatorHoursWorked,
   updateWorkerDay,
   type WorkerState,
@@ -73,11 +76,16 @@ import {
   PEST_PROFILES,
   type PestKind,
   pestProfileIdsForPressure,
+  treatmentProfileForGuild,
 } from '../../engine/pests.ts';
 import type { CropStand } from '../../engine/phenology.ts';
 import { BLOOM_CROPS } from '../../engine/pollination-crops.ts';
 import { nextFieldScoutingId } from '../../engine/scouting.ts';
-import { slopePctForField } from '../../engine/soil.ts';
+import {
+  herbicideCarryoverBand,
+  herbicideDaysToSafe,
+  slopePctForField,
+} from '../../engine/soil.ts';
 import {
   assessSoilTestSamplingConditions,
   createSoilTestRecord,
@@ -137,6 +145,7 @@ import {
   sprayThresholdBlock,
   withRecordedSprayMode,
 } from './field-work-resistance.ts';
+import { addOwnerHours, ownerHoursToday } from './info-common.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 export { assertIrrigationOrderGates };
@@ -517,36 +526,46 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (field !== undefined) {
-          const requiredDays = carryoverPlantBackDays(
-            field.herbicideCarryover ?? 0,
-          );
+          const carryover = field.herbicideCarryover ?? 0;
+          const requiredDays = carryoverPlantBackDays(carryover);
           if (requiredDays > 0) {
-            const lastChemicalOrdinal = state.workOrders
-              .filter(
-                (order) =>
-                  order.fieldId === fieldId &&
-                  order.status === 'complete' &&
-                  order.operation === 'spray' &&
-                  order.lastProgressTick !== null,
-              )
-              .map((order) => {
-                const at = clockAtTick(order.lastProgressTick as number);
-                return at.yearIndex * 365 + at.day;
-              })
-              .sort((left, right) => right - left)[0];
+            // The plant-back clock runs from the last herbicide application:
+            // the persisted stamp when a spray stamped one, otherwise the
+            // latest completed herbicide spray order. A non-herbicide pass
+            // (insecticide, fungicide) never resets the wait.
+            const persistedAnchor =
+              field.plantBackAppliedDay !== undefined &&
+              field.plantBackAppliedYear !== undefined
+                ? field.plantBackAppliedYear * 365 + field.plantBackAppliedDay
+                : undefined;
+            const lastHerbicideOrdinal =
+              persistedAnchor ??
+              state.workOrders
+                .filter(
+                  (order) =>
+                    order.fieldId === fieldId &&
+                    order.status === 'complete' &&
+                    order.operation === 'spray' &&
+                    order.lastProgressTick !== null &&
+                    order.effectData?.kind === 'spray_field' &&
+                    isHerbicideProductId(order.effectData.productId),
+                )
+                .map((order) => {
+                  const at = clockAtTick(order.lastProgressTick as number);
+                  return at.yearIndex * 365 + at.day;
+                })
+                .sort((left, right) => right - left)[0];
             const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
             const elapsed =
-              lastChemicalOrdinal === undefined
+              lastHerbicideOrdinal === undefined
                 ? 0
-                : nowOrdinal - lastChemicalOrdinal;
-            if (
-              !carryoverPlantBackMet(field.herbicideCarryover ?? 0, elapsed)
-            ) {
+                : nowOrdinal - lastHerbicideOrdinal;
+            if (!carryoverPlantBackMet(carryover, elapsed)) {
               const remainingDays = Math.max(0, requiredDays - elapsed);
               const waitUntilAbsolute =
-                lastChemicalOrdinal === undefined
+                lastHerbicideOrdinal === undefined
                   ? undefined
-                  : lastChemicalOrdinal + requiredDays;
+                  : lastHerbicideOrdinal + requiredDays;
               return {
                 state,
                 code: 'PRECONDITION_FAILED',
@@ -559,14 +578,21 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   elapsedDays: Math.max(0, elapsed),
                   remainingDays,
                   ...(waitUntilAbsolute === undefined
-                    ? {}
+                    ? {
+                        herbicideDaysToSafe: herbicideDaysToSafe(
+                          carryover,
+                          field.soil.organicMatterPct,
+                        ),
+                        waitUntilUnavailableReason:
+                          'no herbicide application stamp or completed herbicide spray order is recorded; wait for the residue to decay below the clear band',
+                      }
                     : {
                         waitUntilYearIndex: Math.floor(
                           (waitUntilAbsolute - 1) / 365,
                         ),
                         waitUntilDay: ((waitUntilAbsolute - 1) % 365) + 1,
                       }),
-                  carryover: field.herbicideCarryover ?? 0,
+                  carryover,
                   enablingTool: 'advance_one_day',
                 },
               };
@@ -913,7 +939,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'fertilize',
       phase: 'M/A/E',
       description:
-        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. When rate_lb_ac is omitted, a zone prescription (planned or applied by variable_rate_apply) supplies the rate, then the credited N recommendation. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Optional growth_stage_at_application (e.g. V6, R1) and incorporation_planned change delivered nutrient units: two distinct staged N passes secure the full rate, a lone early pass leaches, and unincorporated surface urea loses efficacy. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and can be activated with activate_work_order once resources free up. Hiring crew does not remove the operator requirement.' +
+        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. When rate_lb_ac is omitted, a zone prescription (planned or applied by variable_rate_apply) supplies the rate, then the credited N recommendation. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Optional growth_stage_at_application (e.g. V6, R1) and incorporation_planned change delivered nutrient units: two distinct staged N passes secure the full rate, a lone early pass leaches, and unincorporated surface urea loses efficacy. Per-pass rate ceilings are published by get_nutrient_status (fertilizerStock.maxRateLbPerAcre: 250 lb/ac N, 300 lb/ac P2O5/K2O); P/K also carry a seasonal ceiling of two maximum passes (600 lb/ac) and are refused from flowering onward (PK_APPLICATION_WINDOW). An identical P/K pass already booked the same day with the same stage tag is refused as DUPLICATE_APPLICATION. A runnable machine and an operator are auto-bound when available; a busy fleet leaves the order QUEUED and activate_work_order binds it once resources free up, while a fleet with no capable machine is refused with NO_CAPABLE_EQUIPMENT and the proposal is withdrawn (buy_machine or hire_contractor provides the machine). Hiring crew does not remove the operator requirement.' +
         ZONE_WORK_HINT,
       inputSchema: schemaWithExtraArgs(
         'fertilise_field',
@@ -932,9 +958,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'lime',
       phase: 'M/A/E',
       description:
-        'Create a lime work order using tonsPerAcre of agricultural lime (product_id defaults to lime). Lime must already be in inventory and requires an owned spreader with lime_spreader_kit; the response reports required hopper loads, and the work order applies the rate across selected acreage.',
+        'Create a lime work order using tonsPerAcre of agricultural lime (product_id defaults to lime). Lime must already be in inventory and requires an owned spreader with lime_spreader_kit; the response reports required hopper loads. A single order is capped at one 400 kg hopper load: larger tonnage is refused with LIME_HOPPER_CAPACITY_EXCEEDED and an apply_lime hint to book hopper-load-sized passes. An in-band field (pH at or above 6.0) is refused with LIME_AGRONOMIC_WINDOW_CLOSED, so only an acidic field books. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.',
       inputSchema: schemaWithExtraArgs('apply_lime', 'field_work', {
         ...ZONE_SCOPE_PROPERTIES,
+        trafficOverride: { type: 'boolean' },
+        traffic_override: { type: 'boolean' },
         fieldId: { type: 'string' },
         field_id: { type: 'string' },
         productId: { type: 'string' },
@@ -1035,7 +1063,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'scout',
       phase: '*',
       description:
-        'Scout pest pressure (weeds/insects/disease) with a provisional economic threshold: treat when expected yield loss exceeds ~15% and no recent control is active. Optional zoneId scopes the read to one zone (ZONE_NOT_FOUND when unknown); sensors tighten only covered zones.',
+        'Scout pest pressure (weeds/insects/disease) and return the state-derived economic threshold for the crop profile: treat only when the observed pressure reaches the returned `epidemiology.treatment.economicThreshold` (from crop value, max loss and treatment cost/efficacy) and no recent control is active. Optional zoneId scopes the read to one zone (ZONE_NOT_FOUND when unknown); sensors tighten only covered zones.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -1137,6 +1165,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         };
         const profile = pestProfileForCrop(stand.cropId, pressureComponents, {
           stage: stand.stage,
+          degreeDays: stand.gddAccrued,
+          ...(stand.leafWetnessHours === undefined
+            ? {}
+            : { leafWetnessHours: stand.leafWetnessHours }),
         });
         const treated =
           profile !== undefined &&
@@ -1150,6 +1182,17 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           profile?.kind === 'weed' &&
           weededRecently(state.workOrders, fieldId, state.clock);
         const resistance = sprayResistanceDecision(state, fieldId);
+        // Settlement credits a beneficial release targeting any pressured guild
+        // of the crop; the scouting quality read must use the same authority
+        // so a disease scout and settlement cannot disagree about suppression.
+        const scoutPestIds = pestProfileIdsForPressure(
+          stand.cropId,
+          pressureComponents,
+          {
+            ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+            ...(profile === undefined ? {} : { settledProfileId: profile.id }),
+          },
+        );
         const quality = fieldPestQuality(
           seed,
           state.clock.day,
@@ -1162,10 +1205,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           false,
           Math.min(0.5, resistance.resistance),
           field.weedSeedbank ?? 0,
-          beneficialFieldFactor(
+          cropRelevantBeneficialSuppression(
             field,
+            stand.cropId,
             state.clock,
-            profile === undefined ? undefined : profile.id,
+            scoutPestIds,
           ),
           1,
           1,
@@ -1238,6 +1282,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               'pest',
               fieldId,
               current,
+              state.sensors,
+              field.acres,
             ) *
               scoutingSubscriptionMultiplier(
                 infoNetwork?.subscriptionRecords,
@@ -1292,6 +1338,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         // persisted pressure is the noised observation max and uncertainty is
         // `1 - precision`, where `precision = max(0.05, 1 - 0.55 * multiplier)`.
         const observationPrecision = Math.max(0.05, 1 - 0.55 * noiseMultiplier);
+        const walkPressure =
+          profile?.kind === 'disease' && epidemiology !== undefined
+            ? epidemiology.treatment.currentPressure
+            : Math.max(observed.weeds, observed.insects, observed.disease);
         const scoutingEntry = {
           id: observationId,
           yearIndex: state.clock.yearIndex,
@@ -1299,11 +1349,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           focus:
             profile?.kind === 'weed' ? ('weed' as const) : ('pest' as const),
           ...(zone === undefined ? {} : { zoneId: zone.id }),
-          pressure:
-            Math.round(
-              Math.max(observed.weeds, observed.insects, observed.disease) *
-                1000,
-            ) / 1000,
+          pressure: Math.round(walkPressure * 1000) / 1000,
+          guildPressure: {
+            weeds: Math.round(observed.weeds * 1000) / 1000,
+            insects: Math.round(observed.insects * 1000) / 1000,
+            disease: Math.round(observed.disease * 1000) / 1000,
+          },
           uncertainty:
             Math.round(
               Math.min(1, Math.max(0, 1 - observationPrecision)) * 1000,
@@ -1403,20 +1454,96 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             sprayLabelPolicy: sprayLabelPolicy(
               state.runConfig?.labelPolicy ?? 'standard',
             ),
-            weedLadder: weedLadderCostOrdering(weedLadderRow).map((tool) => ({
-              tool,
-              costCentsPerAcre: weedToolEconomics(tool, weedLadderRow)
-                .costCentsPerAcre,
-              labourHoursPerAcre: weedToolEconomics(tool, weedLadderRow)
-                .labourHoursPerAcre,
-              chemical: weedToolEconomics(tool, weedLadderRow).chemical,
-            })),
+            weedLadder: weedLadderCostOrdering(weedLadderRow).map((tool) => {
+              const economics = weedToolEconomics(tool, weedLadderRow);
+              const cropId = stand?.cropId ?? field.cropStand?.cropId;
+              // The chemical rung settles through the crop's weed guild
+              // profile (pestTreatmentChargeCents), so publish that profile's
+              // cost rather than a ladder constant. Mechanical rungs keep the
+              // ladder price; a crop with no weed profile falls back to it.
+              const weedProfile =
+                tool === 'herbicide' && cropId !== undefined
+                  ? treatmentProfileForGuild({
+                      cropId,
+                      guild: 'weed',
+                      ...(stand?.stage === undefined
+                        ? {}
+                        : { stage: stand.stage }),
+                    })
+                  : undefined;
+              return {
+                tool,
+                costCentsPerAcre:
+                  weedProfile === undefined
+                    ? economics.costCentsPerAcre
+                    : weedProfile.treatmentCostCentsPerAcre,
+                costCentsPerAcreBasis:
+                  weedProfile === undefined
+                    ? ('ladder-constants' as const)
+                    : ('weed-profile' as const),
+                labourHoursPerAcre: economics.labourHoursPerAcre,
+                labourHoursBasis: 'advisory' as const,
+                chemical: economics.chemical,
+                ...(() => {
+                  if (cropId === undefined) {
+                    return { allowed: tool === 'herbicide' } as const;
+                  }
+                  const decision = weedToolDecision({
+                    tool,
+                    stage: weedStageFromSeedbank(field.weedSeedbank ?? 0.15),
+                    cropId,
+                  });
+                  return {
+                    allowed: decision.allowed,
+                    ...(decision.code === undefined
+                      ? {}
+                      : { code: decision.code }),
+                    efficacy: decision.efficacy,
+                    detail: decision.detail,
+                  };
+                })(),
+              };
+            }),
+            weedLadderStage: weedStageFromSeedbank(field.weedSeedbank ?? 0.15),
             weedLadderSource:
               weedEconomicsFromCatalogRow(weedLadderRow) === undefined
                 ? 'constants'
                 : 'catalog',
             weedLadderNote:
               'Cost-ordered advisory ladder; scouting itself charges no weed tool cost and books no work.',
+            weedLadderLabourNote:
+              'labourHoursPerAcre is advisory only; booked order hours come from machine capacity (catalog implement width/speed) in machinePhysicsForOrder',
+            ...(() => {
+              const carryover = field.herbicideCarryover ?? 0;
+              const clockOrdinal =
+                state.clock.yearIndex * 365 + state.clock.day;
+              const lastSpray =
+                field.plantBackAppliedDay === undefined
+                  ? {}
+                  : (() => {
+                      const year =
+                        field.plantBackAppliedYear ?? state.clock.yearIndex;
+                      return {
+                        herbicideLastSprayDay: field.plantBackAppliedDay,
+                        herbicideLastSprayYear: year,
+                        herbicideDaysSinceSpray: Math.max(
+                          0,
+                          clockOrdinal -
+                            (year * 365 + field.plantBackAppliedDay),
+                        ),
+                      };
+                    })();
+              return {
+                herbicideCarryover: Math.round(carryover * 1000) / 1000,
+                herbicideCarryoverBand: herbicideCarryoverBand(carryover),
+                herbicidePlantBackDays: carryoverPlantBackDays(carryover),
+                herbicideDaysToSafe: herbicideDaysToSafe(
+                  carryover,
+                  field.soil.organicMatterPct,
+                ),
+                ...lastSpray,
+              };
+            })(),
             // the applied water-value weight at this stage,
             // so the same mm can be aimed at the peak window.
             irrigation: irrigationWindowAdvice(stand.cropId, stand.stage),
@@ -1425,7 +1552,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : { epidemiologyByGuild }),
             advice: resistance.blocked
-              ? 'resistance limit: rotate mode of action before another spray pass'
+              ? 'resistance limit: rotate to another mode of action, or run a mechanical weed pass (start_work_order operation=weed) to lower the accumulated resistance before another spray'
               : epidemiology?.treatment.treat === false
                 ? 'below economic threshold: hold and re-scout'
                 : epidemiology?.treatment.treat === true && treated
@@ -1448,7 +1575,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'soil_test',
       phase: '*',
       description:
-        "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker's daily shift-hour cap.",
+        "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone: composites are sized from the zone's acres and the resulting nitrate credit is bounded to the zone's share of the field (fee and lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker's daily shift-hour cap; without workerId the sampling charges the owner's day hours.",
       inputSchema: schemaWithExtraArgs('soil_test', 'field_work', {
         samplingConditions: {
           type: 'object',
@@ -1506,12 +1633,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         }
         // REALISM: I — additive zone scoping (fee + lab delay unchanged).
         const soilZoneId = stringArgAny(input, 'zoneId', 'zone_id');
-        if (
-          soilZoneId.length > 0 &&
-          !((field.zones ?? []) as readonly { id: string }[]).some(
-            (zone) => zone.id === soilZoneId,
-          )
-        ) {
+        const soilZone =
+          soilZoneId.length === 0
+            ? undefined
+            : field.zones?.find((zone) => zone.id === soilZoneId);
+        if (soilZoneId.length > 0 && soilZone === undefined) {
           return {
             state,
             code: 'ZONE_NOT_FOUND',
@@ -1568,7 +1694,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const test = createSoilTestRecord({
           id: testId,
           fieldId: field.id,
-          acres: field.acres,
+          acres: soilZone?.acres ?? field.acres,
           soil: field.soil,
           clock: state.clock,
           seed: context.seed,
@@ -1611,18 +1737,54 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             !workerAvailable(worker, workerHours) ||
             !workerWithinDailyCap)
         ) {
+          // Each refusal names the action that actually clears it: an
+          // unemployed hand needs a hire, an injured/ill/resting/exhausted
+          // one needs rest, and a hand over the daily shift cap needs its
+          // schedule changed. The cap flag alone cannot distinguish the
+          // first two, so the branches stay separate.
+          const reason = !worker.employed
+            ? 'worker is not employed; hire a hand or re-hire with hire_worker'
+            : !workerAvailable(worker, workerHours)
+              ? (worker.timeOffDays ?? 0) > 0
+                ? 'worker is on approved leave'
+                : worker.illness !== undefined
+                  ? 'worker is ill'
+                  : worker.injury !== undefined
+                    ? 'worker is injured'
+                    : worker.fatigue >= 90
+                      ? 'worker is exhausted'
+                      : 'worker is not rested for the requested hours'
+              : 'worker daily shift-hour limit would be exceeded';
+          const enablingTool = !worker.employed
+            ? 'hire_worker'
+            : !workerAvailable(worker, workerHours)
+              ? 'rest_worker'
+              : 'set_worker_schedule';
           return {
             state,
             code: 'OPERATOR_EXHAUSTED',
             data: {
               workerId: worker.id,
               fatigue: worker.fatigue,
-              reason: workerWithinDailyCap
-                ? 'worker is not employed or rested'
-                : 'worker daily shift-hour limit would be exceeded',
-              enablingTool: workerWithinDailyCap
-                ? 'set_worker_schedule'
-                : 'hire_worker',
+              reason,
+              enablingTool,
+            },
+          };
+        }
+        if (
+          worker === undefined &&
+          ownerHoursToday(state) + workerHours > ownerDailyHourCeiling()
+        ) {
+          return {
+            state,
+            code: 'NO_OPERATOR',
+            data: {
+              ownerHoursToday: ownerHoursToday(state),
+              requestedHours: workerHours,
+              limitHours: ownerDailyHourCeiling(),
+              enablingTool: 'hire_worker',
+              reason:
+                'owner daily work-hour limit would be exceeded; hire a worker for the sampling',
             },
           };
         }
@@ -1636,7 +1798,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               });
         const workerHoursState =
           sampledWorker === undefined
-            ? state
+            ? addOwnerHours(state, workerHours)
             : recordOperatorHoursWorked(
                 state,
                 sampledWorker.id,
@@ -1654,23 +1816,25 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledgerBeforeCount = state.ledger.postings.length;
-        const ledger = withPostingFieldId(
-          postLedgerEntry(state.ledger, state.clock, 'Soil testing', [
-            {
-              accountId: 'professional_fees',
-              direction: 'debit',
-              amountCents: test.costCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: test.costCents,
-            },
-          ]),
-          ledgerBeforeCount,
-          field.id,
-        );
+        const chargedState = applyEffects(workerHoursState, [
+          {
+            type: 'post',
+            memo: 'Soil testing',
+            fieldId: field.id,
+            entries: [
+              {
+                accountId: 'professional_fees',
+                direction: 'debit',
+                amountCents: test.costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: test.costCents,
+              },
+            ],
+          },
+        ]);
         const zonePlan =
           samplingMode === 'precision_grid'
             ? precisionGridPrescription(test, field)
@@ -1686,23 +1850,20 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               };
         return {
           state: {
-            ...workerHoursState,
-            finance: {
-              ...state.finance,
-              cashCents: state.finance.cashCents - test.costCents,
-            },
-            ledger,
+            ...chargedState,
             ...(sampledWorker === undefined
               ? {}
               : {
                   labour: {
-                    ...state.labour,
-                    workers: (state.labour?.workers ?? []).map((candidate) =>
-                      candidate.id === sampledWorker.id
-                        ? sampledWorker
-                        : candidate,
+                    ...chargedState.labour,
+                    workers: (chargedState.labour?.workers ?? []).map(
+                      (candidate) =>
+                        candidate.id === sampledWorker.id
+                          ? sampledWorker
+                          : candidate,
                     ),
-                    wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+                    wagesPayableCents:
+                      chargedState.labour?.wagesPayableCents ?? 0,
                   },
                 }),
             fields: state.fields.map((candidate) =>
@@ -1727,10 +1888,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             ...(soilZoneId.length === 0 ? {} : { zoneId: soilZoneId }),
             samplingMode: test.samplingMode,
             ...(sampledWorker === undefined
-              ? {}
+              ? { workerHours, workerSource: 'owner' }
               : {
                   workerId: sampledWorker.id,
                   workerHours,
+                  workerSource: 'hired',
                   workerFatigueGain:
                     worker === undefined
                       ? 0
@@ -1811,8 +1973,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         if (field.drainage?.tileInstalled === true) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: { fieldId, reason: 'field is already tiled' },
+            code: 'ALREADY_INSTALLED',
+            data: {
+              fieldId,
+              reason: 'field is already tiled',
+              enablingTool: 'get_drainage_status',
+              enablingArgs: { fieldId },
+            },
           };
         }
         if (field.soil.temperatureC <= 0) {
@@ -2150,6 +2317,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 ...(assignment.enablingTool === undefined
                   ? {}
                   : { enablingTool: assignment.enablingTool }),
+                ...(assignment.failedAssetIds === undefined
+                  ? {}
+                  : { failedAssetIds: assignment.failedAssetIds }),
+                ...(assignment.failedKinds === undefined
+                  ? {}
+                  : { failedKinds: assignment.failedKinds }),
               },
             };
           }

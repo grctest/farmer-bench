@@ -16,23 +16,32 @@ live model provider and no fixed-seed dispatcher probe were run.
 
 ## Verdict
 
-**Partially functional.**
+**Implemented and verified** (re-derived 2026-01-01; every DITCH-01..14 finding
+now has a live fix and a passing regression test in
+`tests/unit/ditch-entity-readiness.test.ts`, 22 tests).
 
-- **Technical support: partial.** Identity, bounded state, seeded inspection,
+- **Technical support: full.** Identity, bounded state, seeded inspection,
   Night failure, notices, field blocking, direct repair, weather/flood damage,
-  observation and NAV all resolve in the current tree and are wired to live
-  callers. Two advertised capabilities do not hold the loop together in the
-  default path: the `construct` work-order repair route is self-blocked by the
-  failed field gate (DITCH-01), and a completed construct order does not mutate
-  the asset or announce the claim call (DITCH-02). Infrastructure assets also
-  never decay in condition, so the annual 90-day inspection has zero risk on an
-  undamaged ditch (DITCH-03), and the "general field derate" persisted by
-  `fieldInfrastructureServiceFactor` has no live reader (DITCH-04).
-- **Economic result: not viable on source-derived arithmetic (not re-probed).**
-  Registration is 100,000c, repair is 15% (15,000c), inspection is free, and a
-  healthy ditch changes no service factor (with or without the asset the
-  drainage factor is 1). The asset is therefore a pure liability for a rational
-  agent, with free disposal (`dispose_infrastructure_asset`); see DITCH-05.
+  observation and NAV resolve and are wired to live callers. The `construct`
+  work-order repair route now runs on its own failed field (DITCH-01), a
+  completed construct order mutates the asset and emits an
+  `INFRASTRUCTURE_CONSTRUCTED` notice (DITCH-02), healthy infrastructure assets
+  wear on the monthly cadence so the day-90 inspection has real risk (DITCH-03),
+  and the persisted field service factor is read by agronomy (DITCH-04).
+- **Economic result: positive service.** Registration is 100,000c and repair is
+  15% (15,000c); a healthy drainage asset lifts the field's persisted service
+  factor above the no-asset baseline (1.05 vs 1), and a failed one derates it
+  (0.45 for a ditch), so the asset is no longer a pure liability; `dispose`
+  clears the derived factor (DITCH-05).
+- **Residual environment note.** `lat check` reports the new test file's `@lat`
+  mention as unmatched because `.git` is read-only here and lat only scans
+  git-tracked files; the new `lat.md/tool-catalog.md#Infrastructure` section is
+  clean.
+
+Original audit verdict (2026-12-29, retained for the evidence trail) was
+**Partially functional** with DITCH-01..14 open; see the Implementation status
+table in [findings-and-fixes.md](findings-and-fixes.md) for the per-finding
+resolution.
 
 ## Evidence classes used
 

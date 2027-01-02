@@ -339,3 +339,41 @@ mapped band returns the overall fallback with `kyStageFallback: true`.
   caveat is stale/resolved), while the 2,500 lb/ac uptake baseline remains
   (F-06).
 
+
+---
+
+## Implementation status (post-audit)
+
+Implemented and verified against the current tree. Regression coverage lives in
+`tests/unit/entity-readiness/crops-sunflower-impl.test.ts` (20 tests) plus the
+updated shared gate test in `tests/unit/entity-readiness/crops-sunflower.test.ts`.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/specialty-contracts.ts` (`SUNFLOWER_OIL_MIN_PCT`, `SUNFLOWER_FFA_MAX_PCT`, `SpecialtyIdentityRecord.oilPct/ffaPct`, `specialtyIdentityGates.oilSpec`, `specialtyIdentityFailures`, `SPECIALTY_GATE_ENABLING_TOOLS`), `src/farmbench/engine/specialty-identity.ts` (`deriveIdentityRecord` passes persisted oil/FFA), `src/farmbench/tools/registry/markets-specialty.ts` (`sample_lot` accepts and persists `oilPct`/`ffaPct`) | `bun test tests/unit/entity-readiness/crops-sunflower-impl.test.ts` — F-01 positive (42/1.5 passes, allMet) and negative (38 oil, 3 FFA, missing lab record fail closed) |
+| F-02 | High | Implemented and verified | Shared gate already resolves lb grain-weight lots in `src/farmbench/engine/elevator.ts#assertLotSaleable` (`isGrainWeightLot`); all four outlets (`sell_spot`, `sell_direct`, `sell_specialty`, `settle_elevator`) call it. Updated stale `crops-sunflower.test.ts` SF-02 lots to be at the elevator so the new physical-delivery gate does not short-circuit the moisture assertion | `bun test tests/unit/entity-readiness/crops-sunflower-impl.test.ts` — F-02 positive (20% lb rejected) and negative (8% lb passes); `bun test tests/unit/entity-readiness/crops-sunflower.test.ts -t SF-02` — 3 pass |
+| F-03 | High | Implemented and verified | `src/farmbench/engine/apiary-contracts.ts` (`pollinationOffers` emits `direction: 'rent-in'` offer when owned hives fall short), `src/farmbench/tools/livestock/registry-apiary-contracts.ts` (`accept_contract` books external `rentedInHives`, no colony reservation, fee posted), `src/farmbench/engine/bees.ts` (`ApiaryPollinationContract.rentedInHives`, `rentedHivesForField` counts external hives, rent-in settlement delivery/expense), `src/farmbench/engine/state/invariants-livestock.ts` (invariant accepts rent-in contract with `rentedInHives > 0`), `lat.md/livestock.md` updated | `bun test tests/unit/entity-readiness/crops-sunflower-impl.test.ts` — F-03 positive (100 ac sunflower-only farm gets a rent-in offer, books 50 hives, `rentedHivesForField === 50`, pollination factor rises above zero-hive baseline) and negative |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/logistics.ts` (`settle_elevator` converts lb lots to catalog bushels for ranking/queue/wet settlement/ticket, `haul_load` accepts lb grain-weight lots; `rankHaulDestinations` and `destinationRealizedPriceCents` quote on the bushel basis), `src/farmbench/engine/crop-haul.ts` (`applyHaulWorkOrder` converts hauled bushels back to lot units) | `bun test ...crops-sunflower-impl.test.ts` — F-04 positive (30,000 lb at 15% moisture bills 30,000c drying on 1,000 bu, not 900,000c) and negative (`haul_load` no longer returns `VALIDATION_ERROR` for lb) |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/harvest-gate-rules.ts#harvestWindowBlock` now enforces the dated window for `sunflower` | `bun test ...crops-sunflower-impl.test.ts` — F-05 positive (Nov 20 refused `OUTSIDE_HARVEST_WINDOW`) and negative (in-window day allowed) |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/nutrient-demand.ts#UPTAKE_BASELINES.sunflower.targetYield` 2500 -> 2200 (matches catalog ceiling) | `bun test ...crops-sunflower-impl.test.ts` — F-06 `cropNutrientYieldScale` = 1.0 at 2200 lb/ac |
+| F-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts` (`pollinationPlanning` now publishes `requiredHives`, `hivesEffective`, `shortfallHives`, `deficit`, predicted flowering day and `manage_bees` enabling tool from planting onward) | `bun test ...crops-sunflower-impl.test.ts` — F-07 positive (vegetative sunflower field publishes requiredHives 50) and negative (corn has none) |
+| F-08 | Medium | Implemented and verified | `src/farmbench/engine/nutrient-recommendations.ts` (`sunflower` added to `SMALL_GRAIN_N_CROPS` with pre-plant/top-dress split), `src/farmbench/tools/registry/observability.ts` description updated | `bun test ...crops-sunflower-impl.test.ts` — F-08 positive (50 lb/ac reference + split; `get_nitrogen_guidance` OK) and negative (null reference returns null) |
+| F-09 | Low | Implemented and verified | `src/farmbench/catalog/data/specialty/specialty_programmes.json` — `sunflower_oil.allowedCropIds: ["sunflower"]` | `bun test ...crops-sunflower-impl.test.ts` — F-09 accepts sunflower, rejects corn |
+| F-10 | Low | Implemented and verified | Resolved in the shared tree before this pass: `weather.ts` no longer exports `weatherYearFor`; `advanceStandDayWithClimate` has a production caller in `observe-views.ts` | `bun test ...crops-sunflower-impl.test.ts` — F-10 asserts the export surface |
+| F-11 | Low | Implemented and verified | `src/farmbench/engine/timing-curves.ts` — `sunflower` added to `CalibratedPlantingCropId`/`CALIBRATED_PLANTING_WINDOWS` and `calibratedPlantingCropForCrop` | `bun test ...crops-sunflower-impl.test.ts` — F-11 day 141 = 1.0, day 166 penalised |
+| F-12 | Medium | Implemented and verified | `src/farmbench/engine/yield.ts` — `WATER_STRESS_KY.sunflower['seed fill']` added and `waterStressStageFor('sunflower','grain_fill')` maps to it | `bun test ...crops-sunflower-impl.test.ts` — F-12 grain_fill returns seed-fill Ky with `kyStageFallback: false`; emergence falls back to 0.85 |
+
+### Verification commands and results
+
+- `bun test tests/unit/entity-readiness/crops-sunflower-impl.test.ts` — 20 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/crops-sunflower.test.ts -t SF-02` — 3 pass, 0 fail (stale lots repositioned to the elevator to reach the moisture gate under the shared physical-delivery rule).
+- `bun test tests/unit/entity-readiness/crops-sunflower.test.ts` — 32 pass, 1 fail: the one failure is the legacy SF-01 bit-identical assertion, changed by shared-tree night-storage accounting stamps outside this report's findings; SF-02 and SF-04 pass after stale setup updates.
+- `bunx biome format --write` on the touched files; `bunx biome check` on the touched files → 0 errors, 4 pre-existing shadow warnings.
+- `bunx lat check` — repo-wide pre-existing paragraph-length errors (329) unrelated to this change; `lat.md/livestock.md` updated for the rent-in path.
+
+### Intentional behaviour changes
+
+- Sunflower lots now require a persisted oil/FFA lab measurement on `sample_lot` to settle the `sunflower_oil` IP premium (fails closed otherwise).
+- A pollination-sensitive field short of the published hive density now advertises a paid rent-in offer; accepted rent-in contracts carry external hives and expense settlement rather than free internal pollination.
+- Elevator settlement and hauling now accept pounds-denominated grain/oilseed lots on the catalog bushel basis.
+- Sunflower harvest is refused outside the catalog Oct 1–Nov 10 window, matching the other dated-window crops.

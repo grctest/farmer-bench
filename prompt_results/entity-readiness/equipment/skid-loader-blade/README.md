@@ -20,26 +20,34 @@ Audit date: 2026-12-29. Evidence is re-derived from the current `src/` and
 
 ## Verdict
 
-**Partially functional** — the attachment is a real, distinct catalog machine
-with a complete acquisition → configure → construct → wear → service → resale
-loop, but two gates are not honest:
+**Functional** — the attachment is a real, distinct catalog machine with a
+complete acquisition → configure → construct → wear → service → resale loop.
+Both previously dishonest gates are now closed and verified by targeted tests:
 
-- **Critical (EQ-C1):** a completed construct job grants a flat
-  `CONSTRUCT_CONDITION_GAIN_PCT = 10` structure condition points regardless of
-  acres/hours worked, minting ~285,000–357,000¢ NAV per structure per year for
-  minutes of blade time.
-- **High (BLF-H1):** the loader construct suitability (`subTask`) and overload
-  (`actualLoadT`) gate is unreachable through the public work-order surface, so
-  a bare loader or wrong attachment can complete a construct job whenever the
-  order omits `requiredAttachmentId`.
+- **EQ-C1 (Critical) — fixed:** construct condition gain is priced from the
+  worked acres (`STRUCTURE_CONSTRUCT_GAIN_PCT_PER_ACRE = 0.25`, clamped to the
+  per-order ceiling and the published 40-point annual cap) instead of a flat
+  10-point grant. A 1-acre job restores 0.25 points; a 40-acre job restores 10.
+- **BLF-H1 (High) — fixed:** `createOperationWorkOrder` stamps `subTask`,
+  `actualLoadT` and `attachmentId` on a construct order (deriving a missing
+  sub-task from the attachment's catalog `suitableConstructTasks`), so the
+  loader suitability/overload gate is live on the public path
+  (`WRONG_ATTACHMENT` / `LOADER_OVERLOAD`), and an accepted overload adds the
+  published wear uplift in `applyMachineWear`.
+
+Supporting findings also resolved: BLF-02/BLF-06 (provider schema admits
+`sub_task` / `actual_load_t` on `configure_machine`), BLF-03 (fixed-seed
+counterfactual published: a 40-acre construct arm nets +293,093¢ vs a
+−64,050¢ blade-only arm), BLF-L1 (ownership-aware `enablingTool`) and BLF-L2
+(documented 100 h yard cadence).
 
 Technical support: working end to end in source (every stage has a real
 tool → handler → engine mutation → observation → ledger/NAV path).
 
-Economic result: **not re-probed** (no fixed-seed dispatcher run was
-authorised). Source arithmetic shows the blade's own resale is dominated by the
-25% used haircut and that its only positive return is the flat construct grant
-(see 10-profit-invariants-repeatability.md).
+Economic result: **probed (fixed seed 1, source-level counterfactual)** —
+blade-only round trip is −64,050¢ (180,000¢ buy vs 115,950¢ proceeds); one
+priced 40-acre construct restores 10 condition points = +357,143¢ structure
+NAV, so a careful arm nets +293,093¢. See `findings-and-fixes.md`.
 
 ## Evidence classes
 

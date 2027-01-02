@@ -1,4 +1,8 @@
 /** Crop work-order completion, harvest settlement and establishment factors (split from crop-operations.ts). */
+
+import sugarBeetCropCatalog from '../catalog/data/crops/sugar_beet.json' with {
+  type: 'json',
+};
 import varietyCatalogData from '../catalog/data/varieties/varieties.json' with {
   type: 'json',
 };
@@ -9,6 +13,7 @@ import {
   absoluteRunDay,
   DAYS_PER_CROP_YEAR,
   janDayOfYearFromRunDay,
+  runDayFromCalendarDate,
 } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import {
@@ -75,7 +80,6 @@ import {
   flowerCutHoursValueFactor,
   postFlowerCutLabour,
 } from './labor.ts';
-import { flowerCutPPEStocked } from './labour-compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { catalogImplementWeightKg, dayOrdinal } from './machinery.ts';
 import {
@@ -118,10 +122,17 @@ declare module './state/field-state.ts' {
   interface FieldCropQualityState {
     /** Profile named by scouting and carried into harvest settlement. */
     readonly settledPestProfileId?: string;
+    /**
+     * Pressure of the settled profile's own guild (0..1) as read with its
+     * degree-day share at the Night that resolved the profile. Purpose: the
+     * harvest value factor must price the insect or weed pressure that
+     * actually settled instead of a leaf-wetness disease number.
+     */
+    readonly settledPestPressure?: number;
   }
 }
 
-import type { FarmState } from './state/types.ts';
+import type { FarmState, MachineState } from './state/types.ts';
 import { isRootWeightUnit } from './storage-logistics.ts';
 import {
   FINAL_PLANTING_VOID_FACTOR,
@@ -254,6 +265,52 @@ export function seedLotEstablishmentFactor(
     farmSavedFactor *
     contaminationFactor;
   return Math.max(0.4, Math.min(1, Math.round(factor * 10_000) / 10_000));
+}
+
+/**
+ * Establishment factor for the seed lot a plant order was actually booked
+ * against, captured before the order draws the lot down. Purpose: the
+ * settlement removes an emptied lot from inventory, so a completion-time
+ * re-read loses germination/purity/age evidence for exactly the lots the agent
+ * bought to size.
+ */
+export function seedLotFactorAtBooking(
+  state: FarmState,
+  seedLotId: string | undefined,
+  clock: SimClock,
+): number | undefined {
+  if (seedLotId === undefined) return undefined;
+  const lot = state.inventory.find((candidate) => candidate.id === seedLotId);
+  if (lot?.seedLot === undefined) return undefined;
+  return seedLotEstablishmentFactor(lot.seedLot, clock);
+}
+
+/**
+ * Establishment factor reconstructed from the persisted seed settlement of one
+ * planting work order. Lots without a graded seed lot stay neutral, and a
+ * blended draw is weighted by the quantity taken from each lot.
+ */
+export function settledSeedLotEstablishmentFactor(
+  state: FarmState,
+  workOrderId: string,
+  clock: SimClock,
+): number | undefined {
+  const settlement =
+    state.extendedSystems?.inputMarketSeedConsumption?.settlements?.find(
+      (candidate) => candidate.workOrderId === workOrderId,
+    );
+  if (settlement === undefined) return undefined;
+  let weight = 0;
+  let weighted = 0;
+  for (const fragment of settlement.lots) {
+    const quantity = Math.abs(fragment.quantity);
+    if (quantity <= 0 || fragment.lot.seedLot === undefined) continue;
+    weight += quantity;
+    weighted +=
+      quantity * seedLotEstablishmentFactor(fragment.lot.seedLot, clock);
+  }
+  if (weight <= 0) return undefined;
+  return Math.round((weighted / weight) * 10_000) / 10_000;
 }
 
 /** Maximum dockage share applied to a contaminated seed lot at any exit. */
@@ -394,6 +451,9 @@ interface CatalogVarietyRow {
   readonly disease_resistance_pct: number;
 }
 
+/** Minimal catalog-variety row shape needed to resolve plant traits. */
+export type CatalogVarietyTraitRow = CatalogVarietyRow;
+
 export interface ResolvedVarietyTraits {
   readonly coldTolerance: number;
   readonly droughtTolerance: number;
@@ -404,12 +464,14 @@ export interface ResolvedVarietyTraits {
 export function resolveVarietyTraits(
   varietyId: string | undefined,
   cropId: string,
+  catalogVarieties?: readonly CatalogVarietyRow[],
 ): ResolvedVarietyTraits | undefined {
   if (varietyId === undefined) return undefined;
   const catalogCropId = cropId === 'corn_early' ? 'corn' : cropId;
-  const row = (
-    varietyCatalogData.varieties as readonly CatalogVarietyRow[]
-  ).find(
+  const rows =
+    catalogVarieties ??
+    (varietyCatalogData.varieties as readonly CatalogVarietyRow[]);
+  const row = rows.find(
     (candidate) =>
       candidate.id === varietyId &&
       (candidate.crop_id === cropId || candidate.crop_id === catalogCropId),
@@ -451,6 +513,94 @@ export function resolveVarietyTraits(
  */
 /** Provisional establishment gain from a factory-fitted precision meter. */
 export const PRECISION_METER_ESTABLISHMENT_FACTOR = 1.03;
+
+/** Surface residue (kg/ha) above which a no-till coulter earns its cutting credit. */
+export const NO_TILL_COULTER_RESIDUE_KG_HA = 1000;
+
+/** Establishment gain when a fitted no-till coulter cuts heavy surface residue. */
+export const NO_TILL_COULTER_RESIDUE_BONUS_PCT = 0.06;
+
+/**
+ * Planter stand consequences shared by the whole-field and per-zone planting
+ * paths: the bound implement's calibration stamp, factory precision meter and
+ * no-till coulter. Both paths must read the same authority so a zoned stand
+ * cannot escape the planter's calibration or option consequences.
+ */
+export function resolvePlanterStandEffects(input: {
+  readonly state: FarmState;
+  readonly order: Pick<WorkOrderState, 'machineId' | 'configuredAttachmentId'>;
+  readonly effectData: { readonly seedPlateId?: string };
+  readonly cropId: string;
+  readonly completedClock: SimClock;
+  readonly residueKgHa?: number;
+}): {
+  readonly calibrationSource: MachineState | undefined;
+  readonly seedErrorPct: number;
+  readonly emergencePenalty: number;
+  readonly precisionMeterFitted: boolean;
+  readonly effectivePlate: string | undefined;
+  readonly noTillCoulterResidueFactor: number;
+} {
+  const { state, order, effectData, cropId, completedClock, residueKgHa } =
+    input;
+  const plantMachine =
+    order.machineId === null
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === order.machineId,
+        );
+  const attachmentMachine =
+    order.configuredAttachmentId === undefined
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) =>
+            candidate.equipmentId === order.configuredAttachmentId ||
+            candidate.machineId === order.configuredAttachmentId,
+        );
+  const stampedImplement =
+    plantMachine === undefined || plantMachine.attachmentId === undefined
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === plantMachine.attachmentId,
+        );
+  const calibrationSource =
+    attachmentMachine ?? stampedImplement ?? plantMachine;
+  const seedErrorPct =
+    calibrationSource === undefined
+      ? 0
+      : planterSeedErrorPct(
+          calibrationOverdue(
+            'planter',
+            calibrationSource.calibrationDays?.['planter'],
+            dayOrdinal(completedClock.yearIndex, completedClock.day),
+          ),
+        );
+  const planterConfigure = calibrationSource?.configure;
+  const precisionMeterFitted =
+    planterConfigure !== undefined &&
+    planterConfigure.seedPlateId === undefined &&
+    planterConfigure.installedOptions?.includes('precision_seed_meter') ===
+      true;
+  const callerPlate = effectData.seedPlateId;
+  const effectivePlate =
+    callerPlate === undefined && precisionMeterFitted
+      ? `${cropId}_precision_meter`
+      : callerPlate;
+  const noTillCoulterFitted =
+    planterConfigure?.installedOptions?.includes('no_till_coulter') === true;
+  return {
+    calibrationSource,
+    seedErrorPct,
+    emergencePenalty: unevenEmergencePenaltyPct(seedErrorPct),
+    precisionMeterFitted,
+    effectivePlate,
+    noTillCoulterResidueFactor:
+      noTillCoulterFitted &&
+      (residueKgHa ?? 0) >= NO_TILL_COULTER_RESIDUE_KG_HA
+        ? 1 + NO_TILL_COULTER_RESIDUE_BONUS_PCT
+        : 1,
+  };
+}
 
 export function plateMeterEstablishmentFactor(
   cropId: string,
@@ -541,17 +691,45 @@ export function residueKgHaForHarvest(
   return Math.max(0, harvestedKgHa * factor);
 }
 
+/** Sugar-beet catalog harvest-window opening (run day) for the delay clock. */
+const SUGAR_BEET_HARVEST_WINDOW_OPEN_DAY: number = (() => {
+  const harvest = sugarBeetCropCatalog.harvest as {
+    readonly window: {
+      readonly start: { readonly month: number; readonly day: number };
+    };
+  };
+  return runDayFromCalendarDate(
+    harvest.window.start.month,
+    harvest.window.start.day,
+  );
+})();
+
 /** Harvest delay in days since the stand reached maturity. */
 export function harvestDelayDays(
   stand: NonNullable<FarmState['fields'][number]['cropStand']>,
   completedClock: SimClock,
 ): number {
   const maturityOrdinal = findMaturityOrdinal(stand);
-  if (maturityOrdinal === null) return 0;
   const harvestOrdinal = absoluteRunDay(
     completedClock.yearIndex,
     completedClock.day,
   );
+  // Sugar beet can reach GDD maturity before the catalog harvest window opens
+  // (Sep 20). The delay clock starts at the later of maturity and the window
+  // opening so the first legal lift is never priced as a delay; a late
+  // planting that matures after the window opens keeps its maturity clock.
+  if (stand.cropId === 'sugar_beet') {
+    const windowOpenOrdinal = absoluteRunDay(
+      completedClock.yearIndex,
+      SUGAR_BEET_HARVEST_WINDOW_OPEN_DAY,
+    );
+    const effectiveOrdinal =
+      maturityOrdinal === null
+        ? windowOpenOrdinal
+        : Math.max(maturityOrdinal, windowOpenOrdinal);
+    return Math.max(0, harvestOrdinal - effectiveOrdinal);
+  }
+  if (maturityOrdinal === null) return 0;
   return Math.max(0, harvestOrdinal - maturityOrdinal);
 }
 
@@ -902,14 +1080,23 @@ function applyPlantCompletion(
     finalPlantingCoverage(crop.id, plantingJanDay) === 'void_uninsured'
       ? FINAL_PLANTING_VOID_FACTOR
       : 1;
-  const varietyRecord = resolveVarietyTraits(effectData.varietyId, crop.id);
-  // seed-lot identity. A named lot prices germination, vigor,
-  // purity, storage and age into seedQuality; ungraded bulk stays neutral.
+  const varietyRecord =
+    effectData.varietyTraits ??
+    resolveVarietyTraits(effectData.varietyId, crop.id);
+  // seed-lot identity. A lot prices germination, vigor, purity, storage and
+  // age into seedQuality; ungraded bulk stays neutral. The factor is taken
+  // from the booking snapshot or the persisted seed settlement because the
+  // planting draw empties (and therefore removes) the lot itself.
   const seedLot =
     effectData.seedLotId === undefined
       ? undefined
       : state.inventory.find((lot) => lot.id === effectData.seedLotId)?.seedLot;
-  const seedLotFactor = seedLotEstablishmentFactor(seedLot, completedClock);
+  const seedLotFactor =
+    (typeof effectData.seedLotFactor === 'number'
+      ? effectData.seedLotFactor
+      : undefined) ??
+    settledSeedLotEstablishmentFactor(state, order.id, completedClock) ??
+    seedLotEstablishmentFactor(seedLot, completedClock);
   const germinationBase =
     timing === null
       ? 1
@@ -942,39 +1129,19 @@ function applyPlantCompletion(
   // An overdue planter's emergence error is priced into the persisted stand
   // (and graded lot): population thinned by seed-error share, quality by the
   // uneven-emergence penalty (calibration stamp authoritative when attached).
-  const plantMachine =
-    order.machineId === null
-      ? undefined
-      : state.machinery.machines.find(
-          (candidate) => candidate.machineId === order.machineId,
-        );
-  const attachmentMachine =
-    order.configuredAttachmentId === undefined
-      ? undefined
-      : state.machinery.machines.find(
-          (candidate) =>
-            candidate.equipmentId === order.configuredAttachmentId ||
-            candidate.machineId === order.configuredAttachmentId,
-        );
-  const stampedImplement =
-    plantMachine === undefined || plantMachine.attachmentId === undefined
-      ? undefined
-      : state.machinery.machines.find(
-          (candidate) => candidate.machineId === plantMachine.attachmentId,
-        );
-  const calibrationSource =
-    attachmentMachine ?? stampedImplement ?? plantMachine;
-  const seedErrorPct =
-    calibrationSource === undefined
-      ? 0
-      : planterSeedErrorPct(
-          calibrationOverdue(
-            'planter',
-            calibrationSource.calibrationDays?.['planter'],
-            dayOrdinal(completedClock.yearIndex, completedClock.day),
-          ),
-        );
-  const emergencePenalty = unevenEmergencePenaltyPct(seedErrorPct);
+  // Shared with the per-zone commit path so both field shapes agree.
+  const planterEffects = resolvePlanterStandEffects({
+    state,
+    order,
+    effectData: { ...(effectData.seedPlateId === undefined ? {} : { seedPlateId: effectData.seedPlateId }) },
+    cropId: crop.id,
+    completedClock,
+    ...(field.residueKgHa === undefined
+      ? {}
+      : { residueKgHa: field.residueKgHa }),
+  });
+  const seedErrorPct = planterEffects.seedErrorPct;
+  const emergencePenalty = planterEffects.emergencePenalty;
   const transplantHealthFactor = Math.max(
     0,
     Math.min(1, (field.transplantHealthPct ?? 100) / 100),
@@ -999,17 +1166,8 @@ function applyPlantCompletion(
   // the priced setup factor; down-force rides the seedbed factor. A
   // factory-fitted precision meter supplies its own correctly scoped plate; a
   // caller-named plate still wins so a wrong plate keeps its mismatch cost.
-  const planterConfigure = calibrationSource?.configure;
-  const precisionMeterFitted =
-    planterConfigure !== undefined &&
-    planterConfigure.seedPlateId === undefined &&
-    planterConfigure.installedOptions?.includes('precision_seed_meter') ===
-      true;
-  const callerPlate = effectData.seedPlateId;
-  const effectivePlate =
-    callerPlate === undefined && precisionMeterFitted
-      ? `${crop.id}_precision_meter`
-      : callerPlate;
+  const precisionMeterFitted = planterEffects.precisionMeterFitted;
+  const effectivePlate = planterEffects.effectivePlate;
   const setupFactor =
     plateMeterEstablishmentFactor(
       crop.id,
@@ -1081,6 +1239,12 @@ function applyPlantCompletion(
       : { seedbedYearIndex: field.seedbedYearIndex }),
     currentYearIndex: completedClock.yearIndex,
   });
+  // A fitted no-till coulter earns its residue-cutting credit on high-residue
+  // ground; a bare planter keeps the baseline seedbed factor and still feeds
+  // its heavier weight into compaction elsewhere. Shared via
+  // `resolvePlanterStandEffects` with the per-zone commit path.
+  const effectiveSeedbedFactor =
+    seedbedFactor * planterEffects.noTillCoulterResidueFactor;
   // CAN-04: publish canola's final-stand target so crusting has a live
   // emergence baseline and the replant work-order path can fire.
   const canolaTargetPlantsPerAcre =
@@ -1097,7 +1261,7 @@ function applyPlantCompletion(
         populationFactor: yieldPopulationFactor,
       }) *
       managementZoneYieldFactor(field.managementZones) *
-      seedbedFactor *
+      effectiveSeedbedFactor *
       setupFactor *
       (1 + establishmentBonus) *
       plowPenaltyFactor *
@@ -1207,6 +1371,13 @@ function applyPlantCompletion(
   // catalog floor keeps a bare planter from contributing zero. Caller weight
   // is advisory only when neither state nor catalog publishes one.
   const fallbackPhysics = machinePhysicsForOrder(state, order);
+  const calibrationSource = planterEffects.calibrationSource;
+  const plantMachine =
+    order.machineId === null
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === order.machineId,
+        );
   const implementMachine = calibrationSource ?? plantMachine;
   const stampedWeightKg =
     implementMachine?.configure?.implementWeightKg ??
@@ -1294,7 +1465,7 @@ function applyPlantCompletion(
       completedClock,
     );
   }
-  if (seedbedFactor === 1) return completed;
+  if (effectiveSeedbedFactor === 1) return completed;
   return {
     ...completed,
     workOrders: completed.workOrders.map((candidate) =>
@@ -1303,7 +1474,7 @@ function applyPlantCompletion(
             ...candidate,
             effectData: {
               ...candidate.effectData,
-              seedbedFactorApplied: seedbedFactor,
+              seedbedFactorApplied: effectiveSeedbedFactor,
             },
           }
         : candidate,
@@ -1594,6 +1765,11 @@ export function applyFlowerHarvestCompletion(
     crop.id,
     field.acres,
   );
+  // `completeWorkOrder` releases the live operator binding into
+  // `lastOperatorId` before settlement runs. Reading that pre-release operator
+  // keeps the per-cut wage posting bound to the hand who actually cut instead
+  // of silently settling as an unstaffed owner run (FC-F1).
+  const settledOperatorId = order.operatorId ?? order.lastOperatorId ?? null;
   const crewCoveredCut =
     cutRequirement !== null &&
     customCrewCovers(
@@ -1611,28 +1787,15 @@ export function applyFlowerHarvestCompletion(
         yearIndex: completedClock.yearIndex,
         cut: cutsThisYear,
         acres: field.acres,
-        workerId: order.operatorId ?? 'W-owner',
+        workerId: settledOperatorId ?? 'W-owner',
         scope: field.id,
         bunches,
       });
-  // Completion releases the order's bindings, so an unnamed operator is the
-  // owner/crew path, not an unstaffed farm. The acreage cash fallback applies
-  // to that path only while a hired crew exists and cut gloves are stocked;
-  // any other refusal (no crew, no PPE, exhausted capacity, no rate) blocks.
-  const crewEmployed = (state.labour?.workers ?? []).some(
-    (worker) => worker.employed,
-  );
-  const ownerCrewFallback =
-    cutLabour.posting === undefined &&
-    cutLabour.code === 'WORKER_NOT_EMPLOYED' &&
-    (order.operatorId === null || order.operatorId === undefined) &&
-    crewEmployed &&
-    flowerCutPPEStocked(state);
-  if (
-    !crewCoveredCut &&
-    cutLabour.posting === undefined &&
-    !ownerCrewFallback
-  ) {
+  // Completion releases the order's bindings, so the operator id falls back
+  // to the pre-release `lastOperatorId`. Every flower cut must settle through
+  // one per-cut `flowerCutLabour` posting; a refused posting blocks the cut
+  // instead of letting a crew-completed harvest settle with zero cut hours.
+  if (!crewCoveredCut && cutLabour.posting === undefined) {
     const code = cutLabour.code ?? 'PREREQUISITE';
     const reason = cutLabour.reason ?? 'flower cut labour is unavailable';
     return {
@@ -1690,7 +1853,7 @@ export function applyFlowerHarvestCompletion(
   // trained cutter grades a visibly better bunch lot than a fresh hire.
   const operatorSkillFactor = workerSkillFactor(
     state,
-    order.operatorId ?? null,
+    settledOperatorId,
     'harvest',
     crop.id,
   );
@@ -1723,34 +1886,38 @@ export function applyFlowerHarvestCompletion(
           },
         )
       : [bunches];
-  const harvestLots = coolerChunks.map((chunkBunches, index) =>
-    harvestToInventory({
-      id:
-        coolerChunks.length === 1
-          ? `FL-${order.id}`
-          : `FL-${order.id}-${index + 1}`,
-      cropId: crop.id,
-      fieldId: field.id,
-      handlingClass: FLOWER_HANDLING_CLASS,
-      basePriceCentsPerUnit: crop.base_price.amount_cents,
-      harvestedQuantity: chunkBunches,
-      unit: FLOWER_SALE_UNIT,
-      moisturePct: null,
-      testWeight: null,
-      grade: quality.grade,
-      valueCentsPerUnit,
-      ...(heldStorageQuality === undefined
-        ? {}
-        : { storageQuality: heldStorageQuality }),
-      harvestReport: {
-        yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
-        biologicalYieldPerAcre,
-        harvestedYieldPerAcre,
-        cumulativeDailyQuality: stand.cumulativeQuality,
-        qualityHistory: stand.qualityHistory,
-      },
-    }),
-  );
+  const harvestLots = coolerChunks
+    .map((chunkBunches, index) =>
+      harvestToInventory({
+        id:
+          coolerChunks.length === 1
+            ? `FL-${order.id}`
+            : `FL-${order.id}-${index + 1}`,
+        cropId: crop.id,
+        fieldId: field.id,
+        handlingClass: FLOWER_HANDLING_CLASS,
+        basePriceCentsPerUnit: crop.base_price.amount_cents,
+        harvestedQuantity: chunkBunches,
+        unit: FLOWER_SALE_UNIT,
+        moisturePct: null,
+        testWeight: null,
+        grade: quality.grade,
+        valueCentsPerUnit,
+        ...(heldStorageQuality === undefined
+          ? {}
+          : { storageQuality: heldStorageQuality }),
+        harvestReport: {
+          yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
+          biologicalYieldPerAcre,
+          harvestedYieldPerAcre,
+          cumulativeDailyQuality: stand.cumulativeQuality,
+          qualityHistory: stand.qualityHistory,
+        },
+      }),
+    )
+    // The cut index travels with the lot so the enterprise budget can report
+    // per-cut revenue/cost rows; zoned cuts stamp the same field.
+    .map((lot) => ({ ...lot, cutNumber: cutsThisYear }));
   const baseLot = harvestLots[0];
   if (baseLot === undefined) {
     throw new TypeError(

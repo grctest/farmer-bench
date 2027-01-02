@@ -18,6 +18,8 @@ import {
 } from '../../../src/farmbench/engine/negotiation.ts';
 import {
   openOptionPosition,
+  optionMaintenanceMarginPct,
+  optionMaintenanceRequiredCents,
   settleOptionPosition,
 } from '../../../src/farmbench/engine/options.ts';
 import { recordDefaultReputation } from '../../../src/farmbench/engine/reputation.ts';
@@ -116,7 +118,13 @@ describe('option margin disclosure', () => {
       state.market ?? createMarketState(),
       marketCrop('corn'),
     );
-    const expectedRequired = Math.round((mark * 1_000 * 20) / 100);
+    // Kind-aware maintenance basis: strike plus the short call's intrinsic at
+    // the engine close, not the bare mark.
+    const expectedRequired = optionMaintenanceRequiredCents({
+      position: short,
+      underlyingPriceCents: mark,
+      maintenancePct: optionMaintenanceMarginPct(),
+    });
     expect(shortRow?.['maintenanceMarginPct']).toBe(20);
     expect(shortRow?.['maintenanceRequiredCents']).toBe(expectedRequired);
     expect(shortRow?.['marginCallCents']).toBe(expectedRequired);

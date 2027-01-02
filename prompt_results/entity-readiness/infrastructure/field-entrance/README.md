@@ -15,7 +15,7 @@ chain, no live model provider and no fixed-seed dispatcher probe were run.
 | Opening scenario | `buildStartingState(catalog)` (standard opening) plus one registered `field_entrance` (id `field-entrance-audit`, field scope `F-001`) — no opening scenario ships a `field_entrance` |
 | Horizon | 365 days (yearIndex 0, day 1–365, 4 phases/day, 1460 ticks); a second year for the persistence question |
 
-## Verdict
+## Verdict (audit, 2026-12-29)
 
 **Partially functional.**
 
@@ -37,6 +37,32 @@ chain, no live model provider and no fixed-seed dispatcher probe were run.
   factor (factor 1 with or without the asset). The asset is a pure liability
   with no positive production, access, storage, housing, power or theft benefit;
   the rational policy is never to register it (FE-06).
+
+## Verdict (post-implementation, 2026-01-01)
+
+**Fully functional; all 16 findings implemented and verified.**
+
+- **Technical support: complete.** Every finding in
+  `findings-and-fixes.md` (FE-01 … FE-16) is fixed at the root cause and
+  covered by `tests/unit/field-entrance-entity-readiness.test.ts` (20 tests,
+  all passing). The annual overdue clock is year-aware; a failed entrance no
+  longer blocks its own `construct` order and blocked-field bookings/queued
+  orders expose the repair path; construct completion applies the 10-point gain
+  once; infrastructure assets wear on the 30-day cadence; the persisted
+  general field service factor is consumed by agronomy and a healthy drainage
+  asset confers the +5% uplift; re-inspection is state-derived; the status
+  countdown and observation rows agree; the inspection draw is year-scoped;
+  dispose clears the derate; construct repair clears the notice stamp; storm
+  notices quote the asset write-down; same-day registrations do not collide;
+  and flood exposure stays at the published 15% cap.
+- **Economic result: no longer a pure liability.** A healthy `field_entrance`
+  now confers a persisted +5% agronomy uplift through
+  `field.infrastructureServiceFactor`, and disposal posts condition-priced
+  salvage proceeds to cash, so registration is a service acquisition rather
+  than a dead cost. It remains a capital asset whose registration cost is
+  100,000c with a 15% repair cost per failure.
+
+No finding remains blocked or deferred.
 
 ## Evidence classes used
 

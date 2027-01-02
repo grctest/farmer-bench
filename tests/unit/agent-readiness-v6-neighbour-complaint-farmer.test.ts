@@ -271,6 +271,7 @@ describe('NSC6-04 - respond_to_complaint accepts either id', () => {
       neighbourId: 'neighbour-hansen',
       kind: 'odour',
       magnitude: 1,
+      evidence: starter().fields[0]?.id ?? '',
     });
     const result = invoke('respond_to_complaint', filed.state, {
       neighbourId: 'neighbour-hansen',

@@ -6,7 +6,6 @@ import {
   plantingRotationQuality,
   withFieldHistory,
   withFieldZoneHistories,
-  withPlantingHistoryQuality,
   zonedRotationPenaltyFactor,
 } from '../../src/farmbench/engine/field-history.ts';
 import { RESIDUAL_MIN_CM } from '../../src/farmbench/engine/grazing.ts';
@@ -124,15 +123,6 @@ describe('zone history rotation penalty', () => {
     expect(plantingRotationQuality(harvested, 'corn', 3)).toBe(factor);
   });
 
-  test('planting seeds history without a yield and inherits rotation quality', () => {
-    const base = { ...legacyField(cornHistory([0, 1])), initialQuality: 1 };
-    const planted = withPlantingHistoryQuality(base, 'corn', 2);
-    expect(planted.fieldHistory).toHaveLength(3);
-    expect(planted.fieldHistory?.[2]?.yieldPerAcre).toBeUndefined();
-    expect(planted.initialQuality).toBeLessThan(1);
-    const noYield = withFieldHistory(base, 'soybean', 2);
-    expect(noYield.fieldHistory?.at(-1)?.cropId).toBe('soybean');
-  });
 });
 
 describe('one canonical final-planting table', () => {

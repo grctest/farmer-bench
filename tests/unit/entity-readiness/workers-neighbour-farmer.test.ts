@@ -1,7 +1,10 @@
 /** Acceptance regressions for the neighbour-farmer entity-readiness fixes (NF-01..NF-14). */
 import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
-import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  hashCatalogBundle,
+  loadCatalogBundle,
+} from '../../../src/farmbench/catalog/loader.ts';
 import { customWorkRevenueCents } from '../../../src/farmbench/engine/ancillary-income.ts';
 import {
   COMPLAINT_MAGNITUDE_MAX,
@@ -257,7 +260,10 @@ describe('NF-03 - competitors are seeded in canonical standard runs', () => {
     const { competitors: _competitors, ...withoutCompetitors } = catalog;
     const run = await createRun({
       seed: SEED,
-      catalog: withoutCompetitors,
+      catalog: {
+        ...withoutCompetitors,
+        hash: hashCatalogBundle(withoutCompetitors),
+      },
     });
     expect(run.state.competitors).toBeUndefined();
     assertStateInvariants(run.state);
@@ -359,11 +365,13 @@ describe('NF-06 - NPC occupancy counts against elevator capacity', () => {
 });
 
 describe('NF-07 / NF-14 - adjacent Hansen is spray-relevant and risk is monotonic', () => {
-  test('Hansen is drift-exposed only for its own crop and proximate geometry', () => {
+  test('Hansen is drift-exposed for any adjacent sprayed crop', () => {
     const neighbour = hansen(starter());
     expect(neighbour.sensitiveCrop).toBe(false);
     expect(neighbourIsDriftExposed(neighbour, neighbour.cropId)).toBe(true);
-    expect(neighbourIsDriftExposed(neighbour, 'pumpkin')).toBe(false);
+    // An adjacent farm is exposed to drift from any sprayed crop, not only its
+    // own (NF-14): a corn neighbour sits downwind of a soybean pass too.
+    expect(neighbourIsDriftExposed(neighbour, 'pumpkin')).toBe(true);
   });
 
   test('a downwind spray files a Hansen complaint but a wide buffer does not', () => {

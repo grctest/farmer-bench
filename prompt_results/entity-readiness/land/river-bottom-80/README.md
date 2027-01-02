@@ -12,9 +12,21 @@ Audit of the single `river_bottom_80` parcel (80 acres, soil class A, 520,000¢/
 
 ## Verdict
 
-- **Overall: Partially functional (source-derived).** The whole land loop for `river_bottom_80` is wired in source (catalog → purchase/lease → soil/history/zones/drainage → auctions → observation → sale/NAV). It is not *fully* functional because (a) a source defect (RB-01) drops the parcel's `flood_risk` features and setback state on acquisition, and (b) no runtime proof was produced.
-- **Technical support: partial pass.** All named symbols resolve and most have live callers; RB-01 is a real medium defect and a few mechanical gaps remain (L-04 zone-history lag, L-06 invariant gap, L-01 private constants).
-- **Economic result: not established.** Source arithmetic only; no fixed-seed run evidenced profit, and entity profitability is not inferred from the scripted reference.
+*Updated 2026-01-02 after implementation: every finding in this report is now enforced and covered
+by a targeted regression test. The original source-derived audit evidence above is kept intact.*
+
+- **Overall: Fully functional for the audited land loop (implemented and verified).** The whole
+  `river_bottom_80` loop (catalog → purchase/lease → soil/history/zones/drainage → auctions →
+  observation → sale/NAV) is wired, and RB-01 is fixed: an acquired or auction-won field now
+  carries `parcelFeatures` and the schema-implied setbacks (`flood_risk` → `distanceToWaterM: 8`).
+- **Technical support: pass.** RB-01, L-01, L-03, L-04, L-06 and L-07 are implemented and verified
+  by `tests/unit/entity-readiness/land-river-bottom-80.test.ts` (12 tests); L-05 is confirmed
+  advisory-only by design. The invariant hub rejects a tampered catalog feature or an out-of-range
+  setback.
+- **Economic result: not established by a fixed-seed run.** The per-parcel P&L reconciliation the
+  prompt asked for now exists (`sell_land.parcelProfitReconciliation`: price + closing = basis,
+  sale proceeds net of closing, gain/loss matching `parcelCapitalGainSignedCents`), verified by a
+  buy→sell test; a 365-day profitability claim is still not made, as no run was executed.
 
 ## Report contents
 
@@ -36,3 +48,10 @@ Audit of the single `river_bottom_80` parcel (80 acres, soil class A, 520,000¢/
 ## Status caveat
 
 Runtime behaviour was **not re-probed**. Source-derived arithmetic can prove an impossibility (e.g. a window outside the horizon) but cannot prove that a dispatcher path succeeds. `prior/` and `probes/` were neither present nor touched.
+
+## Status caveat (updated 2026-01-02)
+
+The post-implementation pass did run targeted runtime probes: the dispatcher-level tests in
+`tests/unit/entity-readiness/land-river-bottom-80.test.ts` buy, rent-auction, sell and inspect
+`river_bottom_80` through `invokeTool`. No full fixed-seed 365-day run was executed, so the
+economic verdict remains unproven (see [verification.md](verification.md) for the exact commands).

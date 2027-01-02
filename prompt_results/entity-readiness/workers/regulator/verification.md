@@ -125,3 +125,30 @@ Notes:
 - lat.md references checked: 10; unresolved: 0.
 - Open findings: 13 (REG-01, 02, 03, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14); resolved: REG-04.
 - Runtime probes: 0.
+
+## Implementation verification (2026-12-30, runtime-probed)
+
+All 13 open findings were implemented in `src/` and covered by a new targeted suite. Commands
+were run with `timeout 150 bun test <file>`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-regulator-impl.test.ts` | 21 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-reputation-as-collateral-farmer.test.ts` | 21 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-17.test.ts -t 'regulator standing view'` | 2 pass / 0 fail |
+| `bun test tests/unit/w2-compliance.test.ts` | 5 pass / 0 fail |
+
+Key runtime-probed behaviors: clean-year credit once per year and blocked by any violation;
+honest non-tool `awaiting_night_inspection` hint (absent from `providerVisibleTools()`);
+zero-penalty missed `lease_notice` applies one −4 hit and no replay; three-in-one-tick
+`violationMarks` survive and same-day replay hits once; third water-setback breach records one
+violation; open violations appear in `namedDeadlines` and `environmentalReadinessAlerts`;
+`file_report('acreage_report')` increments `filings` and returns `ALREADY_FILED` on re-file;
+`get_reputation('regulatorx')` returns `UNKNOWN_COUNTERPARTY`; spill `notify` persists
+`spill_reported:<id>` and +1 standing; uncontained spill issues `NOTICE_TO_COMPLY` cleared by
+`file_report`; late MMP update increments `violations` and writes its mark.
+
+Unrelated ambient-suite failures seen in the shared tree (not caused by these edits, left
+untouched): `enh-slice-17` certification-audit-draw and donation-cap assertions, and
+`manure-water-setbacks` clock-fixture invariant failures plus a transient `scheduler/capacity.ts`
+circular-init error from a concurrent worker.

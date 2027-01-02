@@ -102,6 +102,17 @@ async function finishedLotSession(seed: string, pledged: boolean) {
           (lot) => lot.id !== 'L-FINISHED' && lot.id !== 'L-RAW',
         ),
       ],
+      structures: [
+        ...state.structures,
+        {
+          id: 'VAL-VAL-0',
+          name: 'Farmhouse cheese',
+          capacity: 120,
+          capacityUnit: 'kg/day',
+          condition: 100,
+          resaleValueCents: 9_000_000,
+        },
+      ],
       extendedSystems: {
         ...state.extendedSystems,
         valueAdded: {
@@ -283,7 +294,7 @@ describe('processing fixes: graded lot sale gate', () => {
     });
     expect(sale.code).toBe('OK');
     expect(sale.data).toMatchObject({
-      gradedRegisterPriceCentsPerKg: 3_000,
+      gradedRegisterPriceCentsPerUnit: 3_000,
     });
     expect(session.run.state.finance.cashCents).toBeGreaterThan(cashBefore);
   });

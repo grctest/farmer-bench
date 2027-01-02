@@ -7,44 +7,48 @@ was used to establish current status.
 
 ## Verdict
 
-**Partially functional** — the `livestock` worker is simulated end to end: the `livestock`
-wage band (1600–2800c/hr), `milker`/`stockperson` specialties at minSkill 0.5, standing duties
-with present/late/no_show attendance, 7-day bedding welfare, night-chore exposure, payroll,
-morale, injury and observation are all wired to live engine callers. Two High defects remain in
-the standing-duty care path: the Night completion applies care without charging the task cost
-or checking cash (LW-01), and the care-task gate omits the `vet_assistant`/`livestock_safety`
-certification, PPE and biosecurity requirements (LW-02).
+**Implemented and verified (2027-01-02)** — every finding raised by the 2026-12-30 audit
+(LW-01..LW-07) is now enforced in the engine/tool surface and covered by targeted regression
+tests in `tests/unit/entity-readiness/workers-livestock-worker.test.ts` (15 tests, all
+passing). The `livestock` worker is simulated end to end: the `livestock` wage band
+(1600–2800c/hr), `milker`/`stockperson` specialties at minSkill 0.5, standing duties with
+present/late/no_show attendance, 7-day bedding welfare, night-chore exposure, payroll, morale,
+injury and observation are wired to live engine callers; and the two High standing-duty care
+gaps are closed: Night completions now pay `CARE_TASK_SPECS.costCents` behind a cash gate
+(LW-01), and the care-task gate enforces the `vet_assistant`/`livestock_safety` credential and
+gloves PPE (LW-02).
 
-No fixed-seed dispatcher probe was run, so this is a source verdict only and does **not** claim
-runtime success.
+- Technical support: **implemented; defect list empty** (LW-01..LW-07 fixed; see
+  [findings-and-fixes.md](findings-and-fixes.md#implementation-status)).
+- Economic result: **not re-probed**; no season viability claim is made. The 365-day fixed-seed
+  run remains unrun, so repeatability/economics are reported as unverified rather than failed.
 
-- Technical support: **implemented; defect list non-empty** (see LW-01..LW-07).
-- Economic result: **not re-probed**; no viability claim is made. LW-01 biases any season
-  accounting that uses rostered health duties.
+Original audit verdict (2026-12-30, superseded): *Partially functional* — the two High defects
+above remained open and no fixed-seed dispatcher probe had been run.
 
 ## Gate summary
 
 | Gate | Result | Notes |
 |---|---|---|
-| Exposed | pass with caveat | one entry each for `hire_worker`, `manage_workforce`, `assign_task`, `pay_payroll`, `coach_worker`, `verify_task`, `delegate_work_order`; `roster` admits more care tasks than documented (LW-04) |
-| Reachable | partial | wage band enforced on `hire_worker`; `get_hire_market` publishes asks above band (LW-07); night chores ignore installed lights (LW-05) |
-| Executed | pass with caveat | dispatcher → handler → engine mutation chain lives; Night standing duty skips the cost/cash step (LW-01) |
-| Effective | pass with caveat | care stamps, bedding penalty, mastitis pressure, health deltas, night fatigue are real; feed reserve can silently stay empty (LW-06) |
+| Exposed | pass | one entry each for `hire_worker`, `manage_workforce`, `assign_task`, `pay_payroll`, `coach_worker`, `verify_task`, `delegate_work_order`; `roster` is closed to the 11 documented standing-duty tasks (LW-04 fixed) |
+| Reachable | pass | wage band enforced on `hire_worker`; `get_hire_market` clamps asks into the published envelope (LW-07 fixed); night chores require installed lighting (LW-05 fixed); cert/PPE gate enforced (LW-02 fixed) |
+| Executed | pass | dispatcher → handler → engine mutation chain lives; Night standing duty now pays the task cost and checks cash (LW-01 fixed) |
+| Effective | pass | care stamps, bedding penalty, mastitis pressure, health deltas, night fatigue are real; feed reserve cannot silently stay empty behind a partial lot (LW-06 fixed) |
 | Observable and recoverable | pass | `buildObservation().readiness` publishes role, specialty, skill, duty status, standing duties, bedding age, fatigue, night exposure, enabling tools |
-| Settled and durable | partial | wages settle once + `pay_payroll`; ledger ledgered negatives; standing-duty supply costs are not settled (LW-01) |
-| Repeatable and economical | not verified | no 365-day fixed-seed run; `run_round` can be repeated to burn cash (LW-03) |
+| Settled and durable | pass | wages settle once + `pay_payroll`; standing-duty supply costs are posted once behind a cash gate (LW-01 fixed) |
+| Repeatable and economical | not verified | no 365-day fixed-seed run; `run_round` is now window-idempotent and refuses a repeat `NOT_DUE` (LW-03 fixed) |
 
 ## Findings summary
 
-| Id | Severity | Finding |
-|---|---|---|
-| LW-01 | High | Night standing-duty completion skips `CARE_TASK_SPECS.costCents` and the cash gate |
-| LW-02 | High | No `vet_assistant`/`livestock_safety` certification, PPE or biosecurity gate on the care duty path |
-| LW-03 | Medium | `run_round` repeatable without a claim guard, charging cost each call |
-| LW-04 | Medium | `roster` accepts care tasks beyond the documented standing-duty set |
-| LW-05 | Medium | `night_work` exposure not gated by installed lights |
-| LW-06 | Medium | Partial ration lot passes the feed prerequisite but silently credits nothing |
-| LW-07 | Low | `get_hire_market` publishes wage asks above the role band |
+| Id | Severity | Finding | Status |
+|---|---|---|---|
+| LW-01 | High | Night standing-duty completion skips `CARE_TASK_SPECS.costCents` and the cash gate | Implemented and verified |
+| LW-02 | High | No `vet_assistant`/`livestock_safety` certification, PPE or biosecurity gate on the care duty path | Implemented and verified |
+| LW-03 | Medium | `run_round` repeatable without a claim guard, charging cost each call | Implemented and verified |
+| LW-04 | Medium | `roster` accepts care tasks beyond the documented standing-duty set | Implemented and verified |
+| LW-05 | Medium | `night_work` exposure not gated by installed lights | Implemented and verified |
+| LW-06 | Medium | Partial ration lot passes the feed prerequisite but silently credits nothing | Implemented and verified |
+| LW-07 | Low | `get_hire_market` publishes wage asks above the role band | Implemented and verified |
 
 ## Evidence classes used
 

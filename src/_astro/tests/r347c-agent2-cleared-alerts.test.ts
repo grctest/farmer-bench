@@ -31,7 +31,7 @@ describe('cleared alert delta', () => {
     );
     const delta = computeFarmDelta(before, after);
     expect(delta.clearedAlerts).toEqual([
-      { id: 'frost:F-001', reason: 'Frost warning' },
+      { id: 'frost:F-001', reason: 'Frost warning', severity: 'high' },
     ]);
   });
 

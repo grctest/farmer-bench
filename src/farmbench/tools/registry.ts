@@ -378,6 +378,9 @@ const PER_TOOL_READ_ARG_EXTRA_KEYS: Readonly<
   // `get_lifecycle_duties` filters one chain by id; the read narrowing would
   // otherwise drop the handler's `chainId` branch from the provider schema.
   get_lifecycle_duties: new Set(['chainId', 'chain_id']),
+  // `get_sensors` scopes its per-focus multipliers by a bare `field` alias the
+  // handler reads; the read narrowing would otherwise hide that spelling.
+  get_sensors: new Set(['field']),
 };
 
 /** Property budget for one generated read-tool schema. */
@@ -713,9 +716,28 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['fieldId', 'field_id'],
     ['amendmentId', 'amendment_id'],
   ],
+  apply_manure: [
+    ['fieldId', 'field_id'],
+    ['herdId', 'herd_id'],
+    ['manureKg', 'manure_kg'],
+    ['applicationMethod', 'application_method'],
+  ],
   get_amendment_status: [['fieldId', 'field_id']],
   harvest_field: [['field_id', 'fieldId']],
   build_fish_pond: [['field_id', 'fieldId'], ['acres']],
+  build_processing_line: [['kind', 'lineKind']],
+  process_value_added_batch: [
+    ['lineId', 'line_id'],
+    ['lotId', 'lot_id'],
+  ],
+  build_postharvest_line: [['lineKind', 'kind']],
+  process_harvest_lot: [
+    ['lotId', 'lot_id'],
+    ['lineId', 'line_id', 'bench', 'method'],
+  ],
+  decommission_postharvest_line: [['lineId', 'line_id']],
+  dispose_expired_finished_good: [['lotId', 'lot_id']],
+  decommission_processing_line: [['lineId', 'line_id']],
   create_fish_harvest_work_order: [['pondId', 'pond_id']],
   stock_fish_pond: [['pondId', 'pond_id'], ['fingerlings']],
   harvest_fish_pond: [['pondId', 'pond_id']],
@@ -740,6 +762,7 @@ const REQUIRED_TOOL_ARGS: Readonly<
   ],
   terminate_crop: [['field_id', 'fieldId']],
   create_lease: [['parcelId', 'parcel_id']],
+  sell_land: [['parcelId', 'parcel_id']],
   lease_pasture: [
     ['acres', 'animalUnitMonths', 'animal_unit_months'],
     [
@@ -817,7 +840,9 @@ const REQUIRED_TOOL_ARGS: Readonly<
   thin_perennial_fruit: [['fieldId', 'field_id'], ['cropLoadPct']],
   prune_perennial_block: [['fieldId', 'field_id']],
   harvest_perennial_block: [['fieldId', 'field_id']],
-  record_block_yield: [['fieldId', 'field_id']],
+  record_block_yield: [['fieldId', 'field_id'], ['yieldScore']],
+  sell_perennial_fruit: [['lotId', 'lot_id']],
+  dispose_perennial_fruit: [['lotId', 'lot_id']],
   remove_perennial_block: [['fieldId', 'field_id']],
   sell_spot: [['crop', 'cropId', 'crop_id']],
   share_equipment: [
@@ -845,6 +870,15 @@ const REQUIRED_TOOL_ARGS: Readonly<
   transfer_embryo: [
     ['donorHerdId', 'donor_herd_id', 'donor_id', 'donorId'],
     ['recipientHerdId', 'recipient_herd_id', 'recipient_id', 'recipientId'],
+  ],
+  // Vertebrate-pest tools: the handlers read these alias spellings, so an
+  // empty call must fail as VALIDATION_ERROR rather than reach UNKNOWN_FIELD /
+  // UNKNOWN_PRODUCT.
+  scout_wildlife: [['fieldId', 'field_id']],
+  get_wildlife_status: [['fieldId', 'field_id']],
+  install_wildlife_control: [
+    ['fieldId', 'field_id'],
+    ['controlId', 'control_id'],
   ],
 };
 

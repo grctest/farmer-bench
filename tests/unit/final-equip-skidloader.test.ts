@@ -103,27 +103,43 @@ describe('construct attachment scope is enforced at binding', () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.code).toBe('IMPLEMENT_INCOMPATIBLE');
     expect(verdict.data.requiredAttachmentId).toBe('skid_loader_bucket');
-    expect(verdict.data.enablingTool).toBe('configure_machine');
+    // The bucket is not owned yet, so the live remedy is acquisition, not a
+    // configure_machine call the caller cannot satisfy.
+    expect(verdict.data.enablingTool).toBe('buy_machine');
   });
 
-  test('a bucket-scoped job binds the bucket and a loader-kind job refuses a tractor', () => {
+  test('a bucket-scoped job refuses a bare bucket and binds a bucket on a skid loader', () => {
     const state = baseState();
     const bucket = machine('M-BUCKET', 'skid_loader_bucket');
+    const bucketOrder = {
+      id: 'WO-ATTACH-2',
+      operation: 'construct',
+      fieldId: 'F-001',
+      acres: 1,
+      status: 'queued',
+      effectData: {
+        kind: 'construct_structure',
+        structureId: 'grain_bin_hopper',
+        requiredAttachmentId: 'skid_loader_bucket',
+      },
+    } as never;
+    const bareVerdict = machineCapabilityVerdict(
+      state,
+      bucketOrder,
+      bucket,
+      catalogView,
+    );
+    expect(bareVerdict.ok).toBe(false);
+    expect(bareVerdict.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(bareVerdict.data.enablingTool).toBe('configure_machine');
+    const loader = {
+      ...machine('M-LOADER', 'skid_loader'),
+      attachmentId: 'skid_loader_bucket',
+    } as MachineState;
     const match = machineCapabilityVerdict(
       state,
-      {
-        id: 'WO-ATTACH-2',
-        operation: 'construct',
-        fieldId: 'F-001',
-        acres: 1,
-        status: 'queued',
-        effectData: {
-          kind: 'construct_structure',
-          structureId: 'grain_bin_hopper',
-          requiredAttachmentId: 'skid_loader_bucket',
-        },
-      } as never,
-      bucket,
+      bucketOrder,
+      loader,
       catalogView,
     );
     expect(match.ok).toBe(true);
@@ -151,25 +167,29 @@ describe('construct attachment scope is enforced at binding', () => {
   });
 });
 
-describe('configure_machine requires an operation for single-capability binds', () => {
-  test('omitting operation refuses a loader attachment before any state write', () => {
+describe('configure_machine may pre-bind a single-capability loader attachment', () => {
+  test('omitting operation stamps the pairing before any order exists', () => {
     const state = {
       ...baseState(),
       machinery: {
         machines: [
           ...baseState().machinery.machines,
           machine('M-LOADER', 'skid_loader'),
+          machine('M-BUCKET', 'skid_loader_bucket'),
         ],
       },
     };
-    const refused = invoke(
+    const prebound = invoke(
       'configure_machine',
       state,
       { machineId: 'M-LOADER', attachmentId: 'skid_loader_bucket' },
       { catalog },
     );
-    expect(refused.code).toBe('IMPLEMENT_INCOMPATIBLE');
-    expect(refused.state).toBe(state);
+    expect(prebound.code).toBe('OK');
+    const loader = prebound.state.machinery.machines.find(
+      (candidate) => candidate.machineId === 'M-LOADER',
+    );
+    expect(loader?.attachmentId).toBe('skid_loader_bucket');
     const accepted = invoke(
       'configure_machine',
       state,

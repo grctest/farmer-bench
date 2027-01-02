@@ -4,6 +4,7 @@ import {
   type CropDefinition,
   findCropDefinition,
 } from '../../catalog/crops.ts';
+import { seedCostCentsPerAcre } from '../../catalog/economics.ts';
 import { seedPopulationForCrop } from '../../catalog/seed-populations.ts';
 import {
   seedProductIdForVariety,
@@ -11,6 +12,7 @@ import {
   varietyOrderDemandIndex,
 } from '../../catalog/varieties.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
+import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import {
   calibrationOverdue,
   tmrCalibrationDebitPct,
@@ -34,22 +36,33 @@ import {
 } from '../../engine/livestock-depth.ts';
 import {
   applyMachineWear,
+  BREAKDOWN_REPAIR_CONDITION_GAIN,
+  breakdownHazard,
   COLD_WEAR_MULTIPLIER,
+  coldStartFailureRisk,
   dayOrdinal,
   dieselQuoteCentsPerL,
+  freezingForState,
   FUEL_RESERVE_LOW_ALERT_CODE,
   FUEL_TANK_RESERVE_L,
   fuelBurnAgainstReserve,
   fuelBurnPriceCentsPerL,
-  isFreezingSeason,
+  isPeakRepairSeason,
   type MachineWeatherContext,
   machineDelivered,
   machineFuelBurnL,
   machineGrounded,
-  machineLaidUpForYear,
+  machineLayUpActive,
+  machineRepairQuote,
   machineServiceOverdue,
+  machineWorkRateFactor,
+  readyTickAfterDays,
+  rollBreakdown,
   terrainFuelUplift,
 } from '../../engine/machinery.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
+import { ownerDailyHourCeiling, recordOperatorHoursWorked, updateWorkerDay } from '../../engine/labor.ts';
+import { getInputSupplierReputationScore } from '../../engine/reputation.ts';
 import { amendmentPriceCentsPerAcre } from '../../engine/soil-amendments.ts';
 import { stewardshipAudit } from '../../engine/specialty-contracts.ts';
 import type { SeedStorageCondition } from '../../engine/state/foundation-seams.ts';
@@ -86,6 +99,23 @@ function inputActionSchema(
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /**
+ * Price keys the closed `order_input` schema admits but never reads: input
+ * price is catalog/state derived. The handler echoes any supplied key in
+ * `ignoredArgs` instead of silently discarding it (boundary policy,
+ * `runner/tool-validation.ts`).
+ */
+const ORDER_INPUT_PRICE_ARG_KEYS = [
+  'priceCents',
+  'price_cents',
+  'pricePerLb',
+  'price_per_lb',
+  'salePriceCents',
+  'marketValueCents',
+  'costCents',
+  'grossCents',
+] as const;
+
+/**
  * One mix-component argument family. Purpose: the same table drives schema,
  * lot validation and the persisted composition so a provider cannot declare a
  * different ration than the handler mixes. Owner: the inputs tool domain.
@@ -121,7 +151,7 @@ const TMR_GRAIN_SPEC: TmrComponentSpec = {
   label: 'cattle-grain',
   lotKeys: ['grainLotId', 'grain_lot_id'],
   qtyKeys: ['grainKg', 'grain_kg'],
-  productIds: ['cattle-grain', 'layer-ration'],
+  productIds: ['cattle-grain'],
   minSharePct: 40,
   maxSharePct: 85,
 };
@@ -143,6 +173,8 @@ const TMR_MINERAL_SPEC: TmrComponentSpec = {
 const TMR_MIX_KG_PER_HOUR = 2_000;
 /** Fallback tank size when a machine has no published on-board capacity. */
 const TMR_DEFAULT_TANK_CAPACITY_L = 100;
+/** Published maximum batch the mixer drum can hold (12 t). */
+export const TMR_MAX_BATCH_KG = 12_000;
 
 /**
  * Seed units that sow one acre at the crop's published seeding rate. Purpose:
@@ -204,7 +236,14 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Order a catalog-priced input for next-morning delivery. The result reports dueDay/dueYearIndex and etaTick; inventory arrives on the morning delivery tick, so do not plant before that day. Fill is scaled by supplier standing (inputAvailabilityFactor): a PARTIAL_FILL result reports requestedQuantity, fulfilledQuantity, fillPct and shortfallQuantity, so top up the shortfall with another order_input before planting.',
-      inputSchema: inputActionSchema('order_input'),
+      inputSchema: inputActionSchema('order_input', {
+        idempotencyKey: {
+          type: 'string',
+          description:
+            'Optional replay key; a repeat call with the same key returns the original order without a second debit.',
+        },
+        idempotency_key: { type: 'string' },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const varietyAvailabilityFor = (requestedVariety: string) => {
@@ -224,7 +263,13 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
           });
         };
-        const productId = stringArgAny(input, 'product', 'item');
+        const productId = stringArgAny(
+          input,
+          'product',
+          'item',
+          'productId',
+          'product_id',
+        );
         const quantity = numberArg(
           input,
           'quantity',
@@ -565,13 +610,48 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         const codRequired = supplierRequiresCashOnDelivery(
           codRating === 'D' ? 'D' : codRating === 'C' ? 'C' : 'B',
           codBelow,
+          getInputSupplierReputationScore(state, supplier.id),
         );
+        // Floor-priced seed SKUs sit on the one-cent-per-seed integer floor
+        // (e.g. soybean at 140,000 seeds/ac would cost 1,400x the per-acre
+        // basis). Quote them on the published per-acre seed-cost basis the
+        // catalog economics indicator uses, so the ledger debit and the
+        // indicator are the same authority.
+        const seedPriceBasis = (() => {
+          if (
+            product.category !== 'seed' ||
+            product.base_price.unit !== 'seeds' ||
+            product.base_price.amount_cents > 1
+          ) {
+            return undefined;
+          }
+          const catalog = context?.catalog;
+          if (catalog === undefined) return undefined;
+          const cropIdForSeed = product.id.replace(/^seed-/, '');
+          const crop = catalog.crops.crops.find(
+            (candidate) => candidate.id === cropIdForSeed,
+          );
+          if (crop === undefined) return undefined;
+          const seedRate = crop.planting.seed_rates.find(
+            (rate) => rate.unit.split('/')[0] === 'seeds',
+          );
+          const centsPerAcre = seedCostCentsPerAcre(crop, catalog.products);
+          if (
+            seedRate === undefined ||
+            seedRate.quantity <= 0 ||
+            centsPerAcre === null
+          ) {
+            return undefined;
+          }
+          return { centsPerAcre, seedsPerAcre: seedRate.quantity };
+        })();
         const result = placeInputOrder(
           state,
           orderedProduct,
           supplier,
           quantity,
           {
+            ...(seedPriceBasis === undefined ? {} : { seedPriceBasis }),
             ...(typeof deliveryDayValue === 'number'
               ? { deliveryDay: Math.trunc(deliveryDayValue) }
               : {}),
@@ -595,9 +675,29 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             ...(seedTreatmentCharge === undefined
               ? {}
               : { seedTreatment: true, seedTreatmentCharge }),
+            ...(() => {
+              const key = stringArgAny(
+                input,
+                'idempotencyKey',
+                'idempotency_key',
+              );
+              return key.length === 0 ? {} : { idempotencyKey: key };
+            })(),
             ...(hasSeedLotArgs ? seedLotArgs : {}),
           },
         );
+        // Supplied price keys are never price authority: echo them so the
+        // caller sees they were discarded rather than assumed.
+        const ignoredPriceArgs = ORDER_INPUT_PRICE_ARG_KEYS.filter(
+          (key) => input[key] !== undefined,
+        );
+        const ignoredPriceFields =
+          ignoredPriceArgs.length === 0
+            ? {}
+            : {
+                ignoredArgs: [...ignoredPriceArgs],
+                priceAuthority: 'catalog-derived' as const,
+              };
         if (result.code === 'INSUFFICIENT_FUNDS' && codRequired) {
           return {
             ...result,
@@ -605,6 +705,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               ...asRecord(result.data),
               codRequired: true,
+              ...ignoredPriceFields,
             },
           };
         }
@@ -686,7 +787,12 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           const etaTick = orderData['etaTick'];
           return {
             ...result,
-            data: { ...orderData, ...partialFillFields, ...substituteFields },
+            data: {
+              ...orderData,
+              ...partialFillFields,
+              ...substituteFields,
+              ...ignoredPriceFields,
+            },
             state: {
               ...result.state,
               notices: [
@@ -709,7 +815,8 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         if (
           varietyId.length === 0 &&
           Object.keys(partialFillFields).length === 0 &&
-          Object.keys(substituteFields).length === 0
+          Object.keys(substituteFields).length === 0 &&
+          ignoredPriceArgs.length === 0
         ) {
           return result;
         }
@@ -719,6 +826,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             ...orderData,
             ...partialFillFields,
             ...substituteFields,
+            ...ignoredPriceFields,
             ...(varietyId.length === 0
               ? {}
               : {
@@ -784,6 +892,21 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         const lot = state.inventory[index];
         if (lot === undefined || lot.seedLot === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { seedLotId } };
+        }
+        // Only a lot carrying a trait-licence requirement can be relicensed;
+        // non-trait saved seed has no breach to clear and no fine to post.
+        if (lot.seedLot.traitLicensed === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              seedLotId,
+              productId: lot.productId,
+              reason:
+                'seed lot carries no trait-licence requirement; nothing to relicense',
+              enablingTool: 'plant_field',
+            },
+          };
         }
         const receiptKey = `seed_receipt:${seedLotId}`;
         const seedKey = lot.seedLot?.lotKey ?? seedLotId;
@@ -881,7 +1004,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'mix_tmr',
       phase: 'M/A/E',
       description:
-        'Mix a complete TMR from hay, silage, cattle-grain (or the protein alias) and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. All four categories are required and the grain share must be 40-85% of the mix by weight. The handler posts state-derived fuel and wear and persists the composition/setting on the tmr-ration lot; the 7-day dairy top-dress is stamped only when that lot is actually fed (manage_livestock action=feed or the automatic feeder).',
+        'Mix a complete TMR from hay, silage, cattle-grain (or the protein alias) and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. All four categories are required and the grain share must be 40-85% of the mix by weight; a batch above the published 12,000 kg drum cap is refused. Pad temperature/wetness and frozen/soaked feed conditions derive from the run weather/soil and lot condition when omitted (pass trafficOverride:true to force). The handler scales mixing time by the wagon work-rate factor, rolls breakdown and cold-start risk (seeded), charges crew hours (operatorId, default W-owner), posts state-derived fuel and wear, and persists the composition/setting on the tmr-ration lot; the 7-day dairy top-dress is stamped only when that lot is actually fed (manage_livestock action=feed or the automatic feeder).',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -889,6 +1012,10 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           action: { type: 'string' },
           machineId: { type: 'string' },
           machine_id: { type: 'string' },
+          operatorId: { type: 'string' },
+          operator_id: { type: 'string' },
+          workerId: { type: 'string' },
+          worker_id: { type: 'string' },
           herdId: { type: 'string' },
           herd_id: { type: 'string' },
           hayLotId: { type: 'string' },
@@ -962,6 +1089,14 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               reason: 'TMR needs hay, silage, grain and mineral-mix lots',
               missing,
+              requiredKg: specs
+                .filter((spec) => missing.includes(spec.label))
+                .reduce(
+                  (total, spec) => total + tmrFirstKg(input, spec.qtyKeys),
+                  0,
+                ),
+              availableKg: 0,
+              enablingTool: 'order_input',
             },
           };
         }
@@ -993,6 +1128,9 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 lotId: component.lotId,
                 component: component.spec.label,
+                requiredKg: component.quantityKg,
+                availableKg: lot?.quantity ?? 0,
+                enablingTool: 'order_input',
               },
             };
           }
@@ -1070,6 +1208,17 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        if (totalKg > TMR_MAX_BATCH_KG) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              totalKg,
+              maxBatchKg: TMR_MAX_BATCH_KG,
+              reason: `batch exceeds the mixer drum capacity (${TMR_MAX_BATCH_KG} kg)`,
+            },
+          };
+        }
         const clock = state.clock;
         const leaseExpired = (
           machine: (typeof state.machinery.machines)[number],
@@ -1097,7 +1246,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
                   !machineGrounded(machine) &&
                   machine.outOfService !== true &&
                   machine.condition > 0 &&
-                  !machineLaidUpForYear(machine, clock.yearIndex) &&
+                  !machineLayUpActive(machine, clock.yearIndex) &&
                   !machineServiceOverdue(machine) &&
                   !leaseExpired(machine),
               );
@@ -1114,17 +1263,25 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               ownedWagon.condition <= 0);
           const serviceDue =
             ownedWagon !== undefined && machineServiceOverdue(ownedWagon);
+          const laidUp =
+            ownedWagon !== undefined &&
+            machineLayUpActive(ownedWagon, clock.yearIndex);
           return {
             state,
             code: 'NO_CAPABLE_EQUIPMENT',
             data: {
               operation: 'construct',
               reason: 'a delivered, serviceable tmr_mixer wagon is required',
-              enablingTool: repairable
-                ? 'repair_machine'
-                : serviceDue
-                  ? 'schedule_maintenance'
-                  : 'buy_machine',
+              enablingTool: laidUp
+                ? 'unlay_machine'
+                : repairable
+                  ? 'repair_machine'
+                  : serviceDue
+                    ? 'schedule_maintenance'
+                    : 'buy_machine',
+              ...(laidUp
+                ? { alternativeTool: 'draw_machine_from_layup' }
+                : {}),
             },
           };
         }
@@ -1165,14 +1322,15 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        if (machineLaidUpForYear(selected, clock.yearIndex)) {
+        if (machineLayUpActive(selected, clock.yearIndex)) {
           return {
             state,
             code: 'NO_CAPABLE_EQUIPMENT',
             data: {
               machineId: selected.machineId,
               reason: 'wagon is laid up for this year',
-              enablingTool: 'get_machinery_status',
+              enablingTool: 'unlay_machine',
+              alternativeTool: 'draw_machine_from_layup',
             },
           };
         }
@@ -1198,6 +1356,20 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const freezingVerdict = freezingForState(state, seed);
+        let weatherToday: ReturnType<typeof weatherForRunDay> | undefined;
+        try {
+          weatherToday = weatherForRunDay({
+            seed,
+            climate: state.climate,
+            yearIndex: clock.yearIndex,
+            day: clock.day,
+          });
+        } catch {
+          weatherToday = undefined;
+        }
         const padWaterRaw = numberArg(
           input,
           'padWaterFraction',
@@ -1208,12 +1380,45 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           'padTemperatureC',
           numberArg(input, 'pad_temperature_c', Number.NaN),
         );
+        // Pad wetness falls back to the run's soil seam (mean field water
+        // fraction) so an omitted argument cannot silently skip the pad gate.
+        let soilWaterFraction: number | undefined;
+        {
+          const fractions = state.fields
+            .map((field) => {
+              const soil = field.soil;
+              if (
+                soil === undefined ||
+                !Number.isFinite(soil.waterMm) ||
+                !Number.isFinite(soil.fieldCapacityMm) ||
+                soil.fieldCapacityMm <= 0
+              ) {
+                return undefined;
+              }
+              return Math.max(
+                0,
+                Math.min(1, soil.waterMm / soil.fieldCapacityMm),
+              );
+            })
+            .filter((value): value is number => value !== undefined);
+          if (fractions.length > 0) {
+            soilWaterFraction =
+              fractions.reduce((total, value) => total + value, 0) /
+              fractions.length;
+          }
+        }
+        const weatherTemperature =
+          freezingVerdict.temperatureC !== undefined
+            ? freezingVerdict.temperatureC
+            : weatherToday === undefined
+              ? undefined
+              : (weatherToday.tMinC + weatherToday.tMaxC) / 2;
         const waterFraction = Number.isFinite(padWaterRaw)
           ? Math.min(1, Math.max(0, padWaterRaw))
-          : undefined;
+          : soilWaterFraction;
         const temperatureC = Number.isFinite(padTempRaw)
           ? padTempRaw
-          : undefined;
+          : weatherTemperature;
         const trafficOverride =
           input['trafficOverride'] === true ||
           input['traffic_override'] === true;
@@ -1222,11 +1427,42 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           ...(temperatureC !== undefined ? { temperatureC } : {}),
           ...(trafficOverride ? { trafficOverride: true } : {}),
         };
+        // Feed condition: explicit caller flags override; otherwise an exposed
+        // stored lot on a freezing/wet day derives the frozen/soaked state.
+        const silageLot = state.inventory.find(
+          (lot) => lot.id === tmrFirstLotId(input, TMR_SILAGE_SPEC.lotKeys),
+        );
+        const hayLot = state.inventory.find(
+          (lot) => lot.id === tmrFirstLotId(input, TMR_HAY_SPEC.lotKeys),
+        );
+        const silageFrozenArg =
+          typeof input['silageFrozen'] === 'boolean'
+            ? input['silageFrozen']
+            : typeof input['silage_frozen'] === 'boolean'
+              ? input['silage_frozen']
+              : undefined;
+        const haySoakedArg =
+          typeof input['haySoaked'] === 'boolean'
+            ? input['haySoaked']
+            : typeof input['hay_soaked'] === 'boolean'
+              ? input['hay_soaked']
+              : undefined;
+        const freezing = freezingVerdict.freezing;
+        const wetDay = (weatherToday?.precipMm ?? 0) >= 2;
         const frozenSilage =
-          input['silageFrozen'] === true || input['silage_frozen'] === true;
+          silageFrozenArg ??
+          (freezing &&
+            silageLot !== undefined &&
+            silageLot.storageStructureId === undefined);
         const soakedHay =
-          input['haySoaked'] === true || input['hay_soaked'] === true;
-        const padFrozen = temperatureC !== undefined && temperatureC < 2;
+          haySoakedArg ??
+          (wetDay &&
+            hayLot !== undefined &&
+            hayLot.storageStructureId === undefined);
+        const padFrozen =
+          temperatureC !== undefined && temperatureC < 2
+            ? true
+            : freezing;
         const padMuddy = waterFraction !== undefined && waterFraction >= 0.85;
         const conditionData = {
           waterFraction: waterFraction ?? null,
@@ -1256,11 +1492,164 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             data: { ...conditionData, enablingTool: 'mix_tmr' },
           };
         }
+        // A poorly conditioned wagon mixes slower: the work-rate factor is the
+        // same one the scheduler applies to field work.
+        const rateFactor = machineWorkRateFactor(selected.condition);
         const mixingHours = Math.max(
           0.25,
-          Math.round((totalKg / TMR_MIX_KG_PER_HOUR) * 100) / 100,
+          Math.round(
+            (totalKg / TMR_MIX_KG_PER_HOUR / rateFactor) * 100,
+          ) / 100,
         );
+        // Cold-start failure is a real seeded roll, not advisory only: a
+        // summer-diesel wagon on a freezing day can fail to start and stays
+        // blocked until winter grade is added (or the day turns).
+        const coldRisk = coldStartFailureRisk(
+          selected.winterDiesel === true,
+          freezing,
+        );
+        if (coldRisk > 0 && selected.fuelTankL !== undefined) {
+          const coldRoll = uniform(
+            seed,
+            'machinery',
+            clock.day,
+            rngPhaseCoordinate(
+              clock.yearIndex,
+              clock.phase,
+              'tmr-coldstart',
+              selected.machineId,
+            ),
+            0,
+          );
+          if (coldRoll < coldRisk) {
+            return {
+              state,
+              code: 'COLD_START_REFUSED',
+              data: {
+                machineId: selected.machineId,
+                coldStartRiskPct: Math.round(coldRisk * 100),
+                temperatureC: temperatureC ?? null,
+                reason:
+                  'wagon will not start on summer-grade diesel in a freeze',
+                enablingTool: 'refuel',
+                operationalHint:
+                  'pass refuel { grade: "winter", drainFirst: true } to switch a full summer tank',
+              },
+            };
+          }
+        }
+        // Crew gate: mixing consumes operator hours through the labour path; an
+        // exhausted/absent hand is refused before any lot or ledger mutation.
         const ordinal = dayOrdinal(clock.yearIndex, clock.day);
+        const requestedOperator = stringArgAny(
+          input,
+          'operatorId',
+          'operator_id',
+          'workerId',
+          'worker_id',
+        );
+        const operatorId =
+          requestedOperator.length === 0 ? 'W-owner' : requestedOperator;
+        let crewState = state;
+        let labourPayCents = 0;
+        let ownerHoursCharged = 0;
+        if (operatorId === 'W-owner') {
+          ownerHoursCharged = mixingHours;
+          const worked =
+            state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+          const ceiling = ownerDailyHourCeiling();
+          if (worked + ownerHoursCharged > ceiling) {
+            return {
+              state,
+              code: 'NO_OPERATOR',
+              data: {
+                operatorId,
+                projectedHours: worked + ownerHoursCharged,
+                maxHoursPerDay: ceiling,
+                reason: 'the owner has no hours left today to mix TMR',
+                enablingTool: 'hire_worker',
+                alternativeTool: 'rest_worker',
+              },
+            };
+          }
+        } else {
+          const found = state.labour?.workers.find(
+            (candidate) => candidate.id === operatorId,
+          );
+          if (found === undefined) {
+            return {
+              state,
+              code: 'NO_OPERATOR',
+              data: {
+                operatorId,
+                enablingTool: 'manage_workforce',
+                alternativeTool: 'hire_worker',
+              },
+            };
+          }
+          if (
+            !found.employed ||
+            found.injury !== undefined ||
+            found.illness !== undefined ||
+            found.fatigue >= 90
+          ) {
+            return {
+              state,
+              code: 'NO_OPERATOR',
+              data: {
+                operatorId,
+                reason: 'operator is unavailable for mixing',
+                enablingTool: 'hire_worker',
+                alternativeTool: 'rest_worker',
+              },
+            };
+          }
+          const updated = updateWorkerDay(found, {
+            hoursWorked: mixingHours,
+            overtimeAllowed: true,
+            overtimeMultiplier: 1.5,
+          });
+          labourPayCents = updated.payAccruedCents - found.payAccruedCents;
+          crewState = {
+            ...state,
+            ...(state.labour === undefined
+              ? {}
+              : {
+                  labour: {
+                    ...state.labour,
+                    workers: state.labour.workers.map((candidate) =>
+                      candidate.id === found.id ? updated : candidate,
+                    ),
+                  },
+                }),
+          };
+          crewState = recordOperatorHoursWorked(
+            crewState,
+            operatorId,
+            mixingHours,
+            ordinal,
+          );
+        }
+        if (
+          operatorId === 'W-owner' &&
+          ownerHoursCharged > 0 &&
+          state.extendedSystems?.wellbeing !== undefined
+        ) {
+          crewState = {
+            ...crewState,
+            extendedSystems: {
+              ...state.extendedSystems,
+              wellbeing: {
+                ...state.extendedSystems.wellbeing,
+                workedHoursToday: Math.min(
+                  24,
+                  (state.extendedSystems.wellbeing.workedHoursToday ?? 0) +
+                    ownerHoursCharged,
+                ),
+              },
+            },
+          };
+        }
         const mixerOverdue = calibrationOverdue(
           'tmr_mixer',
           selected.calibrationDays?.['tmr_mixer'],
@@ -1302,10 +1691,6 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const freezing =
-          temperatureC !== undefined
-            ? temperatureC < 2
-            : isFreezingSeason(clock.day);
         const wearFactor = freezing ? COLD_WEAR_MULTIPLIER : 0.5;
         const worn = applyMachineWear(selected, {
           hours: mixingHours,
@@ -1397,14 +1782,52 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           ];
         }
+        // Mixing is real work: the same breakdown hazard the Night pass uses
+        // rolls on the mix coordinate, and a break sets the repair downtime.
+        const breakdownProbability = breakdownHazard(worn, mixingHours);
+        const brokeDown = rollBreakdown(
+          seed,
+          clock.day,
+          clock.phase,
+          selected.machineId,
+          breakdownProbability,
+          clock.yearIndex,
+        );
+        const breakdownQuote = brokeDown
+          ? machineRepairQuote({
+              machine: worn,
+              conditionGain: BREAKDOWN_REPAIR_CONDITION_GAIN,
+              express: false,
+              partsInStock: false,
+              peakSeason: isPeakRepairSeason(clock.day),
+              vendor: 'dealer',
+              breakdown: true,
+            })
+          : undefined;
+        const breakdownReadyTick =
+          breakdownQuote === undefined
+            ? undefined
+            : readyTickAfterDays(clock.ticks, breakdownQuote.days);
         const machines = state.machinery.machines.map((machine) =>
           machine.machineId === selected.machineId
             ? {
                 ...worn,
                 fuelTankL: fuelDraw.tankAfterL,
-                ...(machine.fuelCapacityL === undefined
+                fuelCapacityL:
+                  machine.fuelCapacityL ??
+                  selected.fuelCapacityL ??
+                  tankBeforeL,
+                ...(breakdownQuote === undefined
                   ? {}
-                  : { fuelCapacityL: machine.fuelCapacityL }),
+                  : {
+                      outOfService: true,
+                      readyTick: breakdownReadyTick,
+                      repairTimeDays: breakdownQuote.days,
+                      repairVendor: breakdownQuote.vendor,
+                      partsStatus: 'ordered',
+                      workshopJobId: `WS-${selected.machineId}-${clock.ticks}`,
+                      breakdownRepairCents: breakdownQuote.totalCents,
+                    }),
               }
             : machine,
         );
@@ -1466,7 +1889,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         // the automatic feeder), never at mix time.
         return {
           state: {
-            ...state,
+            ...crewState,
             inventory: [...inventory, rationLot],
             machinery: { ...state.machinery, machines },
             notices,
@@ -1485,11 +1908,25 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             valueCents: totalValueCents,
             machineId: selected.machineId,
             mixingHours,
+            rateFactor,
             fuelBurnL: fuelDraw.appliedBurnL,
             wearPoints,
             calibrationDebitPct,
             calibrationNotice: mixerOverdue,
             condition: conditionData,
+            operator: {
+              operatorId,
+              hours: mixingHours,
+              payCents: labourPayCents,
+              ownerHoursCharged,
+            },
+            ...(breakdownQuote === undefined
+              ? {}
+              : {
+                  brokeDown: true,
+                  readyTick: breakdownReadyTick,
+                  repairCents: breakdownQuote.totalCents,
+                }),
           },
         };
       },

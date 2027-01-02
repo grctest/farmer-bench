@@ -6,9 +6,9 @@
 
 ## Overall verdict
 
-**Partially functional** — the four feeds are a closed catalog with prices, 365-day terms and covered source ids, and purchase/expiry/coverage-scoped multipliers and lag/fee waivers are state-bound; but the prepaid term is fully expensed at purchase with no residual, and coverage is only by source id.
+**Enforced** — the four feeds are a closed catalog with prices, 365-day terms and covered source ids; purchase/expiry/coverage-scoped multipliers and lag/fee waivers are state-bound; the prepaid term now carries an unexpired-value NAV residual that amortises daily and reaches zero on expiry or cancellation (F-01); and the purchase/listing readouts name both the covered and uncovered published advice sources (F-02).
 
-- Technical support: core loop present; Medium/ Low accounting and coverage notes.
-- Economic result: not established; 18,000–60,000c per year; no fixed-seed run.
+- Technical support: core loop present; both Medium/Low findings implemented and covered by regressions in `tests/unit/entity-readiness/prepaid-subscription-feeds.test.ts`.
+- Economic result: not established; 18,000–60,000c per year; no fixed-seed run. The daily amortisation means a year-long feed costs one year of NAV, not its full price on day 1.
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification: [verification.md](verification.md)

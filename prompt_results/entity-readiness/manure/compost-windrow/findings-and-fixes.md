@@ -6,20 +6,20 @@ Source-only audit on 2026-12-29; no runtime probe. Ranked by severity (Critical 
 
 | ID | Severity | Title | Status |
 |---|---|---|---|
-| CW-01 | High | Sheep/guardian-dog feedstock windrows are permanently un-applicable and un-retirable | Open |
-| CW-02 | High | `manage_manure action=dispose` on a facility with a windrow is rejected by the state invariant | Open |
-| CW-03 | Medium | Second same-day compost application skips the amendment charge while applying feedstock nutrients | Open |
-| CW-04 | Medium | Compost turn/cure has no deadline, date or penalty | Open |
-| CW-05 | Medium | Compost winter gate uses storage-only animal units, not the MMP authority | Open |
-| CW-06 | Medium | Home-made compost is priced at the purchased-compost 4,200 c/acre rate regardless of mass | Open |
-| CW-07 | Medium | Turn labour is double-counted (owner hours + cash wage) and only settles at cure | Open |
-| CW-08 | Medium | MMP initial filing has no deadline and no year-0 annual fee | Open |
-| CW-09 | Medium | No spread work order and no spreader-capacity gate on compost application | Open |
-| CW-12 | Medium | `get_mmp_status.facilities` omits registered storage facilities | Open |
-| CW-10 | Low | `manage_manure` schema does not admit the handler's `windrow_id` alias | Open |
-| CW-11 | Low | `manage_manure action=status` omits finished mass, age and cure target | Open |
-| CW-13 | Low | Compost mass is credited both as raw feedstock N/P/K and as the amendment N credit | Open |
-| CW-14 | Low | No regression covers the sheep trap, dispose-after-windrow or same-day double apply | Open |
+| CW-01 | High | Sheep/guardian-dog feedstock windrows are permanently un-applicable and un-retirable | Implemented and verified |
+| CW-02 | High | `manage_manure action=dispose` on a facility with a windrow is rejected by the state invariant | Implemented and verified |
+| CW-03 | Medium | Second same-day compost application skips the amendment charge while applying feedstock nutrients | Implemented and verified |
+| CW-04 | Medium | Compost turn/cure has no deadline, date or penalty | Implemented and verified |
+| CW-05 | Medium | Compost winter gate uses storage-only animal units, not the MMP authority | Implemented and verified |
+| CW-06 | Medium | Home-made compost is priced at the purchased-compost 4,200 c/acre rate regardless of mass | Implemented and verified |
+| CW-07 | Medium | Turn labour is double-counted (owner hours + cash wage) and only settles at cure | Implemented and verified |
+| CW-08 | Medium | MMP initial filing has no deadline and no year-0 annual fee | Implemented and verified |
+| CW-09 | Medium | No spread work order and no spreader-capacity gate on compost application | Implemented and verified |
+| CW-12 | Medium | `get_mmp_status.facilities` omits registered storage facilities | Implemented and verified |
+| CW-10 | Low | `manage_manure` schema does not admit the handler's `windrow_id` alias | Implemented and verified |
+| CW-11 | Low | `manage_manure action=status` omits finished mass, age and cure target | Implemented and verified |
+| CW-13 | Low | Compost mass is credited both as raw feedstock N/P/K and as the amendment N credit | Implemented and verified |
+| CW-14 | Low | No regression covers the sheep trap, dispose-after-windrow or same-day double apply | Implemented and verified |
 
 ## CW-01 [High] — Sheep and guardian-dog feedstock windrows can never be applied or retired
 
@@ -146,3 +146,50 @@ The committed suite covers the happy path (`tests/unit/engine/manure-storage.tes
 
 - **Positive regression:** each of CW-01, CW-02, CW-03, CW-05, CW-06 and CW-07 has a named test that fails on today's code.
 - **Negative regression:** the existing happy-path compost test still passes unchanged.
+
+---
+
+## Implementation status (2027-01-02)
+
+Every finding below was re-checked against the current source (the tree changed after the 2026-12-29 audit: mass-scaled compost pricing, the zero-N-credit override, species-normalised facilities and the MMP initial-filing sweep were already live). New regression coverage lives in [tests/unit/engine/compost-windrow-readiness.test.ts](../../../../tests/unit/engine/compost-windrow-readiness.test.ts) (13 named tests, all passing).
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| CW-01 | High | Implemented and verified | `engine/manure-application.ts` (`MANURE_PROFILE_BY_SPECIES` gains `swine_finish`, `swine_nursery`, `swine_sow`, `beef_feedlot`, `sheep`, `guardian_dog`, `dog`); `engine/manure-storage.ts` (`buildCompostPile` refuses an unresolvable species with `UNSUPPORTED_SPECIES`; new `discardCompostWindrow`); `tools/registry/manure-storage.ts` (`dispose_windrow` action + schema); `tools/tool-codes.ts` (new `UNSUPPORTED_SPECIES` code); `tests/unit/engine/manure-application.test.ts` (stale "sheep is unsupported" assertion updated to a genuinely unknown species) | `compost-windrow-readiness.test.ts`: "CW-01 sheep feedstock resolves to a profile and applies", "CW-01 unknown feedstock is refused at build and a windrow can be discarded" — pass |
+| CW-02 | High | Implemented and verified | `tools/registry/manure-storage.ts` `dispose` pre-checks attached windrows and returns `PRECONDITION_FAILED` with `enablingTool: manage_manure`, `enablingArgs: { action: 'apply', windrowId }` plus a `dispose_windrow` discard route; state unchanged | "CW-02 disposing a facility with a windrow is refused as a precondition" — pass |
+| CW-03 | Medium | Implemented and verified | `engine/manure-storage.ts` `applyFinishedCompost` detects `applySoilAmendment`'s idempotent acknowledgement and returns `PRECONDITION_FAILED` before consuming the windrow, applying nutrients or posting a ledger entry | "CW-03 a second same-day compost application is refused without consuming the windrow" — pass |
+| CW-04 | Medium | Implemented and verified | `engine/manure-storage.ts` (`COMPOST_TURN_INTERVAL_DAYS`, `COMPOST_TURN_LATE_FINE_CENTS`, `CompostWindrowRecord.lateTurnPenaltyTurnCount`; `manureAlerts` turn-due alert now carries `deadlineDay` + `data`; `advanceManureStorageNight` posts one `fines` debit and one `MANURE_TURN_LATE` notice per missed turn window); `engine/observe-alerts.ts` (notice enabling-tool map + medium severity); `catalog/engine-settlement-legacy.json` (constant registered) | "CW-04 a missed turn carries a dated deadline and posts one fine per window" — pass |
+| CW-05 | Medium | Implemented and verified | `engine/manure-management.ts` new `manureApplicationAnimalUnitCapacity(state, catalog)`; `engine/manure-storage.ts` `applyFinishedCompost` accepts the catalog and uses the shared helper; `tools/registry/manure.ts` `apply_manure` (and `manage_manure status`) use the same helper | "CW-05 compost and raw manure share one animal-unit authority" — pass |
+| CW-06 | Medium | Implemented and verified (already mass-scaled in source; record now stores mass) | Verified `applyFinishedCompost` charges `finishedKg × COMPOST_APPLICATION_CENTS_PER_KG` via `applySoilAmendment` `costCentsOverride`; added `appliedKg` option/field in `engine/soil-amendments.ts` and `engine/state/field-state.ts` so the amendment record stores the applied mass | "CW-06 compost cost scales with applied mass and records it" — pass |
+| CW-07 | Medium | Implemented and verified | `engine/manure-storage.ts` `turnCompost` refuses a turn beyond `COMPOST_TURNS_REQUIRED` with `PREREQUISITE`; `advanceManureStorageNight` charges cash only `COMPOST_CURE_LABOUR_HOURS × COMPOST_LABOUR_CENTS_PER_HOUR` at cure (turn hours stay recorded in `labourHours` and are already charged against owner hours at the tool); `tests/manure-compliance.test.ts` updated to the corrected cure-labour contract | "CW-07 turns cap at three and the cure cash charge is cure labour only" — pass; `tests/manure-compliance.test.ts` — 5 pass |
+| CW-08 | Medium | Implemented and verified | Verified live `sweepUnfiledMmpInitial` in `engine/compliance.ts` (initial-filing deadline day 90, one bounded fine + `MMP_INITIAL_FILING_OVERDUE` notice) and `mmpCadenceWindow`'s first annual update in the crop year after filing (year 0 is covered by the initial filing fee; year 1 is the first annual anniversary, confirmed by the F-01 test) | "CW-08 an unfiled initial MMP posts one late penalty after the deadline" — pass |
+| CW-09 | Medium | Implemented and verified | `tools/registry/manure-storage.ts` new `hasFertilizeSpreader` gate on `apply` returning `INSUFFICIENT_CAPACITY` naming `buy_machine` / `hire_contractor` before the windrow is consumed; description updated; `tools/tool-codes.ts` adds `INSUFFICIENT_CAPACITY`; existing dispatcher tests updated to own a spreader | "CW-09 spreading compost requires an owned fertilize-capable spreader" — pass |
+| CW-10 | Low | Implemented and verified | Automatic snake-case alias generation (`tools/registry-types.ts` `TOOL_ARG_ALIASES`) already produces `windrow_id → windrowId`, `capacity_kg → capacityKg`, `feedstock_kg → feedstockKg` from the schema fallback keys (no new alias needed) | "CW-10 snake_case windrow_id is aliased to windrowId" — pass |
+| CW-11 | Low | Implemented and verified | `tools/registry/manure-storage.ts` `status` windrow projection now publishes `finishedKg`, `lostKg`, `ageDays`, `cureTargetDays`, `curedOnDay: null` until cured, `facilityId`, `curedOnYearIndex` | "CW-11 status exposes finished mass, age and cure target" — pass |
+| CW-12 | Medium | Implemented and verified | `engine/manure-management.ts` `manureManagementStatus` appends registered storage facilities to `facilities` (`storageKind`, `capacityKg`, `contributingAu`) without double-counting them in `animalUnitCapacity` | "CW-12 get_mmp_status facilities list registered storage with its AU" — pass |
+| CW-13 | Low | Implemented and verified (already present in source) | Verified `applyFinishedCompost` passes `nitrogenCreditKgHa: 0` and the amendment record carries it; regression asserts the record's zero credit and the mass's single N application | "CW-06 compost cost scales with applied mass and records it" (asserts `nitrogenCreditKgHa: 0`) — pass |
+| CW-14 | Low | Implemented and verified | Added `tests/unit/engine/compost-windrow-readiness.test.ts` with one named regression per finding above | 13 pass / 0 fail |
+
+### Verification commands run
+
+- `bun test tests/unit/engine/compost-windrow-readiness.test.ts` → 13 pass / 0 fail
+- `bun test tests/unit/engine/manure-storage.test.ts` → 13 pass / 0 fail
+- `bun test tests/unit/manure-fixes-gates.test.ts` → 3 pass / 2 fail — the 2 failures (`caller variance and setback flags are ignored and echoed`, `a recorded variance lifts the winter efficacy cut`) are caused by an unrelated concurrent uncommitted change in `src/farmbench/engine/state/invariants-livestock.ts` ("herd H-DAIRY exceeds species housing cap (100 > 40)"); reproduced independently against an unmodified `apply_manure` fixture and not touched by this report.
+- `bun test tests/unit/tools/manure-schema-and-invariant.test.ts` → 8 pass / 0 fail
+- `bun test tests/unit/v6-manure-nutrient-plan-farmer.test.ts` → 15 pass / 0 fail
+- `bun test tests/manure-compliance.test.ts` → 5 pass / 0 fail
+- `bun test tests/unit/final-pest-manure-waste.test.ts` → 4 pass / 0 fail
+- `bun test tests/unit/engine/manure-application.test.ts` → 4 pass / 0 fail
+- `bun test tests/unit/tools/result-code-inventory.test.ts` → 1 pass / 1 fail: the failure lists 34 unregistered emitted codes from other concurrent workers' uncommitted edits; both codes added by this report (`INSUFFICIENT_CAPACITY`, `UNSUPPORTED_SPECIES`) are registered and absent from the failure diff.
+- `bunx biome check <touched files>` → no errors on this report's files (remaining `noShadow` diagnostics are pre-existing)
+- `bunx tsc --noEmit` over a scoped tsconfig of the touched files → pass (exit 0)
+
+### Intentional behaviour changes
+
+- A `manage_manure action=turn` past the third turn now returns `PREREQUISITE`; cure cash labour is cure-only.
+- A second same-day `manage_manure action=apply` on the same field now returns `PRECONDITION_FAILED` instead of a free nutrient-only application.
+- `manage_manure action=apply` now requires an owned, serviceable `fertilize`-capable spreader (`INSUFFICIENT_CAPACITY` with `buy_machine` + `hire_contractor`).
+- A windrow whose feedstock species has no manure profile is refused at `pile` time (`UNSUPPORTED_SPECIES`); `dispose_windrow` is the declared retirement route.
+- A missed turn window posts one bounded `fines` debit and a `MANURE_TURN_LATE` notice.
+- `get_mmp_status.facilities` now includes registered manure-storage rows.
+

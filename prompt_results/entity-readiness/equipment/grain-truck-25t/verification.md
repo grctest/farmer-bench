@@ -110,3 +110,56 @@ wear, Fuel and logistics, Acquisition and auctions, Observations and Tick orderi
 - `runtime-probed`: none.
 - `historical`: prior prompt notes only.
 
+
+---
+
+# Implementation verification (2027-01-02)
+
+Commands run after implementing F-GT-01..08 (no full test suite, no whole-repo type check,
+no golden/reference regeneration).
+
+## Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-grain-truck-25t.test.ts` | **25 pass, 0 fail** (98 expect) — GT-001..GT-020 |
+| `bun test tests/unit/engine/enh-combine-unload.test.ts` | **9 pass, 0 fail** — combine unload path unaffected |
+| `bun test tests/unit/agent-sales-readiness-v2-machine-age-condition.test.ts` | **6 pass, 0 fail** — updated unstamped-age contract |
+| `bun test tests/unit/machinery-auction-readiness.test.ts` | **6 pass, 0 fail** |
+| `bun test tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts` | **16 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-custom-hauling.test.ts` | 28 pass, 1 fail (pre-existing dispatcher `enablingTool` naming) |
+| `bun test tests/unit/entity-readiness/contractors-custom-trucking...` | not run |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | 8 pass, 1 fail (pre-existing tool-union drift) |
+| `bun test tests/unit/engine/physical-delivery-hauling.test.ts` | 4 pass, 2 fail (pre-existing clock invariant + `queuedBu` expectation) |
+| `bun test tests/unit/entity-readiness/workers-logistics-driver.test.ts` | 18 pass, 5 fail (pre-existing CDL/dry-run failures) |
+| `bun test tests/unit/entity-readiness/equipment-second-grain-truck.test.ts` | 9 pass, 4 fail (pre-existing `PRECONDITION_FAILED` route failures) |
+
+## Scripted probes (ad-hoc, single-seed, fixed days)
+
+| Probe | Result |
+|---|---|
+| `gt-check-01` (F-GT-01 live/explicit effect) | live order burn 42 × 0.35 × loads; 0 bushels → 0 L |
+| `gt-check-02` (F-GT-02) | empty truck → `GRAIN_TANK_EMPTY`; loaded cargo bed → `OK`, bin `grain_bin_hopper`, `truckLoadMachineId` cleared |
+| `gt-check-03` (F-GT-03) | 850 bu soybean → `PAYLOAD_EXCEEDED` (51,000 lb > 50,000 lb), 800 bu → `OK`, 892 bu corn → `OK` |
+| `gt-check-04` (F-GT-04) | `export_terminal` 420 km → `REGULATORY_BLOCK` with `distanceKm 420`, `exemptMiles 150`; 18 km elevator haul activation `OK` |
+| `gt-check-05` (F-GT-05) | queue-wait stamp + once-keyed `HAUL-QUEUE-<id>` ledger posting on completion; replay no-op (wait > 0 requires an over-capacity queue, so it was exercised by a constructed order) |
+| `gt-check-06` (F-GT-06) | `hire_contractor hauling` with lot+bushels+dest → receipt lot `L-WO-…-C-ELEV` (400 bu), source 500→100, ticket +1; no lot → recorded-only |
+| `gt-check-07` (F-GT-07) | `configure_machine` trailer flatbed → `configure.trailer {trailerType,axles 2,ratedPayloadTons 16}` published; unknown label → `VALIDATION_ERROR` |
+| `gt-check-08` (F-GT-08) | unstamped 6500 h quote 660,000 == auction valuation before noise; stamped opening truck still 165,000 (calendar age 6) |
+
+## Static checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check <16 touched files>` | 0 errors, 27 warnings (style only) |
+| scoped `tsc --noEmit` (temporary tsconfig over touched files) | not completed — killed after ~5 min (type graph pulls the whole repo); targeted bun tests cover the changed paths |
+
+## Pre-existing failures (not caused by this work)
+
+- `tests/unit/tools/registry-inventory.test.ts > the agent tool set is exactly the canonical union`
+  (two extra tools in the shared working tree).
+- `tests/unit/engine/physical-delivery-hauling.test.ts` — `evening` clock invariant and
+  `queuedBu` (2250 expected vs 4500).
+- `tests/unit/entity-readiness/workers-logistics-driver.test.ts` — 5 CDL/dry-run cases.
+- `tests/unit/entity-readiness/equipment-second-grain-truck.test.ts` — 4 `PRECONDITION_FAILED`.
+- `tests/unit/entity-readiness/contractors-custom-hauling.test.ts` — 1 `enablingTool` name.

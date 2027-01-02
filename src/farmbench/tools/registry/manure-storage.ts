@@ -10,17 +10,20 @@ import {
   manureVarianceActive,
   manureWinterSpreadAssessment,
 } from '../../engine/manure-application.ts';
-import { manureStorageAnimalUnits } from '../../engine/manure-management.ts';
+import { manureApplicationAnimalUnitCapacity } from '../../engine/manure-management.ts';
 import {
   applyFinishedCompost,
   buildCompostPile,
+  COMPOST_CURE_DAYS,
   COMPOST_TURN_LABOUR_HOURS,
   dailyManureKg,
   daysToFull,
+  discardCompostWindrow,
   haulManure,
   haulsForYear,
   MANURE_KG_PER_LOAD,
   MANURE_PROVISIONAL_CENTS_PER_KG,
+  MANURE_STORAGE_KINDS,
   MAX_MANURE_HAULS,
   manureAlerts,
   manureFacilityRegistrationCostCents,
@@ -32,6 +35,7 @@ import {
   turnCompost,
 } from '../../engine/manure-storage.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { wasteDutySummary } from '../../engine/waste-system.ts';
 import {
   fieldWeatherProfileForField,
   weatherForField,
@@ -50,6 +54,30 @@ const MANURE_OWNER_HOURS = {
   pile: COMPOST_TURN_LABOUR_HOURS,
   turn: COMPOST_TURN_LABOUR_HOURS,
 } as const;
+
+/**
+ * True when the farm owns a serviceable fertilize-capable spreader. Purpose:
+ * a cured windrow is spread through an implement, so the spread path must not
+ * silently ignore machinery capacity; absent a catalog the gate fails open so
+ * legacy/direct callers still work.
+ */
+function hasFertilizeSpreader(
+  state: FarmState,
+  context?: ToolInvocationContext,
+): boolean {
+  const equipmentRows = context?.catalog?.equipment?.machines;
+  if (equipmentRows === undefined) return true;
+  const capabilitiesById = new Map(
+    equipmentRows.map((row) => [row.id, row.capabilities]),
+  );
+  return state.machinery.machines.some((machine) => {
+    if (machine.condition <= 0 || machine.outOfService === true) return false;
+    const capabilities = capabilitiesById.get(
+      machine.equipmentId ?? machine.machineId,
+    );
+    return capabilities?.includes('fertilize') === true;
+  });
+}
 
 const MANURE_ARG_SCHEMA = {
   action: { type: 'string' },
@@ -139,14 +167,14 @@ function chargeManureOwnerHours(
 /** Single entry point for the opt-in manure storage domain. */
 export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
   {
-    order: 19.1,
+    order: 19.25,
     tool: {
       name: 'manage_manure',
       domain: 'field_work',
       action: 'manage_manure',
       phase: 'M/A/E',
       description:
-        'Manure storage: register a facility, read fill levels and winter gates, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, repair a worn facility or retire an empty facility. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg | lotId for a cull flower lot), turn (windrowId), apply (windrowId, fieldId), repair (facilityId), dispose (facilityId).',
+        'Manure storage: register a facility, read fill levels and winter gates, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, repair a worn facility, retire an empty facility or discard a windrow. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg | lotId for a cull flower lot), turn (windrowId), apply (windrowId, fieldId), repair (facilityId), dispose (facilityId), dispose_windrow (windrowId). Compost spreading requires an owned fertilize-capable spreader; raw-manure labor and machinery are not separately modelled.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -217,6 +245,10 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
             if: manureActionClause('dispose'),
             then: manureRequiredClause(['facilityId']),
           },
+          {
+            if: manureActionClause('dispose_windrow'),
+            then: manureRequiredClause(['windrowId']),
+          },
         ],
       },
       invoke: (
@@ -244,7 +276,10 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { facilityId },
+                  data: {
+                    facilityId,
+                    costCents: result.data.costCents,
+                  },
                 }
               : {
                   state: result.state,
@@ -261,7 +296,10 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
               state,
               state.clock.yearIndex,
             );
-            const animalUnitCapacity = manureStorageAnimalUnits(state);
+            const animalUnitCapacity = manureApplicationAnimalUnitCapacity(
+              state,
+              context?.catalog?.animals,
+            );
             const fields = state.fields.map((field) => {
               const weather = weatherForField({
                 seed: weatherSeed,
@@ -370,6 +408,8 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                   ),
                   daysToFull: daysToFull(state, facility.id),
                   conditionPct: facility.conditionPct,
+                  overflowFineCents:
+                    MANURE_STORAGE_KINDS[facility.kind].overflowFineCents,
                   registrationCostCents:
                     facility.registrationCostCents ??
                     manureFacilityRegistrationCostCents(
@@ -377,14 +417,29 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                       facility.capacityKg,
                     ),
                 })),
-                windrows: (storage?.windrows ?? []).map((windrow) => ({
-                  id: windrow.id,
-                  feedstockKg: windrow.feedstockKg,
-                  turnCount: windrow.turnCount,
-                  temperatureC: windrow.temperatureC,
-                  cured: windrow.cured,
-                  feedstockSpeciesId: windrow.feedstockSpeciesId,
-                })),
+                windrows: (storage?.windrows ?? []).map((windrow) => {
+                  const nowOrdinal =
+                    state.clock.yearIndex * 365 + state.clock.day;
+                  const builtOrdinal =
+                    windrow.builtYearIndex * 365 + windrow.builtDay;
+                  return {
+                    id: windrow.id,
+                    facilityId: windrow.facilityId,
+                    feedstockKg: windrow.feedstockKg,
+                    finishedKg: windrow.finishedKg,
+                    lostKg: windrow.lostKg,
+                    turnCount: windrow.turnCount,
+                    temperatureC: windrow.temperatureC,
+                    cured: windrow.cured,
+                    feedstockSpeciesId: windrow.feedstockSpeciesId,
+                    ageDays: Math.max(0, nowOrdinal - builtOrdinal),
+                    cureTargetDays: COMPOST_CURE_DAYS,
+                    curedOnDay: windrow.curedOnDay ?? null,
+                    ...(windrow.curedOnYearIndex === undefined
+                      ? {}
+                      : { curedOnYearIndex: windrow.curedOnYearIndex }),
+                  };
+                }),
                 hauls: storage?.hauls.length ?? 0,
                 haulsThisYear: haulsForYear(state, state.clock.yearIndex)
                   .length,
@@ -402,6 +457,7 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                 },
                 fields,
                 mmpCadence: mmpCadenceView(state, state.clock),
+                wasteDuty: wasteDutySummary(state),
                 turnDue: alerts
                   .filter((alert) => alert.id.startsWith('manure:turn_due:'))
                   .map((alert) => alert.id.slice('manure:turn_due:'.length)),
@@ -534,6 +590,30 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
             if (facility === undefined) {
               return { state, code: 'UNKNOWN_ID', data: { facilityId } };
             }
+            const attachedWindrows = (storage?.windrows ?? []).filter(
+              (windrow) => windrow.facilityId === facilityId,
+            );
+            if (attachedWindrows.length > 0) {
+              const windrow = attachedWindrows[0];
+              return {
+                state,
+                code: 'PRECONDITION_FAILED',
+                data: {
+                  facilityId,
+                  reason: 'facility still has compost windrows',
+                  windrowIds: attachedWindrows.map((row) => row.id),
+                  enablingTool: 'manage_manure',
+                  enablingArgs: {
+                    action: 'apply',
+                    windrowId: windrow?.id,
+                  },
+                  discardArgs: {
+                    action: 'dispose_windrow',
+                    windrowId: windrow?.id,
+                  },
+                },
+              };
+            }
             if (facility.levelKg > 0) {
               return {
                 state,
@@ -548,6 +628,30 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                     facilityId,
                     kg: facility.levelKg,
                   },
+                },
+              };
+            }
+            const referencingWindrows = (storage?.windrows ?? []).filter(
+              (windrow) => windrow.facilityId === facilityId,
+            );
+            if (referencingWindrows.length > 0) {
+              // A windrow still names this facility; removing it would leave a
+              // dangling reference that the storage invariant rejects.
+              const first = referencingWindrows[0];
+              return {
+                state,
+                code: 'PRECONDITION_FAILED',
+                data: {
+                  facilityId,
+                  reason: 'facility still referenced by compost windrows',
+                  windrowIds: referencingWindrows.map((windrow) => windrow.id),
+                  enablingTool: 'manage_manure',
+                  enablingArgs:
+                    first === undefined
+                      ? { action: 'turn' }
+                      : first.cured
+                        ? { action: 'apply', windrowId: first.id }
+                        : { action: 'turn', windrowId: first.id },
                 },
               };
             }
@@ -581,15 +685,44 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
               data: { facilityId, disposed: true, levelKg: 0 },
             };
           }
+          case 'dispose_windrow': {
+            const windrowId = stringArgAny(input, 'windrowId', 'windrow_id');
+            const result = discardCompostWindrow(state, windrowId);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { windrowId, disposed: true },
+                }
+              : { state: result.state, code: result.code, data: { windrowId } };
+          }
           case 'apply': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
             const windrowId = stringArgAny(input, 'windrowId', 'windrow_id');
+            if (!hasFertilizeSpreader(state, context)) {
+              return {
+                state,
+                code: 'INSUFFICIENT_CAPACITY',
+                data: {
+                  windrowId,
+                  fieldId,
+                  reason: 'no fertilize-capable spreader is owned',
+                  enablingTool: 'buy_machine',
+                  enablingArgs: {
+                    equipmentId: 'lime_capable_spreader',
+                    capability: 'fertilize',
+                  },
+                  alternatives: ['hire_contractor'],
+                },
+              };
+            }
             const result = applyFinishedCompost(
               state,
               windrowId,
               fieldId,
               state.clock,
               context?.seed,
+              context?.catalog?.animals,
             );
             return result.ok
               ? {
@@ -616,6 +749,14 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                     ...(result.data.setbackBreach === undefined
                       ? {}
                       : { setbackBreach: result.data.setbackBreach }),
+                    ...(result.data.warnings?.some((warning) =>
+                      warning.startsWith('setback_unknown'),
+                    )
+                      ? {
+                          enablingTool: 'set_field_setbacks',
+                          enablingArgs: { fieldId },
+                        }
+                      : {}),
                   },
                 }
               : {

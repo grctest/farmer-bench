@@ -319,3 +319,96 @@ describe('CF-08 sub-cent acreage is rejected before booking', () => {
     expect(result.ok).toBe(true);
   });
 });
+
+describe('CF-09 a duty breach and an early exit do not stack past one clawback', () => {
+  test('the breach debit already spent the published share so the exit owes nothing more', () => {
+    const state = base();
+    const enrolled = enrollLandEnterprise(
+      state,
+      FIELD,
+      'conservation_easement',
+      10,
+      state.clock,
+    );
+    if (!enrolled.ok) throw new TypeError('enroll failed');
+    const payment = enrolled.data.amountCents;
+    const breached = advanceLandEnterpriseNight(enrolled.state, {
+      ...state.clock,
+      day: 121,
+      phase: 'night',
+    });
+    const record = breached.extendedSystems?.landEnterprises?.enrollments?.[0];
+    expect(record?.duties[0]?.breached).toBe(true);
+    expect(record?.clawedBackCents).toBe(Math.round(payment * 0.2));
+    const ended = terminateLandEnterprise(
+      breached,
+      enrolled.data.enrollment.id,
+      { ...state.clock, day: 350, phase: 'morning' },
+    );
+    if (!ended.ok) throw new TypeError('terminate failed');
+    expect(ended.data.amountCents).toBe(0);
+  });
+
+  test('an early exit still recovers the unearned remainder beyond the breach debit', () => {
+    const state = base();
+    const enrolled = enrollLandEnterprise(
+      state,
+      FIELD,
+      'conservation_easement',
+      10,
+      state.clock,
+    );
+    if (!enrolled.ok) throw new TypeError('enroll failed');
+    const payment = enrolled.data.amountCents;
+    const breached = advanceLandEnterpriseNight(enrolled.state, {
+      ...state.clock,
+      day: 121,
+      phase: 'night',
+    });
+    const ended = terminateLandEnterprise(
+      breached,
+      enrolled.data.enrollment.id,
+      { ...state.clock, day: 2, phase: 'morning' },
+    );
+    if (!ended.ok) throw new TypeError('terminate failed');
+    const unearnedRent = Math.round(payment * (1 - 2 / 365));
+    expect(-ended.data.amountCents).toBe(
+      unearnedRent - Math.round(payment * 0.2),
+    );
+  });
+});
+
+describe('CF-10 enrollment publishes an opportunity-cost comparison', () => {
+  test('get_land_enterprise_status compares rent per acre with the best crop margin', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const enrolled = await invokeTool(session, 'enroll_land_enterprise', {
+      fieldId: FIELD,
+      kind: 'conservation_easement',
+      acres: 10,
+    });
+    expect(enrolled.code).toBe('OK');
+    const status = await invokeTool(session, 'get_land_enterprise_status', {});
+    expect(status.code).toBe('OK');
+    const rows =
+      (
+        status.data as {
+          opportunityCost?: readonly Record<string, unknown>[];
+        }
+      ).opportunityCost ?? [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.['paymentCentsPerAcre']).toBe(6_500);
+    expect(
+      rows[0]?.['bestCropGrossMarginCentsPerAcre'] as number,
+    ).toBeGreaterThan(0);
+    expect(['above_best_crop_margin', 'below_best_crop_margin']).toContain(
+      rows[0]?.['direction'],
+    );
+  });
+
+  test('the comparison is omitted from the read when no catalog is supplied', () => {
+    const state = base();
+    const view = landEnterpriseStatusView(state);
+    expect(view.opportunityCost).toBeUndefined();
+  });
+});

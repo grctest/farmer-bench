@@ -85,3 +85,40 @@ No anchor cited by the prompt was missing. No 0-caller symbol was claimed as set
 - Signed economics / NAV / `scoreFarmRun` output for a fixed seed.
 - Whether a second-season resistance carryover run completes the year boundary without a harness
   fault (source suggests it does; not executed).
+
+---
+
+## Implementation verification (2027-01-02)
+
+Commands run in the current tree (`/workspace/farmer-bench`), narrow and targeted only:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/pests-soybean-aphid.test.ts` | 15 pass / 0 fail |
+| `bun test tests/unit/engine/treatment-cost-authority.test.ts tests/unit/entity-readiness/pests-waterhemp.test.ts` | 20 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/pests-corn-rootworm.test.ts` | 13 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-sprayer-hygiene-farmer.test.ts` | 15 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts tests/unit/final-pest-pressure.test.ts` | 19 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts` | 16 pass / 6 pre-existing failures (resale anchor, short-tank queue, winter exposure, strict-mode weather, prompt link) — unrelated to this work |
+| `bunx biome check tests/unit/entity-readiness/pests-soybean-aphid.test.ts src/farmbench/engine/agronomy-spray-efficacy.ts` | clean (no errors) |
+| `bunx biome check src/farmbench/engine/agronomy.ts src/farmbench/engine/pests.ts` | only pre-existing formatting errors from concurrent workers' edits |
+
+Changed source files in this pass:
+- `src/farmbench/engine/agronomy-spray-efficacy.ts` (`sprayEfficacyForField` applies the
+  completion `washoffFactor` stamp) — F-03.
+- `src/farmbench/engine/agronomy.ts` (`weedCompletionCharges` spray branch subtracts the
+  already-expensed product value) — F-05.
+- `src/farmbench/engine/pests.ts` (`pestObservationAlerts` `data` adds `cropValueCentsPerAcre`
+  and `cropValueBasis`; the beneficial alert now carries the same `data` payload) — F-07.
+
+Files that were already fixed in the shared tree before this pass and re-verified here:
+`src/farmbench/engine/agronomy.ts#settledPestPressure`, `crop-completion-harvest.ts`,
+`crop-zone-commit.ts`, `pests.ts#pestScoutingPressureComponents`, `pestSettledValueFactor`,
+`pestForecastAlerts` (observe-alerts), `harvestExplainView` (observe-views),
+`pestEpidemiologyAdvice` (field-work-advisory).
+
+No golden / reference / API-manifest artifacts were regenerated. No full test suite, type check
+sweep, or 365-day dispatcher run was executed.
+
+Still not executed in this environment: a fixed-seed 365-day dispatcher probe (no model provider
+and no operator authorization for a long sweep).

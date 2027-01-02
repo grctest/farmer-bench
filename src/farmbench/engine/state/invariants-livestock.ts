@@ -994,7 +994,12 @@ export function assertApiaryContracts(state: FarmState): void {
       contract.endDay > 365 ||
       !Number.isSafeInteger(contract.feeCentsPerHive) ||
       contract.feeCentsPerHive < 0 ||
-      contract.colonyIds.length === 0 ||
+      (contract.colonyIds.length === 0 &&
+        !(
+          contract.direction === 'rent-in' &&
+          Number.isSafeInteger(contract.rentedInHives) &&
+          (contract.rentedInHives ?? 0) > 0
+        )) ||
       !Number.isSafeInteger(contract.acceptedYearIndex) ||
       contract.acceptedYearIndex < 0 ||
       contract.acceptedYearIndex > contract.yearIndex ||
@@ -1023,7 +1028,7 @@ export function assertApiaryContracts(state: FarmState): void {
       contract.direction !== undefined &&
       ((contract.direction === 'internal' && !internalService) ||
         (contract.direction === 'rent-out' && internalService) ||
-        (contract.direction === 'rent-in' && internalService))
+        (contract.direction === 'rent-in' && !internalService))
     ) {
       throw new TypeError(
         `pollination contract ${contract.id} direction disagrees with its field binding`,
@@ -1128,7 +1133,14 @@ export function assertApiaryContracts(state: FarmState): void {
     const tank = state.machinery.machines.find(
       (candidate) => candidate.machineId === herd.tankMachineId,
     );
-    if (tank?.milkCapacityL === undefined) continue;
+    // A bound tank id must resolve to a real machine: a lease return or sale
+    // that leaves the id dangling would strand the herd at COOLER_UNAVAILABLE.
+    if (tank === undefined) {
+      throw new TypeError(
+        `herd ${herd.id} binds missing bulk tank ${herd.tankMachineId}`,
+      );
+    }
+    if (tank.milkCapacityL === undefined) continue;
     const occupancyL = bulkTankOccupancyLitres({
       lots: state.inventory,
       herds: state.livestock,

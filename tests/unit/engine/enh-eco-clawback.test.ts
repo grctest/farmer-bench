@@ -213,16 +213,18 @@ describe('ecosystem clawback cash discipline', () => {
         records: readonly { pendingClawbackCents: number }[];
       }
     ).records;
-    expect(anniversaryRecords[0]?.pendingClawbackCents).toBe(0);
-    const noClawback = await invokeTool(
+    // One whole year held, but the catalog permanence obligation (10 years for
+    // eco-carbon-cover) still applies, so the breach remains.
+    expect(anniversaryRecords[0]?.pendingClawbackCents).toBe(expected);
+    const stillBreached = await invokeTool(
       anniversary,
       'cancel_ecosystem_enrollment',
       { recordId: record.id },
     );
-    expect((noClawback.data as { yearsHeld: number }).yearsHeld).toBe(1);
-    expect((noClawback.data as { clawbackCents: number }).clawbackCents).toBe(
-      0,
-    );
+    expect((stillBreached.data as { yearsHeld: number }).yearsHeld).toBe(1);
+    expect(
+      (stillBreached.data as { clawbackCents: number }).clawbackCents,
+    ).toBe(expected);
   });
 });
 

@@ -12,19 +12,22 @@ Audit of `planter_8row` ("Planter (8-row)") against
 
 ## Overall verdict
 
-**Partially functional** (source-verified).
+**Functional** (source-verified + targeted tests); **economic result not
+verifiable** without a fixed-seed 365-day run.
 
-- **Technical support: Partially functional.** The planter's catalog identity,
-  prices, 0-day lead, 75 hp floor, 6.1 m / 5 ac/h capacity, wear, service,
-  breakdown, repair, lay-up, cold exposure, resale/auction and NAV seams all
-  exist and are live from current source. The planter's *calibration and factory
-  option consequences*, however, are consumed only on the whole-field planting
-  path; the default opening scenario gives every field explicit zones, and the
-  zoned commit path (`crop-zone-commit.ts#applyZoneDECommit` → `crop-zones.ts#plantZone`)
-  never reads planter calibration, `precision_seed_meter` or implement-weight
-  compaction. That is a core-loop gap for this entity.
+- **Technical support: Functional.** All ten findings (F-01..F-10) are now
+  implemented and covered by targeted regressions in
+  `tests/unit/entity-readiness/equipment-planter-8row.test.ts`. The zoned plant
+  commit now shares the whole-field planter effects (`resolvePlanterStandEffects`
+  — calibration seed error, uneven emergence, precision meter, no-till coulter),
+  compaction settles via `applyZonedPlantCompaction`, the Night tank draw and
+  lease path carry the implement consequences, and the opening fleet ships
+  calibrated. The acquisition gate publishes the exact `sell_machine` enabling
+  args; planter condition scales the planting rate; calibration is debounced;
+  and planting refusals carry an actionable `enablingTool`.
 - **Economic result: Not verifiable.** No fixed-seed 365-day run was executed;
-  source arithmetic cannot establish profitability for this plant.
+  source arithmetic plus targeted unit regressions cannot establish
+  profitability for this plant.
 
 ## Findings (summary)
 
@@ -66,6 +69,8 @@ Audit of `planter_8row` ("Planter (8-row)") against
 - Evidence classes used: **source-verified** (only). No claim is labelled
   `runtime-probed`. `committed-artifact` and `historical` labels appear only
   where prior evidence is referenced for context.
-- No source, test, catalog, configuration or `lat.md/` file was modified; no
-  `bun test`, full check chain, or live model provider was run.
+- Source fixes and the targeted regression tests were applied in the
+  implementation pass (2027-01-02); see
+  [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-02).
+  The full check chain and a live model provider were not run.
 - `priors/`, `probes/` were absent; nothing was written there.

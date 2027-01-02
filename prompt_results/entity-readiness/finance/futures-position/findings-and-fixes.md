@@ -450,3 +450,51 @@ not dead.
 - Stage documents carry the per-stage evidence matrices and traces.
 - The full method and the list of non-run checks is in
   [verification.md](verification.md).
+
+## Implementation status
+
+Re-verified against current source and implemented on 2027-01-02. Every finding
+above is **Implemented and verified**. Regression coverage lives in
+`tests/unit/entity-readiness/futures-position-readiness.test.ts` (14 passing
+tests) with the earlier coverage in
+`tests/unit/engine/sales-readiness-futures-margin.test.ts` (9 passing tests).
+
+| Id | Severity | Status | Files / symbols changed | Test evidence |
+|---|---|---|---|---|
+| FUT-04 | **High** | Implemented and verified | `src/farmbench/tools/tool-codes.ts` — registered `INVALID_DEPOSIT` in `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES` | `FUT-04 INVALID_DEPOSIT is a registered domain rejection`: over-cash deposit returns `INVALID_DEPOSIT`, `status: 'rejected'`, `harness !== true`, state unchanged |
+| FUT-05 | Medium | Implemented and verified | Already fixed in tree: `src/farmbench/tools/registry.ts` keeps `crop` via `READ_ARG_ALLOWLIST` and `deliveryDays` via `PER_TOOL_READ_ARG_EXTRA_KEYS` | `FUT-05 get_futures_curve accepts (crop, deliveryDays)`: returns two rows, `cut_flowers` → `NON_BUSHEL_LOT`, unknown key → `VALIDATION_ERROR` |
+| FUT-06 | Medium | Implemented and verified | Already fixed in tree: `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance` clears `marginCallDeadlineDay`/`marginCallYearIndex` when equity ≥ floor | `sales-readiness-futures-margin.test.ts` F-01 |
+| FUT-07 | Medium | Implemented and verified | Already fixed in tree: absolute ordinal comparison in `enforceFuturesMaintenance` | `sales-readiness-futures-margin.test.ts` F-02 |
+| FUT-08 | Medium | Implemented and verified | Already fixed in tree: `'marketPositions'` added to `SALES_SLICE_FLOOR` in `src/farmbench/engine/observe-views-slices.ts` | `FUT-08 margin positions survive the sales-slice budget` |
+| FUT-09 | Medium | Implemented and verified | `src/farmbench/engine/market-system.ts#line` forced-liquidation branch now calls `recordDefaultReputation(next, COUNTERPARTY.processor, Math.max(0, -unrealized), 'futures position liquidated below maintenance')` | `FUT-09 forced liquidation records a broker default` (score drops; voluntary close does not) |
+| FUT-10 | Medium | Implemented and verified | `src/farmbench/engine/lender.ts#covenantInputsFromState` adds `accountBalanceCents(state.ledger, 'margin')` to `currentAssetsCents` | `FUT-10 margin stays in covenant current assets` (working capital only drops by the exchange fee; payable still bites) |
+| FUT-11 | Low | Implemented and verified | Already fixed in tree: `postExchangeFee` on expiry and forced liquidation in `market-system.ts` | `sales-readiness-futures-margin.test.ts` F-05 |
+| FUT-12 | Low | Implemented and verified | `priceCentsPerBu` is in `IGNORED_SALE_PRICE_ARGS`; `buy_futures` echoes `ignoredArgs` | `FUT-12 declared price arguments are echoed as ignored` |
+| FUT-13 | Low | Implemented and verified | Already fixed in tree: `get_futures_positions` computes `enablingTool` from rows | `FUT-13 get_futures_positions enabling tool` |
+| FUT-14 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` sets per-row `enablingTool` (`deposit_futures_margin` under a call, else `close_position`) | `FUT-14 observation row names the live action` |
+| FUT-15 | Low | Implemented and verified | Already fixed in tree: `buy_futures` defaults `deliveryDay` to 90 days ahead, clamped to the crop year | `sales-readiness-futures-margin.test.ts` F-09 |
+| FUT-16 | Low | Implemented and verified | Already fixed in tree: `obligations-night.ts#upcomingObligationItems` exposes `accounts_payable` with `pay_accounts_payable` | `sales-readiness-futures-margin.test.ts` F-10 |
+| FUT-17 | Low | Implemented and verified | `src/farmbench/tools/registry/markets.ts#buy_futures` reads `stringArgAny(input, 'crop', 'cropId')` | `FUT-17 buy_futures accepts the advertised crop_id alias` |
+| FUT-18 | Low | Implemented and verified | `buy_futures` rejects non-integer `quantityBu` (`Number.isSafeInteger`); `src/farmbench/engine/state/invariants.ts#assertFuturesPositions` requires an integer | `FUT-18 fractional bushels are rejected` |
+| FUT-19 | Low | Implemented and verified | Already fixed in tree: `FuturesPosition` docstring and `buy_futures` description say 8% initial / 6% maintenance | `sales-readiness-futures-margin.test.ts` F-11 |
+| FUT-20 | Low | Implemented and verified | Already fixed in tree: `get_futures_positions` consumes `nightlyPositionMarks` | `FUT-20 nightlyPositionMarks feeds get_futures_positions` |
+
+### Intentional behavior changes
+
+- `deposit_futures_margin` now returns the registered domain rejection
+  `INVALID_DEPOSIT` instead of being converted to `HARNESS_ERROR`.
+- Forced futures liquidation now records a broker default in
+  `state.reputation` and lowers the futures counterparty score, so later
+  maintenance floors widen.
+- Covenant current assets now include the `margin` asset account.
+- The observation's per-row futures `enablingTool` now reflects an active
+  margin call (`deposit_futures_margin`) instead of always `close_position`.
+- `buy_futures` accepts the advertised `crop_id` alias, and rejects fractional
+  bushel quantities.
+
+### Notes
+
+- `tests/unit/tools/result-code-inventory.test.ts` still fails on 33 literals
+  emitted by unrelated domains from parallel work (for example
+  `AUCTION_SOLD`, `SHEAR_DUE`); `INVALID_DEPOSIT` is registered and not in the
+  missing list.

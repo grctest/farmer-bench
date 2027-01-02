@@ -29,7 +29,10 @@ import {
   assertNoCatalogReferences,
   detachCatalogReferences,
 } from './state/catalog-reference.ts';
-import { assertStateInvariants } from './state/invariants.ts';
+import {
+  assertStateInvariants,
+  parcelFeatureContext,
+} from './state/invariants.ts';
 import {
   type NavBasis,
   navSnapshot as navSnapshotForState,
@@ -382,7 +385,10 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   // Seed the work-window seam at run creation so day-1 morning reads see the
   // seed's actual smoke/lightning flags instead of a neutral open window.
   state = enableWorkWindows(state, options.seed);
-  assertStateInvariants(state, { grainHandling: catalog.grainHandling });
+  assertStateInvariants(state, {
+    grainHandling: catalog.grainHandling,
+    parcelFeatures: parcelFeatureContext(catalog.parcels.parcels),
+  });
   assertNoCatalogReferences(state, catalog);
   return finalizeRun({
     seed: options.seed,
@@ -465,7 +471,10 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
           },
         }
       : migrated;
-  assertStateInvariants(state, { grainHandling: catalog.grainHandling });
+  assertStateInvariants(state, {
+    grainHandling: catalog.grainHandling,
+    parcelFeatures: parcelFeatureContext(catalog.parcels.parcels),
+  });
   assertNoCatalogReferences(state, catalog);
   return finalizeRun({
     seed: options.seed,
@@ -525,6 +534,7 @@ export function endPhase(
   if (validate) {
     assertStateInvariants(run.state, {
       grainHandling: run.catalog.grainHandling,
+      parcelFeatures: parcelFeatureContext(run.catalog.parcels.parcels),
     });
   }
   if (isBankrupt(run.state)) {
@@ -576,6 +586,7 @@ export function applyFieldZones(
   // hub and the catalog-reference ban both run before the run is returned.
   assertStateInvariants(state, {
     grainHandling: run.catalog.grainHandling,
+    parcelFeatures: parcelFeatureContext(run.catalog.parcels.parcels),
   });
   assertNoCatalogReferences(state, run.catalog);
   return { ...run, state };

@@ -7,23 +7,40 @@ or `lat.md/` file was modified.
 
 ## Verdict
 
-**Partially functional**
+**Fully functional (technical support)** — every finding from the 2026-12-29
+audit is now implemented and verified; none is blocked or deferred.
 
-- **Technical support:** the construct-capable specialist asset exists, can be
-  bought or leased with the published costs and 14-day lead, can be bound to a
-  dairy herd, runs live cooling physics with real ambient/temperature state, can
-  dump milk at 9 °C with a ledger loss, can be repaired, laid up and sold, and
-  its resale value and temperature persist in NAV and state. Six gaps stop the
-  loop from being fully closed: a fresh tank starts thermostatically "lapsed"
-  (60% cooler capacity), capacity over-run is silently truncated instead of
-  refused, the warm-tank notices point at the wrong enabling tools, there is no
-  way to unbind a tank and a lease return strands the herd, the tank never
-  accrues hours so its 100 h/500 km service and breakdown clocks are dead, and
-  tank headroom is absent from the primary observation and stale in
-  `get_machinery_status`.
+- **Technical support:** the `bulk_tank` construct-capable specialist asset is
+  end to end: catalog identity, published costs and 14-day lead, acquisition and
+  leasing with a thermostat calibration stamp at delivery, herd binding and a
+  real `manage_dairy action=unbind_tank`, live 2,000 L capacity enforcement with
+  a `TANK_FULL` notice and ledger loss, cooling physics with freeze floor, wear,
+  100 h service and breakdown, repair, lay-up and cold start, live fill/headroom
+  observation/status, dumped-milk loss accounting, and calendar-age resale,
+  auction and NAV. All ten original findings are closed with regression coverage
+  in `tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts`.
 - **Economic result:** **not re-probed**. No fixed-seed 365-day dispatcher run
   was executed (the prompt does not authorise runtime probing without explicit
   operator approval). No profitability claim is made.
+
+### Original audit verdict (2026-12-29, retained as evidence)
+
+> **Partially functional** — the construct-capable specialist asset existed, could
+> be bought or leased with the published costs and 14-day lead, could be bound
+> to a dairy herd, ran live cooling physics with real ambient/temperature state,
+> could dump milk at 9 °C with a ledger loss, could be repaired, laid up and
+> sold, and its resale value and temperature persisted in NAV and state. Six
+> gaps stopped the loop from being fully closed: a fresh tank started
+> thermostatically "lapsed" (60% cooler capacity), capacity over-run was
+> silently truncated instead of refused, the warm-tank notices pointed at the
+> wrong enabling tools, there was no way to unbind a tank and a lease return
+> stranded the herd, the tank never accrued hours so its 100 h/500 km service
+> and breakdown clocks were dead, and tank headroom was absent from the primary
+> observation and stale in `get_machinery_status`.
+
+Each of those gaps is now implemented; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-01)
+for the per-finding files, symbols and test evidence.
 
 ## Evidence classes used
 

@@ -1774,6 +1774,15 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
               ?.resaleValueCents ?? 0;
           addEventDamage(event.id, structureId, before - after);
         }
+        // Infrastructure asset damage is a real NAV write-down too: book the
+        // asset ids on the event and charge the aggregate loss once.
+        for (const [assetIndex, assetId] of storm.damagedAssetIds.entries()) {
+          addEventDamage(
+            event.id,
+            assetId,
+            assetIndex === 0 ? storm.assetWriteDownCents : 0,
+          );
+        }
         const machinesBefore = new Map(
           base.machinery.machines.map((machine) => [
             machine.machineId,

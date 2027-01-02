@@ -258,3 +258,43 @@ No runtime probe was run.
   and are still reached live through `createMachinerySystem`; not being exported
   is not a defect. `lay_up_machine` is a registry tool name, not an export.
 - `zoneStandPlanterParity` zero-caller observation is retained as F-08 (Low).
+
+## Implementation status (2027-01-02)
+
+All ten findings re-verified against the current working tree; every finding was
+either already fixed in the tree or fixed in this pass and is covered by the
+targeted regressions in `tests/unit/entity-readiness/equipment-planter-8row.test.ts`.
+
+| Id | Status | Files changed / verified | Regression evidence |
+|---|---|---|---|
+| F-01 | IMPLEMENTED | `src/farmbench/engine/crop-completion.ts` (extracted `resolvePlanterStandEffects`, shared by both planting paths), `src/farmbench/engine/crop-zone-commit.ts` (zoned plant reads calibration seed error, uneven-emergence quality, precision meter and no-till coulter), compaction already via `applyZonedPlantCompaction` in `scheduler/index.ts` | `bun test tests/unit/entity-readiness/equipment-planter-8row.test.ts` — overdue zoned stand population 0.88 vs calibrated 1.0; precision meter 1.03× and coulter 1.06× potential; compaction > 0 |
+| F-02 | IMPLEMENTED | `src/farmbench/engine/machinery-system.ts` (`regimeFuelUplift` Night call already resolves and passes the bound implement; verified) | same test file — overdue planter tank burn / calibrated burn ≈ 1.08 |
+| F-03 | IMPLEMENTED | `src/farmbench/tools/registry/machinery.ts` (lease now stamps kit/delivered calibration and charges `EQUIPMENT_ACQUISITION_OWNER_HOURS.lease`) | same test file — leased planter `calibrationDays.planter` = day ordinal, owner hours +0.25 |
+| F-04 | IMPLEMENTED | `src/farmbench/engine/calibration.ts` (`deliveredCalibrationDaysForMachine`), `src/farmbench/engine/scenario.ts` (opening fleet stamp) | same test file — day-1 planter stamp, no `planter` overdue on day 1, overdue after 365 days |
+| F-05 | IMPLEMENTED | `src/farmbench/tools/registry/machinery.ts` (`DUPLICATE_EQUIPMENT` now carries `enablingArgs.machineId` for `sell_machine`) | same test file — duplicate buy returns `DUPLICATE_EQUIPMENT` with exact enabling args and no state change |
+| F-06 | IMPLEMENTED (already in tree) | `src/farmbench/engine/scheduler/index.ts` `conditionScalingAttachment` includes `plant` | same test file — condition-90 planter finishes 100% in one pass, condition-50 only ~84% |
+| F-07 | IMPLEMENTED | `src/farmbench/engine/crop-completion.ts` (shared coulter residue factor), `src/farmbench/engine/machinery-system.ts` (`regimeFuelUplift` reads bound implement `implementWeightKg`) | same test file — coulter on 1200 kg/ha residue yields 1.06× potential |
+| F-08 | IMPLEMENTED (already in tree) | `src/farmbench/engine/crop-zones.ts#plantZone`, `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` call `zoneStandPlanterParity` | same test file — parity true on match, false on population drift |
+| F-09 | IMPLEMENTED (already in tree) | `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` interval guard | same test file — second same-day calibration returns `ALREADY_CALIBRATED`, `workerHoursCharged: 0` |
+| F-10 | IMPLEMENTED | `src/farmbench/engine/scheduler/machine-capability.ts` (hp-mismatch `IMPLEMENT_INCOMPATIBLE` now carries `enablingTool: 'configure_machine'`; `FIELD_NOT_TRAFFICABLE` already had one) | same test file — underpowered planter verdict names `configure_machine` |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/equipment-planter-8row.test.ts` — 28 pass / 0 fail.
+- `bun test tests/unit/equipfixes-settlement.test.ts` — 3 pass / 0 fail (updated overdue fixture to clear the new opening stamp).
+- `bun test tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts` — 16 pass / 0 fail.
+- `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` — 6 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-utility-tractor-75.test.ts` — 19 pass / 3 fail; failures are pre-existing condition/resale assertions outside this entity's scope (no change touched those paths).
+- `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-150.test.ts` — 23 pass / 7 fail; same pre-existing resale/condition failures outside this entity's scope.
+
+### Notes / deviations
+
+- F-03's original negative regression said an un-kitted lease should be
+  overdue; the share code in `buy_machine` already stamps delivered-capability
+  calibration, so the lease path now matches buy exactly (`kitCalibrationDays ??
+  deliveredCalibrationDays`). This is the exact fix recommended in F-03.
+- F-04's opening stamp means a newly opened planter is calibrated for 365 days;
+  lapse still fires on the published interval (verified).
+- No whole-repo tsc, full test suite, build, benchmark, or golden regeneration
+  was run.
+

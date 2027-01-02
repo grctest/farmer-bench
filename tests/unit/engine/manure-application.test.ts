@@ -36,7 +36,10 @@ describe('manure application nutrient profiles', () => {
   });
 
   test('keeps unsupported species explicit and rejects invalid application areas', () => {
-    expect(manureProfileIdForSpecies('sheep')).toBeNull();
+    // Sheep is a supported solid-manure feedstock; a genuinely unknown species
+    // stays explicit rather than silently mapping to beef.
+    expect(manureProfileIdForSpecies('sheep')).toBe('beef_solid_feedlot');
+    expect(manureProfileIdForSpecies('unicorn')).toBeNull();
     expect(() =>
       calculateManureNutrients({
         speciesId: 'layer',

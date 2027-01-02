@@ -306,3 +306,34 @@ exports.
   `PARLOR_HOURS_PER_40_COWS = 2.5`, `MAX_SPEND_AUTHORITY_CENTS` and
   `regulatorStandingView` are confirmed live in current source (historical
   remediation notes).
+
+---
+
+## Implementation status (2026-01-02)
+
+New regression suite: `tests/unit/entity-readiness/workers-milker-implementation.test.ts`
+(16 tests, all pass). Run with
+`bun test tests/unit/entity-readiness/workers-milker-implementation.test.ts`.
+
+| Id | Sev | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| MILK-01 | Medium | Implemented and verified | `tools/livestock/registry-livestock.ts#collectLivestock` (`milkRequestedCows` + `stockUnits` scaled by selected/head) | impl test `MILK-01 positive/negative`; 6 of 40 cows draw 60 of 400, 1 of 40 draws 10, bucket retains the remainder |
+| MILK-02 | Medium | Implemented and verified | `engine/workforce.ts#workerSpecialtyFor`; fallback reads in `scheduler/index.ts`, `observe-views.ts`, `task-assignments.ts`; `engine/state/invariants-extra.ts#assertStandingDutiesState` mirror check | impl test `MILK-02 positive` (seamless state still qualifies) and `negative` (mirror/seam mismatch throws); `workforce.test.ts` still passes |
+| MILK-03 | Medium | Implemented and verified | `engine/scheduler/work-orders.ts#NON_EXECUTABLE_WORK_ORDER_OPERATIONS` (`milking -> manage_livestock action=collect`), `tools/registry-work-orders.ts` non-executable guard; `engine/task-assignments.ts#planChore` rejects `kind=milking` with `USE_MANAGE_LIVESTOCK` | impl test `MILK-03 positive` (`start_work_order operation=milking` → `VALIDATION_ERROR`, no order minted) and `negative` (`assign_task kind=milking` → `USE_MANAGE_LIVESTOCK`); stale expectation updated in `tests/unit/engine/work-order-lifecycle-farmer.test.ts` |
+| MILK-04 | Medium | Implemented and verified | `engine/workforce.ts#SKILL_REQUIRED_FOR_CARE_TASK` (`milking: 0.5`), `#SPECIALTY_FOR_CARE_TASK` (`milking: 'milker'`) | impl test `MILK-04` asserts both maps; `manage_workforce action=roster task=milking` is refused earlier by the standing-duty vocabulary |
+| MILK-05 | Medium | Implemented and verified | `engine/observe-views.ts` parlourCrew `enablingTool` (hire/train/assign/rest); `tools/registry/workforce.ts` publishes the `manage_workforce` action vocabulary so `manage_workforce action=specialty` validates | impl `MK-04` test now passes (previously failed: `enablingTool` undefined because of the missing tool action vocabulary); observation returns `manage_workforce action=specialty` for the unstaffed-parlour case |
+| MILK-06 | Medium | Implemented and verified | `engine/observe-alerts.ts#enterpriseAlerts` (`dairy:<id>:milking_queued` alert, medium, `manage_workforce action=specialty`); `engine/workforce.ts#setWorkerSpecialty` clears `milkingQueued` when a milker is assigned | impl test `MILK-06` (blocked collect → alert present; assignment clears flag and alert) |
+| MILK-07 | Medium | Implemented and verified | `engine/worker-performance.ts#recordMilkingSession`, `#coachWorker` gate now sums `tasksCompleted + milkingSessions`; `state/foundation-seams.ts#WorkerSeamState.milkingSessions`; `tools/livestock/registry-livestock.ts#collectLivestock` folds the settled grade (premium 1 / standard 0.85 / utility 0.6) and counts incidents on dumped/blocked settlements | impl test `MILK-07` (three clean sessions raise `get_worker_performance` score and unlock `coach_worker`; `warn_worker` lowers it) |
+| MILK-08 | Medium | Implemented and verified | `engine/machinery.ts#PARLOR_FATIGUE_PER_HOUR`; `engine/labor.ts#WorkerDayInput.fatigueGain` and `updateWorkerDay` override; `engine/labor.ts#recordMilkingHoursWorked`; `engine/labor-system.ts#rollInjury` optional animal-handling threshold + Night pass reads the seam; `engine/safety-system.ts#ergonomicInjuryRate` threshold param | impl test `MILK-08` (a 3x 40-cow round raises fatigue > 0; animal handling can roll an injury at 5 h while 5 h without animal handling cannot) |
+| MILK-09 | Medium | Blocked (conflicting committed contract) | Preserved `parlorSessionCows: 0` session release in `collectLivestock`; added invariant validation for `parlorSessionCows` in `engine/state/invariants.ts#assertMachineInstallSeam` | Implementing the cumulative counter causes `tests/unit/engine/enh-parlor-sessions.test.ts` (NEW-01 "parlor session release", asserts `parlorSessionCows === 0` after every round) and four `tests/unit/engine/milking-wage-per-day.test.ts` cases to fail (`PARLOR_BUSY` after 2 same-day sessions), and would make a 6-stall parlour unable to milk more than 6 cows per day. `PARLOR_BUSY` remains reachable from a persisted full session (NEW-01 negative test). |
+| MILK-10 | Low | Implemented and verified | `tools/livestock/registry-livestock.ts#collectLivestock` records owner `wellbeing.workedHoursToday` and resolves the owner `workerSkillFactor(state, 'W-owner', 'milking')` | impl test `MILK-10` (owner-only collect increments owner hours; owner quality ≤ fully trained milker quality) |
+| MILK-11 | Low | Implemented and verified | `tools/livestock/registry-livestock.ts#collectLivestock` passes `overtimeAllowed: true` + `TASK_OVERTIME_MULTIPLIER` and reports the actual `payAccruedCents` delta; day wage remains once-per-herd-day (golden waves 8/9 kept green) | impl test `MILK-11` (160-cow 2x day pays 8 h regular + 12 h at 1.5×); `milking-wage-per-day.test.ts` and `milking-wage-sessions.test.ts` still pass |
+| MILK-12 | Low | Implemented and verified | `engine/labor-system.ts#rollInjury` and `#runNightDomainPasses` are exported | impl test `MILK-12` imports both |
+
+Intentional behaviour changes:
+- `manage_workforce` now publishes an explicit `actions` vocabulary used by enabling-tool validation, so `manage_workforce action=specialty` resolves.
+- `start_work_order operation=milking` is refused as non-executable with `enablingTool: manage_livestock action=collect`.
+- Parlour work raises per-hour fatigue (2 points/hour) and sets a lower animal-handling injury floor at Night.
+- Owner-only milking now consumes owner hours and uses the owner's fatigue-adjusted factor.
+- A successful milking settlement is folded into the worker performance seam (grade-based EWMA) and counts as a completed milking session for coaching.
+- `NON_EXECUTABLE_WORK_ORDER_OPERATIONS.milking` already pointed at `manage_livestock action=collect` in the working tree; the stale test expectation was aligned.

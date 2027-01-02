@@ -99,3 +99,30 @@ sed -n '930,1210p' src/farmbench/tools/registry/leases.ts
 sed -n '1090,1790p' src/farmbench/engine/scoring.ts
 sed -n '236,1115p' src/farmbench/engine/lease-engine.ts
 ```
+
+---
+
+## Implementation verification (2026-01-02)
+
+Seed `irrigated-120-audit`, ruleset `standard`, horizon 365 days. Commands were run from the repo
+root; each was the narrowest check for the files it covers.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/land-irrigated-120.test.ts` | **8 pass, 0 fail** (39 assertions) — new regression suite: IR-01 pivot identity + winterisation + `manage_water_ops pivot`, IR-01 dryland negative, IR-02 mortgage mirror + payoff, IR-03 day-50 auction win awards year 0 / day-20 `AUCTION_NOT_OPEN`, IR-04 direct lease clears at `winAtCentsPerAcre`, L-07 one reserve, IR-05 sale `AUCTION_OUTBID` at reserve+1¢ and win at `winAtCentsPerAcre × acres`, L-06 invariant rejects a stripped feature |
+| `bun test tests/unit/land-auction-fixes.test.ts` | 16 pass, 0 fail — rent/sale reserve derivation, below-reserve rejection, sale clearing cap and total-cents response fields |
+| `bun test tests/unit/entity-readiness/land-hill-quarter-160.test.ts` | 9 pass, 0 fail (after updating the F3 expectation to the clearing price) |
+| `bun test tests/unit/entity-readiness/workers-landlord.test.ts` | 28 pass, 2 fail — LAND-05 updated and green; LAND-06 (landlord standing) is red in the shared tree and is not in this report's diff |
+| `bun test tests/unit/entity-readiness/land-home-place-40.test.ts tests/unit/engine/spatial-acquisition.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/land-dads-place-240.test.ts tests/unit/engine/flex-crop-share-remediation.test.ts` | 25 pass, 0 fail |
+| `bun test tests/unit/catalog/cross-references.test.ts` | 3 pass, 0 fail — the catalog edit (`auction_irrigated_rent` opens 40 / closes 55) stays schema- and reference-valid |
+| `bun test tests/unit/w2-soil-timing.test.ts tests/helper-wiring.test.ts` | 14 pass, 0 fail — after removing the two `withPlantingHistoryQuality` callers |
+| `bun test tests/unit/land-fixes-auctions-observation.test.ts tests/unit/engine/enh-slice-16.test.ts` | 19 pass, 2 fail — the two failures are `get_field_status` fixtures rejected by an unrelated `field gridRef` invariant added elsewhere in the shared tree |
+| `bun test tests/unit/engine/pure-tenant-farmer-v6.test.ts tests/unit/engine/v3-owned-fixes.test.ts` | 22 pass, 1 fail — `trigger-flex` fails in `settle_crop_share`, untouched by this report |
+| `bun test tests/unit/engine/enh-slice-16b.test.ts` | 10 pass, 3 fail — the three `bound pasture pricing` fixtures build a bare `F-901` field that now fails the shared tree's `gridRef` / `parcelFeatures` invariants (not this report's files) |
+| `bunx biome check --write <touched files>` | clean (remaining warnings are pre-existing shadowed-variable notices) |
+| `bunx lat check` | 329 pre-existing tree-wide errors; the only `land-water.md` finding left is the pre-existing broken link to `engine/weather.ts#FROST_CROP_HARDINESS_C` |
+
+Not run (per the audit's compute rules): the full test suite, `bun run types`, golden/reference
+regeneration. No golden artifact depends on the auction window or the `create_lease` rent band in
+these tests.

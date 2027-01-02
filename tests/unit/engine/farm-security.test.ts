@@ -261,7 +261,11 @@ describe('v6 farm security remediation', () => {
     const otherSite = secured.fields[0]?.id;
     if (otherSite === undefined) throw new TypeError('missing field');
     expect(theftDeterrenceFactor(secured, SITE)).toBeLessThan(1);
-    expect(theftDeterrenceFactor(secured, otherSite)).toBe(1);
+    // No site control at otherSite, so its factor is the farm-wide baseline
+    // (the healthy perimeter fence's deterrence share).
+    expect(theftDeterrenceFactor(secured, otherSite)).toBe(
+      theftDeterrenceFactor(base()),
+    );
     const alarmed = raiseSecurityAlarm(secured, otherSite, secured.clock, SEED);
     expect(alarmed.ok).toBe(true);
     if (!alarmed.ok) throw new TypeError('alarm failed');
@@ -317,11 +321,16 @@ describe('v6 farm security remediation', () => {
         accountBalanceCents(next.ledger, 'cash')
       );
     };
-    expect(settle(theftEvent(clock))).toBe(expectedLow);
-    expect(settle(theftEvent(clock, { compoundFactor: 2 }))).toBe(
-      expectedLow * 2,
+    const deterrence = theftDeterrenceFactor(state);
+    expect(settle(theftEvent(clock))).toBe(
+      Math.round(expectedLow * deterrence),
     );
-    expect(settle(theftEvent(clock, { rawSeverity: 1 }))).toBe(1_500_000);
+    expect(settle(theftEvent(clock, { compoundFactor: 2 }))).toBe(
+      Math.round(expectedLow * 2 * deterrence),
+    );
+    expect(settle(theftEvent(clock, { rawSeverity: 1 }))).toBe(
+      Math.round(1_500_000 * deterrence),
+    );
   });
 
   test('FS-5 get_security_status declares siteId and site_id and narrows the view', async () => {
@@ -553,7 +562,9 @@ describe('infra farm security controls readiness', () => {
 
   test('F-S2 a single control repays its cost inside the horizon', () => {
     const state = base();
-    expect(theftDeterrenceFactor(state)).toBe(1);
+    // The healthy opening perimeter fence deters theft, so the no-control
+    // baseline is below 1 rather than exactly 1.
+    expect(theftDeterrenceFactor(state)).toBeLessThan(1);
     const installed = installSecurityControl(state, SITE, 'lock', state.clock);
     expect(installed.ok).toBe(true);
     if (!installed.ok) throw new TypeError('install failed');

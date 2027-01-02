@@ -7,7 +7,10 @@ Re-derived from current source on 2026-12-29. No fixed-seed dispatcher probe was
 
 ## Verdict
 
-**Partially functional** (source-verified only; runtime not re-probed).
+**Fully functional (implemented and verified 2026-01-02).** The original
+2026-12-29 source-only audit verdict was **Partially functional**; all 12
+findings are now fixed and verified (see "Updated verdict" below and
+`findings-and-fixes.md#implementation-status`).
 
 - **Technical support: present end to end in source.** The `butter` line is a published,
   bounded, NAV-bearing capital line with a real batch processor, lot minting, dated shelf
@@ -24,6 +27,22 @@ Re-derived from current source on 2026-12-29. No fixed-seed dispatcher probe was
   11,590¢/kg, which nets about −1,326¢/day after channel labour. A conforming butter batch
   in this codebase cannot be produced and sold without destroying value. This is source
   arithmetic, not a fixed-seed run (finding H-01).
+
+## Updated verdict (implementation pass, 2026-01-02)
+
+**Fully functional** — every finding below is implemented and verified by a
+targeted regression test in this pass. The butter line is now economically
+viable at its published register (`salePriceCentsPerKg = 13,500`, margin over
+labour + energy = 1,791.4¢/output kg), and the missing idempotency key, sale
+hints, quantity ceiling, dairy quality factor, batch cap, lot selector, status
+filters, post-harvest product gate and profit-lever threshold are in place.
+Original audit evidence below is retained unchanged.
+
+- Fixes: M-01, M-02, M-03, M-04, M-05, L-01..L-06 (all verified).
+- H-01: butter price recalibrated to 13,500¢/kg and asserted by
+  `tests/unit/engine/value-added-processing.test.ts` plus the new
+  `tests/unit/entity-readiness/processing-butter-line.test.ts`.
+- See `findings-and-fixes.md#implementation-status` for per-finding evidence.
 
 ## Configuration recorded for the persona (not executed)
 

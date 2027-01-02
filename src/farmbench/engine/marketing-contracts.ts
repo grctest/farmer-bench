@@ -33,15 +33,20 @@ import {
   CLEAR_CONTRACT_REVIEW_FEE_MULTIPLIER,
   CLEAR_CONTRACT_REVIEW_PREMIUM_BPS,
   contractReviewActive,
+  contractReviewBlock,
 } from './consultation.ts';
+import { byproductSaleGate } from './diversified-enterprises.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
+import { lotConsumptionBlock, residueTestRequired } from './food-safety.ts';
+import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage-constants.ts';
 import { accountBalanceCents, payOrAccrue, postLedgerEntry } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
 import { adviceHtaDecision } from './market-advice.ts';
 import {
   cropShareReservedQuantity,
   haulReservedQuantity,
-  qualityAdjustedPriceCents,
+  lotQualityPricingInputs,
+  settledLotPriceCents,
 } from './market-sale-paths.ts';
 import {
   type ContractDeliverySlot,
@@ -1702,9 +1707,26 @@ export function settleDueForwardContracts(
     let dryingFeeCents = 0;
     let revenueCents = 0;
     let receivableCents = 0;
+    // Shared lot-settlement parity: a forward outlet must refuse the same lots
+    // the spot/direct outlets refuse (byproduct non-sale, food-safety hold,
+    // severe wet-baling hazard, blocked contract review). A refused lot is
+    // excused like a lien-blocked lot: skipped, counted as shortfall, and its
+    // recovery tool surfaced on the `CONTRACT_DEFAULT` notice.
+    const byproductGate = byproductSaleGate(contract.cropId);
+    const reviewGate = contractReviewBlock(next);
+    let blockedGateCode: string | undefined;
+    let blockedGateEnablingTool: string | undefined;
+    if (!byproductGate.sellable) {
+      blockedGateCode = byproductGate.code;
+      blockedGateEnablingTool = byproductGate.enablingTool;
+    } else if (reviewGate !== null) {
+      blockedGateCode = reviewGate.code;
+      blockedGateEnablingTool = reviewGate.enablingTool;
+    }
     for (const lot of next.inventory) {
       if (
         remaining <= 0 ||
+        blockedGateCode !== undefined ||
         lot.productId !== contract.cropId ||
         lot.unit !== contract.unit ||
         lot.quantity <= 0
@@ -1722,6 +1744,28 @@ export function settleDueForwardContracts(
         !lienSaleGuard(next.programsState?.applications ?? [], lot.id).allowed
       ) {
         lienBlockedQuantity += Math.min(remaining, availableQuantity);
+        continue;
+      }
+      if (lot.storageQuality?.handlingClass === 'forage') {
+        const forageMoisture =
+          lot.storageQuality.moisturePct ?? lot.moisturePct ?? null;
+        if (
+          typeof forageMoisture === 'number' &&
+          Number.isFinite(forageMoisture) &&
+          forageMoisture >= WET_BALING_SEVERE_MOISTURE_PCT
+        ) {
+          blockedGateCode = 'WET_BALING_COMBUSTION_RISK';
+          blockedGateEnablingTool = 'manage_forage';
+          continue;
+        }
+      }
+      const holdBlock = lotConsumptionBlock(lot, postingClock, {
+        state: next,
+        requireTraceability: residueTestRequired(lot.productId),
+      });
+      if (holdBlock !== null) {
+        blockedGateCode = holdBlock.code;
+        blockedGateEnablingTool = holdBlock.enablingTool;
         continue;
       }
       const handlingProfile = grainHandling?.profiles.find(
@@ -1807,10 +1851,35 @@ export function settleDueForwardContracts(
                 : (feeRate.min + feeRate.max) / 2,
             )
           : 0;
-      const priceCentsPerUnit = qualityAdjustedPriceCents(
-        reputationBasePrice,
-        lot.grade ?? 'US No. 1',
-      );
+      // Forward/co-op delivery settles through the same quality authority as
+      // spot: the sugar/tare value factor, grade haircut and root storage dock
+      // all apply to a due contract instead of a grade-only quote.
+      const settledPricing = settledLotPriceCents({
+        ...lotQualityPricingInputs(lot, true),
+        quantity: paidQuantity,
+        ...(lot.valueCents === undefined ? {} : { valueCents: lot.valueCents }),
+        ...(typeof (lot as { valueCentsPerUnit?: unknown })
+          .valueCentsPerUnit === 'number'
+          ? {
+              valueCentsPerUnit: (lot as { valueCentsPerUnit?: number | null })
+                .valueCentsPerUnit,
+            }
+          : {}),
+        ...(typeof (lot as { settledValueFactor?: unknown })
+          .settledValueFactor === 'number'
+          ? {
+              settledValueFactor: (
+                lot as { settledValueFactor?: number | null }
+              ).settledValueFactor,
+              stateDerivedValueFactor: true,
+            }
+          : {}),
+        basePriceCentsPerUnit: reputationBasePrice,
+        grade: lot.grade ?? 'US No. 1',
+        marketPriceCentsPerUnit: reputationBasePrice,
+      });
+      if (settledPricing.refusal !== undefined) continue;
+      const priceCentsPerUnit = settledPricing.priceCentsPerUnit;
       const sale = (() => {
         try {
           return sellSpotLot(
@@ -1946,10 +2015,15 @@ export function settleDueForwardContracts(
               `buyback ${penaltyCents}c ${buybackPostingDetail}` +
               (lienBlockedQuantity > 0
                 ? `; ${lienBlockedQuantity} bu were blocked by collateral liens`
-                : ''),
+                : '') +
+              (blockedGateCode === undefined
+                ? ''
+                : `; delivery blocked by ${blockedGateCode}`),
             ...(lienBlockedQuantity > 0
               ? { enablingTool: 'pay_off_lien' }
-              : {}),
+              : blockedGateEnablingTool === undefined
+                ? {}
+                : { enablingTool: blockedGateEnablingTool }),
           },
         ],
       };

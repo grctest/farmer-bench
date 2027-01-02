@@ -37,6 +37,7 @@ import { isEventActive } from './events.ts';
 import { postUncoveredObligation } from './finance/obligations-night.ts';
 import { baleForage, forageFor, isForageStorageId } from './forage.ts';
 import { harvestPathGateOutcome } from './harvest-gate-rules.ts';
+import { CONSTRUCT_CONDITION_GAIN_PCT } from './infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { protectedSeasonExtensionDays } from './protected-cultivation.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
@@ -463,6 +464,11 @@ export interface CoopDefaultExposure {
   readonly unpaidCents: number;
   readonly defaultEligibleCents: number;
   readonly deferrals: number;
+  /** Written-down balance `pay_coop_call` restores and demands cash for. */
+  readonly recoverableCents: number;
+  /** Booked accounts-payable leg settled by `settleDefaultedCoopCallPayables`. */
+  readonly payableCents: number;
+  /** Total exposure: recoverable plus payable; not the recovery cash demand. */
   readonly debtCents: number;
 }
 
@@ -514,6 +520,8 @@ export function coopDefaultExposure(state: FarmState): CoopDefaultExposure {
       (max, item) => Math.max(max, coopCallDeferrals(state, item.id)),
       0,
     ),
+    recoverableCents: restorableCents,
+    payableCents,
     debtCents: restorableCents + payableCents,
   };
 }
@@ -946,9 +954,11 @@ export function contractorBookingWorkOrder(
         ? 'plant'
         : service === 'till' || service === 'tiling'
           ? 'till'
-          : service === 'combine_harvest'
-            ? 'harvest'
-            : 'haul';
+          : service === 'construct'
+            ? 'construct'
+            : service === 'combine_harvest' || service === 'potato_harvest'
+              ? 'harvest'
+              : 'haul';
   return {
     id: `WO-CONTRACTOR-${item.id}`,
     operation,
@@ -1108,7 +1118,7 @@ function contractorBookingFieldEffect(
   ) {
     return state;
   }
-  if (service === 'combine_harvest') {
+  if (service === 'combine_harvest' || service === 'potato_harvest') {
     if (input.crops === undefined || field.cropStand?.stage !== 'mature') {
       return state;
     }
@@ -1210,6 +1220,26 @@ function contractorBookingFieldEffect(
           : {}),
       })?.state ?? state
     );
+  }
+  if (service === 'construct') {
+    const structureId = item.contractorSpec?.structureId;
+    if (structureId === undefined) return state;
+    if (!state.structures.some((candidate) => candidate.id === structureId)) {
+      return state;
+    }
+    const constructEffect: WorkOrderState['effectData'] = {
+      kind: 'construct_structure',
+      structureId,
+      conditionGain: CONSTRUCT_CONDITION_GAIN_PCT,
+    };
+    const order = contractorBookingWorkOrder(
+      item,
+      field.id,
+      item.acres ?? 1,
+      clock,
+      constructEffect,
+    );
+    return applyFieldOperationCompletion(state, order, clock, seed);
   }
   if (service === 'till') {
     if (
@@ -1677,7 +1707,9 @@ export function settleDueContractorBookings(
       // +2 standing only post when a tile effect actually applied (TDI-H1).
       next = effect.state;
     }
-    const isHarvestBooking = item.productId === 'combine_harvest';
+    const isHarvestBooking =
+      item.productId === 'combine_harvest' ||
+      item.productId === 'potato_harvest';
     if (isHarvestBooking) {
       const target = next.fields.find(
         (candidate) => candidate.id === (item.supplierId ?? ''),

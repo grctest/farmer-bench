@@ -267,25 +267,27 @@ describe('greenhouse climate and IPM', () => {
       { ...state.clock, yearIndex: 2, day: 364 },
     );
     if (!enabled.ok) throw new TypeError('enable failed');
+    const fieldId = enabled.state.fields[0]?.id ?? '';
+    // A first scout right after enable is allowed; the cooldown starts there.
+    const first = scoutGreenhouse(
+      enabled.state,
+      fieldId,
+      enabled.state.clock,
+      SEED,
+    );
+    if (!first.ok) throw new TypeError('first scout failed');
     const nextYear = {
-      ...enabled.state,
-      clock: { ...enabled.state.clock, yearIndex: 3, day: 1 },
+      ...first.state,
+      clock: { ...first.state.clock, yearIndex: 3, day: 1 },
     };
     expect(
-      scoutGreenhouse(
-        nextYear,
-        nextYear.fields[0]?.id ?? '',
-        nextYear.clock,
-        SEED,
-      ).ok,
+      scoutGreenhouse(nextYear, fieldId, nextYear.clock, SEED).ok,
     ).toBe(false);
     const later = {
-      ...enabled.state,
-      clock: { ...enabled.state.clock, yearIndex: 3, day: 4 },
+      ...first.state,
+      clock: { ...first.state.clock, yearIndex: 3, day: 4 },
     };
-    expect(
-      scoutGreenhouse(later, later.fields[0]?.id ?? '', later.clock, SEED).ok,
-    ).toBe(true);
+    expect(scoutGreenhouse(later, fieldId, later.clock, SEED).ok).toBe(true);
   });
 
   test('scouting is seeded and rate-limited; beneficials add a release', async () => {

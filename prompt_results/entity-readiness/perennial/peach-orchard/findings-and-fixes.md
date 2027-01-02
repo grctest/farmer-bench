@@ -16,6 +16,9 @@ a positive and negative regression scenario.
 | F-05 | Low | Removal preview `navBasisCents` uses gross basis instead of carried NAV |
 | F-06 | Low | `sell_perennial_fruit` generated schema does not require `lotId` |
 
+**Implementation status (2026-01-02): all six findings are implemented and
+verified — see the section at the end of this file.**
+
 ---
 
 ## F-01 (High) — Canonical opening cannot fund a 40-acre peach block, and the refusal does not disclose the shortfall
@@ -260,3 +263,60 @@ no such claim: the `remove_perennial_block` description explicitly says
 "(no age adjustment)" (`registry/perennial-blocks.ts:540`), and
 `perennialBlockValueCents`/`removeBlock` contain no age term. No defect is
 recorded in this pass; the claim is historical only.
+
+---
+
+# Implementation status
+
+Implemented and verified on 2026-01-02. Every finding was re-checked against
+the live tree before editing (the source had moved since the audit). The
+regression suite is
+`tests/unit/entity-readiness/perennial-peach-orchard.test.ts` (11 tests, all
+passing) plus the repaired stale tests in
+`tests/unit/engine/perennial-blocks.test.ts` and
+`tests/unit/backlog-r50-agent1.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts#establishBlock` now returns the shortfall envelope on `INSUFFICIENT_FUNDS`: `requiredCents`, `availableCents`, `shortfallCents`, `enablingTool: 'request_credit'`, `enablingTools: ['request_credit','borrow_operating_line']`, plus `acres`. The `establish_perennial_block` handler already forwards `result.data`. (The shipped partial-block `acres` argument, the `get_perennial_profiles` `affordableAcresForLiquidity`/`noAffordableBlock` disclosure and the `minBlockCostCents` field came from the shared perennial fixes now in the tree.) | `perennial-peach-orchard.test.ts`: "the standard opening refuses a 40-acre peach block with the shortfall envelope" (engine: 60,000,000 required / 10,000,000 available / 50,000,000 shortfall / `request_credit`), "the establish tool forwards the shortfall envelope to the caller" (tool boundary canonicalises the code to `INSUFFICIENT_CASH` and carries the same numbers), "a partial peach block establishes on the shipped opening and posts once" (6 ac = 9,000,000 ¢), "a funded state establishes the 40-acre peach block with one ledger post" (one posting, 60,000,000 ¢). |
+| F-02 | Medium | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts`: new `isRefusedFruitGrade(lot)` gate that reads both `grade` and the persisted `preProcessingGrade`. Used by `sellPerennialFruitLot` and by the refused-fruit disposal wrappers in `src/farmbench/tools/registry/community.ts`, `market-channels.ts` (per-lot wrapper and the `sell_direct` refused-candidate scan) and `value-added-processing.ts`. A post-harvest line can no longer launder a `sample` fruit lot into a saleable grade. | `perennial-peach-orchard.test.ts`: "a sample peach lot stays refused after `process_harvest_lot` and only paid disposal clears it" (grade `sample` → `QUALITY_REFUSED`; after `wash_pack` the graded lot has grade `A`/`preProcessingGrade: 'sample'` and is still `QUALITY_REFUSED`; `disposePerennialFruitLot` clears it for the 2,500 ¢ `losses` debit) and "a sound US No. 1 peach lot still settles through the same line" (post-harvest → `sell_perennial_fruit` OK). |
+| F-03 | Low | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts#perennialBlockView`: `paybackYears = (bearingAgeYears - 1) + ceil(establishment / (bearingGross - annualCare))`; new `annualCareCostCentsPerAcre` (prune + thin) and `bearingNetRevenueCentsPerAcre`. Forwarded in the observation block card (`observe-alerts.ts`) and declared on the `perennialBlock` observation type (`observe.ts`). Stale gross-only assertions updated: `tests/unit/engine/perennial-blocks.test.ts` (apple payback 2 → 6, care 56,000 / net 844,000). | `perennial-peach-orchard.test.ts` "a new peach block prices payback at 5 crop years and discloses the care basis" (2 juvenile years + ceil(1,500,000 / 698,000) = 5; care 52,000; net 698,000; `paybackBeyondHorizon` true). |
+| F-04 | Low | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts`: new `SAME_YEAR_REMOVAL_CHARGE_PCT = 5` and `blockSameYearRemovalChargeCents` helper, used by both `removeBlock` and `perennialBlockRemovalPreview`. A same-year unwind without a harvest withholds 5 % of carried salvage (the harvested same-year charge stays 100 % for one-year-bearing crops); later-year removal still returns full carried salvage. Stale same-year par assertions updated to remove in a later crop year: `perennial-blocks.test.ts` (2 tests), `tests/unit/entity-readiness/perennial-apple-orchard.test.ts`, `perennial-cherry-orchard.test.ts`. | `perennial-peach-orchard.test.ts`: "same-year removal withholds the non-refundable removal charge" (charge = 5 % of resale, salvage = resale − charge, structure removed, same-year replant `PRECONDITION_FAILED`) and "a later-year removal still returns the full carried salvage". |
+| F-05 | Low | **Implemented and verified** | New leaf module `src/farmbench/engine/structure-nav-basis.ts` owns `structureNavBasisCents`, `structureWriteDownCents` and the new `structureCarriedNavCents` (full basis plus condition write-down, i.e. the value `environmentalQualityBreakdown` carries). `scoring.ts` now imports the two existing helpers from it (single authority, no module cycle) and `removeBlock` / `perennialBlockRemovalPreview` quote `structureCarriedNavCents`. Stale gross-basis assertions updated in `tests/unit/backlog-r50-agent1.test.ts` and `perennial-blocks.test.ts`. | `perennial-peach-orchard.test.ts` "a storm-damaged block reports navBasis equal to the carried NAV, not the full basis": after `applyStructureWeatherDamage`, preview and `removeBlock` both report `navBasisCents === structure.resaleValueCents` and `removalHaircutCents === 0` in a later year. |
+| F-06 | Low | **Implemented and verified** | `src/farmbench/tools/registry.ts` `REQUIRED_TOOL_ARGS.sell_perennial_fruit = [['lotId','lot_id']]` (added in the shared perennial fixes now in the tree; line ~828). | `perennial-peach-orchard.test.ts` "an empty call is `VALIDATION_ERROR` and a supplied lot id reaches the handler" (empty call → `VALIDATION_ERROR` naming `lotId`; `lotId: 'NO-SUCH-LOT'` → `NO_SUCH_LOT`). |
+
+## Intentional behaviour changes
+
+1. `establishBlock`'s `INSUFFICIENT_FUNDS` refusal now carries a shortfall
+   envelope (non-breaking addition; the tool boundary still maps the code to
+   `INSUFFICIENT_CASH`).
+2. A refused fruit grade is now read from `preProcessingGrade` as well as
+   `grade`, so a post-harvest line cannot launder a `sample` lot into a sale.
+   Disposal is unchanged (2,500 ¢ `losses` debit via `disposePerennialFruitLot`).
+3. `perennialBlockView.paybackYears` is now the crop-year break-even
+   (juvenile years + net-of-care payback). It rises from 2 to 5 for peach and
+   from 2 to 6 for apple. `paybackBeyondHorizon` remains true for every
+   multi-year-bearing crop at establishment.
+4. A same-crop-year establish → remove now withholds 5 % of carried salvage
+   (`SAME_YEAR_REMOVAL_CHARGE_PCT`), so the unwind is no longer a free option.
+   Later-year removals and the harvested-same-year forfeit are unchanged.
+5. `navBasisCents` on the removal preview/data is now the net carried NAV
+   (`resaleValueCents` after condition write-down) rather than the undamaged
+   full basis, so a storm-damaged block no longer reports the damage as a
+   "removal haircut".
+
+## Documentation impact
+
+No `lat.md` claim became false; no `lat.md` edit was required (`lat check` not
+run). `lat.md/crops.md` already describes the partial-`acres` block scaling,
+paid disposal and NAV carry.
+
+## Shared-tree verification note (not a defect in this work)
+
+While verifying, an unrelated worker's in-flight edit to
+`src/farmbench/engine/credit.ts` transiently created a cycle with `lender.ts`
+(`Cannot access 'COLLATERAL_ADVANCE_PCT' before initialization` at
+`lender.ts:69`) for tests that loaded `credit.ts` first. That edit was
+subsequently reworked by its owner, and the final runs of the peach suite and
+the repaired tests all pass un-preloaded. Nothing in the peach work depends on
+it.

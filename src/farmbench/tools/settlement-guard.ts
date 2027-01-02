@@ -19,6 +19,10 @@ import { byproductSaleGate } from '../engine/diversified-enterprises.ts';
 import { WET_BALING_SEVERE_MOISTURE_PCT } from '../engine/forage-constants.ts';
 import { lienSaleGuard } from '../engine/lender.ts';
 import { lotFoodSafetyBlock } from '../engine/livestock-sale-gate.ts';
+import {
+  cropShareReservedQuantity,
+  haulReservedQuantity,
+} from '../engine/market-sale-paths.ts';
 import type { FarmState, InventoryLotState } from '../engine/state/types.ts';
 import { storagePestBuyerGate } from '../engine/storage-logistics.ts';
 import { gradedLotSaleGate } from '../engine/value-added-processing.ts';
@@ -52,6 +56,13 @@ export interface LotSettlementGuardInput {
   readonly denyDowngraded?: boolean;
   /** Enabling tool for a food-safety hold; outlet-specific. */
   readonly holdEnablingTool?: string;
+  /**
+   * Quantity this outlet would consume from each lot. When set, a pending haul
+   * or crop-share reservation blocks a consumption that would leave the lot
+   * below its committed delivery (opt-in so primary sale paths keep their own
+   * shared reservation accounting).
+   */
+  readonly requestedQuantity?: number;
 }
 
 /**
@@ -143,6 +154,21 @@ export function lotSettlementGuard(
           ...(lien.enablingTool === undefined
             ? {}
             : { enablingTool: lien.enablingTool }),
+        };
+      }
+    }
+    if (input.requestedQuantity !== undefined) {
+      // Bushels already promised to a pending haul work order or a crop-share
+      // settlement are not the farm's to give away through a side outlet.
+      const reserved =
+        cropShareReservedQuantity(state, lot.id) +
+        haulReservedQuantity(state, lot.id);
+      if (reserved > 0 && lot.quantity - input.requestedQuantity < reserved) {
+        return {
+          code: 'RESERVED_FOR_PENDING_DELIVERY',
+          lotId: lot.id,
+          reason: `${reserved} of ${lot.quantity} units are reserved for a pending delivery`,
+          enablingTool: 'get_work_orders',
         };
       }
     }

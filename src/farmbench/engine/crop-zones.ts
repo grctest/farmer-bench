@@ -14,6 +14,7 @@ import {
   janDayOfYearFromRunDay,
 } from '../core/calendar.ts';
 import { ToolInputError } from '../core/errors.ts';
+import { resistanceFactorAfterSpray } from './application-constraints.ts';
 import { AMES_ANCHOR } from './calibrated-weather.ts';
 import {
   nightChillHoursForSoilTemp,
@@ -86,7 +87,9 @@ import {
   calibratedPlantingCropForCrop,
   calibratedPlantingSoilTempGate,
   crustingEmergenceLossFraction,
+  FINAL_PLANTING_VOID_FACTOR,
   FLOWERING_HEAT_RULES,
+  finalPlantingCoverage,
   floweringHeatRecordedFactor,
   hasReplantTriggerForCrop,
   plantingDateFitnessFactor,
@@ -98,12 +101,9 @@ import {
   soilTemperatureGate,
   timingSlopeForCrop,
 } from './timing-curves.ts';
-import type { VriZoneSettlement } from './variable-irrigation.ts';
 import { varietyStressSensitivities } from './varieties.ts';
 import {
   type DailyWeather,
-  type FieldWeatherProfile,
-  fieldLocationFromId,
   fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
   NEUTRAL_RELATIVE_HUMIDITY_PCT,
@@ -558,10 +558,18 @@ export function plantZone(
   // March-based run days, so convert before pricing. The whole-field and zoned
   // paths share the single planting-date authority so field shape cannot change
   // the date fitness.
+  const plantingJanDay = janDayOfYearFromRunDay(input.day);
   const plantingFitness = plantingDateFitnessFactor(
     input.cropId,
-    janDayOfYearFromRunDay(input.day),
+    plantingJanDay,
   );
+  // Planting after the published final date voids coverage on the zoned path
+  // exactly as on the whole-field path: the same 0.7x fitness penalty applies
+  // and there is no caller override.
+  const lateInsuranceFactor =
+    finalPlantingCoverage(input.cropId, plantingJanDay) === 'void_uninsured'
+      ? FINAL_PLANTING_VOID_FACTOR
+      : 1;
   const seedQuality = input.seedQuality ?? 1;
   const varietyYieldFactor = input.varietyYieldFactor ?? 1;
   const populationFactor = input.populationFactor ?? 1;
@@ -587,7 +595,7 @@ export function plantZone(
     yieldPotential({
       catalogMaxYield: input.catalogMaxYield,
       soilClassMultiplier,
-      plantingFitness,
+      plantingFitness: plantingFitness * lateInsuranceFactor,
       seedQuality,
       populationFactor:
         populationFactor * populationResponse * finalStandFraction,
@@ -1089,9 +1097,24 @@ export function advanceAllZones(
      * so two zones straddling a swath band do not share one field value.
      */
     readonly hailIntensityForZone?: (zone: ZoneWithCrop) => number;
+    /**
+     * Per-zone weather overrides (temperature, frost floor, WFPS, ponding).
+     * Purpose: a zone's own microclimate must replace the shared field reading
+     * so adjacent zones can differ in frost, heat and waterlogging. Owner:
+     * crop zones. Sync: values come from `weather.ts#zoneWeatherForZone` and
+     * the zone's own soil, never from a field mean.
+     */
+    readonly weatherForZone?: (zone: ZoneWithCrop) => {
+      readonly tMinC?: number;
+      readonly tMaxC?: number;
+      readonly frostMinC?: number;
+      readonly wfps?: number;
+      readonly pondDepthMm?: number;
+    };
   },
 ): ZoneWithCrop[] {
-  const { qualityForZone, hailIntensityForZone, ...tickInput } = input;
+  const { qualityForZone, hailIntensityForZone, weatherForZone, ...tickInput } =
+    input;
   const soilTempC =
     tickInput.soilTempC ?? (tickInput.tMinC + tickInput.tMaxC) / 2;
   const vernalizationHoursDelta =
@@ -1102,16 +1125,39 @@ export function advanceAllZones(
   return zones.map((zone) => {
     const quality = qualityForZone?.(zone);
     const zoneHailIntensity = hailIntensityForZone?.(zone);
+    const zoneWeather = weatherForZone?.(zone);
+    const zoneSoilTempC =
+      zoneWeather === undefined
+        ? soilTempC
+        : ((zoneWeather.tMinC ?? tickInput.tMinC) +
+            (zoneWeather.tMaxC ?? tickInput.tMaxC)) /
+          2;
+    const zoneVernalizationHoursDelta =
+      zoneWeather === undefined
+        ? vernalizationHoursDelta
+        : (tickInput.vernalizationHoursDelta ??
+          (tickInput.phase === 'night'
+            ? nightChillHoursForSoilTemp(zoneSoilTempC)
+            : undefined));
     return advanceZoneTick(zone, {
       ...tickInput,
-      soilTempC,
+      ...(zoneWeather?.tMinC === undefined ? {} : { tMinC: zoneWeather.tMinC }),
+      ...(zoneWeather?.tMaxC === undefined ? {} : { tMaxC: zoneWeather.tMaxC }),
+      ...(zoneWeather?.frostMinC === undefined
+        ? {}
+        : { frostMinC: zoneWeather.frostMinC }),
+      ...(zoneWeather?.wfps === undefined ? {} : { wfps: zoneWeather.wfps }),
+      ...(zoneWeather?.pondDepthMm === undefined
+        ? {}
+        : { pondDepthMm: zoneWeather.pondDepthMm }),
+      soilTempC: zoneWeather === undefined ? soilTempC : zoneSoilTempC,
       ...(zoneHailIntensity === undefined
         ? {}
         : { hailIntensity: zoneHailIntensity }),
-      ...(vernalizationHoursDelta === undefined ||
+      ...(zoneVernalizationHoursDelta === undefined ||
       zone.cropStand?.vernalizationIncluded !== true
         ? {}
-        : { vernalizationHoursDelta }),
+        : { vernalizationHoursDelta: zoneVernalizationHoursDelta }),
       ...(quality === undefined ? {} : { quality }),
     });
   });
@@ -1385,6 +1431,8 @@ export interface ZoneHarvestInput {
   readonly stoneDockage?: number;
   /** Grid season quality residual for this zone; scales stand quality/yield. */
   readonly gridQualityFactor?: number;
+  /** Protected-cultivation yield lift for the covered share; absent keeps 1. */
+  readonly protectedYieldFactor?: number;
   /** Persisted field stone load, stamped on the zoned lot's harvest report. */
   readonly stoneLoad?: number;
   /** Handled/stone bruise sample (percent) stamped on the zoned lot. */
@@ -1511,6 +1559,8 @@ export function zoneHarvestYieldPerAcre(
     readonly fieldHistory?: readonly FieldHistoryRecord[];
     /** Explicit crop id override when the stand is not the rotation subject. */
     readonly cropId?: string;
+    /** Protected-cultivation yield lift for the covered share; absent keeps 1. */
+    readonly protectedYieldFactor?: number;
   } = {},
 ): {
   readonly biologicalYieldPerAcre: number;
@@ -1537,10 +1587,15 @@ export function zoneHarvestYieldPerAcre(
     input.fieldHistory,
     input.cropId ?? stand.cropId,
   );
+  const protectedFactor = Math.max(0, input.protectedYieldFactor ?? 1);
   const harvestedYieldPerAcre = Math.max(
     0,
     Math.round(
-      (biologicalYieldPerAcre * efficiency * keepFactor * continuousCornFactor -
+      (biologicalYieldPerAcre *
+        efficiency *
+        keepFactor *
+        continuousCornFactor *
+        protectedFactor -
         spoilage) *
         1000,
     ) / 1000,
@@ -1711,6 +1766,9 @@ export function harvestZone(
     ...(input.fieldLossPct === undefined
       ? {}
       : { fieldLossPct: input.fieldLossPct }),
+    ...(input.protectedYieldFactor === undefined
+      ? {}
+      : { protectedYieldFactor: input.protectedYieldFactor }),
   });
   const testWeight =
     input.testWeight === undefined
@@ -2068,22 +2126,6 @@ export function legacyToolGuard(
   return isHeterogeneousField(zones) ? 'MIXED_FIELD_USE_ZONE_TOOL' : null;
 }
 
-/** Effective irrigation mm settled for one zone, or null when unsettled. */
-export function settledIrrigationMmForZone(
-  field: FarmState['fields'][number],
-  zoneId: string,
-): number | null {
-  const settlement = (
-    field as unknown as {
-      readonly vriSettlement?: readonly VriZoneSettlement[];
-    }
-  ).vriSettlement;
-  const entry = settlement?.find(
-    (zone: VriZoneSettlement) => zone.zoneId === zoneId,
-  );
-  return entry === undefined ? null : entry.effectiveMm;
-}
-
 /** One management-zone row reported by either state seam. */
 export interface DescribedManagementZone {
   readonly id: string;
@@ -2275,18 +2317,6 @@ export function dynamicWaterFilledPoreSpace(soil: {
   return Math.max(0, Math.min(1, water / capacityMm));
 }
 
-/** Per-field weather profile seam; absent profiles stay neutral. */
-export function microclimateForField(
-  field: FarmState['fields'][number],
-): FieldWeatherProfile {
-  const explicit = (
-    field as FarmState['fields'][number] & {
-      readonly microclimate?: FieldWeatherProfile;
-    }
-  ).microclimate;
-  return explicit ?? { locationM: fieldLocationFromId(field.id) };
-}
-
 // @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /** Calibrated flowering-heat crop group and target stage for a catalog id. */
 export function floweringHeatGroup(
@@ -2338,6 +2368,7 @@ export type CropStandTelemetry = Partial<
     | 'crustEventPeakMm'
     | 'crustEventDay'
     | 'crustRain48hMm'
+    | 'lodgingPct'
     | 'replantRecommended'
     | 'floweringHotDays'
     | 'floweringHeatYieldFactor'
@@ -2414,6 +2445,48 @@ export function canopySusceptibilityForStage(
 ): number {
   if (stage === undefined) return 0.65;
   return CANOPY_SUSCEPTIBILITY_BY_STAGE[stage] ?? 0.65;
+}
+
+/**
+ * Same-mode resistance accumulated by the field's completed fungicide passes.
+ * Purpose: a resistant field keeps less of a fungicide's published efficacy,
+ * so the treated remainder must not be the same as a clean field.
+ */
+function fungicideResistanceFactor(
+  workOrders: FarmState['workOrders'],
+  fieldId: string,
+): number {
+  let resistance = 0;
+  let lastMode: string | undefined;
+  let streak = 0;
+  const completed = workOrders
+    .filter(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.status === 'complete' &&
+        order.operation === 'spray' &&
+        order.effectData?.kind === 'spray_field',
+    )
+    .sort(
+      (left, right) =>
+        (left.lastProgressTick ?? 0) - (right.lastProgressTick ?? 0),
+    );
+  for (const order of completed) {
+    const effect = order.effectData as {
+      readonly productId: string;
+      readonly modeOfAction?: string;
+    };
+    if (productMode(effect.productId) !== 'fungicide') continue;
+    const mode = effect.modeOfAction ?? 'fungicide';
+    streak = mode === lastMode ? streak + 1 : 1;
+    lastMode = mode;
+    resistance = resistanceFactorAfterSpray(resistance, {
+      underDosed: false,
+      sameModeStreak: streak,
+      tankMixConflict: false,
+    });
+  }
+  return resistance;
 }
 
 // @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
@@ -2526,17 +2599,39 @@ export function cropWeatherStressForStand(input: {
       : profileForCropState(
           stand.cropId,
           { weeds: 0, insects: 0, disease: 1 },
-          { stage: stand.stage },
+          {
+            stage: stand.stage,
+            includeProvisional: true,
+            degreeDays: stand.gddAccrued,
+            leafWetnessHours: leafWetnessHoursValue,
+          },
         );
   const diseaseProfile =
     candidateProfile?.kind === 'disease' ? candidateProfile : undefined;
-  const recentFungicide = sprayControlRecently(
+  // A fungicide completed inside the 21-day control window cuts the disease
+  // pressure in proportion to its stamped application efficacy (a rained-off
+  // pass retains less control). Unstamped legacy orders count as full.
+  const fungicideEfficacy = recentSprayControlEfficacy(
     workOrders,
     field.id,
     ticks,
     'disease',
   );
-  const infectionPressure =
+  const recentFungicide = fungicideEfficacy !== undefined;
+  // Publish the profile efficacy rather than a fixed 0.3 remainder so the
+  // treated stand, `pestTreatmentDecision` and `pestLossBand` agree. A
+  // resistant field retains less control than a clean one.
+  const diseaseEfficacy = Math.max(
+    0,
+    Math.min(
+      1,
+      (diseaseProfile?.treatmentEfficacy ?? 0.55) *
+        (fungicideEfficacy ?? 0) *
+        (1 - fungicideResistanceFactor(workOrders, field.id)),
+    ),
+  );
+  const diseaseControl = 1 - diseaseEfficacy;
+  const dailyPressure =
     diseaseProfile === undefined || stand === undefined
       ? 0
       : diseaseInfectionPressure({
@@ -2551,7 +2646,18 @@ export function cropWeatherStressForStand(input: {
               (record) => record.cropId === stand.cropId,
             ).length / 3,
           ),
-        }) * (recentFungicide ? 0.3 : 1);
+        });
+  // Bounded daily accumulator: an outbreak builds over consecutive wet days
+  // and decays on a dry one instead of resetting or freezing the last value.
+  const priorPressure = Math.max(0, Math.min(1, stand?.infectionPressure ?? 0));
+  const infectionPressure = Math.max(
+    0,
+    Math.min(
+      1,
+      (INFECTION_PRESSURE_DAILY_DECAY * priorPressure + dailyPressure) *
+        diseaseControl,
+    ),
+  );
   return {
     crustRain48hMm,
     crustLossFraction,
@@ -2672,6 +2778,13 @@ export function crustRiskAdvisoryForField(input: {
   };
 }
 
+/**
+ * Share of the previous day's infection pressure that carries into today when
+ * no new infection occurs. Purpose: a real outbreak builds over consecutive
+ * wet days and fades after dry weather, instead of a same-day-only reading.
+ */
+export const INFECTION_PRESSURE_DAILY_DECAY = 0.8;
+
 /** True when a recent, timestamped spray matches the active pest profile. */
 export function sprayControlRecently(
   workOrders: FarmState['workOrders'],
@@ -2679,7 +2792,26 @@ export function sprayControlRecently(
   ticks: number,
   pestKind: PestKind,
 ): boolean {
-  return workOrders.some((order) => {
+  return (
+    recentSprayControlEfficacy(workOrders, fieldId, ticks, pestKind) !==
+    undefined
+  );
+}
+
+/**
+ * Application efficacy (0..1) of the newest completed spray matching `pestKind`
+ * within the 21-day control window, or `undefined` when none is active. A
+ * completed pass stamps its `efficacyFactor` at completion; an unstamped legacy
+ * order counts as a full pass.
+ */
+export function recentSprayControlEfficacy(
+  workOrders: FarmState['workOrders'],
+  fieldId: string,
+  ticks: number,
+  pestKind: PestKind,
+): number | undefined {
+  let latest: { readonly tick: number; readonly efficacy: number } | undefined;
+  for (const order of workOrders) {
     const effectData = order.effectData;
     if (
       order.fieldId !== fieldId ||
@@ -2687,7 +2819,7 @@ export function sprayControlRecently(
       order.status !== 'complete' ||
       effectData?.kind !== 'spray_field'
     ) {
-      return false;
+      continue;
     }
     const mode = productMode(effectData.productId);
     const targetsPest =
@@ -2702,9 +2834,19 @@ export function sprayControlRecently(
       typeof completedTick !== 'number' ||
       !Number.isSafeInteger(completedTick)
     ) {
-      return false;
+      continue;
     }
     const ageTicks = ticks - completedTick;
-    return ageTicks >= 0 && ageTicks <= 21 * 4;
-  });
+    if (ageTicks < 0 || ageTicks > 21 * 4) continue;
+    const raw =
+      typeof effectData.efficacyFactor === 'number' &&
+      Number.isFinite(effectData.efficacyFactor)
+        ? effectData.efficacyFactor
+        : 1;
+    const efficacy = Math.max(0, Math.min(1, raw));
+    if (latest === undefined || completedTick > latest.tick) {
+      latest = { tick: completedTick, efficacy };
+    }
+  }
+  return latest?.efficacy;
 }

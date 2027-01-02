@@ -70,3 +70,18 @@ are agent-admitted (`isAgentAdmitted`), and none is a placeholder.
 - **Not proven from source:** that any full 365-day fixed-seed run completes cleanly through the
   dispatcher, nor that roller ownership/leasing is profitable on any seed. Both are marked
   unverified and must be re-probed with a fixed seed before the verdict could be raised.
+
+
+## Post-implementation verification (this pass)
+
+Fixes for all three findings landed in the shared tree and were verified with targeted tests only.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-roller.test.ts` | 21 pass / 2 fail — the 2 failures are pre-existing stale assertions in `R-04 / R-12` (`establishmentBonusPct` is consumed and reset to `0` at planting in `HEAD`, unrelated to these fixes); the 4 new `ROLLER-01`, `ROLLER-R-02`, `ROLLER-03` tests pass |
+| `bun test tests/unit/engine/work-orders-zones.test.ts` | 28 pass / 0 fail (zone commit paths unaffected by removing `roll` from `ZONE_COMMITTABLE_OPS`) |
+| `bunx biome check <4 touched files>` | clean (1 pre-existing `noShadow` warning in `zone-commit.ts`) |
+| `bun test tests/unit/engine/machinery-labor.test.ts` | environment-limited: module-init import cycle in `scheduler/capacity.ts` from concurrent edits, no test ran |
+
+Still not probed: a fixed-seed 365-day dispatcher run (`buildStartingState(catalog)`, seed `1`) —
+profitability remains unverified.

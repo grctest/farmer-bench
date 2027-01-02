@@ -277,7 +277,28 @@ test('get_nutrient_status publishes state-derived sufficiency bands', async () =
   if (sufficiency.profile !== undefined) {
     expect(sufficiency.profile.limitingNutrient).toBeTruthy();
   }
+  // Opening inventory carries no P/K stock: the next useful tool is the order
+  // desk, not the spreader.
   expect((result.data as { enablingTool: string }).enablingTool).toBe(
+    'order_input',
+  );
+  const stocked = {
+    ...run.state,
+    inventory: [
+      ...run.state.inventory,
+      {
+        id: 'LOT-P2O5-TEST',
+        productId: 'fertilizer-p2o5',
+        quantity: 1_000,
+        unit: 'lb',
+        valueCents: 60_000,
+      },
+    ],
+  };
+  const stockedResult = requireTool('get_nutrient_status').invoke(stocked, {
+    fieldId: field.id,
+  });
+  expect((stockedResult.data as { enablingTool: string }).enablingTool).toBe(
     'fertilise_field',
   );
 });

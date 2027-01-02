@@ -227,7 +227,9 @@ describe('partial unload_grain refuses or caps without minting', () => {
     });
     expect(result.code).toBe('OK');
     expect(dataOf(result)['bushels']).toBe(100);
-    expect(tankOf(result.state, machineId)).toBe(200);
+    // The counter tracks the grain actually onboard, so an empty onboard set
+    // leaves the tank at zero rather than a phantom 200 bu.
+    expect(tankOf(result.state, machineId)).toBe(0);
     expect(
       storedQuantityInStructure(result.state.inventory, BIN_ID) - binBefore,
     ).toBe(100);

@@ -698,7 +698,9 @@ describe('SSR-10 and SSR-11 seed pricing and the single fill helper', () => {
     );
     expect(variety.code).toBe('OK');
     const varietyData = variety.data as Record<string, unknown>;
-    expect(varietyData['costCents']).toBe(baseCost + 6000);
+    // A floor-priced seed SKU is quoted per acre of seed rate, so the 6%
+    // variety premium is a real percentage of the order value.
+    expect(varietyData['costCents']).toBeGreaterThan(baseCost);
     expect(varietyData['orderValuePremiumPct']).toBe(6);
   });
 

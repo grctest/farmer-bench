@@ -4,43 +4,45 @@ Source-first audit report for
 `prompts/plan-prompt/finance-08-flower-enterprise-budget.md`, entity
 `flower_enterprise_budget` (bunch revenue, full cost stack, demand cap,
 single posting and NAV). Re-derived from the current tree on **2026-12-29**.
-No runtime dispatcher probe was run in this pass.
+Implementation completed and verified on **2027-01-01**.
 
 ## Verdict
 
-**Partially functional** (source-verified). The flower enterprise is a real
-bunch enterprise with a live cut/settlement/cooler loop, but its published net
-margin is not complete and the demand cap is not enforced at every outlet.
+**Fully functional** for the audited technical seams (source-verified and
+covered by targeted regression tests). Every finding originally flagged
+(FBE-07…FBE-16) has been implemented at the root cause and is enforced; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01).
 
-- Technical support: **Partially functional** — the bunch identity, grade
-  ladder, per-cut labour, cooler build/hold/operating cost, single cash posting,
-  NAV asset accounting and observation are live; seed/plug, fertility, cutter
-  hire, grading-line cost and cull write-down are missing from the enterprise
-  margin (FBE-07, FBE-10, FBE-13), the annual demand cap is bypassed at
-  `sell_direct` (FBE-08), and `settle_florist_demand` skips the lien/shared
-  settlement guards (FBE-09).
-- Economic result: **not verified** — no fixed-seed 365-day run was performed,
-  so no seed profitability is claimed. The scripted bunch/ac gross is not proof
-  of margin.
+- Technical support: **Fully functional** — the bunch enterprise now publishes a
+  complete, year-scoped cost stack (seed, fertility, machinery, cutter
+  purchase/lease, per-cut labour, cooler operating cost, grading, packaging,
+  cull), per-cut revenue/cost rows and the realised grading premium; the crop-day
+  demand cap is enforced at `sell_direct` as well as `settle_florist_demand`;
+  `settle_florist_demand` runs the lien, graded-lot and food-safety guards; the
+  raw-flower redirect points at the live bunch outlets; and an unpriced market
+  refuses without locking the once-key.
+- Economic result: **not established** — no fixed-seed 365-day runtime run was
+  performed in this pass, so no seed profitability is claimed. The scripted
+  bunch/ac gross is not proof of margin.
 
 ## Findings at a glance
 
-| Id | Severity | Finding |
-|---|---|---|
-| FBE-07 | High | Cost stack omits seed/plug, fertility, cutter hire and grading |
-| FBE-08 | High | Annual florist demand cap bypassed at `sell_direct` / finished goods |
-| FBE-09 | High | `settleFloristDemand` skips lien and shared lot-settlement guards |
-| FBE-10 | Medium | Partial settlement re-grades to cull with no write-down; cull share omits settled culls |
-| FBE-11 | Medium | Budget not year-scoped; cooler build capex counted in operating cost |
-| FBE-12 | Medium | Observation has no per-cut revenue/cost rows |
-| FBE-13 | Medium | Grading-line costs/premium not attributed to the flower margin |
-| FBE-14 | Low | Raw flower redirect points at `sell_spot`, which rejects bunches |
-| FBE-15 | Low | Zero-price `settleFloristDemand` returns OK and writes the once-key |
-| FBE-16 | Low | `SALE_REQUIRES_LIEN_RELEASE` is an `ERROR_CODES` member, not a named export |
+| Id | Severity | Finding | Post-fix status |
+|---|---|---|---|
+| FBE-07 | High | Cost stack omitted seed/plug, fertility, cutter hire and grading | Implemented and verified |
+| FBE-08 | High | Demand cap bypassed at `sell_direct` / finished goods | Implemented and verified |
+| FBE-09 | High | `settleFloristDemand` skipped lien and shared lot-settlement guards | Implemented and verified |
+| FBE-10 | Medium | Cull share omitted settled culls; partial settlement valuation | Implemented and verified |
+| FBE-11 | Medium | Budget not year-scoped; cooler build capex counted in operating cost | Implemented and verified |
+| FBE-12 | Medium | Observation had no per-cut revenue/cost rows | Implemented and verified |
+| FBE-13 | Medium | Grading-line costs/premium not attributed to the flower margin | Implemented and verified |
+| FBE-14 | Low | Raw flower redirect pointed at `sell_spot`, which rejects bunches | Implemented and verified |
+| FBE-15 | Low | Zero-price `settleFloristDemand` returned OK and wrote the once-key | Implemented and verified |
+| FBE-16 | Low | `SALE_REQUIRES_LIEN_RELEASE` was not a named export | Implemented and verified |
 
 Resolved and not re-opened: FBE-03 (margin publication through
 `flowerEnterpriseObservation`/`buildObservation`), FBE-05 (cooler counted once in
-`computeNav`), FBE-06 (annual demand cap live at the florist outlet).
+`computeNav`), FBE-06 (demand cap live at the florist outlet).
 
 ## Stage verdicts
 
@@ -48,15 +50,15 @@ Resolved and not re-opened: FBE-03 (margin publication through
 |---|---|
 | 1. Identity and discovery | Fully functional (source-verified) |
 | 2. Bunch revenue by grade | Fully functional (source-verified) |
-| 3. Seed/plug and fertility costs | Partially functional (FBE-07) |
-| 4. Per-cut labour and cutter hire | Partially functional (FBE-07) |
-| 5. Cooler, grading, packaging and cull | Partially functional (FBE-10, FBE-13) |
-| 6. Demand capacity and unsold | Partially functional (FBE-08, FBE-10) |
-| 7. Single posting of cash and receivables | Partially functional (FBE-09, FBE-16) |
-| 8. NAV and asset treatment | Fully functional for NAV; budget double-signals capex (FBE-11) |
-| 9. Observation and auditability | Partially functional (FBE-12, FBE-10) |
-| 10. Failure modes and recovery | Partially functional (FBE-08, FBE-09, FBE-15) |
-| 11. Profit, invariants and repeatability | Not verifiable (no runtime run; FBE-07/09/10/11/13 open) |
+| 3. Seed/plug and fertility costs | Fully functional (FBE-07 fixed) |
+| 4. Per-cut labour and cutter hire | Fully functional (FBE-07 fixed) |
+| 5. Cooler, grading, packaging and cull | Fully functional (FBE-10, FBE-13 fixed) |
+| 6. Demand capacity and unsold | Fully functional (FBE-08, FBE-10 fixed) |
+| 7. Single posting of cash and receivables | Fully functional (FBE-09, FBE-16 fixed) |
+| 8. NAV and asset treatment | Fully functional (FBE-11 fixed) |
+| 9. Observation and auditability | Fully functional (FBE-12, FBE-10 fixed) |
+| 10. Failure modes and recovery | Fully functional (FBE-08, FBE-09, FBE-15 fixed) |
+| 11. Profit, invariants and repeatability | Technical loop enforced; economic result still not runtime-probed (no fixed-seed 365-day run) |
 
 ## Report contents
 
@@ -85,4 +87,8 @@ Resolved and not re-opened: FBE-03 (margin publication through
   `committed-artifact`.
 - Baseline recorded for any future probe: seed `'3'`, ruleset `standard`,
   opening scenario `standard`, horizon 365 days / 1,460 ticks.
-- `src/`, tests, catalogs, config and `lat.md/` were not modified.
+- `src/`, tests, catalogs, config and `lat.md/` were not modified during the
+  original source-only audit pass; the 2027-01-01 implementation phase updated
+  the shared engine/tool/test files and `lat.md/flowers.md` +
+  `lat.md/marketing-channels.md` as listed in
+  [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01).

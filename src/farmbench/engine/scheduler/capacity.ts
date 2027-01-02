@@ -33,6 +33,7 @@ import {
   SUSTAINABLE_DAILY_HOURS,
   slipRate,
 } from '../wellbeing-system.ts';
+import { nightLightsForState } from '../work-windows.ts';
 import {
   crewHoursAfterReserve,
   dutyHoursReservedForState,
@@ -395,13 +396,10 @@ export function isPowerUnitMachine(
 /**
  * Whether the farm has working lights for night field work, read from the installed
  * `lighting` security control; a control worn to zero condition gives no light.
+ * The implementation lives in `work-windows.ts` so the night-chore gate and
+ * the capacity readout share one authority.
  */
-export function nightLightsForState(state: FarmState): boolean {
-  const controls = state.extendedSystems?.security?.controls ?? [];
-  return controls.some(
-    (control) => control.controlId === 'lighting' && control.conditionPct > 0,
-  );
-}
+export { nightLightsForState };
 
 // @lat: [[scheduler#Work scheduling#Economy, information and capacity]]
 /**
@@ -442,6 +440,7 @@ export function capacityResourcesForState(
       (catalog === undefined || !isYardOnlyMachine(machine, catalog)) &&
       machine.condition > 0 &&
       !machine.outOfService &&
+      machine.onLoanTo === undefined &&
       !machineLaidUpForYear(machine, state.clock.yearIndex) &&
       machineDelivered(machine, state.clock.yearIndex, state.clock.day),
   );

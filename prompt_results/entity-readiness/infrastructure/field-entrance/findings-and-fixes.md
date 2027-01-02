@@ -465,3 +465,69 @@ drift).
   out of scope for this kind.
 - `assertInfrastructureState` is wired into the invariant hub and the state
   fields round-trip through canonical JSON.
+
+---
+
+## Implementation status (2026-01-01)
+
+All sixteen findings were re-checked against the current tree and verified with
+targeted tests in
+`tests/unit/field-entrance-entity-readiness.test.ts` (20 tests, all passing) plus
+the existing `tests/unit/r45-agent3-due-date.test.ts` and
+`tests/unit/ditch-entity-readiness.test.ts` (25 tests, all passing). Every
+finding is **Implemented and verified**.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| FE-01 | High | Implemented and verified | `engine/infrastructure-service.ts` — `infrastructureDueOrigin`, `infrastructureOverdueDays`, `infrastructureDaysUntilDue` now use the next-cycle origin after an inspection | FE-01 tests (`field-entrance-entity-readiness.test.ts`); `r45-agent3-due-date.test.ts` (3 tests) |
+| FE-02 | High | Implemented and verified | `engine/scheduler/index.ts` — `orderBlockedByInfrastructure` exempts `construct_infrastructure` orders from the field block (all four gate sites use it) | FE-02 test; `ditch-entity-readiness.test.ts` DITCH-01 |
+| FE-03 | Medium | Implemented and verified | `engine/crop-operations.ts#applyFieldOperationCompletion` calls `applyInfrastructureConstruction` for `construct_infrastructure`; completion emits `INFRASTRUCTURE_CONSTRUCTED` | FE-03 test |
+| FE-04 | Medium | Implemented and verified | `engine/infrastructure-assets.ts#advanceInfrastructureNight` applies `INFRASTRUCTURE_MONTHLY_WEAR_PCT` on the 30-day cadence | FE-04 tests |
+| FE-05 | Medium | Implemented and verified | `engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` uplift + `engine/agronomy.ts` reads `field.infrastructureServiceFactor` into the physical-quality fold | FE-05/FE-06 tests |
+| FE-06 | Medium (economic) | Implemented and verified | `FIELD_INFRASTRUCTURE_SERVICE_UPLIFT = 0.05` gives a healthy entrance a persisted positive agronomy uplift; `dispose_infrastructure_asset` now posts salvage proceeds | FE-05/FE-06 tests |
+| FE-07 | Medium | Implemented and verified | `tools/registry-work-orders.ts#createOperationWorkOrder` refuses a blocked-field booking with `FIELD_BLOCKED_BY_FIELD_ENTRANCE` + `enablingTool`; `engine/scheduler/index.ts` queued dispatch emits a deduplicated block notice instead of silently skipping | FE-07 tests (both booking refusal and queued notice) |
+| FE-08 | Medium | Implemented and verified | `engine/infrastructure-assets.ts#inspectInfrastructureAsset` returns state-derived `failed: asset.failed === true` | FE-08 test |
+| FE-09 | Low | Implemented and verified | `tools/registry/infrastructure.ts` `get_infrastructure_status` uses `infrastructureDaysUntilDue` | FE-09 test |
+| FE-10 | Low | Implemented and verified | `inspectInfrastructureAsset` draw coordinate is year-scoped (`infrastructure:<yearIndex>:<assetId>`) | FE-10 test |
+| FE-11 | Low | Implemented and verified | `dispose_infrastructure_asset` wraps the removal in `applyInfrastructureServiceDerates` | FE-11 test |
+| FE-12 | Low | Implemented and verified | `applyInfrastructureConstruction` spreads `withoutNoticeStamps(existing)` | FE-12 test |
+| FE-13 | Low | Implemented and verified | `applyStructureWeatherDamage` computes `assetWriteDownCents` and quotes it in the notice; infrastructure-only storms emit `INFRASTRUCTURE_STORM_DAMAGE` | FE-13 test |
+| FE-14 | Low | Implemented and verified | `engine/observe-views.ts#projectInfrastructureView` `assets` rows now carry `overdueDays`, `repairCostCents`, `enablingTool` | FE-09/FE-14 test |
+| FE-15 | Low | Implemented and verified | `register_infrastructure_asset` derives an unused sequence-suffixed default id | FE-15 test |
+| FE-16 | Low | Implemented and verified | `applyFloodAssetExposure` caps total exposure at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` (15), no longer adding the runoff bonus over the cap | FE-16 test |
+
+### Intentional behaviour changes
+
+- A failed `field_entrance` no longer blocks a `construct` order bound to that
+  asset, and a field booking on a blocked field is refused at creation with the
+  same gate code the scheduler already used for active orders.
+- A healthy drainage asset (including `field_entrance`) confers a bounded +5%
+  agronomy service uplift; an absent asset leaves `field.infrastructureServiceFactor`
+  at 1 (bit-identical no-asset baseline).
+- Infrastructure assets now wear 0.5pt on the 30-day cadence, so the annual
+  inspection has a real failure risk at condition 100.
+- The storm notice now carries `assetWriteDownCents` for infrastructure damage,
+  and the infrastructure-only storm emits `INFRASTRUCTURE_STORM_DAMAGE`.
+- `dispose_infrastructure_asset` now posts condition-priced salvage proceeds to
+  cash (previously no cash moved), so disposal is no longer a pure write-off.
+
+### Verification commands
+
+- `bun test tests/unit/field-entrance-entity-readiness.test.ts` — 20 pass / 0 fail.
+- `bun test tests/unit/r45-agent3-due-date.test.ts tests/unit/ditch-entity-readiness.test.ts` — 25 pass / 0 fail.
+- `bun test tests/unit/backlog-r7-work-orders.test.ts` — 2 pass / 0 fail.
+- `bunx biome check` on the touched files — 0 errors (5 pre-existing warnings).
+- `bunx lat check` — new section clean (pre-existing repo errors unchanged).
+- Golden/reference artifacts: no hash regeneration was run; the due-day and
+  wear behaviour changes may make reference/golden artifacts stale
+  (`docs/reference/**`, golden canary) and are NOT regenerated in this change.
+
+### Environment note on `lat check`
+
+`lat check` scans only git-tracked source files (`git ls-files --stage`), and the
+new `tests/unit/field-entrance-entity-readiness.test.ts` is untracked in this
+workspace (`.git` is read-only). The only diagnostic attributable to this pass
+is that untracked test file's `@lat` mention (`requires a code mention`), the
+same limitation reported by the parallel ditch worker. The new
+`lat.md/tests/unit-entity-readiness.md#field-entrance-entity-readiness` section
+is otherwise clean; the 328 pre-existing repo diagnostics are unchanged.

@@ -114,3 +114,56 @@ No duplicate registration of any of the six tools was found. `assertRegisteredTo
 - lat.md/README/CHANGELOG references: 12 — all resolved.
 - Findings: 10 (2 High, 4 Medium, 4 Low), none Critical.
 - Overall verdict: **Partially functional** (source-only; no runtime probe).
+
+---
+
+## Implementation verification — 2026-01-02
+
+Targeted checks run against the working tree after the fixes (parallel-worker tree, not a
+clean checkout).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/fsa-arc-plc.test.ts` | 9 pass, 0 fail (new regression file: FA-01, FA-02, FA-03, FA-04, FA-05, FA-07, FA-08, FA-09, FA-10) |
+| `bun test tests/unit/engine/fsa-arc-plc-night.test.ts` | 9 pass, 0 fail (two stale assertions repaired) |
+| `bun test tests/unit/engine/v6-acreage-report-spot-check.test.ts` | 20 pass, 0 fail (FA-01 price band, FA-05 closure scope, FA-06 tolerance, FA-03 pre-election reads) |
+| `bun test tests/programs-authority.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/w2-compliance.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crp-implementation.test.ts` | 26 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/eqip-cost-share.test.ts` | 11 pass, 0 fail |
+| `bunx biome check src/...touched files...` | 1 pre-existing import-order error in `tools/registry/programs.ts:19` (not introduced by this pass); formatting of this pass's edits clean |
+
+In-process probes (run with `bun /tmp/probe-*.ts`, deleted after use) confirmed:
+
+- `get_programs` on the opening state returns three `arc_plc` drafts (`corn`, `soybean`,
+  `winter_wheat`) with `enrolled:false`, `deadlines[0].enablingTool == 'apply_grant'` and a
+  `terms` block (`paymentLimitCents: 12_500_000`, `baseAcreFactorPct: 85`, ...).
+- `apply_grant(arc_plc)` with `finance.taxLastFiled.incomeCents = 90_000_001` returns
+  `AGI_CEILING_EXCEEDED` and the identical state object.
+- Shared cap: base acres 500 corn + 500 soybean at spot 300 yields one combined gross of
+  12,500,000¢ (net 11,787,500¢ at the 5.7% sequestration) and a
+  `FSA_PAYMENT_LIMIT_REACHED` notice.
+- Year-1 settlement without a year-1 closure withholds with `FSA_DOCUMENTS_INCOMPLETE`;
+  adding `program_docs_closed:1:arc_plc` pays once.
+- Replay after deleting the `fsa_paid` marker but keeping the ledger once-key emits no
+  `FSA_PAYMENT` notice and posts nothing.
+- `statusNoticesNight` after `program_docs_closed:0:arc_plc` emits no
+  `PROGRAM_APPLICATION_PENDING`; before closure it emits one notice per crop-year.
+- `record_arc_benchmark` with `aph.corn = 0` and no field history returns
+  `VALIDATION_ERROR` ("no APH or field-history reference yield is available for this crop").
+
+Pre-existing failures observed in unrelated suites (present at HEAD, left untouched):
+`tests/unit/engine/enh-programs-crp-spotcheck.test.ts` (module-cycle `observeToolEntries`
+TDZ) and `tests/unit/w3-observation.test.ts` (stale `ACREAGE_SPOT_CHECK_FAILED` mapping
+expectation and a bounded-opportunity count).
+
+No golden/reference artifacts were regenerated (`golden:update`, `reference:year`,
+`api:manifest` were not run); none of the changed readouts is a golden input.
+
+### lat.md
+
+`lat.md/information-programs.md` was updated for the implemented behaviour (shared per-person
+payment cap in `postFsaArcPlc`, the new eligibility result codes, and the
+`crpEnrollmentEffects`/`enroll_crp` admission): `bun run scripts/check-lat-coverage.ts`
+reports no new coverage errors for the touched files (repo-wide pre-existing counts
+unchanged: 46 unanchored source files).

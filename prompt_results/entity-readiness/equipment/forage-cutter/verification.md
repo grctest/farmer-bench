@@ -98,3 +98,34 @@ Seed `farmbench` (default), difficulty/ruleset `standard`, canonical opening sta
 - Unresolved `lat.md#heading` anchors: 0 (references were file-level in this pass).
 - Findings recorded: 5 (2 Medium, 3 Low, all source-verified).
 - Overall verdict: **Partially functional** (source-verified); economic result not established.
+
+---
+
+# Post-implementation verification (2026-01-02)
+
+All five findings were fixed and exercised against the current tree. The original source-verified audit above is preserved unchanged.
+
+## Exact focused commands and results
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write src/farmbench/engine/calibration.ts src/farmbench/engine/forage.ts src/farmbench/engine/scheduler/machine-capability.ts src/farmbench/tools/input-schema-fallbacks.ts src/farmbench/tools/registry/machinery-logistics.ts src/farmbench/tools/registry/machinery.ts src/farmbench/tools/registry/storage.ts src/farmbench/tools/registry-work-order-activation.ts src/farmbench/tools/registry-work-order-forage.ts tests/unit/entity-readiness/equipment-forage-cutter.test.ts tests/unit/tools/enh-storage-intake-assumptions.test.ts` | exit 0 — checked 11 files, fixed 3 (formatting), 19 pre-existing warnings, 0 errors |
+| `bun test tests/unit/entity-readiness/equipment-forage-cutter.test.ts -t "F-0"` | **13 pass / 0 fail** (F-01…F-05 regressions) |
+| `bun test tests/unit/entity-readiness/equipment-forage-cutter.test.ts` | 26 pass / 2 fail — the two failures (`FC-05 cover_mix…`, `FC-09 … combine rotor loss`) are pre-existing and unrelated to F-01…F-05 (see note below) |
+| `bun test tests/unit/tools/enh-storage-intake-assumptions.test.ts` | **6 pass / 0 fail** (updated `blocksMowing`/`blocksRaking` expectations for F-02) |
+| `bun -e '…exportToolSchemas()… calibrate_equipment'` | `cuttingHeightMm`, `conditionerEngaged`, `windrowWidthM` (and snake_case aliases) present in the closed provider schema |
+| Inline probe: `manage_forage` schedule `mow_forage` with the barn full | `STORAGE_FULL`, `projectedKg: 20638`, `availableKg: 0`, `nextStorage: 'field'` |
+| Inline probe: `manage_forage` schedule `mow_forage` with headroom | `OK` |
+| Inline probe: `calibrate_equipment { kind:'mower', cuttingHeightMm:120, conditionerEngaged:true, windrowWidthM:6 }` | `OK`; `mowerSettings` persisted and `mowerCutQualityLossPct: 6` on `get_machinery_status` |
+| Inline probe: mow_forage Night pass with overdue mower + cuttingHeightMm 120 | windrow `qualityPct` 90 → 84 and `MOWER_UNCALIBRATED` emitted |
+| Inline probe: `buy_machine { equipmentId:'forage_cutter' }` | `calibrationDays` = `{ mower: 1 }` (no `combine` stamp) |
+| Inline probe: `activate_work_order` harvest alfalfa with `headerId:'forage_cutter'` | `OK`; corn with the same cutter → `IMPLEMENT_INCOMPATIBLE` |
+
+## Pre-existing failures observed (not caused by this work)
+
+- `FC-05 cover_mix is a first-class forage crop > positive: a cover_mix mow order creates a windrow` fails `VALIDATION_ERROR` because the current opening field (`F-001`) has neither a crop stand nor `pastureAcres`/`forageKgHa`, so the schedule computes 0 acres. Unrelated to F-01…F-05.
+- `FC-09 mower calibration and combine-only rotor loss > positive: a real combine still takes rotor/dockage loss` returns 0 loss in `createMachinerySystem`, which is being changed concurrently in the dirty tree. Unrelated to F-01…F-05.
+
+## Concurrent-tree note
+
+`src/farmbench/engine/scheduler/index.ts` was re-exporting `SPECIALTY_FOR_OPERATION` but not `requiredSpecialtyForOperation` after another worker switched `registry-work-order-activation.ts` to import `requiredSpecialtyForOperation`. A one-line re-export was added so the targeted tests could run.

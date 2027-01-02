@@ -46,8 +46,18 @@ import {
   settlementGradeForLot,
 } from '../../engine/drying.ts';
 import { assertLotSaleable } from '../../engine/elevator.ts';
-import { isFlowerCropId, isFlowerLot } from '../../engine/flower-contract.ts';
-import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
+import {
+  FLOWER_NET_WEIGHT_LB_PER_BUNCH,
+  FLOWER_SALE_UNIT,
+  type FlowerCropId,
+  isFlowerCropId,
+  isFlowerLot,
+} from '../../engine/flower-contract.ts';
+import {
+  disposeFlowerLot,
+  type FlowerDemandHeadroom,
+  flowerDemandHeadroom,
+} from '../../engine/flower-enterprise.ts';
 import {
   isFlowerGrade,
   persistedFlowerSaleGrade,
@@ -77,6 +87,7 @@ import {
   settledLotPriceCents,
   UNIT_MISMATCH_CODE,
   wetLotSettlementAdjustment,
+  withSaleRefusalPersisted,
 } from '../../engine/market-sale-paths.ts';
 import { deliveryEnforcementEnabled } from '../../engine/market-system.ts';
 import {
@@ -96,8 +107,8 @@ import {
 } from '../../engine/markets.ts';
 import {
   disposePerennialFruitLot,
-  FRUIT_REFUSED_GRADES,
   isPerennialCropId,
+  isRefusedFruitGrade,
 } from '../../engine/perennial-blocks.ts';
 import { adjustReputation } from '../../engine/reputation.ts';
 import { lotSprayResidueRefusal } from '../../engine/sprayer-hygiene.ts';
@@ -105,8 +116,9 @@ import type { FarmState } from '../../engine/state/types.ts';
 import {
   finishedGoodPriceCentsPerKg,
   finishedGoodSaleGate,
+  finishedGoodSaleGrade,
   finishedGoodSaleRefusal,
-  gradedLotPriceCentsPerKg,
+  gradedLotPriceCentsPerUnit,
   gradedLotSaleGate,
   isGradedLotId,
 } from '../../engine/value-added-processing.ts';
@@ -147,7 +159,50 @@ function pledgedLotRefusal(
   };
 }
 
-/** Clears the residual violation count left by a reversed buyer default. */
+/**
+ * Resolves the flower demand authority a direct sale must charge. Purpose:
+ * raw ornamental bunches and finished flower goods share the florist demand
+ * cap that `settle_florist_demand` enforces, so `sell_direct` cannot mint
+ * unlimited demand. Owner: tools/registry/market-channels.ts. Sync: finished
+ * goods convert their kg back to bunch-equivalent on the catalog net weight.
+ */
+function flowerDirectDemandBunchEquivalents(
+  state: FarmState,
+  crop: string,
+  lot: FarmState['inventory'][number] | undefined,
+  quantity: number,
+): {
+  readonly cropId: FlowerCropId;
+  readonly bunches: number;
+  readonly headroom: FlowerDemandHeadroom;
+} | null {
+  if (lot === undefined) return null;
+  if (isFlowerCropId(crop) && lot.unit === 'bunch' && isFlowerLot(lot)) {
+    const headroom = flowerDemandHeadroom(state, crop);
+    return headroom === null
+      ? null
+      : { cropId: crop, bunches: quantity, headroom };
+  }
+  if (!isFlowerCropId(crop)) {
+    const batch = (state.extendedSystems?.valueAdded?.batches ?? []).find(
+      (candidate) =>
+        candidate.outputLotId === lot.id &&
+        candidate.sourceProductId !== undefined &&
+        isFlowerCropId(candidate.sourceProductId),
+    );
+    if (batch === undefined || batch.sourceProductId === undefined) return null;
+    if (!isFlowerCropId(batch.sourceProductId)) return null;
+    const sourceCrop = batch.sourceProductId;
+    const lbPerBunch = FLOWER_NET_WEIGHT_LB_PER_BUNCH[sourceCrop];
+    const bunches = Math.ceil(
+      (quantity * 2.2046226218487757) / Math.max(0.01, lbPerBunch),
+    );
+    const headroom = flowerDemandHeadroom(state, sourceCrop);
+    return headroom === null ? null : { cropId: sourceCrop, bunches, headroom };
+  }
+  return null;
+}
+
 function clearReputationViolations(state: FarmState, buyer: string): FarmState {
   const standingKey = standingKeyForBuyer(state, buyer);
   const record = state.reputation?.counterparties?.[standingKey];
@@ -164,25 +219,26 @@ function clearReputationViolations(state: FarmState, buyer: string): FarmState {
 }
 
 /**
- * Persisted grade for a finished good. Purpose: a finished flower good is
- * priced from the florist grade stamped on the lot at processing (or its
- * flower-quality snapshot), never from the raw input's market label; other
- * finished goods keep their lot grade. Owner: tools/registry/market-channels.ts.
- * Sync: `persistedFlowerSaleGrade` is the single flower-grade authority.
+ * True when an ornamental bunch has no graded lineage yet and so must pass the
+ * flower grading line before it can enter a premium florist outlet. Purpose:
+ * the harvest grade alone does not earn the bench's grade-preserving prep; the
+ * cull outlet keeps its own cull-only path. Owner: tools/registry/market-channels.ts.
  */
-function finishedGoodSaleGrade(lot: {
-  readonly grade?: string | null;
-  readonly productId?: string;
-  readonly storageQuality?: {
-    readonly handlingClass?: string | null;
-    readonly flowerQuality?: { readonly grade?: string | null } | null;
-  } | null;
-}): string {
-  const flowerGood =
-    isFlowerLot(lot) ||
-    isFlowerGrade(lot.grade) ||
-    lot.storageQuality?.flowerQuality !== undefined;
-  return flowerGood ? persistedFlowerSaleGrade(lot) : (lot.grade ?? '');
+function flowerGradingRequired(
+  candidate: {
+    readonly id: string;
+    readonly productId: string;
+    readonly unit: string;
+  },
+  finishedPrice: number | undefined,
+  channel: { readonly accepted_grades?: readonly string[] } | undefined,
+): boolean {
+  if (finishedPrice !== undefined) return false;
+  if (!isFlowerLot(candidate) || candidate.unit !== FLOWER_SALE_UNIT) {
+    return false;
+  }
+  if (isCullChannel(channel)) return false;
+  return !isGradedLotId(candidate.id);
 }
 
 /**
@@ -261,10 +317,7 @@ function disposeRefusedLotForForcedSale(
   | null {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined) return null;
-  if (
-    isPerennialCropId(lot.productId) &&
-    FRUIT_REFUSED_GRADES.includes(lot.grade ?? '')
-  ) {
+  if (isPerennialCropId(lot.productId) && isRefusedFruitGrade(lot)) {
     const disposed = disposePerennialFruitLot(state, lot.id, state.clock);
     if (!disposed.ok) return { ok: false as const, code: disposed.code };
     return {
@@ -891,6 +944,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         ): boolean => {
           const grade = gradeOf(candidate);
           if (grade === CULL_GRADE && !isCullChannel(channel)) return false;
+          if (flowerGradingRequired(candidate, finishedPrice, channel)) {
+            return false;
+          }
           if (
             bushelOnlyLotBlock(candidate) !== null &&
             (expectedUnit === undefined || expectedUnit === 'bu')
@@ -900,7 +956,72 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           return channelAcceptsGrade(channel, grade);
         };
         const eligibleLots = matchingLots.filter(gradeAccepted);
-        const lot = requestedLot ?? eligibleLots[0];
+        const lot =
+          requestedLot ??
+          eligibleLots.find(
+            (candidate) => candidate.quantity >= quantity - 1e-9,
+          ) ??
+          eligibleLots[0];
+        // A finished-good request may span several dated batches. Never let a
+        // short first lot reach `sellSpotLot` as a RangeError: name the
+        // shortfall (or the per-lot settlement plan) instead.
+        if (
+          finishedPrice !== undefined &&
+          lot !== undefined &&
+          lot.quantity < quantity - 1e-9
+        ) {
+          const saleableFinished = eligibleLots.filter(
+            (candidate) =>
+              finishedGoodSaleGate(state, candidate, state.clock) === null,
+          );
+          const totalAvailable = saleableFinished.reduce(
+            (total, candidate) => total + candidate.quantity,
+            0,
+          );
+          const baseData = {
+            channel: channelId,
+            crop,
+            lotId: lot.id,
+            available: lot.quantity,
+            totalAvailable,
+            requested: quantity,
+          };
+          if (requestedLot !== undefined || totalAvailable < quantity - 1e-9) {
+            return {
+              state,
+              code: 'INSUFFICIENT_LOT_QUANTITY',
+              data: { ...baseData, enablingTool: 'sell_product' },
+            };
+          }
+          let remaining = quantity;
+          const plan: {
+            readonly lotId: string;
+            readonly quantity: number;
+            readonly available: number;
+          }[] = [];
+          for (const candidate of saleableFinished) {
+            if (remaining <= 1e-9) break;
+            const take = Math.min(candidate.quantity, remaining);
+            if (take <= 0) continue;
+            plan.push({
+              lotId: candidate.id,
+              quantity: take,
+              available: candidate.quantity,
+            });
+            remaining -= take;
+          }
+          return {
+            state,
+            code: 'LOT_SPLIT_REQUIRED',
+            data: {
+              ...baseData,
+              lots: plan,
+              enablingTool: 'sell_direct',
+              reason:
+                'requested quantity spans more than one finished-good lot; sell each lot separately using the plan',
+            },
+          };
+        }
         if (lot?.productId === 'diesel') {
           const fuelGate = fuelLotOutletGate(lot, 'sale', input);
           if (!fuelGate.allowed) {
@@ -950,7 +1071,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           const refusedCandidate = matchingLots.find(
             (candidate) =>
               (isPerennialCropId(candidate.productId) &&
-                FRUIT_REFUSED_GRADES.includes(candidate.grade ?? '')) ||
+                isRefusedFruitGrade(candidate)) ||
               (isFlowerLot(candidate) && gradeOf(candidate) === CULL_GRADE),
           );
           if (refusedCandidate !== undefined) {
@@ -1005,6 +1126,45 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                   };
             }
           }
+          const ungradedFlower = matchingLots.find(
+            (candidate) =>
+              gradeOf(candidate) !== CULL_GRADE &&
+              flowerGradingRequired(candidate, finishedPrice, channel),
+          );
+          if (ungradedFlower !== undefined) {
+            // An unheld bunch still hits the cooling gate first: the agent
+            // must cool before either grading or selling it.
+            const cooling = flowerLotCoolingGate(state, ungradedFlower);
+            if (!cooling.ok) {
+              return {
+                state,
+                code: cooling.code,
+                data: {
+                  channel: channelId,
+                  crop,
+                  lotId: ungradedFlower.id,
+                  reason: cooling.data.reason,
+                  enablingTool: cooling.data.enablingTool,
+                },
+              };
+            }
+            return {
+              state,
+              code: 'UNACCEPTED_GRADE',
+              data: {
+                channel: channelId,
+                crop,
+                lotId: ungradedFlower.id,
+                quantity,
+                grade: gradeOf(ungradedFlower),
+                accepted: channel.accepted_grades ?? [],
+                gradingRequired: true,
+                enablingTool: 'process_harvest_lot',
+                reason:
+                  'raw flower bunches must be graded on a flower grading line before a florist sale',
+              },
+            };
+          }
           const available = state.inventory
             .filter((candidate) => candidate.productId === crop)
             .reduce((total, candidate) => total + candidate.quantity, 0);
@@ -1032,6 +1192,25 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           // untouched; the caller is pointed at the dedicated cull outlet.
           if (isFlowerLot(lot)) {
             const cullLot = gradeOf(lot) === CULL_GRADE;
+            const gradingRequired =
+              !cullLot && flowerGradingRequired(lot, finishedPrice, channel);
+            if (gradingRequired) {
+              // Cooling still gates the raw bunch first.
+              const cooling = flowerLotCoolingGate(state, lot);
+              if (!cooling.ok) {
+                return {
+                  state,
+                  code: cooling.code,
+                  data: {
+                    channel: channelId,
+                    crop,
+                    lotId: lot.id,
+                    reason: cooling.data.reason,
+                    enablingTool: cooling.data.enablingTool,
+                  },
+                };
+              }
+            }
             return {
               state,
               code: 'UNACCEPTED_GRADE',
@@ -1042,15 +1221,22 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 grade: gradeOf(lot),
                 accepted: channel.accepted_grades ?? [],
                 cullOutlet: isCullChannel(channel),
-                enablingTool: 'sell_direct',
+                ...(gradingRequired
+                  ? { gradingRequired: true }
+                  : { enablingTool: 'sell_direct' }),
                 ...(cullLot
                   ? { suggestedChannel: 'flower_cull' }
                   : isCullChannel(channel)
                     ? { suggestedChannel: 'florist_direct' }
                     : {}),
+                ...(gradingRequired
+                  ? { enablingTool: 'process_harvest_lot' }
+                  : {}),
                 reason: cullLot
                   ? 'cull bunches are refused at this channel; sell them to flower_cull'
-                  : 'lot grade is not accepted at this channel',
+                  : gradingRequired
+                    ? 'raw flower bunches must be graded on a flower grading line before a florist sale'
+                    : 'lot grade is not accepted at this channel',
               },
             };
           }
@@ -1152,7 +1338,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         // (the packhouse premium stamp) and gated here rather than skipped as
         // a non-`processed_*` lot. Caller price marks never reach this path.
         const graded = isGradedLotId(lot.id);
-        const gradedRegisterPrice = gradedLotPriceCentsPerKg(lot);
+        const gradedRegisterPrice = gradedLotPriceCentsPerUnit(lot);
         if (graded) {
           const gradedBlock = gradedLotSaleGate(state, lot, state.clock);
           if (gradedBlock !== null) {
@@ -1253,6 +1439,36 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               crop,
               lotId: lot.id,
               ...settlementBlock,
+            },
+          };
+        }
+        // Florist demand parity: every flower outlet charges the same seeded
+        // demand headroom that `settle_florist_demand` enforces, so a direct
+        // sale cannot bypass the cap.
+        const flowerDemand = flowerDirectDemandBunchEquivalents(
+          state,
+          crop,
+          lot,
+          quantity,
+        );
+        if (
+          flowerDemand !== null &&
+          flowerDemand.bunches > flowerDemand.headroom.headroomBunches + 1e-9
+        ) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              channel: channelId,
+              crop,
+              lotId: lot.id,
+              requested: quantity,
+              requestedBunches: flowerDemand.bunches,
+              demandCapBunches: flowerDemand.headroom.demandCapBunches,
+              headroomBunches: flowerDemand.headroom.headroomBunches,
+              reason:
+                'florist demand headroom is exhausted for this crop and day',
+              enablingTool: 'advance_one_day',
             },
           };
         }
@@ -1638,7 +1854,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         });
         if (settledPricing.refusal !== undefined) {
           return {
-            state: preAuditState,
+            state: withSaleRefusalPersisted(
+              preAuditState,
+              lot.id,
+              settledPricing.refusal,
+            ),
             code: settledPricing.refusal.code,
             data: {
               channel: channelId,
@@ -1859,6 +2079,30 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
           working = recordBuyerSale(working, channelId, sale.revenueCents);
+          if (flowerDemand !== null) {
+            const priorSettlements =
+              working.extendedSystems?.flowerDemand?.settlements ?? [];
+            working = {
+              ...working,
+              extendedSystems: {
+                ...working.extendedSystems,
+                flowerDemand: {
+                  settlements: [
+                    ...priorSettlements,
+                    {
+                      key: `${state.clock.yearIndex}:${flowerDemand.cropId}:${state.clock.day}:direct:${priorSettlements.length}`,
+                      cropId: flowerDemand.cropId,
+                      yearIndex: state.clock.yearIndex,
+                      day: state.clock.day,
+                      soldBunches: flowerDemand.bunches,
+                      culledBunches: 0,
+                      revenueCents: sale.revenueCents,
+                    },
+                  ],
+                },
+              },
+            };
+          }
           // Publish the blended score the next sale will read, not the raw
           // delivery component that ignores reputation and compliance.
           const nextStanding = getBuyerStanding(working, channelId).score;
@@ -1880,7 +2124,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               basePriceCentsPerUnit: basePrice,
               ...(gradedRegisterPrice === undefined
                 ? {}
-                : { gradedRegisterPriceCentsPerKg: gradedRegisterPrice }),
+                : {
+                    gradedRegisterPriceCentsPerUnit: gradedRegisterPrice,
+                  }),
               standing,
               nextStanding,
               deliveryStanding: deliveryStandingNext,
@@ -1929,6 +2175,35 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         } catch (error) {
+          // A RangeError out of `sellSpotLot` is a lot-quantity shortfall, not
+          // a malformed request: return the typed per-lot refusal instead of a
+          // generic INVALID_SALE.
+          if (error instanceof RangeError && lot !== undefined) {
+            const totalAvailable = state.inventory
+              .filter(
+                (candidate) =>
+                  candidate.productId === lot.productId &&
+                  candidate.quantity > 0 &&
+                  (expectedUnit === undefined ||
+                    candidate.unit === expectedUnit) &&
+                  finishedGoodSaleGate(state, candidate, state.clock) === null,
+              )
+              .reduce((total, candidate) => total + candidate.quantity, 0);
+            return {
+              state: preAuditState,
+              code: 'INSUFFICIENT_LOT_QUANTITY',
+              data: {
+                channel: channelId,
+                crop,
+                lotId: lot.id,
+                available: lot.quantity,
+                totalAvailable,
+                requested: quantity,
+                enablingTool: 'sell_product',
+                message: errorMessage(error),
+              },
+            };
+          }
           return {
             state: preAuditState,
             code: 'INVALID_SALE',

@@ -58,3 +58,37 @@ All findings are `source-verified` on 2026-12-29. No runtime probe was executed.
 - SMP-01: expired probes are filtered by `sensorLive` → `sensorExpired` before the band.
 - SMP-02: drift reaches the band through `serviceNoise`.
 - SMP-03: `buy_sensor` refuses `quantity > 1` with `DUPLICATE_SENSOR`.
+
+---
+
+## Implementation status (2027-01-02)
+
+All six findings are implemented and verified by the regression suite
+`tests/unit/entity-readiness/sensor-soil-moisture-probe.test.ts` (10 tests,
+`bun test` exit 0) plus the updated shared contracts.
+
+| ID | Severity | Status | Files and symbols changed | Regression evidence |
+|---|---|---|---|---|
+| SENS-01 | Critical | Implemented and verified | `src/farmbench/engine/observe-views.ts#projectFieldBlocks` (removed exact `soilWaterMm`; added `soilWaterBandMm` derived from `sensorIrrigationAdvice`), `src/farmbench/engine/observe.ts#FieldObservation` (`soilWaterMm` optional, `soilWaterBandMm` declared, zone exact moisture projection removed), `src/farmbench/tools/registry/observe.ts#get_fields` (`soil.waterMm` → `soil.waterBandMm`, `zoneSoils[*].waterMm` redacted), `src/farmbench/runner/observability.ts#transformFields` (guards optional `soilWaterMm`) | New tests "SENS-01: the observation publishes a sensor band, never exact field moisture" and "SENS-01: get_fields and get_field_status do not leak exact field moisture" pass; `tests/unit/runner/observability-fidelity-contracts.test.ts` and `tests/unit/runner/agent-surface.test.ts` updated to the non-leak contract and pass |
+| SENS-02 | High | Implemented and verified | `src/farmbench/engine/info-sensors.ts#sensorServiceNoiseMultiplier` (baseline floor removed; final product floored at 0.15), `src/farmbench/engine/sensor-irrigation.ts#recalibrateSensor` (`accuracy` capped at `1 − publishedNoiseMultiplier`) | New tests "SENS-02: drift keeps widening the band after a recalibration" and "SENS-02: the shared service curve floors only the final product" pass; stale accuracy-gain assertion in `tests/unit/engine/sensor-service-state.test.ts` replaced and passes |
+| SENS-03 | Medium | Implemented and verified (already single-sourced in the working tree; regression added) | `src/farmbench/engine/info-sensors.ts#sensorServiceStateFor`, `tools/registry/info-economy.ts#get_sensors` (`noiseByFocus`, service state join), `sensorNoiseMultiplier`/`scoutingSensorMultiplier` `serviceSensors` threading; `run_strip_trial` now also passes `state.sensors` | New test "SENS-03: get_sensors and scouting read the same drift and accuracy" passes |
+| SENS-04 | Medium | Implemented and verified | `src/farmbench/engine/info-sensors.ts#sensorCoverageShare` + `#coverageScaledNoise`; `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier` (optional `fieldAcres`, passed by `sensorIrrigationAdvice`); `sensorNoiseMultiplier`/`scoutingSensorMultiplier` accept `fieldAcres`, callers `scout_field_visit`, `run_strip_trial`, `get_sensors` pass it | New test "SENS-04: coverageAcres scales the multiplier a field actually gets" passes; sibling `sensor-yield-monitor.test.ts` YM-07 also passes |
+| SENS-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/crop-animal-expansion.ts#schedule_irrigation` echoes `ignoredArgs`/`ignoredReason` for `mm`/`soilMoistureMm`/`soil_moisture_mm` on both the `NO_IRRIGATION_NEEDED` and `OK` paths; exported schema no longer advertises `mm` (rejected as `unsupportedArgs`) | New test "SENS-05: schedule_irrigation echoes an ignored caller depth" passes |
+| SENS-06 | Low | Implemented and verified | `src/farmbench/tools/registry/info-economy.ts#get_sensors` scopes `sensors`/`expired`/`activeCount`/`expiredCount` to `field_id` and returns `UNKNOWN_FIELD` for an unknown field; description updated; `noiseByFocus` published | New test "SENS-06: get_sensors scopes to a real field and rejects an unknown one" passes |
+| SENS-07 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertSensors(state.sensors, state.fields)` now rejects a `sensorId` absent from `SENSOR_CATALOG` and a `fieldId` absent from `state.fields`; `buy_sensor` alias expansion already present in `tools/input-schema-fallbacks.ts` (`SENSOR_SHOP_HANDLER_ARG_KEYS`) | New tests "SENS-07: invariants reject an unknown catalog sensor and missing field" and "SENS-07: buy_sensor accepts its documented aliases and stays consistent" pass |
+
+### Intentional behaviour changes
+
+- `get_observation` and `get_fields` no longer publish the exact hidden `soilWaterMm`; they publish a bounded `soilWaterBandMm` / `soil.waterBandMm` computed from `sensorIrrigationAdvice` (field capacity remains a static soil property). Zone-level exact `soilWaterMm` is no longer projected in `get_observation` and `zoneSoils[*].waterMm` is redacted in `get_fields`. `get_field_status` keeps its existing paid verification gate from the soil-test seam (`soil.verified`).
+- Drift now re-widens the band after a recalibration: the probe's service multiplier is `min(1, 0.62 × (1 + drift))` (no baseline floor), and `accuracy` never exceeds the catalog best case `1 − 0.62`. A fresh install returns 0.62; drift 0.25 → 0.775; 0.5 → 0.93; 1.0 → 1.0.
+- A 60-acre probe on a larger field earns `1 − (1 − serviceNoise) × min(1, coverageAcres / field.acres)` (a 60-acre probe on 120 acres → 0.81).
+- `schedule_irrigation` now echoes a caller-supplied depth/moisture claim in `data.ignoredArgs` instead of silently overriding it; `get_sensors` rejects an unknown `field_id` with `UNKNOWN_FIELD` and scopes the returned sensor list.
+
+### Artifact comparability
+
+- Observation payloads change shape (`soilWaterMm` removed from field blocks and zone blocks, `soilWaterBandMm` added; `get_fields` `soil.waterMm` → `soil.waterBandMm`, `zoneSoils[*].waterMm` removed). Any golden/reference observation snapshot or hash that embeds these keys is stale and should be regenerated by the normal golden/reference pipeline; regeneration was intentionally not run here.
+- No catalog rows, prices, lifetimes or noise baselines changed.
+
+### Environment notes
+
+- `bun run types` (whole-repo `tsc --noEmit`) was terminated at the 280 s budget on this shared machine; a scoped `tsc --noEmit --ignoreConfig --skipLibCheck --strict` over the touched engine/registry modules and `lat check`/`lat check md` (timed out at 120 s) were used instead. The scoped type check printed no diagnostics.

@@ -12,6 +12,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../../helpers/manure-spreader.ts';
 
 // @lat: [[unit-runner#Runner unit tests#nutrient management plan compliance]]
 describe('nutrient management plan compliance', () => {
@@ -293,7 +294,7 @@ describe('nutrient management plan compliance', () => {
       if (herd === undefined) throw new Error('missing starting layer herd');
       session.run = {
         ...session.run,
-        state: {
+        state: withManureSpreader({
           ...session.run.state,
           clock: clockAtTick(32 * 4),
           livestock: session.run.state.livestock.map((candidate) =>
@@ -301,7 +302,7 @@ describe('nutrient management plan compliance', () => {
               ? { ...candidate, manureKg: 1_000 }
               : candidate,
           ),
-        },
+        }),
       };
       const manure = await invokeTool(session, 'apply_manure', {
         herd_id: herd.id,

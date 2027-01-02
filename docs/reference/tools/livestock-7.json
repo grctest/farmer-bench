@@ -198,14 +198,14 @@
   },
   {
     "name": "manage_dairy",
-    "description": "Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+    "description": "Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=unbind_tank (clear the herd tank binding so the machine can be sold, leased-returned or replaced; a herd with no binding is refused), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=winterise_parlor (paid drain/heat-trace of the parlor water line plus winter-grade fuel, clearing the WATER_FROZEN and COLD_START_REFUSED collect gates for the crop year), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
     "action": "manage_dairy",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "manage_dairyInput",
-      "description": "Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+      "description": "Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=unbind_tank (clear the herd tank binding so the machine can be sold, leased-returned or replaced; a herd with no binding is refused), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=winterise_parlor (paid drain/heat-trace of the parlor water line plus winter-grade fuel, clearing the WATER_FROZEN and COLD_START_REFUSED collect gates for the crop year), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -243,6 +243,25 @@
         "clear_deficiencies": {
           "type": "boolean"
         },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
         "dairyStatus": {
           "type": "string",
           "maxLength": 65536
@@ -260,6 +279,9 @@
         "drydownRatePctPerDay": {
           "type": "number"
         },
+        "dueYearIndex": {
+          "type": "number"
+        },
         "emergency_dnr_variance": {
           "type": "boolean"
         },
@@ -269,11 +291,17 @@
         "feeCentsPerUnit": {
           "type": "number"
         },
+        "fuelCents": {
+          "type": "number"
+        },
         "fuelLitresPerBu": {
           "type": "number"
         },
         "grainTemperatureC": {
           "type": "number"
+        },
+        "ground_frozen": {
+          "type": "boolean"
         },
         "guardianHerdId": {
           "type": "string",
@@ -287,7 +315,14 @@
           "type": "number",
           "minimum": 0
         },
+        "heatedWater": {
+          "type": "boolean"
+        },
         "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lineId": {
           "type": "string",
           "maxLength": 65536
         },
@@ -300,6 +335,14 @@
           "maxItems": 256
         },
         "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
           "type": "string",
           "maxLength": 65536
         },
@@ -330,6 +373,9 @@
         "shares": {
           "type": "number"
         },
+        "startDay": {
+          "type": "number"
+        },
         "strikeCentsPerUnit": {
           "type": "number"
         },
@@ -351,6 +397,39 @@
         "wage_cents_per_hour": {
           "type": "number"
         },
+        "waterCheckPassed": {
+          "type": "boolean"
+        },
+        "waterDistanceKm": {
+          "type": "number"
+        },
+        "waterHeated": {
+          "type": "boolean"
+        },
+        "waterRights": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "water_class": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "water_right": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "water_rights": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
         "withdrawalCleared": {
           "type": "boolean"
         },
@@ -361,6 +440,12 @@
           "type": "number"
         },
         "yardageCentsPerHead": {
+          "type": "number"
+        },
+        "year": {
+          "type": "number"
+        },
+        "yearIndex": {
           "type": "number"
         },
         "dry_run": {

@@ -28,3 +28,14 @@ Key defects by stage:
 - Stage 2: `order_input` product alias mismatch (L-06).
 
 See each `stage-*.md` document and [findings-and-fixes.md](findings-and-fixes.md).
+
+## Post-fix status (2026-01-01)
+
+Implementation pass applied all findings from
+[findings-and-fixes.md](findings-and-fixes.md): Stage 2 alias friction (L-06),
+Stage 3 pH direction/credit/refusals/binding (L-01, L-03, L-05, L-07), Stage
+4/8 recommendation economics (L-02), Stage 5/6 observation parity and
+prerequisite disclosure (L-04, L-11), Stage 6/7 enabling tools (L-10) and unit
+resolution (L-08) are all implemented and covered by
+`tests/unit/entity-readiness/inputs-lime.test.ts`. The stage table above is the
+2026-12-29 audit-pass record and is kept verbatim.

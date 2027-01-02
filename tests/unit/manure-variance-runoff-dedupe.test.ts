@@ -10,6 +10,7 @@ import {
   createSession,
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../helpers/manure-spreader.ts';
 
 // @lat: [[unit-engine#Engine unit tests#Manure fix acceptance]]
 function dairyHerd(): HerdState {
@@ -79,7 +80,7 @@ async function winterSession(
         : {}),
     },
   };
-  session.run = { ...session.run, state: next };
+  session.run = { ...session.run, state: withManureSpreader(next) };
   return session;
 }
 

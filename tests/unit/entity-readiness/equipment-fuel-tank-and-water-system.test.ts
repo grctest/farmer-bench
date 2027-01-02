@@ -7,23 +7,28 @@ import { structuresWearNight } from '../../../src/farmbench/engine/finance/struc
 import {
   DIESEL_PRICE_CENTS_PER_L,
   FUEL_BULK_DISCOUNT_TIERS,
+  tankLeakLossLitres,
 } from '../../../src/farmbench/engine/fuel-pricing.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
-import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import {
   applyStructureConditionWrite,
   assetFullConditionValueCents,
   dieselQuoteCentsPerL,
   FUEL_TANK_RESERVE_L,
+  fuelTankLeakLitres,
   lowFuelReserveObservation,
 } from '../../../src/farmbench/engine/machinery.ts';
+import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { computeDetailedNav } from '../../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
+  advanceWaterOpsNight,
   checkStockWater,
   STOCK_WATER_ICE_BREAKING_CENTS,
+  STOCK_WATER_PUMPING_CENTS_PER_L,
+  TROUGH_HEATER_NIGHTLY_ENERGY_CENTS,
   waterSystemStatus,
 } from '../../../src/farmbench/engine/water-operations.ts';
 import { TOOL_ARG_KEYS_BY_NAME } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
@@ -498,8 +503,8 @@ describe('F-12-01 a yard tank leak draws, prices and restores one litre authorit
     const notice = next.notices.find(
       (candidate) => candidate.code === 'FUEL_TANK_LEAK',
     );
-    expect(notice?.message).toContain('leaked 40 L');
-    expect(notice?.message).toContain('restored 40 L');
+    expect(notice?.message).toContain('40 L drawn');
+    expect(notice?.message).toContain('40 L restored');
     expect(
       next.ledger.postings.some((posting) =>
         posting.memo.startsWith('Yard fuel tank leak'),
@@ -534,5 +539,137 @@ describe('F-12-01 a yard tank leak draws, prices and restores one litre authorit
     expect(
       next.notices.some((candidate) => candidate.code === 'FUEL_TANK_LEAK'),
     ).toBe(false);
+  });
+});
+
+describe('FTW implementation regressions (yard tank gate, water gate, repair, quotes)', () => {
+  test('FTW-01: selling an empty fuel_tank refuses yard refuel with FUEL_TANK_MISSING', () => {
+    const empty = withoutDiesel(base());
+    const sold = invoke('sell_structure', empty, {
+      structureId: 'fuel_tank',
+    });
+    expect(sold.code).toBe('OK');
+    const refuel = invoke('refuel', sold.state, { litres: 100 });
+    expect(refuel.code).toBe('FUEL_TANK_MISSING');
+    expect(refuel.state.finance.cashCents).toBe(sold.state.finance.cashCents);
+    expect(
+      refuel.state.scheduled.some((item) => item.kind === 'fuel_delivery'),
+    ).toBe(false);
+  });
+
+  test('FTW-02: waterSystemStatus fails at the shared 20-point threshold and derates supply', () => {
+    const broken = withStructure(base(), 'water_system', { condition: 19 });
+    const brokenHerd = {
+      ...broken,
+      livestock: broken.livestock.map((herd) => ({
+        ...herd,
+        waterReserveL: 500,
+      })),
+    };
+    const brokenStatus = waterSystemStatus(
+      brokenHerd,
+      brokenHerd.livestock[0]!,
+      SEED,
+      33,
+    );
+    expect(brokenStatus.failed).toBe(true);
+    expect(brokenStatus.supplyL).toBe(0);
+    const alive = withStructure(brokenHerd, 'water_system', {
+      condition: 21,
+    });
+    const aliveStatus = waterSystemStatus(alive, alive.livestock[0]!, SEED, 33);
+    expect(aliveStatus.failed).toBe(false);
+    expect(aliveStatus.supplyL).toBeGreaterThan(0);
+    expect(aliveStatus.capacityFarmsteads).toBe(1);
+  });
+
+  test('FTW-03/FTW-09: repair_structure restores an opening utility and the water gate names it', () => {
+    const damaged = withStructure(base(), 'fuel_tank', { condition: 40 });
+    const cashBefore = damaged.finance.cashCents;
+    const repaired = invoke('repair_structure', damaged, {
+      structureId: 'fuel_tank',
+      conditionGain: 20,
+    });
+    expect(repaired.code).toBe('OK');
+    expect(structureOf(repaired.state, 'fuel_tank').condition).toBe(60);
+    expect(repaired.state.finance.cashCents).toBeLessThan(cashBefore);
+    const failedWater = withStructure(base(), 'water_system', {
+      condition: 10,
+    });
+    const blocked = invoke('manage_livestock', failedWater, {
+      action: 'water',
+      herdId: 'H-001',
+      waterAction: 'fill',
+      quantityL: 10,
+    });
+    expect(blocked.code).toBe('PREREQUISITE');
+    expect(dataOf(blocked).enablingTool).toBe('repair_structure');
+  });
+
+  test('FTW-04: get_structure_status publishes the net sale proceeds', () => {
+    const status = invoke('get_structure_status', base(), {
+      structureId: 'fuel_tank',
+    });
+    expect(status.code).toBe('OK');
+    const row = (
+      status.data as {
+        structures: readonly {
+          saleQuoteCents: number;
+          saleCommissionCents: number;
+          saleTransportCents: number;
+          netProceedsCents: number;
+        }[];
+      }
+    ).structures[0]!;
+    expect(row.saleQuoteCents).toBe(300_000);
+    expect(row.saleCommissionCents).toBe(9_000);
+    expect(row.saleTransportCents).toBe(15_000);
+    expect(row.netProceedsCents).toBe(276_000);
+  });
+
+  test('FTW-05: stock-water fill charges pumping and a heater posts nightly energy once', () => {
+    const state = base();
+    const cashBefore = state.finance.cashCents;
+    const filled = invoke('manage_livestock', state, {
+      action: 'water',
+      herdId: 'H-001',
+      waterAction: 'fill',
+      quantityL: 10,
+    });
+    expect(filled.code).toBe('OK');
+    expect(dataOf(filled).costCents).toBe(10 * STOCK_WATER_PUMPING_CENTS_PER_L);
+    expect(filled.state.finance.cashCents).toBe(
+      cashBefore - 10 * STOCK_WATER_PUMPING_CENTS_PER_L,
+    );
+    const heated: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...(state.extendedSystems ?? {}),
+        waterOps: {
+          frostArms: [],
+          troughChecks: [],
+          heatedTroughs: ['H-001'],
+        },
+      },
+    };
+    const clock = { ...clockAtTick(3), day: 1, phase: 'night' as const };
+    const night = advanceWaterOpsNight(heated, clock, SEED);
+    expect(night.finance.cashCents).toBe(
+      heated.finance.cashCents - TROUGH_HEATER_NIGHTLY_ENERGY_CENTS,
+    );
+    const again = advanceWaterOpsNight(night, clock, SEED);
+    expect(again.finance.cashCents).toBe(night.finance.cashCents);
+  });
+
+  test('FTW-11/FTW-13/FTW-14: observation and leak authorities agree with the structure', () => {
+    const state = base();
+    const fuel = fuelView(state);
+    expect(fuel.fuelTank?.condition).toBe(80);
+    expect(fuel.fuelTank?.capacityL).toBe(2_000);
+    expect(fuel.fuelTank?.leakLitresPerNight).toBe(tankLeakLossLitres(80));
+    const obs = buildObservation(state, { seed: SEED });
+    expect(obs.herds[0]?.waterSystem?.condition).toBe(70);
+    expect(fuelTankLeakLitres(80)).toBe(tankLeakLossLitres(80));
+    expect(fuelTankLeakLitres(39)).toBe(tankLeakLossLitres(39));
   });
 });

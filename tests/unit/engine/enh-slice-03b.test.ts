@@ -134,6 +134,8 @@ describe('operating-line and lender disclosures', () => {
         annualInterestBps: loan.annualInterestBps,
         dueYearIndex: loan.dueYearIndex,
         dueDay: loan.dueDay,
+        nextPaymentYearIndex: loan.dueYearIndex,
+        nextPaymentDay: loan.dueDay,
       },
     ]);
     expect(data['defaultedLoanId']).toBeNull();
@@ -319,9 +321,11 @@ describe('period close and emergency micro disclosure', () => {
     expect(data['annualEquivalentPct']).toBe(292);
     expect(data['annualEquivalentBps']).toBe(29_200);
     expect(data['interestChargedPerPeriodCents']).toBe(40_000);
-    // The period charge owns the cost; the persisted loan still accrues 0 bps.
+    // The persisted row carries the disclosed annual equivalent, while the
+    // daily annual-rate accrual skips it so the flat period charge is the only
+    // interest path.
     const loans = result.state.finance.termLoans ?? [];
-    expect(loans[loans.length - 1]?.annualInterestBps).toBe(0);
+    expect(loans[loans.length - 1]?.annualInterestBps).toBe(29_200);
   });
 });
 

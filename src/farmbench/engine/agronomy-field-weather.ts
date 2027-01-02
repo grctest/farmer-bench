@@ -310,6 +310,86 @@ export function fieldCropCoefficientForEt(
 }
 
 /**
+ * Advances each zone's persisted soil water and temperature with the same daily
+ * flux the field mean receives (F-04). Only water and temperature are taken
+ * from the zone kernel: the nutrient pools are settled at field level and by
+ * zone commits, so a zone read never freezes at the last commit's water.
+ */
+export function advanceZoneSoilWater(
+  field: FarmState['fields'][number],
+  flux: {
+    readonly precipMm: number;
+    readonly et0BaseMm: number;
+    readonly airTempC: number;
+    readonly hours: number;
+    readonly drainageRetentionFactor: number;
+    readonly tileDrainageMm: number;
+    readonly pondedWaterMm: number;
+    readonly infiltrationFactor: number;
+  },
+): Record<string, FarmState['fields'][number]['soil']> | undefined {
+  return advanceZoneSoilWaterWithFlux(field, flux)?.soils;
+}
+
+/**
+ * Zone water flux with the per-zone evapotranspiration it settled. The settled
+ * ET is what the zone water-quality channel consumes, so a VRI split that
+ * leaves one strip drier also prices that strip's water stress (F-04).
+ */
+export function advanceZoneSoilWaterWithFlux(
+  field: FarmState['fields'][number],
+  flux: {
+    readonly precipMm: number;
+    readonly et0BaseMm: number;
+    readonly airTempC: number;
+    readonly hours: number;
+    readonly drainageRetentionFactor: number;
+    readonly tileDrainageMm: number;
+    readonly pondedWaterMm: number;
+    readonly infiltrationFactor: number;
+  },
+):
+  | {
+      readonly soils: Record<string, FarmState['fields'][number]['soil']>;
+      readonly etByZone: Record<string, number>;
+    }
+  | undefined {
+  const zones = field.zones;
+  const zoneSoils = field.zoneSoils;
+  if (zones === undefined || zones.length === 0) return undefined;
+  if (zoneSoils === undefined) return undefined;
+  const out: Record<string, FarmState['fields'][number]['soil']> = {};
+  const etByZone: Record<string, number> = {};
+  let touched = false;
+  for (const zone of zones) {
+    const zoneSoil = zoneSoils[zone.id];
+    if (zoneSoil === undefined) continue;
+    const kc =
+      zone.cropStand === undefined || zone.cropStand.stage === 'failed'
+        ? fieldCropCoefficientForEt(field)
+        : cropCoefficient(zone.cropStand.cropId, zone.cropStand.stage);
+    const advanced = updateSoilWithFlux(zoneSoil, {
+      precipMm: flux.precipMm,
+      et0Mm: flux.et0BaseMm * kc,
+      airTempC: flux.airTempC,
+      hours: flux.hours,
+      drainageRetentionFactor: flux.drainageRetentionFactor,
+      tileDrainageMm: flux.tileDrainageMm,
+      pondedWaterMm: flux.pondedWaterMm,
+      infiltrationFactor: flux.infiltrationFactor,
+    });
+    out[zone.id] = {
+      ...zoneSoil,
+      waterMm: advanced.soil.waterMm,
+      temperatureC: advanced.soil.temperatureC,
+    };
+    etByZone[zone.id] = advanced.waterFlux.evapotranspirationMm;
+    touched = true;
+  }
+  return touched ? { soils: out, etByZone } : undefined;
+}
+
+/**
  * Emergent-compounding invariant: heat-then-flood exceeds each single hazard
  * with no explicit multiplier because settlement runs in order against already
  * degraded state; removing the ordering removes the compounding.
@@ -487,6 +567,9 @@ export function settleFieldWeatherAndSoil(input: {
       ...(field.pivotUniformityPct === undefined
         ? {}
         : { pivotUniformityPct: field.pivotUniformityPct }),
+      ...(field.parcelFeatures === undefined
+        ? {}
+        : { parcelFeatures: field.parcelFeatures }),
     })
   ) {
     const winterStatus = winterisationStatus({
@@ -577,6 +660,22 @@ export function settleFieldWeatherAndSoil(input: {
     infiltrationFactor:
       1 - 0.5 * Math.max(0, Math.min(1, field.compaction ?? 0)),
   });
+  // The same quarter-day flux advances every zone's persisted water so a
+  // zoned field's per-zone water stress/trafficability does not stay frozen at
+  // the last zone commit (F-04).
+  const zoneWaterAfterWeather = advanceZoneSoilWaterWithFlux(field, {
+    precipMm: precipitationMm,
+    et0BaseMm: (localWeather.et0Mm * (droughtForEt ? 1.5 : 1)) / 4,
+    airTempC: fieldAirTemp,
+    hours: 6,
+    drainageRetentionFactor,
+    tileDrainageMm,
+    pondedWaterMm: carriedPondMm,
+    infiltrationFactor:
+      1 - 0.5 * Math.max(0, Math.min(1, field.compaction ?? 0)),
+  });
+  const zoneSoilsAfterWeather = zoneWaterAfterWeather?.soils;
+  const zoneEtActualByZone = zoneWaterAfterWeather?.etByZone;
   // This quarter-day flux is the sole writer of tile drainage to soil water;
   // the Night drainage seam publishes drainedMm only as advice. Report the
   // applied depth once per field-night so the single posting is observable.
@@ -652,6 +751,8 @@ export function settleFieldWeatherAndSoil(input: {
     coverPct,
     soilWeatherFlux,
     soilAfterRunoff,
+    zoneSoilsAfterWeather,
+    ...(zoneEtActualByZone === undefined ? {} : { zoneEtActualByZone }),
     runoffDepthMm,
     tileDrainageMm,
     pondDepthMm,

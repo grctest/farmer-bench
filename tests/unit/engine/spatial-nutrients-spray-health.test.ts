@@ -98,8 +98,8 @@ describe('threshold table (V1 locked, identical to legacy)', () => {
     );
     expect(N_BURN_RATIO_TRIGGER).toBe(1.4);
     expect(N_BURN_FLOOR).toBe(0.3);
-    expect(PK_BURN_RATIO_TRIGGER).toBe(25);
-    expect(PK_BURN_MIN_SOIL_KGHA).toBe(1_500);
+    expect(PK_BURN_RATIO_TRIGGER).toBe(4);
+    expect(PK_BURN_MIN_SOIL_KGHA).toBe(200);
     expect(PK_BURN_FLOOR).toBe(0.7);
     expect(SPRAY_OVER_RATE_TRIGGER).toBe(1.5);
     expect(SPRAY_DAMAGE_CAP).toBe(0.7);
@@ -130,8 +130,8 @@ describe('P/K burn band is reachable and leaves normal soil alone', () => {
   test('normal calibrated soil is not penalised by the new band', () => {
     const burns = burnFactorsForSoil({
       soilNitrogenKgHa: 0,
-      soilPhosphorusKgHa: 1_000,
-      soilPotassiumKgHa: 1_000,
+      soilPhosphorusKgHa: 150,
+      soilPotassiumKgHa: 400,
       ...cornTotals,
     });
     expect(burns.phosphorusBurn).toBe(1);

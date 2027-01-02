@@ -230,7 +230,9 @@ function transformFields(
     const gddFactor = metricFactor(baseKey, field.id, 'gddAccrued', noiseScale);
     return {
       ...field,
-      soilWaterMm: round2(field.soilWaterMm * waterFactor),
+      ...(field.soilWaterMm === undefined
+        ? {}
+        : { soilWaterMm: round2(field.soilWaterMm * waterFactor) }),
       soilTemperatureC: perturbMetric(
         field.soilTemperatureC,
         baseKey,

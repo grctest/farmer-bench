@@ -6,17 +6,21 @@ Static audit of the `operating line` (revolving short-term credit line) for prom
 
 ## Overall verdict
 
-**Partially functional** — source-verified mechanics exist end to end (opening facility,
-draw, Night accrual, rollover/covenant deadlines, lien gates, ledger/NAV persistence),
-but two High defects break the advertised behaviour: the calibrated band clamps the charged
-rate to a constant, and the draw tool does not enforce the published eligibility gates.
+**Implemented and verified** — every finding in the 2026-12-29 audit (`OL-11` … `OL-19`)
+is fixed in source and covered by executable regression tests that pass
+(`tests/unit/entity-readiness/finance-operating-line.test.ts`, 17 tests). The original
+audit evidence below is kept as the historical record; the post-fix status per finding is
+in the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md).
 
-- **Technical support: partially functional.** Exposed, reachable and executed from source,
-  but no fixed-seed dispatcher probe was run in this pass (no operator authorization), so
-  runtime success is **not** claimed.
-- **Economic result: not re-probed.** Source-derived arithmetic proves the operating-line
-  rate is always 875 bps across ratings/standing (`OL-11`), so the published rating and
-  reputation pricing cannot affect charged interest.
+- **Technical support: verified.** A D-rated farm can no longer draw (`OL-12`), the
+  charged rate now moves with rating/package/standing (`OL-11`), the status read targets
+  the operating line (`OL-13`), and the refusal paths are specific and actionable
+  (`OL-14`, `OL-15`).
+- **Economic result: rate band verified.** The charged rate is no longer pinned to the
+  band ceiling: rating A pays 831 bps, B 850 bps, C 875 bps on the standard opening, and a
+  covenant step-up moves the rate above the band up to the published crisis max.
+- **Residual caveat:** no fixed-seed 365-day run was re-probed, so `OL-05` (no
+  entity-specific seed-1 interest evidence) remains an evidence note, not a code defect.
 
 ## Persona / evidence parameters
 
@@ -26,24 +30,25 @@ rate to a constant, and the draw tool does not enforce the published eligibility
 | Ruleset | `realism_v1` — the only ruleset `resolveRunConfig` resolves |
 | Opening scenario | `standard` (`CANONICAL_OPENING_ID`): cash 10,000,000¢, debt 0¢, operating line 5,000,000¢ |
 | Horizon | 365 days / 1,460 ticks, then a second year for persistence |
-| Evidence classes used | `source-verified` only; no `runtime-probed`, no new `committed-artifact` claims |
+| Evidence classes used | `source-verified` (audit) plus targeted `bun test` regression runs (implementation pass) |
 
-No `bun test`, full check chain, or live model provider was run. `prior/` and `probes/`
-did not exist in this folder and were left absent.
+The original audit ran no `bun test` and no live model provider. The implementation pass
+ran only the narrow unit tests listed in [verification.md](verification.md). `prior/` and
+`probes/` did not exist in this folder and were left absent.
 
 ## Section-3 stage results
 
 | # | Stage | Result |
 |---|---|---|
-| 1 | [Identity and terms](stage-1-identity-and-terms.md) | Partially functional — terms state-derived, rate clamp `OL-11` |
-| 2 | [Opening and eligibility](stage-2-opening-and-eligibility.md) | Partially functional — facility is opening state, no rating gate `OL-12` |
-| 3 | [Pricing and settlement math](stage-3-pricing-and-settlement-math.md) | Partially functional — integer-cent ledger math present, rate constant `OL-11` |
+| 1 | [Identity and terms](stage-1-identity-and-terms.md) | Functional — terms state-derived; rate band fixed (`OL-11`) |
+| 2 | [Opening and eligibility](stage-2-opening-and-eligibility.md) | Functional — rating gate enforced on the draw (`OL-12`) |
+| 3 | [Pricing and settlement math](stage-3-pricing-and-settlement-math.md) | Functional — integer-cent ledger math; rate varies with rating/standing (`OL-11`) |
 | 4 | [Nightly life and deadlines](stage-4-nightly-life-and-deadlines.md) | Functional from source — accrual, day-275 rollover, day-306 covenant |
 | 5 | [Cross-instrument gates](stage-5-cross-instrument-gates.md) | Functional from source — lien, covenant, insurance-maintained gates |
-| 6 | [Reputation and standing](stage-6-reputation-and-standing.md) | Partially functional — default remembered, term pricing dead on the line (`OL-11`) |
-| 7 | [Observation and alerts](stage-7-observation-and-alerts.md) | Partially functional — status/deadlines present; lender block conditional (`OL-13`, `OL-16`) |
-| 8 | [Failure modes and recovery](stage-8-failure-modes-and-recovery.md) | Partially functional — specific codes except repayment shortfall (`OL-14`, `OL-15`) |
-| 9 | [Profit, invariants and repeatability](stage-9-profit-invariants-repeatability.md) | Technical support verified; economics not re-probed |
+| 6 | [Reputation and standing](stage-6-reputation-and-standing.md) | Functional — default remembered; standing now prices the line (`OL-11`) |
+| 7 | [Observation and alerts](stage-7-observation-and-alerts.md) | Functional — status/deadlines present; lender block covers borrowers (`OL-13`, `OL-16`) |
+| 8 | [Failure modes and recovery](stage-8-failure-modes-and-recovery.md) | Functional — specific codes and next tools, including repayment shortfall (`OL-14`, `OL-15`) |
+| 9 | [Profit, invariants and repeatability](stage-9-profit-invariants-repeatability.md) | Technical support verified; economics not re-probed (`OL-05` evidence note) |
 
 ## Findings
 
@@ -67,6 +72,12 @@ Full detail, fixes and regression scenarios in [findings-and-fixes.md](findings-
   collateral already inside the filed borrowing base.
 - `OL-19` **Low** — Three different rate numbers can appear for the line
   (`get_credit_status.rateBps`, `lineRateBps`, `get_lender_status` what-if rate).
+
+### Status after the implementation pass
+
+All nine findings (`OL-11` … `OL-19`) are **implemented and verified** by targeted
+regression tests. The per-finding detail is in the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md).
 
 ## Method
 

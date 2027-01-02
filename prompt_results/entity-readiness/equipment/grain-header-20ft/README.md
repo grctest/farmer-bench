@@ -6,24 +6,27 @@ current tree on 2026-12-29.
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional (technical support); economic result not runtime-verified.**
 
-- **Technical support: partly functional.** The catalog identity, acquisition
-  pricing and lead time, six-crop scope, combine-mount gate, one-hour switch,
-  width/speed capacity math, persisted combine settings, wear/breakdown,
-  repair, winter lay-up, storm exposure, storage gating, resale/auction and
-  invariants are all wired and consumed by live handlers or Night passes.
-  The remaining technical defects are the header-binding ownership hole
-  (GH-03, High), the non-catalog setting windows (GH-01, Medium) and the
-  weather-derived rather than persisted lodging stand state (GH-02, Medium).
+- **Technical support: fully functional.** Every technical defect raised by the
+  original audit is now implemented and covered by a regression test:
+  the header-binding ownership hole (GH-03) is closed at activation, capacity
+  planning and machine capability; combine setting windows are a single
+  published authority read by the loss model (GH-01, GHA-02); lodging is a
+  persisted stand condition read at settlement and in alerts (GH-02); a mounted
+  header raises the fuel weight uplift (GHA-01); and the storm/service model is
+  documented against the live callers (GHA-03, GHA-04). See the appended
+  **Implementation status** section in
+  [findings-and-fixes.md](findings-and-fixes.md) for file/symbol evidence and
+  the exact regression tests.
 - **Economic result: not verified.** No fixed-seed 365-day dispatcher run was
   executed in this pass, so header profitability, second-season repeatability
   and terminal scoring on a realized run are not claimed. Source arithmetic
   cannot prove a dispatcher path succeeds.
 
-No `runtime-probed` claims are made. Everything below is `source-verified`,
-except where an existing committed test is explicitly cited as
-`committed-artifact`.
+No `runtime-probed` 365-day economic claims are made. The entity-readiness
+regressions under `tests/unit/entity-readiness/` were executed on the current
+tree and pass.
 
 ## Audit configuration recorded for any future probe
 

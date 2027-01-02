@@ -241,5 +241,141 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "buy_water_right",
+    "description": "Acquire a whole-field catalog water right/allocation. sourceId, fieldId and optional years; posts the purchase cost.",
+    "domain": "water",
+    "action": "buy_water_right",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "buy_water_rightInput",
+      "description": "Acquire a whole-field catalog water right/allocation. sourceId, fieldId and optional years; posts the purchase cost.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "source_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "years": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "allowCapacityRegression": {
+          "type": "boolean"
+        },
+        "allow_capacity_regression": {
+          "type": "boolean"
+        },
+        "energyCostCentsPerKwh": {
+          "type": "number"
+        },
+        "energy_cost_cents_per_kwh": {
+          "type": "number"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "sourceId"
+              ],
+              "properties": {
+                "sourceId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "source_id"
+              ],
+              "properties": {
+                "source_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "source"
+              ],
+              "properties": {
+                "source": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "buy_water_rightOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

@@ -4,28 +4,34 @@ Audit report for `prompts/plan-prompt/program-02-crp-conservation-reserve.md`, r
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional** (after the implementation pass on 2027-01-01 that closed CR-01..CR-12; original audit evidence below is preserved).
 
 The `crp` program has a real, live, once-a-year payment path: `enroll_crp` writes the parcel-scoped `crp:<parcelId>` application, `file_acreage_report` supplies the timely report the handler requires, Night (`crpRentalNight`, called from `createFinanceSystem`) pays `crpAnnualPaymentCents(parcel.acres)` from the calibrated band under the annual cap with a `crp_paid:<yearIndex>` once-guard, and the ledger posts cash against `gov_payments` once. `postFsaArcPlc` correctly ignores CRP, and the state invariant hub validates the program seams.
 
-It is **not fully functional** because several advertised gates are absent or unreachable in current source:
+Every gate that was absent or unreachable in the original audit is now enforced in source and covered by regression tests in `tests/unit/entity-readiness/crp-implementation.test.ts`:
 
-- CRP enrolment does not enforce the day-30 enrolment deadline or the Sep 16–Dec 11 signup window (CR-01).
-- With the day-30 deadline enforced, the only `program_eligible` parcel (`crp_ready_strip_35`) is unreachable until the day-120–135 land auction (CR-02).
-- The provider-facing `enroll_crp` schema omits `leaseId`, so the documented leased-parcel path cannot be expressed by a schema-driven agent (CR-03).
-- The cover-breach gate is snapshot-only at the payment sweep, so a cash crop harvested before the sweep escapes withholding, the fine and unenrolment (CR-04).
-- The acreage report is not tied to the enrolled parcel and `FSA_ACREAGE_SPOT_TOLERANCE_PCT` is never applied to CRP (CR-05).
-- `get_programs` hides the entire CRP program until after enrolment and never publishes eligibility, enrolled acres, signup window or the per-acre rate (CR-07).
+- CRP enrolment enforces the day-30 deadline and the autumn signup window (`MISSED_ENROLMENT` / `SIGNUP_WINDOW_CLOSED`) (CR-01).
+- The opening lease `home_place_40` is a `program_eligible` parcel, so an eligible parcel is reachable before the day-30 deadline (CR-02).
+- The provider-facing `enroll_crp` schema advertises `leaseId`, and a leased parcel without one is refused with `LEASE_REQUIRED` (CR-03).
+- The cover-breach gate consults the persisted `crp_planting` violation, so a cash crop harvested before the sweep is still withheld, fined and unenrolled (CR-04).
+- CRP enrolment requires a current-year `cover_mix` acreage report within the 5% `FSA_ACREAGE_SPOT_TOLERANCE_PCT` spot check (CR-05).
+- The `crp_planting` breach is priced once at the rental sweep; the inspection lottery skips it (CR-06).
+- `get_programs` always publishes the CRP block with eligible and enrolled parcels, enrolled acres, signup window, enrolment and acreage-report deadlines, the band rate and the contract term (CR-07).
+- The 10–15 year commitment is persisted as `crp_contract:<parcelId>:<startYear>`; `unenroll_crp` returns `CRP_CONTRACT_ACTIVE` until the term expires or the caller accepts the early-exit clawback (CR-08).
+- The rental sweep fires only on the advertised payment day (`crpPaymentDay()`, 275) (CR-09).
+- No `PROGRAM_APPLICATION_PENDING` notice is emitted for an enrolled CRP key, and the CRP deadlines point at `get_programs` (CR-10).
+- `crpEnrollmentEffects.rentObligationAcres` is zero for an owned parcel; `crpCatalogParcelEligible`/`crpContractYears` are live callers (CR-11).
+- The `enroll_crp` description states the calibrated band, the payment sweep and the free-will breach penalty (CR-12).
 
-- Technical support: **partially functional** — source-verified registration, reachability, handler, Night posting, ledger and invariant wiring exist and are internally consistent; several stage gates are dead or unfaithful.
-- Economic result: **not established** — source-derived only. No fixed-seed dispatcher probe was executed, so no runtime profitability or repeatability claim is made.
-- Evidence classes used: `source-verified` (current source), `committed-artifact` (existing test files read, not executed). No `runtime-probed` claims.
+- Technical support: **fully functional** — the registration, reachability, handler, Night posting, ledger and invariant wiring are live, and the stage gates (deadline, signup window, eligibility, cover report/spot check, contract term, breach) are enforced and covered by tests.
+- Economic result: **not established** — no fixed-seed dispatcher run was executed; the source-derived arithmetic stays as recorded in stage 8. The opening scenario now also holds a `program_eligible` leased parcel (`home_place_40`), so the day-1 enrolment path is reachable.
+- Evidence classes used: `source-verified` (current source), `committed-artifact` (existing test files), `runtime-probed` (targeted unit tests executed in the implementation pass; see verification.md).
 
 ## Seed, ruleset, scenario and horizon
 
 - Seed: `3` (the published lens fallback seed, `src/farmbench/runner/scenario-library.ts#LENS_COUNTERFACTUAL_FALLBACK_SEED`).
 - Ruleset: `standard` (`configId: 'standard'`, `src/farmbench/engine/scenario.ts`).
-- Opening scenario: default standard opening from `buildStartingState` — a single leased, non-program-eligible parcel (`home_place_40`), opening cash 10,000,000¢ (`STARTING_CASH_CENTS`).
+- Opening scenario: default standard opening from `buildStartingState` — a single leased parcel (`home_place_40`), opening cash 10,000,000¢ (`STARTING_CASH_CENTS`); since the implementation pass `home_place_40` carries the `program_eligible` feature, so a CRP-eligible leased parcel is reachable from day 1 (original audit: it was non-eligible).
 - Horizon: 365-day crop year; repeatability assessed over the year 0 → year 1 boundary (730 days).
 - No dispatcher probe was run; seed, ruleset, scenario and horizon are recorded for any future probe.
 

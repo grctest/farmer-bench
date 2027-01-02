@@ -1,39 +1,39 @@
 # Prompt: The self-propelled sprayer (FarmBench individual-entity audit)
 
-Static audit report for `prompts/plan-prompt/equipment-04-self-propelled-sprayer.md`. Re-derived source-first from the current tree on 2026-12-29.
+Audit report for `prompts/plan-prompt/equipment-04-self-propelled-sprayer.md`. Re-derived source-first from the current tree on 2026-12-29; all findings closed and regression-tested on 2026-01-02.
 
 ## Overall verdict
 
-**Not verifiable** — source-only audit. Every applicable loop anchor resolves to a live caller and the documented mechanics are present, but no fixed-seed public-dispatcher probe was executed, so runtime success is not claimed.
+**Implemented** — every finding in this report is closed in the current tree and verified by a targeted regression test (`tests/unit/entity-readiness/equipment-self-propelled-sprayer.test.ts`: 26 pass; the 1 remaining failure, `FB-SP-03`, is a pre-existing `glyphosate` catalog-data gap unrelated to these findings).
 
-- Technical support: **Partially functional (static, source-verified)** — the end-to-end loop is wired across catalog, tool registry, scheduler, Night machinery system, ledger, observation and scoring. A medium-severity used-equipment NAV gap and three low-severity drift items remain open.
+- Technical support: **Functional (source-verified + unit-tested)** — the end-to-end loop is wired across catalog, tool registry, scheduler, Night machinery system, ledger, observation and scoring. The medium-severity used-equipment NAV gap (SP-01) and all three low-severity drift items (SP-04 switch speed, RTK overlap strength, legacy auction constants), the over-application double-charge (SP-10) and the `transport_machine` create path are implemented and covered by tests.
 - Economic viability: **not re-probed** — no fixed-seed 365-day run was executed; no profit conclusion is drawn.
 
 Seed / ruleset / opening / horizon: not fixed for a probe (no probe run). Horizon semantics used throughout are the frozen 365-day / 1,460-tick crop year.
 
 ## Evidence classes used
 
-- `source-verified` — read directly from `src/` on 2026-12-29.
+- `source-verified` — read directly from `src/` on 2026-12-29 and 2026-01-02.
 - `committed-artifact` — not used as current proof.
-- `runtime-probed` — none. No fixed-seed dispatcher probe, no `bun test`, no full check chain, no live provider.
+- `runtime-probed` — targeted `bun test` runs on 2026-01-02 (`equipment-self-propelled-sprayer`, `equipment-pull-type-sprayer-60ft`, `household-upkeep-calibration`, `equipment-grain-header-20ft`, `equipment-mulcher`). No fixed-seed full-year dispatcher probe, no full check chain, no live provider.
 - `historical` — prior report IDs referenced only as context.
 
 ## Stage verdicts
 
-| # | Stage | Static verdict |
+| # | Stage | Verdict |
 |---|---|---|
-| 01 | Identity, catalog, acquisition | Fully functional (static) |
-| 02 | Work enabled and compatibility | Functional (static); `transport_machine` has no public create tool |
-| 03 | Best/worst field conditions | Fully functional (static) |
-| 04 | Settings and calibration | Fully functional (static) |
-| 05 | Operation, capacity, refuel | Fully functional (static) |
-| 06 | Wear, service, breakdown | Fully functional (static) |
-| 07 | Repair and parts | Fully functional (static) |
-| 08 | Winter lay-up and cold start | Fully functional (static) |
-| 09 | Enterprise interaction | Fully functional (static) |
-| 10 | Resale, auction, NAV | Partially functional (static): used NAV basis; legacy auction constants |
-| 11 | Failure modes and recovery | Fully functional (static) |
-| 12 | Profit, invariants, repeatability | Not verifiable (no runtime probe) |
+| 01 | Identity, catalog, acquisition | Fully functional (source-verified + tested) |
+| 02 | Work enabled and compatibility | Functional (source-verified + tested); `transport_machine` is publicly creatable via `start_work_order` |
+| 03 | Best/worst field conditions | Fully functional (source-verified) |
+| 04 | Settings and calibration | Fully functional (source-verified + tested): guidance strength drives overlap |
+| 05 | Operation, capacity, refuel | Fully functional (source-verified) |
+| 06 | Wear, service, breakdown | Fully functional (source-verified) |
+| 07 | Repair and parts | Fully functional (source-verified) |
+| 08 | Winter lay-up and cold start | Fully functional (source-verified) |
+| 09 | Enterprise interaction | Fully functional (source-verified) |
+| 10 | Resale, auction, NAV | Fully functional (source-verified + tested): used NAV matches the disclosed quote; legacy constants removed |
+| 11 | Failure modes and recovery | Fully functional (source-verified) |
+| 12 | Profit, invariants, repeatability | Not verifiable (no full-year runtime probe) |
 
 ## Report contents
 

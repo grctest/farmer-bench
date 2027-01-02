@@ -108,3 +108,39 @@ performed; no `runtime-probed` claim is made. `lat.md/tests/**`, `lat.md/.cache/
 - Resolved prior findings: 5
 - New open findings: 7 (2 High, 4 Medium, 1 Low)
 - Overall verdict: **Partially functional**
+
+## Post-implementation verification (2027-01-02)
+
+Re-verified after implementing FC-F1..FC-F7. Evidence class: `runtime-probed`
+(targeted unit/regression tests on the current tree; no full 365-day dispatcher run).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-flower-cutter.test.ts` | pass — 9 tests, 0 fail |
+| `bun test tests/cut-hours.test.ts tests/unit/engine/flower-cut-labour-gate.test.ts tests/unit/engine/cut-flowers-entity-readiness.test.ts` | pass — 20 tests, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts tests/flower-cooler.test.ts tests/unit/engine/sunflower-flowers-entity-readiness.test.ts` | pass — 37 tests, 0 fail |
+
+### Current source facts after the fix
+
+- `applyFlowerHarvestCompletion` resolves the pre-release operator
+  (`order.operatorId ?? order.lastOperatorId`) so the scheduler-completed order posts
+  the per-cut worker wage; `settleZoneFlowerCutLabour` does the same on the zoned path.
+- A booked custom crew (`customCrewCovers`) suppresses the completion labour posting
+  and consumes the booking.
+- A full cooler (`flowerCoolerCapacityGate`) refuses the cut with `COOLER_FULL` and
+  mints no lot; partial room caps the cut and reports the overflow.
+- `flowerCutBookedHours` delegates to `flowerCutHoursForAcres` (published acre rate);
+  the stem rate is a fallback only.
+- `buildObservation`'s whole-field `flowerCutting` block publishes `perCutLabour`
+  (crewSize, crewHours, perHandHours, costCents, enablingTool `manage_harvest`) plus the
+  existing cut-window `enablingTool` and `gddToNextCut`.
+- `postFlowerCutLabour` handles `W-owner` explicitly; an owner-only farm with a booked
+  crew settles the cut once, and missing cut gloves refuse with `PPE_REQUIRED`.
+
+### Remaining limitation
+
+Economic viability is still **not established**: no fixed-seed 365-day public-dispatcher
+run was executed in this environment. The technical loop is now closed and covered by
+targeted regression tests.

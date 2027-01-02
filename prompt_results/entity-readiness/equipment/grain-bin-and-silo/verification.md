@@ -107,3 +107,46 @@ unless marked otherwise.
   `applyMachineOdometer`).
 - Anchors with zero production callers: 1 (`repairStructureToolEntries`).
 - Runtime probes executed: 0.
+
+## Implementation verification (2027-01-02)
+
+Commands run after the remediation (all from `/workspace/farmer-bench`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-grain-bin-and-silo.test.ts` | **36 pass, 0 fail** (adds F-01/F-02/F-04/F-06 and F-03/F-05 regression cases; 4 stale fixture assertions fixed) |
+| `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` | 49 pass, 0 fail |
+| `bun test tests/unit/engine/weather-damage-to-panels-farmer.test.ts tests/unit/engine/wind-turbine-entity-readiness.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-bin-silo-steward.test.ts` | 11 pass, 0 fail |
+| `bun test tests/storage-bin-prep.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/w3-storage.test.ts` | 20 pass, 0 fail |
+| `bunx biome check <touched files>` | format fixed on the test file; remaining 1 error is a pre-existing `noUnusedVariables` (`infrastructure-assets.ts:3728`, parallel change) and 13 pre-existing `noShadow` warnings |
+| `bunx lat check` | 334 pre-existing repo-wide errors; **no error references the lines added** (`BIN_MOISTURE_SPREAD_LIMIT_PCT`, `binMixingDecision`, `auctionRealisedGrossCents`, `buildGrainBinStructure` not present in the error log) |
+| `bun test tests/golden/noop-run.test.ts` | 1 fail — `NOOP_GOLDEN_CATALOG_HASH` stale before this pass (parallel catalog changes); opening-state golden hash also stale now that the opening state includes `silo`; not regenerated |
+| probe: `buildStartingState` + `store_grain` into `silo` | `OK`, occupancy 1,000/2,000, invariants pass |
+| probe: failed `silo` asset → `failedStorageSpoilageFactor(state, 'silo')` | `1.25`; `store_grain` → `STRUCTURE_FAILED` with `enablingTool: repair_infrastructure_asset` |
+| probe: `build_structure {structureKind: 'silo'}` | `OK`, `silo_2` structure + `silo-2` asset (kind `silo`) |
+| probe: `repair_structure` on condition-50 opening `grain_bin_hopper` | `OK` (cost 228,571 c, condition 70); at condition 100 → `STRUCTURE_AT_FULL_CONDITION` with the identical state |
+| probe: `start_work_order {operation: 'store_grain'}` | `VALIDATION_ERROR` with `enablingTool: manage_storage` |
+| probe: `buildObservation(base()).sales.assetSales.structures['grain_bin_hopper']` | gross 800,000 / commission 24,000 / transport 15,000 / `estimatedProceedsCents` 761,000 |
+
+### Runtime probes executed
+
+- Source-derived error cases above are `runtime-probed` via `bun -e` one-off
+  scripts against the current tree; no fixed-seed 365-day dispatcher run was
+  performed, so economic viability remains **not re-probed**.
+
+### Stale artifacts (not regenerated)
+
+- `tests/golden/canary-hashes.ts#NOOP_GOLDEN_INITIAL_STATE_HASH` and
+  `#NOOP_GOLDEN_CANARY_HASHES` (opening state gained the `silo` structure and
+  its 1,600,000 c book value).
+- `NOOP_GOLDEN_CATALOG_HASH` was already stale before this pass. Golden
+  regeneration (`bun run golden:update`, `bun run reference:year`,
+  `bun run api:manifest`) was explicitly out of scope.
+
+- `bun test tests/unit/engine/scenario.test.ts` — its `structures` length assertion
+  was updated 6 → 7 for the opening `silo`; the test file's frozen opening NAV /
+  owner-equity numbers were already stale from parallel remediation (unrelated
+  numbers) and were left for the owning worker.
+- `bun test tests/unit/entity-readiness/land-home-place-40.test.ts` — 11 pass.

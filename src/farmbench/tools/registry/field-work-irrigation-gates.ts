@@ -1,6 +1,10 @@
 /**
  * Shared irrigation order-time gates.
  */
+import {
+  recordNeighbourComplaint,
+  waterSetbackGate,
+} from '../../engine/community.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import { failedInfrastructureKinds } from '../../engine/infrastructure-assets.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
@@ -9,6 +13,7 @@ import {
   checkIrrigationFeasibility,
   droughtSeverityForState,
   fieldWaterSetbackCheck,
+  parcelSupportsIrrigation,
 } from '../../engine/water-rights.ts';
 import type {
   ToolInvocationContext,
@@ -58,9 +63,23 @@ export function assertIrrigationOrderGates(
       },
     };
   }
-  const features = context?.catalog?.parcels.parcels.find(
-    (parcel) => parcel.id === field.parcelId,
-  )?.features;
+  const features =
+    context?.catalog?.parcels.parcels.find(
+      (parcel) => parcel.id === field.parcelId,
+    )?.features ?? field.parcelFeatures;
+  if (features !== undefined && !parcelSupportsIrrigation(features)) {
+    return {
+      state,
+      code: 'NO_IRRIGATION_SYSTEM',
+      data: {
+        fieldId: field.id,
+        parcelId: field.parcelId,
+        features: [...features],
+        reason:
+          'this parcel has no irrigation system (irrigation_pivot or home_yard); the parcel feature is immutable',
+      },
+    };
+  }
   const feasibility = checkIrrigationFeasibility({
     ...(created.state.water === undefined
       ? {}
@@ -119,6 +138,16 @@ export function assertIrrigationOrderGates(
         fieldId: field.id,
       })
     : created.state;
+  const waterSetback = waterSetbackGate(escalatedState, field.id);
+  const neighbourComplained =
+    escalated && waterSetback.violation && waterSetback.neighbourId !== null
+      ? recordNeighbourComplaint(
+          escalatedState,
+          waterSetback.neighbourId,
+          escalatedState.clock,
+          { kind: 'runoff', magnitude: 1, source: 'causal' },
+        )
+      : escalatedState;
   const orderWarnings = [
     ...(distancesUnknown ? ['setback_unknown:state_distances_required'] : []),
     ...setback.warnings,
@@ -126,7 +155,7 @@ export function assertIrrigationOrderGates(
   ];
   return {
     ...created,
-    state: { ...escalatedState, water: feasibility.water },
+    state: { ...neighbourComplained, water: feasibility.water },
     data: {
       ...asRecord(created.data),
       ...(orderWarnings.length === 0 ? {} : { warnings: orderWarnings }),

@@ -40,3 +40,7 @@ A mower is not a planter, sprayer or combine, so verify `CALIBRATION_KINDS`/`CAL
 
 - **F-01 (Medium)** — `MachineState.mowerSettings` has no writer; `calibrate_equipment` and `configure_machine` do not accept `cuttingHeightMm`/`conditionerEngaged`/`windrowWidthM`; `applyCalibrationConsequences` therefore always computes 0 loss. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
 - **F-03 (Low)** — `deliveredCalibrationDays` stamps `combine` rather than `mower` for a new mower.
+
+## Implementation status (2026-01-02)
+
+**Fully functional.** F-01 is implemented: `calibrate_equipment` now accepts `cuttingHeightMm`, `conditionerEngaged` and `windrowWidthM` (mower kind only, bounded), persists `machine.mowerSettings`, and `get_machinery_status` / the `manage_forage` mow schedule disclose the setup and projected quality loss before the cut. F-03 is implemented: a delivered mower is stamped `mower`, not `combine`. Verified by the F-01 and F-03 regressions in `tests/unit/entity-readiness/equipment-forage-cutter.test.ts`.

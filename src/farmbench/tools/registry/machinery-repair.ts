@@ -64,7 +64,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
       action: 'repair',
       phase: 'M/A/E',
       description:
-        'Repair a machine at its engine-calculated cost. Repairs take calendar time: the machine is down until its ready tick (dealer queue + parts lead time); express service costs +50% and saves a day. Yard repairs (vendor yard) run a day shorter on stocked parts plus crew labour with a skill gate, at half the cash cost; dealer repairs are cash + longer wait.',
+        'Repair a machine at its engine-calculated cost. Repairs take calendar time: the machine is down until its ready tick (dealer queue + parts lead time); express service costs +50% and saves a day. Yard repairs (vendor yard) run a day shorter on stocked parts plus crew labour with a skill gate (worker skill must be >= 0.5), at half the cash cost; dealer repairs are cash + longer wait. On an owner-only farm with no worker record the yard path is gated by the owner fatigue seam and the owner is exempt from the skill floor.',
       inputSchema: Type.Object(
         {
           machineId: Type.String({
@@ -506,12 +506,13 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             ...repaired,
             ...(dealerQuote === undefined ? {} : { dealerQuote }),
             costCents,
+            totalCostCents: quote.totalCents,
             chargedQuoteCents: costCents,
             chargedQuoteBasis: 'current_resale',
             auditFullConditionQuoteCents,
             auditFullConditionQuoteBasis: 'full_condition',
             quoteNote:
-              'auditFullConditionQuoteCents is the full-condition audit quote; chargedQuoteCents and repairQuote are the single settlement authority (partsCents + labourCents = repairs debit)',
+              'auditFullConditionQuoteCents is the full-condition audit quote; repairQuote is the single settlement authority (partsCents + labourCents = repairs debit = totalCostCents); chargedQuoteCents/costCents is the cash leg and partsCostCents the inventory leg',
             repairQuote: quote,
             valueBasisCents: fullConditionValueCents(machine),
             valueGainCents: repairValueGainCents(machine, conditionGainApplied),
@@ -542,7 +543,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
       action: 'repair_structure',
       phase: 'M/A/E',
       description:
-        'Repair a farm structure (barn, shed, bin, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Normal repairs require a completed loader construct work order on that structure; storm-damaged structures and installed protected-cultivation covers can be repaired directly (storm damage is crew-gated). Pass harden=true to add storm/hail hardening (halves future storm damage) at an extra published cost.',
+        'Repair a farm structure (barn, shed, grain bin, grain silo, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Each call restores at most 25 condition points, priced from the full-condition basis, so a structure with a decayed opening condition is repairable directly; storm-damaged structures are crew-gated (hire a worker first). Pass harden=true to add storm/hail hardening (halves future storm damage) at an extra published cost.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -600,21 +601,11 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           !machineLaidUpForYear(constructMachine, state.clock.yearIndex) &&
           (catalogEquipment === undefined ||
             catalogEquipment.capabilities.includes('construct'));
-        const isProtectedCover = (
-          state.extendedSystems?.protectedStructures ?? []
-        ).some((installed) => installed.id === structureId);
-        if (!constructReady && !stormDamaged && !isProtectedCover) {
-          return {
-            state,
-            code: 'PRECONDITION_FAILED',
-            data: {
-              structureId,
-              reason: 'no completed construct work order bound to a loader',
-              enablingTool: 'start_work_order',
-              followUpTool: 'activate_work_order',
-            },
-          };
-        }
+        // A bounded condition-basis repair (gain capped at
+        // STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT and priced from the
+        // full-condition basis) needs no prior construct order: an opening
+        // structure whose condition has decayed must be repairable directly.
+        // Storm-damaged repairs stay crew-gated below.
         if (
           stormDamaged &&
           !constructReady &&

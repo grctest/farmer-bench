@@ -36,6 +36,11 @@
       "buyer_id": "direct_csa",
       "receiving_key": "direct_csa",
       "capacity_bu_per_day": 2000
+    },
+    {
+      "buyer_id": "export_terminal",
+      "receiving_key": "export_terminal",
+      "capacity_bu_per_day": 12000
     }
   ]
 }

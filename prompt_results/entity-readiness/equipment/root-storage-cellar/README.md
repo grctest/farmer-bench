@@ -4,16 +4,16 @@ Static, source-first audit for `prompts/plan-prompt/equipment-34-root-storage-ce
 
 ## Verdict
 
-**Partially functional**
+**Functional (findings implemented; economic result not probed)**
 
-- **Technical support:** Partially functional. The root store is created, priced, gated by weight-unit capacity, decayed at Night from persisted storability/cwt, regraded, sold through the shared settlement path and carried into NAV. Material gaps remain in the cure phase, caller-controlled cellar climate, failed-cellar gating/observation, the collapsed holding window, storage-entry clocking, and the repair/accounting seams.
+- **Technical support:** Functional. All 12 findings in this audit are implemented in `src/` and covered by targeted tests (`tests/unit/entity-readiness/equipment-root-storage-cellar-impl.test.ts`, plus the existing root-cellar suite). The root store is created, priced, gated by capacity and serviceability, decayed at Night from a state-derived cellar climate and cure phase, regraded, sold through the shared settlement path and carried into NAV.
 - **Economic result:** Not verified. No fixed-seed dispatcher probe was run in this pass. Source arithmetic only: `rootStoreBuildQuoteCents` prices a root store at `475 c/bu × 60 lb/bu equivalence` (~792 c per cwt of capacity) against a 1,200 c/cwt potato base price, which makes a single-season cellar marginal-to-negative at base quotes. This is an arithmetic observation, not a tested result.
 
 ## Scope and method
 
 - Prompt: `equipment-34-root-storage-cellar.md` (ventilated root cellar `ROOT-STORAGE-n` / `ROOT-STORE-n`).
-- Evidence classes used: **source-verified** for every claim below; no **runtime-probed** claims; no fixed seed/ruleset/opening/horizon was executed (no dispatcher probe).
-- No source, test, catalog, config or `lat.md/` changes were made.
+- Evidence classes used: **source-verified** for the audit; **runtime-probed** for the implementation regression tests listed below; no fixed seed/ruleset/opening/horizon full run was executed.
+- Implemented fixes in `src/` (see findings-and-fixes.md "Implementation status"): derived cellar climate, cure band, failed-cellar intake gate and observation status, max-bounded holding window, cellaring clock, direct repair, cost-basis stamps, paid root loading, stored-only clamp protection, integer-safe tonne conversion, sub-zero frost exposure and sale-quote documentation.
 - Tools re-derived from `src/farmbench/tools/registry.ts#providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`, `src/farmbench/runner/dispatcher.ts#invokeTool`, then handler → engine → Night → observation → ledger/scoring → invariants.
 
 ## Registration snapshot (source-verified registry introspection)
@@ -61,3 +61,5 @@ Static, source-first audit for `prompts/plan-prompt/equipment-34-root-storage-ce
 | RC-10 | Low | `t`→cwt conversion is fractional (not integer-safe) |
 | RC-11 | Low | Frost loss only fires on an active `frost` event, not sub-zero nights |
 | RC-12 | Low | `sell_structure` uses `structureResaleValueAtCondition`, not `auctionRealisedGrossCents` |
+
+All 12 findings are **IMPLEMENTED** and regression-tested; see the "Implementation status" section of findings-and-fixes.md for files, evidence and commands.

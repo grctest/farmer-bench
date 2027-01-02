@@ -64,12 +64,16 @@ function stackState(): FarmState {
     inventory: [
       ...base.inventory.filter((lot) => lot.productId !== 'cut_flowers'),
       {
-        id: 'FL-STACK-SALE',
+        id: 'FL-STACK-SALE-GRADED',
         productId: 'cut_flowers',
         quantity: 20,
         unit: FLOWER_SALE_UNIT,
         valueCents: 10_000,
         grade: 'florist_a',
+        gradedAtYearIndex: base.clock.yearIndex,
+        gradedAtDay: base.clock.day,
+        gradedShelfLifeDays: 7,
+        gradedSpoiled: false,
         storageStructureId: FLOWER_COOLER_BUILD_SPEC.id,
       },
       {
@@ -217,7 +221,14 @@ describe('flower enterprise cost stack with provenance', () => {
     expect(
       ledgerCents(cooler.ledgerPostingIds, 'cash', 'credit'),
     ).toBeGreaterThanOrEqual(cooler.amountCents);
-    expect(cooler.ledgerPostingIds.length).toBeGreaterThanOrEqual(2);
+    expect(cooler.ledgerPostingIds.length).toBeGreaterThanOrEqual(1);
+    for (const id of cooler.ledgerPostingIds) {
+      // The cooler build is a NAV asset; its capital debit is not an
+      // operating cost of the enterprise margin.
+      expect(postingById.get(id)?.memo.startsWith('Build flower cooler')).toBe(
+        false,
+      );
+    }
 
     expect(packing.amountCents).toBeGreaterThan(0);
     for (const id of packing.ledgerPostingIds) {

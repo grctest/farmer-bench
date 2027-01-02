@@ -17,3 +17,23 @@ Re-derived on 2026-12-29 from current `src/` and `lat.md/` for `prompts/plan-pro
 ## Regression scenarios not run
 
 All proposed regressions are source-derived proposals; no test file was added (audit-only) and no test was executed.
+
+## Implementation status (2026-12-29 implementation pass)
+
+| Id | Status | Files changed | Verified by |
+|---|---|---|---|
+| F-01 | IMPLEMENTED (already in tree) | `src/farmbench/engine/machinery.ts#repairDowntimeDays` (breakdownCondition base 5 when <20 else 2), `machineRepairQuote` forwards `machine.condition` | `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-300-impl.test.ts` — F-01 tests pass (condition 10 -> 5 days, condition 80 -> 2 days) |
+| F-05 | IMPLEMENTED (already in tree) | `src/farmbench/engine/machinery.ts#usedMarketFullConditionBasisCents`, `src/farmbench/tools/registry/machinery.ts#buy_machine` used branch | same file — used 300-hp tractor at 8,400,000 c books resale 6,300,000 c (>70% and < price); new unit stamps fullConditionValueCents === purchase price |
+| F-02 | IMPLEMENTED (already in tree) | `src/farmbench/engine/machinery.ts` — `AUCTION_AGE_DEPRECIATION_PER_YEAR` / `AUCTION_MIN_AGE_FACTOR` removed | same file — source assertion that both identifiers are absent |
+| F-03 | IMPLEMENTED | `src/farmbench/engine/machinery-system.ts` — exported `applyDeliveryNotices`, `applyMachineOdometer`, `runScheduledMaintenance` (`applyMachineLayUp` was already exported) | same file — source assertion that all four helpers are exported |
+| F-04 | IMPLEMENTED (documented) | report stage `01-identity-catalog-acquisition.md` (pre-purchase catalogue disclosure is intended) | same file — `get_machinery_status` publishes the `row_crop_tractor_300` catalogue row (16,000,000 / 8,400,000) while the owned `machines` list omits it before purchase |
+| F-06 | IMPLEMENTED (documented) | report stage `02-work-enabled-compatibility.md` (catalog speed 30 kph, 8 kph fallback) | same file — `travelSpeedKphFor` returns 30; a 0.5 h attach yields `switchKm === 15`; fallback yields 4 km |
+| F-07 | IMPLEMENTED (documented) | report stage `02-work-enabled-compatibility.md` (no T3 tier ceiling; only `required_power_hp`) | same file — 200-hp implement accepted on the 300-hp tractor, 400-hp implement refused with `IMPLEMENT_INCOMPATIBLE` |
+| F-08 | IMPLEMENTED (verified, no code change) | report stage `08-winter-layup-cold-start.md` (cap is 120, not 6) | same file — `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP > 0`; cold-exposure loss positive below freezing, zero above |
+| F-09 | IMPLEMENTED (verified, no code change) | report stage `01-identity-catalog-acquisition.md` | same file — fresh farm `machineTierAllowedFor('T3') === false`, `buy_machine` returns `TIER_NOT_QUALIFIED` with `enablingTool: manage_workforce`, qualified farm admitted |
+
+### Commands and results
+
+- `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-300-impl.test.ts` — 11 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-300.test.ts` — 19 pass, 2 pre-existing failures outside this report's findings (F01 test passes `yearIndex: (leaseExpiryYearIndex ?? 1) - 1` which is `-1` when expiry year is 0; F10 source-string assertion expects a one-line `applyMachineWear` call that another worker reformatted). Both are test-side and not root-cause defects in the tractor.
+- No whole-repo `tsc`, full test suite, build, benchmark or golden regeneration was run.

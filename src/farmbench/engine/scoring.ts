@@ -16,6 +16,11 @@ import { certificationStatusFromState } from './certifications.ts';
 import { npcCapacityNavAdjustmentForArena } from './competitor-arena.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {
+  EMERGENCY_MICRO_LOAN_PREFIX,
+  emergencyMicroLoanInterestCents,
+  emergencyMicroLoanNextChargeDay,
+} from './credit.ts';
+import {
   growingCropValueCents,
   perennialStandValueCents,
 } from './crop-valuation.ts';
@@ -24,7 +29,9 @@ import { effectiveGradeForLot } from './drying.ts';
 import {
   ecosystemCreditsNavCents,
   ecosystemCreditsSettled,
+  ecosystemSettlementOnceKey,
 } from './ecosystem-markets.ts';
+import { rollupSoilWeighted } from './field-zones.ts';
 import {
   FLOWER_SALE_UNIT,
   isFlowerCropId,
@@ -35,6 +42,7 @@ import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
 import { gradeDiscountResolution } from './grade-discounts.ts';
 import { SENSOR_CATALOG, sensorResidualCents } from './info-sensors.ts';
 import { addInfoDays, compareInfoDates } from './info-state.ts';
+import { prepaidSubscriptionResidualCents } from './info-subscriptions.ts';
 import { landEnterpriseNavBucket } from './land-enterprises.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
@@ -49,12 +57,13 @@ import {
   postLedgerEntry,
   SOIL_SERVICE_CREDIT_MEMO,
 } from './ledger.ts';
-import { isLandMortgageLoanId } from './lender.ts';
+import { isLandMortgageLoanId, syncLandMortgageBalances } from './lender.ts';
 import {
   FORCED_LIQUIDATION_HAIRCUTS,
   type NavHaircutBucket,
 } from './liquidation-haircuts.ts';
 import { totalWeanedHeadPremiumCents } from './livestock-value.ts';
+import { dryerResaleValueCents } from './machinery.ts';
 import {
   futuresMarginAssetCents,
   openPositionMarkToMarketCents,
@@ -65,7 +74,7 @@ import { zoneCropValues } from './realism/zone-nav.ts';
 import {
   DEFAULT_REPUTATION_SCORE,
   getReputationScore,
-  landlordReputationKey,
+  landlordReputationKeys,
 } from './reputation.ts';
 import {
   bounded,
@@ -80,6 +89,11 @@ import type {
 } from './state/finance-state.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type { FarmState } from './state/types.ts';
+import {
+  type StructureWithBasis,
+  structureNavBasisCents,
+  structureWriteDownCents,
+} from './structure-nav-basis.ts';
 import { fieldTileDrainageValueCents } from './tile-drainage.ts';
 import { assetDebtHaircutPct, upkeepDebtByCategory } from './upkeep.ts';
 import {
@@ -98,6 +112,8 @@ export interface NavBreakdown {
   readonly cash: number;
   readonly inventory: number;
   readonly machinery: number;
+  /** Condition-scaled resale value of the persisted grain dryer (GD-02). */
+  readonly dryer?: number;
   readonly structures: number;
   readonly livestock: number;
   readonly apiary: number;
@@ -371,7 +387,11 @@ function defaultEcosystemCreditsCents(
   const catalogValue = ecosystemCreditsNavCents(state, programs);
   if (catalogValue > 0) return catalogValue;
   return (state.ecosystemMarkets?.records ?? []).reduce((sum, record) => {
-    if (record.status !== 'verified' || ecosystemCreditsSettled(record)) {
+    if (
+      record.status !== 'verified' ||
+      ecosystemCreditsSettled(record) ||
+      hasLedgerOnceKey(state.ledger, ecosystemSettlementOnceKey(record))
+    ) {
       return sum;
     }
     // The registry fee was already paid in cash at enrollment; subtracting it
@@ -401,6 +421,7 @@ interface RawNavSums {
   readonly cash: number;
   readonly inventory: number;
   readonly machinery: number;
+  readonly dryer: number;
   readonly structures: number;
   readonly livestock: number;
   readonly apiary: number;
@@ -484,16 +505,19 @@ export function sensorCapitalCents(state: FarmState): number {
 /** Residual capital value of held water allocations.
  *
  * An expired right can no longer be used, so it carries no residual NAV.
- * The year boundary matches the irrigation gate (`expiresYearIndex <
+ * The year boundary matches the irrigation gate (`expiresYearIndex <=
  * yearIndex`). Pricing source and annual limit would need a market price
  * authority; the flat per-acre residual stays the documented estimate.
  */
 function waterRightCapitalCents(state: FarmState): number {
   const yearIndex = state.clock.yearIndex;
   return (state.water?.rights ?? []).reduce((total, right) => {
+    // A legacy farmstead well credited from parcel features was never bought,
+    // so it carries no residual capital; only purchased rights add to NAV.
+    if (right.implicit === true) return total;
     if (
       right.expiresYearIndex !== undefined &&
-      right.expiresYearIndex < yearIndex
+      right.expiresYearIndex <= yearIndex
     ) {
       return total;
     }
@@ -524,38 +548,18 @@ const HONEY_GRADE_FACTORS: Readonly<Record<string, number>> = {
   processing: 0.4,
 };
 
-type StructureWithBasis = FarmState['structures'][number] & {
-  readonly fullResaleValueCents?: number;
-};
-
-/** Full-condition resale basis owned by the asset record. */
-function structureNavBasisCents(structure: StructureWithBasis): number {
-  const full = structure.fullResaleValueCents;
-  if (typeof full === 'number' && Number.isFinite(full) && full >= 0) {
-    return Math.round(full);
-  }
-  return bounded(structure.resaleValueCents, 0, Number.MAX_SAFE_INTEGER, 0);
-}
-
-/** Single condition write-down from the full-condition basis. */
-function structureWriteDownCents(structure: StructureWithBasis): number {
-  const resale = bounded(
-    structure.resaleValueCents,
-    0,
-    Number.MAX_SAFE_INTEGER,
-    0,
+/**
+ * Condition write-down for a structure that backs an energy site. Purpose:
+ * route the generation derate and the NAV derate through the single
+ * `energyCapacityFactor` curve, so a future change to that curve moves both
+ * metering and NAV together (SO-02).
+ */
+function energyStructureWriteDownCents(structure: StructureWithBasis): number {
+  const basis = structureNavBasisCents(structure);
+  const conditioned = Math.round(
+    basis * energyCapacityFactor(structure.condition),
   );
-  const full = structure.fullResaleValueCents;
-  // Without a stamped full-condition basis `structureNavBasisCents` already
-  // carries the condition-scaled resale, so a second condition write-down
-  // would count the same wear twice. A structure at condition 0 is worthless
-  // at the sale authority, though, so it writes off its whole resale.
-  if (typeof full !== 'number' || !Number.isFinite(full) || full < 0) {
-    return bounded(structure.condition, 0, 100, 100) <= 0
-      ? -Math.round(resale)
-      : 0;
-  }
-  return Math.round(resale) - Math.round(full);
+  return conditioned - basis;
 }
 
 /** True when a structures[] entry is a fish-pond capital structure. */
@@ -672,15 +676,35 @@ export function environmentalQualityBreakdown(
   openingState?: FarmState,
 ): EnvironmentalQualityBreakdown {
   let structureConditionCents = pondStructureConditionCents(state);
+  const energySiteIds = new Set(
+    (state.extendedSystems?.diversified?.energySites ?? []).map(
+      (site) => site.id,
+    ),
+  );
   for (const structure of (state.structures ??
     []) as readonly StructureWithBasis[]) {
     if (isFishPondStructure(structure)) continue;
-    structureConditionCents += structureWriteDownCents(structure);
+    structureConditionCents += energySiteIds.has(structure.id)
+      ? energyStructureWriteDownCents(structure)
+      : structureWriteDownCents(structure);
   }
 
   let soilQualityCents = 0;
   for (const field of state.fields ?? []) {
-    const soil = field.soil;
+    // Per-zone soil truth is the authority for a zoned field: price the
+    // acreage-weighted roll-up of the zone soils when the field carries them so
+    // a zone lime/fertiliser/irrigation investment reaches the NAV bucket
+    // (F-01). A field without zones/zoneSoils keeps the field soil unchanged.
+    const zoneSoilEntries = (field.zones ?? []).flatMap((zone) => {
+      const zoneSoil = field.zoneSoils?.[zone.id];
+      return zoneSoil === undefined || !(zone.acres > 0)
+        ? []
+        : [{ acres: zone.acres, soil: zoneSoil }];
+    });
+    const soil =
+      zoneSoilEntries.length > 0
+        ? rollupSoilWeighted(zoneSoilEntries)
+        : field.soil;
     const acres = bounded(field.acres, 0, Number.MAX_SAFE_INTEGER, 0);
     if (soil === undefined || acres <= 0) continue;
     const nitrogenSufficiencyRatio =
@@ -754,11 +778,16 @@ export function environmentalQualityBreakdown(
     );
   }
 
-  // Landlord standing is a state-derived book quality: one resolved lessor key
-  // prices the lease relationship. An absent seam stays exactly neutral.
-  const landlordScore = getReputationScore(state, landlordReputationKey(state));
+  // Landlord standing is a state-derived book quality: one bucket per distinct
+  // active lessor key. An absent seam stays exactly neutral.
   const landlordStandingCents = Math.round(
-    (landlordScore - DEFAULT_REPUTATION_SCORE) * STANDING_CENTS_PER_POINT,
+    landlordReputationKeys(state).reduce(
+      (total, key) =>
+        total +
+        (getReputationScore(state, key) - DEFAULT_REPUTATION_SCORE) *
+          STANDING_CENTS_PER_POINT,
+      0,
+    ),
   );
 
   let honeyGradeCents = 0;
@@ -977,6 +1006,12 @@ function collectRawSums(
   ).reduce((total, points) => total + points, 0);
   const assetHaircutFactor = 1 - assetDebtHaircutPct(deferredUpkeepPoints);
   const machinery = Math.round(machineryRaw * assetHaircutFactor);
+  // The persisted grain dryer is a fixed asset carrying its own condition-
+  // scaled resale basis; publish it as its own NAV line (GD-02).
+  const dryer =
+    state.dryer === undefined
+      ? 0
+      : Math.round(dryerResaleValueCents(state.dryer) * assetHaircutFactor);
   // Registered infrastructure is a named audit sub-bucket of `structures`:
   // it is priced here once so every published NAV component table stays
   // reconcilable, and `infrastructureAssetNavCents` below repeats the same
@@ -1039,7 +1074,14 @@ function collectRawSums(
     pricers.accountBalance(state, 'receivables') + exportReceivableCents;
   const prepaidExpenses =
     pricers.accountBalance(state, 'prepaid_expenses') +
-    pricers.accountBalance(state, 'prepaid_taxes');
+    pricers.accountBalance(state, 'prepaid_taxes') +
+    // An unexpired prepaid feed is an asset at par; the daily amortisation is
+    // derived from the record's remaining term so NAV never drops by the full
+    // price on purchase day and reaches zero at expiry.
+    prepaidSubscriptionResidualCents(
+      state.extendedSystems?.infoNetwork?.subscriptionRecords,
+      { yearIndex: state.clock.yearIndex, day: state.clock.day },
+    );
   const coopEquity = pricers.coopEquity(state);
   const automation = automationCapitalCents(state);
   const sensors = sensorCapitalCents(state);
@@ -1073,6 +1115,7 @@ function collectRawSums(
     cash: state.finance.cashCents,
     inventory,
     machinery,
+    dryer,
     structures,
     livestock,
     apiary,
@@ -1137,6 +1180,7 @@ export function assembleNav(
   // `collectRawSums`; only `growing` still carries the flower stands.
   const inventory = apply(sums.inventory, 'inventory');
   const machinery = apply(sums.machinery, 'machinery');
+  const dryer = apply(sums.dryer, 'machinery');
   const structures = apply(sums.structures, 'structures');
   const livestock = apply(sums.livestock, 'livestock');
   const apiary = apply(sums.apiary, 'apiary');
@@ -1197,6 +1241,7 @@ export function assembleNav(
     sums.cash +
     inventory +
     machinery +
+    dryer +
     structures +
     livestock +
     apiary +
@@ -1221,6 +1266,7 @@ export function assembleNav(
     cash: sums.cash,
     inventory,
     machinery,
+    dryer,
     structures,
     livestock,
     apiary,
@@ -1976,11 +2022,23 @@ export function deferredSaleClawbackCents(
  * including property tax in taxes_payable, already sit in liquidation.total.
  */
 export function accruedLiabilitiesCents(state: FarmState): number {
-  return (state.finance.termLoans ?? []).reduce(
-    (total, loan) =>
-      total + Math.round((loan.balanceCents * loan.annualInterestBps) / 10_000),
-    0,
-  );
+  const absoluteDay = state.clock.yearIndex * 365 + state.clock.day;
+  return (state.finance.termLoans ?? []).reduce((total, loan) => {
+    // An emergency micro-loan stores the disclosed annual equivalent, not a
+    // daily accrual rate, so its pending liability is the flat period charge
+    // until the next charge boundary.
+    if (loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) {
+      const nextCharge = emergencyMicroLoanNextChargeDay(loan);
+      const nextAbsoluteDay = nextCharge.yearIndex * 365 + nextCharge.day;
+      return absoluteDay < nextAbsoluteDay
+        ? total + emergencyMicroLoanInterestCents(loan.balanceCents, 1)
+        : total;
+    }
+    // Term-loan interest is capitalised into `balanceCents` and posted to the
+    // `term_loan` account each Night, so `liquidation.total` already deducts
+    // it. There is no separately accrued, unposted liability to subtract.
+    return total;
+  }, 0);
 }
 
 /**
@@ -2312,7 +2370,11 @@ export function settleInsolvency(
     termLoans: nextLoans,
     insolvencySettlement: record,
   };
-  const next: FarmState = { ...state, ledger, finance: nextFinance };
+  const next: FarmState = syncLandMortgageBalances({
+    ...state,
+    ledger,
+    finance: nextFinance,
+  });
   assertStateInvariants(next);
   return { state: next, code: 'OK', settlement: record, alreadySettled: false };
 }
@@ -2359,6 +2421,7 @@ export function bankruptcyReason(state: FarmState): string | null {
   }
   if (
     state.finance.cashCents < -200000 &&
+    state.finance.operatingLineCents > 0 &&
     state.finance.debtCents >= state.finance.operatingLineCents &&
     (state.finance.negativeCashDays ?? 0) >= 5
   ) {
@@ -2397,6 +2460,7 @@ export function forcedWindowDeadline(
   const insolventDays = state.finance.insolventDays ?? 0;
   const negativeCashDays = state.finance.negativeCashDays ?? 0;
   const creditExhausted =
+    state.finance.operatingLineCents > 0 &&
     state.finance.debtCents >= state.finance.operatingLineCents;
   const imminent =
     insolventDays >= 2 ||

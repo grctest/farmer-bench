@@ -147,7 +147,9 @@ describe('lease settlement', () => {
     expect(next.ledger.postings.length).toBe(state.ledger.postings.length + 1);
     assertLedgerBalanced(next.ledger);
     expect(
-      next.notices.some((notice) => notice.code === 'LEASE_CLARITY_BREACH'),
+      next.notices.some(
+        (notice) => notice.code === 'LEASE_CONSERVATION_BREACH',
+      ),
     ).toBe(true);
     const repeated = applyLeaseClawback(next, 'LEASE-CLAW', state.clock);
     expect(repeated.ledger.postings.length).toBe(next.ledger.postings.length);

@@ -9,7 +9,7 @@ import {
   fsaSignupOpen,
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { accountBalanceCents, postOnceKeyedLedgerEntry } from './ledger.ts';
 import { createMarketState, marketCrop, marketPrice } from './markets.ts';
 import {
   decodeNonCropPolicy,
@@ -258,6 +258,61 @@ export function crpPaidForYear(
   return (funds?.[crpPaidKey(yearIndex)] ?? 0) === 1;
 }
 
+/** Prefix for a persisted CRP contract term marker (`crp_contract:<parcel>:<startYear>`). */
+export const CRP_CONTRACT_PREFIX = 'crp_contract:';
+
+export interface CrpContractRecord {
+  readonly key: string;
+  readonly parcelId: string;
+  readonly startYearIndex: number;
+}
+
+/** Persists the year a CRP contract started so the term can expire or price early exit. */
+export function crpContractKey(
+  parcelId: string,
+  startYearIndex: number,
+): string {
+  if (parcelId.trim().length === 0) {
+    throw new RangeError('CRP contract parcel id must not be blank');
+  }
+  if (!Number.isSafeInteger(startYearIndex) || startYearIndex < 0) {
+    throw new RangeError('CRP contract start year must be non-negative');
+  }
+  return `${CRP_CONTRACT_PREFIX}${parcelId}:${startYearIndex}`;
+}
+
+/** Parses a persisted CRP contract marker, returning null for any other key. */
+export function parseCrpContractKey(
+  application: string,
+): CrpContractRecord | null {
+  if (!application.startsWith(CRP_CONTRACT_PREFIX)) return null;
+  const rest = application.slice(CRP_CONTRACT_PREFIX.length);
+  const separator = rest.lastIndexOf(':');
+  if (separator <= 0) return null;
+  const parcelId = rest.slice(0, separator);
+  const startYearIndex = Number(rest.slice(separator + 1));
+  if (
+    parcelId.length === 0 ||
+    !Number.isSafeInteger(startYearIndex) ||
+    startYearIndex < 0
+  ) {
+    return null;
+  }
+  return { key: application, parcelId, startYearIndex };
+}
+
+/** Reads the contract record for one enrolled parcel, if one was persisted. */
+export function crpContractFor(
+  applications: readonly string[],
+  parcelId: string,
+): CrpContractRecord | null {
+  for (const application of applications) {
+    const record = parseCrpContractKey(application);
+    if (record !== null && record.parcelId === parcelId) return record;
+  }
+  return null;
+}
+
 /**
  * One authority for a CRP claim competing with another conservation claim on
  * a field-year. CRP is parcel-scoped (`crp:<parcelId>`) and its rental is
@@ -350,16 +405,17 @@ export const PROGRAM_DOCS_CLOSED_PREFIX = 'program_docs_closed:';
 
 /** Prefix for a filed programme document in the applications seam. */
 export const PROGRAM_DOC_FILED_PREFIX = 'program_doc:';
-/** Shared fsa payment limit cents constant used across programs calculations. */
-export const FSA_PAYMENT_LIMIT_CENTS = 12_500_000;
-/** Shared fsa agi ceiling cents constant used across programs calculations. */
-export const FSA_AGI_CEILING_CENTS = 90_000_000;
-/** Shared arc revenue guarantee pct constant used across programs calculations. */
-export const ARC_REVENUE_GUARANTEE_PCT = 86;
-/** Shared arc max payment pct constant used across programs calculations. */
-export const ARC_MAX_PAYMENT_PCT = 10;
-/** Shared fsa base acre factor pct constant used across programs calculations. */
-export const FSA_BASE_ACRE_FACTOR_PCT = 85;
+/** FSA per-person payment limit, read from the single calibrated rule table. */
+export const FSA_PAYMENT_LIMIT_CENTS = FSA_CALIBRATED_RULES.paymentCapCents;
+/** FSA AGI ceiling, read from the single calibrated rule table. */
+export const FSA_AGI_CEILING_CENTS = FSA_CALIBRATED_RULES.agiLimitCents;
+/** ARC revenue guarantee percentage, read from the calibrated rule table. */
+export const ARC_REVENUE_GUARANTEE_PCT =
+  FSA_CALIBRATED_RULES.arcRevenueGuaranteePct;
+/** ARC maximum payment percentage, read from the calibrated rule table. */
+export const ARC_MAX_PAYMENT_PCT = FSA_CALIBRATED_RULES.arcMaxPaymentPct;
+/** Base-acre payment factor percentage, read from the calibrated rule table. */
+export const FSA_BASE_ACRE_FACTOR_PCT = FSA_CALIBRATED_RULES.baseAcreFactorPct;
 /** Shared fsa receivable haircut pct constant used across programs calculations. */
 export const FSA_RECEIVABLE_HAIRCUT_PCT = 10;
 
@@ -411,6 +467,45 @@ export function fsaEligibility(input: FsaEligibilityInput): {
     reasons.push('CONSERVATION_NONCOMPLIANCE');
   }
   return { eligible: reasons.length === 0, reasons };
+}
+
+/**
+ * Tool result code naming one FSA ineligibility reason explicitly, so an agent
+ * never has to read `PROGRAM_CONFLICT` for an AGI ceiling, deadline or
+ * base-acre miss. Genuine stacking conflicts keep `PROGRAM_CONFLICT`.
+ */
+export function fsaIneligibilityCode(reason: FsaIneligibilityReason): string {
+  switch (reason) {
+    case 'MISSED_ENROLMENT':
+      return 'ENROLMENT_DEADLINE_PASSED';
+    case 'MISSING_ACREAGE_REPORT':
+      return 'ACREAGE_REPORT_MISSING';
+    case 'NO_BASE_ACRES':
+      return 'NO_BASE_ACRES';
+    case 'AGI_CEILING_EXCEEDED':
+      return 'AGI_CEILING_EXCEEDED';
+    case 'CONSERVATION_NONCOMPLIANCE':
+      return 'CONSERVATION_NONCOMPLIANCE';
+  }
+}
+
+/** Public FSA ARC/PLC numeric terms, from the calibrated rule table. */
+export function fsaProgramTerms(): {
+  readonly agiCeilingCents: number;
+  readonly paymentLimitCents: number;
+  readonly baseAcreFactorPct: number;
+  readonly arcRevenueGuaranteePct: number;
+  readonly arcMaxPaymentPct: number;
+  readonly acreageSpotTolerancePct: number;
+} {
+  return {
+    agiCeilingCents: FSA_AGI_CEILING_CENTS,
+    paymentLimitCents: FSA_PAYMENT_LIMIT_CENTS,
+    baseAcreFactorPct: FSA_BASE_ACRE_FACTOR_PCT,
+    arcRevenueGuaranteePct: ARC_REVENUE_GUARANTEE_PCT,
+    arcMaxPaymentPct: ARC_MAX_PAYMENT_PCT,
+    acreageSpotTolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+  };
 }
 
 /** Structured plc payment input exchanged between programs callers. */
@@ -644,18 +739,18 @@ export function evaluateExtendedProgram(
   }
   if (
     definition.requiresApprovalBeforePractice &&
+    application.practiceStarted &&
+    !application.approved
+  ) {
+    return reject('PRACTICE_BEFORE_APPROVAL');
+  }
+  if (
+    definition.requiresApprovalBeforePractice &&
     application.preapprovalRecords !== undefined &&
     (application.preapprovalKey === undefined ||
       !application.preapprovalRecords.includes(application.preapprovalKey))
   ) {
     return reject('PREAPPROVAL_REQUIRED');
-  }
-  if (
-    definition.requiresApprovalBeforePractice &&
-    application.practiceStarted &&
-    !application.approved
-  ) {
-    return reject('PRACTICE_BEFORE_APPROVAL');
   }
   if (definition.conservationRequired && !application.conservationCompliant) {
     return reject('CONSERVATION_NONCOMPLIANCE');
@@ -810,7 +905,8 @@ export function crpEnrollmentEffects(
   return {
     plantableAcres: totalAcres - crpAcres,
     cropInsuranceAcres: totalAcres - crpAcres,
-    rentObligationAcres: totalAcres - excludedFromRent,
+    // An owned parcel carries no rent obligation; only rented acres can.
+    rentObligationAcres: rented ? totalAcres - excludedFromRent : 0,
     landlordStandingDelta: rented && !landlordConsented ? -1 : 0,
     gateCode: 'OK',
   };
@@ -1445,7 +1541,7 @@ function arcYieldWithinTolerance(
 ): boolean {
   if (!Number.isFinite(yieldBuPerAcre) || yieldBuPerAcre <= 0) return false;
   if (!Number.isFinite(referenceYieldBuPerAcre)) return false;
-  if (referenceYieldBuPerAcre <= 0) return true;
+  if (referenceYieldBuPerAcre <= 0) return false;
   return (
     Math.abs(yieldBuPerAcre - referenceYieldBuPerAcre) <=
     (ARC_BENCHMARK_YIELD_TOLERANCE_PCT / 100) * referenceYieldBuPerAcre
@@ -1459,6 +1555,12 @@ function arcBenchmarkYieldIssue(
 ): string | null {
   if (yields.length < ARC_OLYMPIC_MIN_YEARS) {
     return `Olympic averaging needs ${ARC_OLYMPIC_MIN_YEARS} yield years (got ${yields.length})`;
+  }
+  if (
+    !Number.isFinite(referenceYieldBuPerAcre) ||
+    referenceYieldBuPerAcre <= 0
+  ) {
+    return 'no APH or field-history reference yield is available for this crop';
   }
   for (const yieldBuPerAcre of yields) {
     if (!arcYieldWithinTolerance(yieldBuPerAcre, referenceYieldBuPerAcre)) {
@@ -1688,6 +1790,9 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
   if (elections.size === 0) return state;
   let next = state;
   const apps = [...applications];
+  // One per-person payment cap shared by every elected crop: the loop spends
+  // this single headroom, so a later crop is clipped to whatever is left.
+  let remainingPaymentLimitCents = FSA_PAYMENT_LIMIT_CENTS;
   for (const [crop, electionKind] of elections) {
     const paidKey = `${FSA_PAID_PREFIX}${clock.yearIndex}:${crop}`;
     if (apps.includes(paidKey)) {
@@ -1849,7 +1954,32 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
       });
     }
     if (paymentCents <= 0) continue;
-    const grossCents = paymentCents;
+    const uncappedCents = paymentCents;
+    const grossCents = Math.max(
+      0,
+      Math.min(uncappedCents, remainingPaymentLimitCents),
+    );
+    if (grossCents < uncappedCents) {
+      const limitNoticeId = `NOTICE-FSA-LIMIT-${crop}-${clock.yearIndex}`;
+      if (!next.notices.some((notice) => notice.id === limitNoticeId)) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: limitNoticeId,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'FSA_PAYMENT_LIMIT_REACHED',
+              message: `FSA payment for ${crop} limited by the ${FSA_PAYMENT_LIMIT_CENTS}c per-person payment cap (uncapped ${uncappedCents}c, paid ${grossCents}c)`,
+            },
+          ],
+        };
+      }
+    }
+    if (grossCents <= 0) continue;
+    remainingPaymentLimitCents -= grossCents;
     paymentCents = fsaNetPaymentCents(grossCents);
     if (paymentCents <= 0) continue;
     const valuation = fsaReceivableValuation(
@@ -1858,7 +1988,10 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
       clock.day,
       clock.yearIndex,
     );
-    const ledger = postLedgerEntry(
+    // Persisted marker and ledger once key are independent guards: a replay
+    // that lost the marker still cannot post the same year's payment twice,
+    // and the replay must not claim a posting that the ledger skipped.
+    const posted = postOnceKeyedLedgerEntry(
       next.ledger,
       clock,
       `FSA ${electionKind} payment ${crop} (haircut ${valuation.haircutCents}c)`,
@@ -1874,10 +2007,10 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
           amountCents: paymentCents,
         },
       ],
-      // Persisted marker and ledger once key are independent guards: a replay
-      // that lost the marker still cannot post the same year's payment twice.
       `fsa-arc-plc-payment:${clock.yearIndex}:${crop}`,
     );
+    if (!posted.posted) continue;
+    const ledger = posted.ledger;
     next = {
       ...next,
       ledger,

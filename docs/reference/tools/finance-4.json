@@ -449,14 +449,14 @@
   },
   {
     "name": "pledge_collateral",
-    "description": "Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.",
+    "description": "Pledge grain, equipment, livestock or owned land equity to the borrowing base; pledged collateral needs a lien release before it can be sold.",
     "domain": "finance",
     "action": "pledge",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "pledge_collateralInput",
-      "description": "Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.",
+      "description": "Pledge grain, equipment, livestock or owned land equity to the borrowing base; pledged collateral needs a lien release before it can be sold.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

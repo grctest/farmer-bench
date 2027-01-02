@@ -41,6 +41,12 @@ export interface NoticeState {
   /** Next tool when the code alone would name the wrong action (per-service notices). */
   readonly enablingTool?: string;
   /**
+   * Machine-readable next action (a `tool` name plus its `args`) an agent can
+   * execute directly, e.g. a capacity-shortfall notice carrying the exact
+   * `hire_contractor` call that covers the queued order.
+   */
+  readonly fallbackAction?: Readonly<Record<string, unknown>>;
+  /**
    * Explicit event key for this notice, distinct from any collision suffix.
    * Dedup diagnostics compare this field instead of stripping trailing digits
    * from the id, which misreads legitimate `-2` collision suffixes.
@@ -65,6 +71,24 @@ export interface CommunityEquipmentLoan {
   dueDay: number;
   yearIndex: number;
   status: 'on_loan' | 'returned';
+  /**
+   * Run day the loan opened. Purpose: the one-shot return standing gain is
+   * paid only for a loan actually held at least a full day, never a same-day
+   * lend/return round trip. Owner: community tool domain.
+   */
+  startDay?: number;
+  startYearIndex?: number;
+  /**
+   * Run day the loan was closed. Purpose: a machine cannot be re-lent on the
+   * day it came back (LOAN_COOLDOWN), so the fee cannot be farmed in a loop.
+   */
+  returnedDay?: number;
+  returnedYearIndex?: number;
+  /**
+   * True once the overdue sweep has recorded the standing dock and alert for
+   * this loan. Persisted so the penalty is charged exactly once, not nightly.
+   */
+  overduePenaltyApplied?: boolean;
 }
 
 /** Structured scheduled item state exchanged between types callers. */
@@ -151,6 +175,8 @@ export interface ScheduledItemState {
     /** Validated shallow-tillage settings for a booked `till` pass. */
     readonly depthCm?: number;
     readonly passes?: number;
+    /** Structure targeted by a booked `construct` contractor job. */
+    readonly structureId?: string;
     /** Forage storage the booked baling pass will place the bale lot in. */
     readonly storageId?: string;
   };

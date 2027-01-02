@@ -56,6 +56,15 @@ const GrainHandlingProfileSchema = Type.Object(
     safe_storage_moisture_pct: Type.Union([RangeSchema, Type.Null()]),
     safe_storage_temperature_c: Type.Union([RangeSchema, Type.Null()]),
     safe_storage_relative_humidity_pct: Type.Union([RangeSchema, Type.Null()]),
+    /**
+     * Structured cure band (e.g. potatoes 13-16 C at 90-95% RH for 10-14
+     * days). Optional so non-curing crops keep their existing records.
+     */
+    cure_temperature_c: Type.Optional(Type.Union([RangeSchema, Type.Null()])),
+    cure_relative_humidity_pct: Type.Optional(
+      Type.Union([RangeSchema, Type.Null()]),
+    ),
+    cure_days: Type.Optional(Type.Union([RangeSchema, Type.Null()])),
     test_weight_lb_per_bu: Type.Union([RangeSchema, Type.Null()]),
     propane_gal_per_bu_per_moisture_point: Type.Union([
       RangeSchema,
@@ -69,12 +78,48 @@ const GrainHandlingProfileSchema = Type.Object(
 );
 
 // @lat: [[catalog-domains#Catalog domains#Operations catalogs]]
+/** One published per-buyer daily receiving band (bu/day). */
+export const ReceivingBandSchema = Type.Object(
+  {
+    buyer_id: Type.String({ minLength: 1 }),
+    receiving_key: Type.String({ minLength: 1 }),
+    capacity_bu_per_day: Type.Number({ exclusiveMinimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * TypeBox schema validating the receiving-band table. Purpose: each ranked
+ * buyer owns a distinct receiving band that the booking gate and the elevator
+ * matrix read, so a malformed band (duplicate key, non-positive capacity) must
+ * fail catalog loading instead of silently producing a bad capacity.
+ */
+export const ReceivingCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    provenance: Type.String({ minLength: 1 }),
+    receiving: Type.Array(ReceivingBandSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+/** Validated receiving band record. */
+export type ReceivingBand = Static<typeof ReceivingBandSchema>;
+/** Validated receiving catalog record. */
+export type ReceivingCatalog = Static<typeof ReceivingCatalogSchema>;
+
+// @lat: [[catalog-domains#Catalog domains#Operations catalogs]]
 /** TypeBox schema validating the grain handling catalog section of the catalog. */
 export const GrainHandlingCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
     provenance: Type.String({ minLength: 1 }),
     profiles: Type.Array(GrainHandlingProfileSchema, { minItems: 1 }),
+    /**
+     * Per-buyer receiving bands, loaded from `receiving.json`. Optional so a
+     * bare grain-handling table still validates unchanged.
+     */
+    receiving: Type.Optional(ReceivingCatalogSchema),
   },
   { additionalProperties: false },
 );
@@ -90,7 +135,37 @@ export async function loadGrainHandlingCatalog(): Promise<GrainHandlingCatalog> 
   const value: unknown = await readCatalogJson(
     join(directory, 'grain-handling.json'),
   );
-  return parseGrainHandlingCatalog(value);
+  const profileTable = parseGrainHandlingCatalog(value);
+  const receiving = await loadReceivingCatalog();
+  return { ...profileTable, receiving };
+}
+
+/** Loads and validates the per-buyer receiving bands beside the handling table. */
+export async function loadReceivingCatalog(): Promise<ReceivingCatalog> {
+  const directory = fileURLToPath(new URL('./data/', import.meta.url));
+  const value: unknown = await readCatalogJson(
+    join(directory, 'grain-handling', 'receiving.json'),
+  );
+  return parseReceivingCatalog(value);
+}
+
+/** Validates the receiving-band table: unique keys and positive capacities. */
+export function parseReceivingCatalog(value: unknown): ReceivingCatalog {
+  const catalog = validateCatalogValue<ReceivingCatalog>(
+    ReceivingCatalogSchema,
+    value,
+    'receiving catalog',
+  );
+  const keys = new Set<string>();
+  for (const band of catalog.receiving) {
+    if (keys.has(band.receiving_key)) {
+      throw new FarmBenchValidationError(
+        `Duplicate receiving key ${band.receiving_key}`,
+      );
+    }
+    keys.add(band.receiving_key);
+  }
+  return catalog;
 }
 
 /** Validates profile IDs and ranges without treating estimates as calibrated facts. */
@@ -117,6 +192,9 @@ export function parseGrainHandlingCatalog(
         );
       }
     }
+  }
+  if (catalog.receiving !== undefined) {
+    parseReceivingCatalog(catalog.receiving);
   }
   return catalog;
 }

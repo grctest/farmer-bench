@@ -54,6 +54,12 @@ function stateWith(state: FarmState, applications: string[]): FarmState {
   };
 }
 
+function firstMachineId(state: FarmState): string {
+  const machineId = state.machinery?.machines?.[0]?.machineId;
+  if (machineId === undefined) throw new Error('state has no machine');
+  return machineId;
+}
+
 describe('credit refusal reasons name the next tool', () => {
   test('credit eligibility: CREDIT_DENIED carries a reason and enabling tool', async () => {
     const run = await createRun({ seed: 'enh-credit-denied' });
@@ -114,11 +120,13 @@ describe('credit refusal reasons name the next tool', () => {
     const first = invoke(state, 'request_credit', {
       product: 'equipment_term',
       amountCents: 500_000,
+      collateralId: firstMachineId(state),
     });
     expect(first.code).toBe('OK');
     const second = invoke(first.state, 'request_credit', {
       product: 'equipment_term',
       amountCents: 500_000,
+      collateralId: firstMachineId(state),
     });
     expect(second.code).toBe('DUPLICATE_FINANCING');
     const data = dataOf(second);
@@ -129,6 +137,7 @@ describe('credit refusal reasons name the next tool', () => {
     const inner = invokeCreditEntry(first.state, 'request_credit', {
       product: 'equipment_term',
       amountCents: 500_000,
+      collateralId: firstMachineId(state),
     });
     expect(inner.code).toBe('DUPLICATE_CREDIT_REQUEST');
     expect(dataOf(inner)['enablingTool']).toBe('get_credit_status');

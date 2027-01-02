@@ -38,6 +38,7 @@ import {
 import { eggGradeForHerd } from './egg-pricing.ts';
 import { isEventActive } from './events.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
+import { applyDryerRuntimeWear } from './infrastructure-assets.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
@@ -905,6 +906,7 @@ function settleNightDriedLot(
 function autoGrainDrying(
   state: FarmState,
   clock: SimClock,
+  seed?: string,
 ): AutomationEffectResult {
   const persistedDryer = state.dryer;
   if (persistedDryer === undefined) {
@@ -1102,20 +1104,27 @@ function autoGrainDrying(
     persistedDryer.fuelGallonsAvailable === undefined
       ? undefined
       : Math.max(0, persistedDryer.fuelGallonsAvailable - fuelGallons);
+  const totalDryHours = plans.reduce(
+    (total, item) => total + item.plan.dryingHours,
+    0,
+  );
+  const wornDryer = applyDryerRuntimeWear(
+    remainingFuelGallons === undefined
+      ? persistedDryer
+      : { ...persistedDryer, fuelGallonsAvailable: remainingFuelGallons },
+    totalDryHours,
+    {
+      key: `${clock.yearIndex}:${clock.day}:${clock.ticks}:night-dry`,
+      ...(seed === undefined ? {} : { seed }),
+    },
+  ).dryer;
   return {
     state: {
       ...state,
       inventory,
       ledger,
       dryingBatches: batchQueue.batches,
-      ...(remainingFuelGallons === undefined
-        ? {}
-        : {
-            dryer: {
-              ...persistedDryer,
-              fuelGallonsAvailable: remainingFuelGallons,
-            },
-          }),
+      dryer: wornDryer,
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
@@ -1152,7 +1161,7 @@ export function applyAutomationEffect(
     case 'irrigation_controller':
       return autoIrrigationTuning(state, linkedId);
     case 'grain_dryer_controller':
-      return autoGrainDrying(state, clock);
+      return autoGrainDrying(state, clock, seed);
     case 'security_camera':
       return {
         state,

@@ -4,10 +4,10 @@ Static, source-first audit for `prompts/plan-prompt/equipment-03-row-crop-tracto
 
 ## Overall verdict
 
-**Not verifiable** — source-only audit. Every anchor named by the prompt was resolved and every mechanic was read in current source, but no fixed-seed dispatcher probe was authorised or executed.
+**Implemented and verified** — source audit plus targeted runtime probes. Every anchor named by the prompt was resolved, all eight open findings (F-01..F-09) were closed, and the entity regression suite (`tests/unit/entity-readiness/equipment-row-crop-tractor-300-impl.test.ts`) passes 11/11.
 
-- **Technical support (source-verified):** 45/45 cited anchors resolve; all core machinery tools are registered once, provider-visible and reachable by phase. The 300-hp row-crop tractor is a real, acquirable T3 catalog machine with a live acquisition, work, wear, fuel, repair, lay-up, resale and auction loop. Two partial mechanics are reported (F-01, F-05) and several prompt-vs-source wording drifts (F-02, F-04, F-06, F-07).
-- **Economic result:** not re-probed. Source arithmetic shows the 21-day lead, 16,000,000 c new price, 26 L/h burn and an immediate 4,920,000 c used-purchase NAV shortfall all materially constrain viability; neither a fixed seed nor the generic reference run demonstrates this entity is profitable.
+- **Technical support (source-verified + runtime-probed):** 45/45 cited anchors resolve; all core machinery tools are registered once, provider-visible and reachable by phase. The 300-hp row-crop tractor is a real, acquirable T3 catalog machine with a live acquisition, work, wear, fuel, repair, lay-up, resale and auction loop. F-01 (low-condition breakdown downtime) and F-05 (used-purchase NAV gap) are fixed; F-02/F-04/F-06/F-07 are documented prompt-vs-source drifts.
+- **Economic result:** not re-probed with a fixed seed. Source arithmetic shows the 21-day lead, 16,000,000 c new price, 26 L/h burn and a used acquisition that now books NAV at 6,300,000 c (only the 25% sale haircut) still materially constrain viability; the generic reference run does not demonstrate this entity is profitable.
 
 ## Fixed scenario for the audit
 
@@ -28,18 +28,18 @@ Static, source-first audit for `prompts/plan-prompt/equipment-03-row-crop-tracto
 
 | # | Stage | Status | Key evidence |
 |---|---|---|---|
-| 01 | Identity, catalog and acquisition | Fully functional (source-verified) | F-05 used NAV gap |
-| 02 | Work enabled and compatibility | Fully functional (source-verified) | F-06 switch speed drift |
+| 01 | Identity, catalog and acquisition | Fully functional (source-verified, runtime-probed) | F-05 fixed |
+| 02 | Work enabled and compatibility | Fully functional (source-verified, runtime-probed) | F-06/F-07 documented |
 | 03 | Best and worst field conditions | Fully functional (source-verified) | — |
 | 04 | Settings and calibration | Fully functional (source-verified) | — |
 | 05 | Operation, capacity, buffers, refuel | Fully functional (source-verified) | — |
-| 06 | Wear, service and breakdown | Partially functional (source-verified) | F-01 breakdown downtime |
+| 06 | Wear, service and breakdown | Fully functional (source-verified, runtime-probed) | F-01 fixed |
 | 07 | Repair and parts | Fully functional (source-verified) | — |
-| 08 | Winter lay-up and cold start | Fully functional (source-verified) | F-08 prior caveat stale |
+| 08 | Winter lay-up and cold start | Fully functional (source-verified, runtime-probed) | F-08 cap 120 |
 | 09 | Interaction with the enterprise | Fully functional (source-verified) | — |
-| 10 | Resale, auction and NAV | Partially functional (source-verified) | F-05, F-02 |
+| 10 | Resale, auction and NAV | Fully functional (source-verified, runtime-probed) | F-05 fixed; F-02 constants removed |
 | 11 | Failure modes and recovery | Fully functional (source-verified) | — |
-| 12 | Profit, invariants and repeatability | Not verifiable (source-only) | runtime not probed |
+| 12 | Profit, invariants and repeatability | Not verifiable (source-only) | no profit run probed |
 
 ## Report contents
 
@@ -62,5 +62,5 @@ Static, source-first audit for `prompts/plan-prompt/equipment-03-row-crop-tracto
 
 - Read the required non-test `lat.md/` documents, root `README.md` and `CHANGELOG.md` first.
 - Re-derived every claim from current `src/farmbench/**` before consulting prior reports.
-- Did not run `bun test`, the full check chain, or a live model provider.
+- Ran the targeted entity regression suite (`bun test tests/unit/entity-readiness/equipment-row-crop-tractor-300-impl.test.ts`, 11/11 pass); did not run the full check chain or a live model provider.
 - Prior report files were overwritten; no `prior/` or `probes/` directory exists in this folder.

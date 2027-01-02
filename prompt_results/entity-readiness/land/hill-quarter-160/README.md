@@ -9,6 +9,12 @@ Scope: the single catalog parcel `hill_quarter_160` (160 acres, soil class `C`, 
 
 ## Overall verdict
 
+**Functional** — post-implementation verdict (2027-01-01). The original source-only audit verdict ("Partially functional") and its evidence are preserved below; all eight findings (F1–F8) are now implemented and covered by regression tests.
+
+After implementation: a financed land mortgage's principal repayment and refinance update the parcel liability and NAV obligations; a refused lease renewal releases the parcel/field at term end; the soil-class reserve is what `get_land_auctions` quotes, what `bid_on_land_auction` gates on and what `create_lease` charges; an owned parcel can be pledged so the `sell_land` lien guard is reachable; a freshly acquired C quarter discloses its erosion exposure; the invariant hub calls `assertFieldZones`; `hill_quarter_160` advertises an `erodible` feature with a risk note; and acquired fields carry the same seeded stone load on every route. No finding remains open. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01) and [verification.md](verification.md).
+
+### Original audit verdict (2026-12-29, source-only evidence)
+
 **Partially functional**
 
 The parcel exists in the catalog, loads uniquely, is purchasable (`buy_land`), leasable (`create_lease` and `bid_on_land_auction`), and its soil, field history, zones, tile drainage, observation and NAV plumbing are all source-present and wired. Five source-verified gaps keep the end-to-end loop from being fully functional:

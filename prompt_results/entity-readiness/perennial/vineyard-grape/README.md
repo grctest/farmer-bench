@@ -97,3 +97,34 @@ executed (no dispatcher, no `bun test`, no full check chain, no model provider).
 
 `fail (in-year)` is the documented design outcome for a three-year-bearing crop,
 not a defect: the run horizon is one crop year and the block is honest about it.
+
+## Post-implementation verdict (2027-01-02)
+
+**Entity-ready; all seven findings implemented and verified.**
+
+The audit's "partially functional" label described the in-year reachability of
+the bearing-year leg (a 3-year-bearing grape block cannot harvest or sell inside
+a 365-day run). That remains true by design: the block card and
+`get_perennial_status` disclose `yearsToBearing`, `bearsWithinHorizon` and
+`paybackBeyondHorizon`, and the horizon-less multi-year harness can exercise the
+bearing leg. It is not a defect and no code change was made to the horizon.
+
+Every finding raised in `findings-and-fixes.md` is now **Implemented and
+verified** with runtime tests:
+
+- F-1 `sell_perennial_fruit` closed schema + required `lotId` (boundary
+  `VALIDATION_ERROR` on `{}`).
+- F-2 `assertStateInvariants` pins the block ↔ `PERENNIAL-<fieldId>` structure
+  pairing in both directions.
+- F-3 `lat.md/crops.md` enumerates all block tools.
+- F-4 `perennialBlockView` return type declares the three fields it returns.
+- F-5 lien and quality refusals carry an actionable `enablingTool` through the
+  tool boundary.
+- F-6 `get_perennial_status` uses `blockStructureId` instead of a literal.
+- F-7 `tests/unit/asset-fixes-perennial-grape.test.ts` covers the `grape`
+  profile end to end (11 tests, 37 assertions).
+
+The grape vineyard is a **capital / NAV asset**: 2,200,000 ¢/acre establishment
+against 640,000 ¢/acre bearing gross (8,000 lb × 80 ¢) and 54,000 ¢/acre/yr
+prune + thin care, so payback is a multi-year break-even, disclosed on the
+block card. That is the intended economic profile, not a gap.

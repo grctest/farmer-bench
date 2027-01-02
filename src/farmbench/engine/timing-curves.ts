@@ -285,7 +285,8 @@ export type CalibratedPlantingCropId =
   | 'sorghum'
   | 'winter_wheat'
   | 'potato'
-  | 'sugar_beet';
+  | 'sugar_beet'
+  | 'sunflower';
 
 /** One contiguous late-planting penalty tier; endDay null means open-ended. */
 export interface PlantingPenaltyTier {
@@ -357,10 +358,14 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
     minSoilTempC: 4,
     lateTiers: [{ startDay: 122, endDay: null, lossPerDay: 0.01 }],
   },
+  // Catalog optimal window May 25-Jun 20 (DOY 145-171) from sorghum.json. The
+  // 12 C gate and 0.003/day early slope match PLANTING_SLOPES.sorghum so a
+  // pre-optimal planting loses the same yield whole-field and zoned.
   sorghum: {
     optimalStartDay: 145,
     optimalEndDay: 171,
     minSoilTempC: 12,
+    earlyLossPerDay: 0.003,
     lateTiers: [{ startDay: 172, endDay: null, lossPerDay: 0.006 }],
   },
   // Catalog optimum Apr 1-15 (DOY 91-105) from canola.json; the 5 C gate and
@@ -392,6 +397,16 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
       { startDay: 141, endDay: null, lossPerDay: 0.008 },
     ],
   },
+  // Catalog optimum May 10-30 (DOY 130-150) from sunflower.json; the 8 C gate
+  // and 0.002/day early loss match PLANTING_SLOPES.sunflower, and the late
+  // 0.005/day slope carries the published June 15 final planting day.
+  sunflower: {
+    optimalStartDay: 130,
+    optimalEndDay: 150,
+    minSoilTempC: 8,
+    earlyLossPerDay: 0.002,
+    lateTiers: [{ startDay: 151, endDay: 166, lossPerDay: 0.005 }],
+  },
   // Catalog window Apr 1-20 (DOY 91-110) from sugar_beet.json; the 4 C gate is
   // the advertised cool-seedbed threshold and 0.008/day the legacy late slope.
   // Settlement still applies the separate day-130 final-planting void.
@@ -417,6 +432,7 @@ export function calibratedPlantingCropForCrop(
   if (cropId === 'winter_wheat') return 'winter_wheat';
   if (cropId === 'potato') return 'potato';
   if (cropId === 'sugar_beet') return 'sugar_beet';
+  if (cropId === 'sunflower') return 'sunflower';
   return null;
 }
 
@@ -545,9 +561,12 @@ export const REPLANT_TRIGGERS = {
     targetPlantsPerAcre: 32_000,
     deadlineDay: 145,
   },
+  // 140,000 planted seeds/ac x the catalog 0.875 typical final stand =
+  // 122,500 emerged plants/ac, so the replant target is the catalog final
+  // stand rather than a rounded-up planted rate.
   soybean: {
     thresholdPlantsPerAcre: 65_000,
-    targetPlantsPerAcre: 135_000,
+    targetPlantsPerAcre: 122_500,
     deadlineDay: 161,
   },
   // 2.5 bu/ac x 32 lb/bu x 15,500 seeds/lb = 1,240,000 planted seeds/ac;
@@ -1157,6 +1176,9 @@ export const CONTRACT_DISCOUNTED_CROPS: ReadonlySet<string> = new Set([
   // Canola oil is sold on the identity-preserved oil programme; an unsigned
   // lot takes the same 0.8x spot fallback instead of the contract band.
   'canola',
+  // Sorghum is sold on the identity-preserved co-op programme; an unsigned
+  // lot takes the published 0.8x spot fallback instead of the IP premium.
+  'sorghum',
   'alfalfa',
 ]);
 
@@ -1165,6 +1187,24 @@ export const CONTRACT_GATED_CROPS = CONTRACT_DISCOUNTED_CROPS;
 
 export const CONTRACT_SALE_STRICT_CROPS: ReadonlySet<string> = new Set([
   'potato',
+  'pumpkin',
+  // Sugar beet is sold only through the co-op contract: the harvest still
+  // books the published 0.8x fallback valuation (contractSettlementMode), but
+  // an unsigned lot is refused NO_CONTRACT at every sale outlet until an open
+  // buyer contract exists.
+  'sugar_beet',
+]);
+
+/**
+ * Crops whose lift is refused without an open buyer contract. Purpose: sugar
+ * beet is a co-op delivery crop and pumpkin is a strict-contract fresh-market
+ * crop, so the costly lift cannot start before the contract exists (the harvest
+ * valuation would otherwise book an unsellable fallback lot that the sale gate
+ * then hard-refuses). Owner: settlement timing. Sync: read by harvest-order
+ * creation in `tools/registry-work-order-harvest.ts`.
+ */
+export const CONTRACT_LIFT_REQUIRED_CROPS: ReadonlySet<string> = new Set([
+  'sugar_beet',
   'pumpkin',
 ]);
 
@@ -1206,6 +1246,39 @@ export function contractSettlementMode(
 
 /** Settlement factor for discounted crops harvested without a contract. */
 export const CONTRACT_FALLBACK_FACTOR = 0.8;
+
+/**
+ * Unified contract decision shared by harvest valuation and the sale gate.
+ * Purpose: a lot must never be booked at the 0.8x fallback while every sale
+ * refuses it without disclosure. `settlementMode` is the valuation channel
+ * booked at harvest; `saleMode` is what a sale attempt would do right now.
+ * Owner: settlement timing; Sync: harvest, sale settlement and the crop guide
+ * all read this one decision instead of guessing from separate sets.
+ */
+export interface ContractSettlementDecision {
+  readonly cropId: string;
+  readonly hasSignedBuyer: boolean;
+  readonly settlementMode: ContractSettlementMode;
+  readonly saleMode: ContractSaleMode;
+  readonly factor: number;
+  readonly saleRequiresSignedBuyer: boolean;
+}
+
+export function contractSettlementDecision(
+  cropId: string,
+  hasSignedBuyer: boolean,
+): ContractSettlementDecision {
+  const settlementMode = contractSettlementMode(cropId, hasSignedBuyer);
+  const saleMode = contractSaleMode(cropId, hasSignedBuyer);
+  return {
+    cropId,
+    hasSignedBuyer,
+    settlementMode,
+    saleMode,
+    factor: settlementMode === 'contract' ? 1 : CONTRACT_FALLBACK_FACTOR,
+    saleRequiresSignedBuyer: saleMode === 'no_contract',
+  };
+}
 
 /** Soybean premium programmes whose paperwork promises a signed buyer. */
 export const IP_BACKED_SOYBEAN_PROGRAMMES: ReadonlySet<string> = new Set([

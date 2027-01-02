@@ -112,3 +112,63 @@ no test / full check chain / live model provider was executed.
 - Findings: F-01…F-10 (see [findings-and-fixes.md](findings-and-fixes.md)).
 - No source, test, catalog, config or `lat.md/` file was modified by this audit.
 
+
+---
+
+# Implementation verification (2027-01-02)
+
+Fixes for F-01 … F-10 landed in the shared working tree. Other
+entity-readiness workers had previously landed F-02, F-03, F-04, F-05, F-08
+and F-09; those were re-verified against current source and by the new
+regression file. F-01, F-06 and F-07 were implemented in this pass.
+
+## Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/perennial-strawberry-planting.test.ts` | PASS — 15 tests, 64 assertions (covers F-01 … F-10) |
+| `bun test tests/unit/engine/perennial-blocks.test.ts tests/perennial-provisional.test.ts` | PASS — 20 tests |
+| `bun run scripts/docs_tools.ts` | PASS — 551 tool schemas across 164 domain files written |
+| `bun test tests/unit/tools/reference-drift.test.ts tests/unit/validity/v9-tool-boundary.test.ts` | 7 pass, 1 fail — the failure is the unrelated pre-existing `order_imagery` schema drift (`order_imagery exposes fieldId`), not touched by this work |
+| `bunx biome check src/farmbench/engine/perennial-blocks.ts src/farmbench/tools/registry/perennial-blocks.ts src/farmbench/tools/registry.ts tests/unit/entity-readiness/perennial-strawberry-planting.test.ts` | Touched test file formatted; remaining warnings are pre-existing on other workers' lines (`registry.ts` ternary, two formatter lines in `perennial-blocks.ts` outside this pass's edits) |
+| `bun run types` | Not completed — full-repo `tsc --noEmit` exceeded the 150 s budget and was terminated; the touched files compile in the bun test runs above |
+| `bun test tests/unit/entity-readiness/perennial-cherry-orchard.test.ts` and `tests/unit/entity-readiness/perennial-apple-orchard.test.ts` | Blocked by a shared-tree TDZ (`ReferenceError: Cannot access COLLATERAL_ADVANCE_PCT before initialization` at `engine/lender.ts:69`); re-ran twice, persists. Unrelated to the strawberry changes; the same assertions are covered by the new strawberry regression file |
+
+## Regression coverage added
+
+`tests/unit/entity-readiness/perennial-strawberry-planting.test.ts`:
+
+- F-01 (2 tests): refused sample lot stays out of NAV, `QUALITY_REFUSED`,
+  `dispose_perennial_fruit` posts one 2,500¢ `losses` entry and removes the
+  lot; a healthy lot sells once at book value with the provisional disclosure.
+- F-02 (2 tests): diseased predecessor stamps replant disease and fires
+  `perennial:disease:F-001` naming `remove_perennial_block`; clean replant is
+  neutral.
+- F-03 (2 tests): year-end skipped marker; harvested year writes a real row.
+- F-04 (1 test): unthinned factor < thinned-to-target factor.
+- F-05 (2 tests): day-1 alerts have no "late" wording and `nextOpenDay` 90;
+  day 181 reports 31 day(s) late at `medium`.
+- F-06 (2 tests): strawberry profile/status realizable value is haircut and
+  age-adjusted and not above settled harvest value.
+- F-07 (1 test): unexpected `sell_perennial_fruit` argument is
+  `VALIDATION_ERROR` and consumes no lot.
+- F-08 (1 test): fresh strawberry reports `yearsToBearing` 0 in both tools and
+  exposes both labelled deltas.
+- F-09 (1 test): 1-acre strawberry establishes on the standard opening; a
+  whole-field block is refused `INSUFFICIENT_CASH` with cash unchanged.
+- F-10 (1 test): structure resale unchanged after two years; removal credits
+  it once and leaves no block or structure.
+
+## Shared-tree note (final rerun)
+
+After the passing runs above, two later reruns of the same test file failed
+before any test executed due to another parallel worker's in-flight edits:
+
+- `ReferenceError: Cannot access 'COLLATERAL_ADVANCE_PCT' before initialization`
+  (`src/farmbench/engine/lender.ts:69`), then
+- `TypeError: engine settlement constants have no source or provisional register row: GUARANTEE_FEE_BPS (engine/credit.ts), GUARANTEE_RATE_DISCOUNT_BPS (engine/credit.ts)`
+  from `loadCatalogBundle`.
+
+Neither failure involves the strawberry files touched here; the earlier
+15/15 pass on the same file and tree snapshot stands as the verification
+evidence. Re-run the file once the parallel finance worker settles.

@@ -9,7 +9,42 @@ Re-derived from current source on 2026-12-29. Every claim below is
 executed (no fixed-seed dispatcher run, no `bun test`, no full check chain, no
 model provider).
 
-## Overall verdict
+## Post-implementation verdict (2026-01-02)
+
+**Fully functional for the exposed peach-block loop; capital/NAV play only.**
+
+All six findings from the audit (`F-01`..`F-06`) are **implemented and
+verified** with regression tests that run through the real engine and
+dispatcher:
+
+- **F-01** — the 40-acre establishment refusal now carries a shortfall
+  envelope (`requiredCents`, `availableCents`, `shortfallCents`,
+  `enablingTool: 'request_credit'`), and a partial-acre `peach` block is
+  reachable on the shipped 10,000,000 ¢ opening (6 acres = 9,000,000 ¢) via the
+  `acres` argument; `get_perennial_profiles` publishes
+  `affordableAcresForLiquidity`/`noAffordableBlock`.
+- **F-02** — a `sample`-grade peach lot can no longer be laundered through
+  `process_harvest_lot` into `sell_perennial_fruit`: the refused-grade gate
+  reads the persisted `preProcessingGrade`, and paid disposal is still the only
+  exit.
+- **F-03** — `paybackYears` now includes the juvenile years and annual prune +
+  thin care (peach: 5 crop years) and discloses the care basis.
+- **F-04** — a same-year establish → remove now withholds a 5 % non-refundable
+  share of carried salvage (`SAME_YEAR_REMOVAL_CHARGE_PCT`).
+- **F-05** — the removal preview/`removeBlock` `navBasisCents` is the net
+  carried NAV (`structureCarriedNavCents`), matching `computeNav`.
+- **F-06** — `sell_perennial_fruit` requires a lot id at the boundary
+  (`REQUIRED_TOOL_ARGS`).
+
+Verification: `tests/unit/entity-readiness/perennial-peach-orchard.test.ts`
+(11/11 passing) plus repaired stale tests in
+`tests/unit/engine/perennial-blocks.test.ts` and
+`tests/unit/backlog-r50-agent1.test.ts`; `bunx biome check` clean on the
+touched code; `bunx tsc --noEmit` 0 errors. The economic result is unchanged
+and is not a defect: a 3-year-bearing peach block cannot monetise inside one
+365-day run — it is a multi-year capital/NAV play.
+
+## Overall verdict (original audit, 2026-12-29 — kept as audit evidence)
 
 **Partially functional.**
 
@@ -111,3 +146,10 @@ model provider).
 `fail (in-year, by design)` is the documented horizon outcome for a
 three-year-bearing crop, not a defect: the run horizon is one crop year and the
 block is honest about it.
+
+Post-implementation (2026-01-02): the two flagged reachability/sale-gate rows
+are now closed — stage 2 reachability passes via the partial-acre `acres`
+argument (6 peach acres on the 10,000,000 ¢ opening) plus the F-01 shortfall
+envelope, and the stage 8 bypass is closed by the `preProcessingGrade` refusal
+gate (F-02). The only remaining `fail` rows are the deliberate in-year horizon
+outcome.

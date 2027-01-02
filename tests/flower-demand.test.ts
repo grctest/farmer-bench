@@ -44,12 +44,16 @@ function seededState(seed: string, supplyBunches: number): FarmState {
     inventory: [
       ...cooled.inventory.filter((lot) => lot.productId !== 'cut_flowers'),
       {
-        id: 'FL-DEMANDSUPPLY',
+        id: 'FL-DEMANDSUPPLY-GRADED',
         productId: 'cut_flowers',
         quantity: cap + supplyBunches,
         unit: FLOWER_SALE_UNIT,
         valueCents: 0,
         grade: 'florist_a',
+        gradedAtYearIndex: base.clock.yearIndex,
+        gradedAtDay: base.clock.day,
+        gradedShelfLifeDays: 7,
+        gradedSpoiled: false,
         storageStructureId: FLOWER_COOLER_BUILD_SPEC.id,
       },
     ],
@@ -153,7 +157,7 @@ describe('florist demand-capacity gate', () => {
     // Selling the day's demand must not destroy the untouched lot's grade.
     expect(result.data.culledBunches).toBe(0);
     const leftover = result.state.inventory.find(
-      (lot) => lot.id === 'FL-DEMANDSUPPLY',
+      (lot) => lot.id === 'FL-DEMANDSUPPLY-GRADED',
     );
     expect(leftover?.quantity).toBe(100);
     expect(leftover?.grade).toBe('florist_a');

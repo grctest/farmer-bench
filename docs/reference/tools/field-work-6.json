@@ -1,14 +1,14 @@
 [
   {
     "name": "apply_lime",
-    "description": "Create a lime work order using tonsPerAcre of agricultural lime (product_id defaults to lime). Lime must already be in inventory and requires an owned spreader with lime_spreader_kit; the response reports required hopper loads, and the work order applies the rate across selected acreage.",
+    "description": "Create a lime work order using tonsPerAcre of agricultural lime (product_id defaults to lime). Lime must already be in inventory and requires an owned spreader with lime_spreader_kit; the response reports required hopper loads. A single order is capped at one 400 kg hopper load: larger tonnage is refused with LIME_HOPPER_CAPACITY_EXCEEDED and an apply_lime hint to book hopper-load-sized passes. An in-band field (pH at or above 6.0) is refused with LIME_AGRONOMIC_WINDOW_CLOSED, so only an acidic field books. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.",
     "domain": "field_work",
     "action": "lime",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "apply_limeInput",
-      "description": "Create a lime work order using tonsPerAcre of agricultural lime (product_id defaults to lime). Lime must already be in inventory and requires an owned spreader with lime_spreader_kit; the response reports required hopper loads, and the work order applies the rate across selected acreage.",
+      "description": "Create a lime work order using tonsPerAcre of agricultural lime (product_id defaults to lime). Lime must already be in inventory and requires an owned spreader with lime_spreader_kit; the response reports required hopper loads. A single order is capped at one 400 kg hopper load: larger tonnage is refused with LIME_HOPPER_CAPACITY_EXCEEDED and an apply_lime hint to book hopper-load-sized passes. An in-band field (pH at or above 6.0) is refused with LIME_AGRONOMIC_WINDOW_CLOSED, so only an acidic field books. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -977,6 +977,12 @@
             ]
           },
           "maxItems": 256
+        },
+        "trafficOverride": {
+          "type": "boolean"
+        },
+        "traffic_override": {
+          "type": "boolean"
         },
         "product": {
           "type": "string",

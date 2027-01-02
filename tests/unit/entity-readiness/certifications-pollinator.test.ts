@@ -89,6 +89,28 @@ function coveredFarm(): FarmState {
     fields: base.fields.map((field) =>
       field.id === FIELD_ID ? { ...field, cropStand: soybeanStand() } : field,
     ),
+    workOrders: [completeWorkOrder(1)],
+    extendedSystems: {
+      ...base.extendedSystems,
+      operationsLog: [
+        {
+          id: 'LOG-HABITAT',
+          yearIndex: 0,
+          day: 1,
+          phase: 'morning' as const,
+          actor: 'owner',
+          action: 'habitat_strip',
+          targetId: FIELD_ID,
+          filedByAgent: true,
+        },
+      ],
+    },
+  };
+}
+
+function ecoBiodiversityFarm(): FarmState {
+  return {
+    ...coveredFarm(),
     ecosystemMarkets: { records: [habitatRecord()] },
   };
 }
@@ -162,7 +184,16 @@ describe('PF-03 — habitat practice gate is state-derived, not self-attested', 
     expect(applied.code).toBe('FIELD_PRACTICE_INELIGIBLE');
   });
 
-  test('a verified ecosystemMarkets habitat record allows enrolment', () => {
+  test('an active ecosystem habitat record blocks pollinator enrolment (EB-07)', () => {
+    const applied = invoke('apply_certification', ecoBiodiversityFarm(), {
+      certification: 'pollinator_friendly',
+      acres: 40,
+    });
+    expect(applied.code).toBe('FIELD_PRACTICE_INELIGIBLE');
+    expect(String(dataOf(applied)['reason'] ?? '')).toContain('habitat');
+  });
+
+  test('independent habitat work with a completed work order allows enrolment', () => {
     const applied = invoke('apply_certification', coveredFarm(), {
       certification: 'pollinator_friendly',
       acres: 40,
@@ -210,7 +241,9 @@ describe('PF-01 — completed field work corroborates a crop record', () => {
   });
 
   test('a record with no completed work order on the field is rejected', () => {
-    const state = enrolledState();
+    const enrolled = enrolledState();
+    // Drop the field work so the record has nothing to corroborate against.
+    const state: FarmState = { ...enrolled, workOrders: [] };
     const recorded = invoke('log_certification_record', state, {
       applicationId: applicationOf(state)?.id,
       fieldId: FIELD_ID,

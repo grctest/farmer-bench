@@ -1,5 +1,6 @@
 /** Maps rich information-economy records onto the sensing, marketing and water state. */
 
+import { sensorStateKindForCatalog } from '../../engine/info-sensors.ts';
 import {
   type ForecastSubmission,
   type InstalledSensor,
@@ -26,16 +27,7 @@ function clampUnit(value: number): number {
 // @lat: [[tool-plumbing#Tool plumbing#System tool groups#Information economy]]
 /** Maps an installed sensor to the bounded public `SensorState` seam. */
 export function toSensorState(sensor: InstalledSensor): SensorState {
-  const kind: SensorState['kind'] =
-    sensor.kind === 'weather_station'
-      ? 'weather_station'
-      : sensor.kind === 'soil_probe'
-        ? 'soil_probe'
-        : sensor.kind === 'market_terminal'
-          ? 'imagery'
-          : sensor.sensorId === 'rain_gauge'
-            ? 'soil_moisture'
-            : 'yield_monitor';
+  const kind: SensorState['kind'] = sensorStateKindForCatalog(sensor);
   return {
     id: sensor.id,
     sensorId: sensor.sensorId,
@@ -70,18 +62,33 @@ function scoutingPressure(record: ScoutingRecord): number {
   return clampUnit(values['cumulativeQuality'] ?? 0);
 }
 
+/** Per-guild noised observation for a pest/weed visit record. */
+function guildPressureFromRecord(
+  record: ScoutingRecord,
+): ScoutingObservationState['guildPressure'] {
+  if (record.focus !== 'pest' && record.focus !== 'weed') return undefined;
+  const values = record.observation.values;
+  return {
+    weeds: clampUnit(values['weeds'] ?? values['weedPressure'] ?? 0),
+    insects: clampUnit(values['insects'] ?? 0),
+    disease: clampUnit(values['disease'] ?? 0),
+  };
+}
+
 /** Maps a scouting visit to the bounded per-field `ScoutingObservationState`. */
 export function toScoutingObservationState(
   record: ScoutingRecord,
   treatment?: ScoutingObservationState['treatment'],
 ): ScoutingObservationState {
   const pressure = scoutingPressure(record);
+  const guildPressure = guildPressureFromRecord(record);
   return {
     id: record.id,
     yearIndex: record.observedAt.yearIndex,
     day: record.observedAt.day,
     focus: record.focus,
     pressure,
+    ...(guildPressure === undefined ? {} : { guildPressure }),
     uncertainty: clampUnit(1 - record.observation.precision),
     source: record.noiseMultiplier < 1 ? 'sensor' : 'walk',
     ...(treatment === undefined ? {} : { treatment }),

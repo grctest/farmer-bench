@@ -98,3 +98,53 @@ persisted, and `assertStateInvariants` holds; then `lay_up_machine` in winter,
 `unlay_machine`, and `sell_machine` / `settle_machine_auction`; assert NAV counts
 the asset or proceeds once. A second probe should assert a `HOPPER_EMPTY` /
 refill path after F02 is fixed.
+
+---
+
+# Remediation verification pass — 2026-01-02
+
+The original 2026-12-29 audit evidence above is preserved. This pass implemented
+the six findings and verified them with targeted tests.
+
+## Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-lime-capable-spreader.test.ts` | 33 pass, 0 fail (includes new LCS-F01..F06 regressions) |
+| `bun test tests/unit/entity-readiness/inputs-lime.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts` | 14 pass, 0 fail |
+| `bun test tests/vra-schema.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/runner/soil-nutrient-dispatcher.test.ts -t "lime gate"` | 2 pass, 0 fail |
+| `bun test tests/unit/engine/lime-advice-observation.test.ts` | 3 pass, 0 fail |
+| `bun test tests/unit/engine/enh-input-market-honesty.test.ts` | 12 pass, 1 fail (pre-existing, unrelated: `manage_sprayer` ignoredArgs) |
+| `bun test tests/unit/engine/implementation-gaps-closure-phase3.test.ts` | lime apply test passes; 7 pre-existing, unrelated failures in long farming scenarios |
+| `bunx biome check <touched files>` | no errors in changed code (pre-existing warnings remain) |
+| `bun run lat check` | 334 pre-existing repo-wide errors; none reference `machinery-labor.md` or lime |
+
+## Runtime-probed evidence now recorded
+
+- **F01** — `fertilise_field` with a condition-45 spreader settles at the worn
+  rate: `uniformityFactor` 0.67, `actualRateLbPerAcre` 67; caller
+  `wornSpreader: false` is echoed in `ignoredArgs` and cannot override.
+- **F02** — a 400 kg / 1 acre lime order books with `hopperLoads: 1`; a 2 t/ac ×
+  20 acre request is refused with `LIME_HOPPER_CAPACITY_EXCEEDED`, `hopperLoads`
+  100 and `enablingTool: 'apply_lime'`.
+- **F03** — pH 6.6 and pH 7.5 are refused with `LIME_AGRONOMIC_WINDOW_CLOSED`
+  (`enablingTool: get_soil_status`); an acidic field with a stale lime record
+  books and publishes `agronomicEnablingTools: ['soil_test']`.
+- **F04** — auto-binding a kitted spreader on the 75 hp tractor yields an
+  `areaRateAcH` matching the 12.2 m catalog width; a spreader with no power unit
+  returns `IMPLEMENT_INCOMPATIBLE` with `enablingTool: configure_machine`.
+- **F05** — one `runScheduler` tick on a 40 acre lime pass gives 0.8167× the
+  progress of a 100-condition spreader, matching `machineWorkRateFactor(45)`.
+- **F06** — `applyLime({ph: 6.9}, 2)` leaves pH at 6.9.
+
+## Environment-limited / residual
+
+- No fixed-seed 365-day season run was executed (out of scope for the
+  environment-limited verification instruction); economic viability remains
+  unprobed beyond the unit/scheduler evidence above.
+- Full `soil-nutrient-dispatcher.test.ts` still has 4 pre-existing unrelated
+  failures (plough flag, compaction physics, split-N note, MRTN credits) and
+  full `implementation-gaps-closure-phase3.test.ts` has 7 pre-existing failures;
+  none touch the lime paths exercised here.

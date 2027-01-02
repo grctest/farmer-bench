@@ -3,6 +3,8 @@ import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { PHASES_PER_DAY } from '../../../src/farmbench/core/calendar.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -355,7 +357,13 @@ describe('dispatcher: lime gate and stale status', () => {
     if (tractor === undefined) throw new Error('missing machine');
     const session = createSession({
       ...run,
-      state: withLime(run.state),
+      state: {
+        ...withLime(run.state),
+        fields: [
+          { ...field, soil: { ...field.soil, ph: 5.6 } },
+          ...run.state.fields.slice(1),
+        ],
+      },
     });
     const rejected = await invokeTool(session, 'apply_lime', {
       field_id: field.id,
@@ -370,12 +378,10 @@ describe('dispatcher: lime gate and stale status', () => {
     // The surface-credit pass now needs an owned spreader with the factory kit.
     const bought = await invokeTool(session, 'buy_machine', {
       equipmentId: 'lime_capable_spreader',
+      used: true,
     });
     expect(bought.code).toBe('OK');
     const spreaderId = (bought.data as { machineId: string }).machineId;
-    for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
-      await invokeTool(session, 'advance_one_day');
-    }
     expect(
       (
         await invokeTool(session, 'configure_machine', {
@@ -395,10 +401,11 @@ describe('dispatcher: lime gate and stale status', () => {
     ).toBe('OK');
     const legacy = await invokeTool(session, 'apply_lime', {
       field_id: field.id,
-      tonsPerAcre: 2,
+      tonsPerAcre: 0.4,
+      acres: 1,
       spreaderId,
       machine_id: 'row_crop_tractor_150',
-      operator: 'W-owner',
+      operatorId: 'W-owner',
       incorporationPlanned: false,
     });
     expect(legacy.code).toBe('OK');
@@ -416,14 +423,14 @@ describe('dispatcher: lime gate and stale status', () => {
       ...run,
       state: {
         ...run.state,
-        clock: { ...run.state.clock, yearIndex: 10, day: 100 },
+        clock: clockAtTick((300 - 1) * PHASES_PER_DAY),
         fields: [
           {
             ...field,
             lime: {
               status: 'incorporated' as const,
-              appliedYearIndex: 7,
-              appliedDay: 100,
+              appliedYearIndex: 0,
+              appliedDay: 1,
             },
           },
         ],

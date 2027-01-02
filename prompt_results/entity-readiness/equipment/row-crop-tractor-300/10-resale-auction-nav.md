@@ -19,9 +19,9 @@ Trace `sell_machine`, `list_machine_auction`, `settle_machine_auction` and `reli
 
 ## Findings
 
-- **F-05 (Medium):** used purchase price 8,400,000 c vs booked NAV 3,480,000 c (see stage 1 arithmetic).
-- **F-02 (Low):** the prompt expects "depreciate roughly 4%/yr to a floor of 0.4". The 4%/yr and 0.4 constants (`AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR`) are still exported but are no longer used by the hammer; the live authority is `appraisalResaleCents` (5%/yr aging capped at 0.4 plus hours wear and a 25% haircut). The legacy constants are dead pin data.
+- **F-05 (Medium) — fixed:** used purchase now mints `usedMarketFullConditionBasisCents` and books NAV 6,300,000 c against the 8,400,000 c price; the day-one loss is exactly the 25% sale haircut (stage 1 arithmetic; verified by the 300 impl test).
+- **F-02 (Low) — fixed/documentation:** the prompt expects "depreciate roughly 4%/yr to a floor of 0.4". The dead constants `AUCTION_AGE_DEPRECIATION_PER_YEAR` and `AUCTION_MIN_AGE_FACTOR` have been removed from the engine; the live authority is `appraisalResaleCents` (5%/yr aging capped at 0.4 plus hours wear and a 25% haircut). Verified by source assertion in the 300 impl test.
 
 ## Stage verdict
 
-**Partially functional (source-verified)** — the auction/sale loop is complete and caller-proof, but the used acquisition sets NAV well below what the buyer paid and the stated 4%/yr auction rule does not match the live appraisal authority.
+**Fully functional (source-verified, runtime-probed)** — the auction/sale loop is complete and caller-proof; the used acquisition NAV now books at the list price less the 25% sale haircut and the dead 4%/yr auction constants are removed.

@@ -57,3 +57,50 @@ Re-checked on the current tree:
 - Certification gates for hired hands resolve to a real branch in
   `operatorQualifiedForOperation` and `attemptCertification`/`trainWorker` reject the owner
   (not in `labour.workers`).
+
+## Implementation status
+
+Re-verified against the current tree on 2027-01-02 after implementation. Every finding
+below is either **Implemented and verified** (with the regression test / probe named) or
+**Blocked** (none are blocked).
+
+Regression suite: `tests/unit/entity-readiness/workers-farm-owner.test.ts`
+(25 tests, all green: `bun test tests/unit/entity-readiness/workers-farm-owner.test.ts`).
+
+| Id | Sev | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` — `buildObservation` owner block now emits `capacityMultiplier: fatigueCapacityMultiplier(state.extendedSystems?.wellbeing)` (import added from `./scheduler/capacity.ts`). | `workers-farm-owner.test.ts` — `FO-05 owner view in default observation` (rested → 1) and `FO-08 observation exposes the owner capacity multiplier` (fatigue 90 → < 1). |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/labor-system.ts` — `advanceOwnerWellbeingTick` folds the Night tick's `hoursByOperator.get(ORG_OWNER_ID)` into `hoursWorked` before the daily reset (clamped to 24). | `FO-09 Night owner hours are accrued and debited > a Night work order raises owner fatigue the next morning` (fatigue ≥ 8, `workedHoursToday` reset to 0). |
+| F-03 | Low | Implemented and verified | `src/farmbench/engine/labor-system.ts` — `advanceOwnerWellbeingTick` passes `nightHours` (Night tick hours + deferred hours) into `advanceOwnerWellbeing`. | `FO-09 ... a Night work order raises owner fatigue...` (night debit ≥ 4/h) and `FO-09 ... an idle Night applies no night-work debit`. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/labor.ts` — `operatorHoursWorkedOnDay` reads `wellbeing.workedHoursToday` for `'W-owner'` (same-day guard); `recordOperatorHoursWorked` still refuses the owner write with a comment explaining the single-writer seam. | `FO-10 shared daily-hours reader sees owner hours > operatorHoursWorkedOnDay returns the wellbeing counter on the same day` (8 today, 0 on another day). `tests/unit/entity-readiness/workers-logistics-driver.test.ts` hand assertions unchanged (not run in this pass; no hand-path change). |
+| F-05 | Medium | Implemented and verified | Earlier workers already routed every owner-hour writer through `ownerDailyHourCeiling()` (`OWNER_OPERATOR_BANDS.maxHoursPerDay`) and the scheduler's `availableOperatorIds` re-checks `ownerHoursAfterBinding <= ownerHoursCap` per tick (`scheduler/index.ts`). This pass added the missing gate to `calibrate_equipment` (`src/farmbench/tools/registry/machinery-logistics.ts`, `OWNER_HOURS_EXCEEDED`). Remaining 24 h clamp is `priceMissingRecord`, a mandatory inspection rework (not a booking) — documented in verification. | `FO-02 catalog-derived owner hours band > a binding past the cap is projected and rejected without minting cash`; `FO-11 ... a full owner day refuses the muster with OWNER_HOURS_EXCEEDED`. |
+| F-06 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-activation.ts` — new shared `ownerActivationRefusal` (wellbeing score + fatigue ≥ 90, then `OWNER_HOURS_EXCEEDED`) now called in the `herd_work` branch before `activateHerdWorkOrder`, and reused by the machine-order path. | `FO-11 herd_work activation honours the owner gates` — exhausted owner → `OPERATOR_EXHAUSTED`; 12 h day → `OWNER_HOURS_EXCEEDED`; rested owner → OK. |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` — `operatorQualifiedForOperation` owner branch now also rejects `ownerWellbeingScore < 30` (same predicate as activation). | `FO-12 dispatch pauses a critically strained owner`. |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/workforce.ts` — `workerSkillFactor` reads `extendedSystems.wellbeing.fatigue` for `'W-owner'` and applies the same capped fatigue debit (rested = exactly 1). | `FO-13 owner harvest settlement reads owner fatigue`. |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/labor.ts` — `settleWorkerPay` returns `amountCents: 0, withheldCents: 0` for any `W-owner` row. | `FO-14 settleWorkerPay never pays a W-owner row`. |
+| F-10 | Low | Implemented and verified | `src/farmbench/engine/delegation.ts` — `assertOrgHierarchy` now rejects any `W-owner` WorkerState regardless of `employed`. | `FO-15 a non-employed W-owner row is rejected`. |
+| F-11 | Low | Implemented and verified | `src/farmbench/tools/registry/labor.ts` — `assign_task` availability is `externalLaborAllowed(state)`; handler synthesizes an owner WorkerState (skill 1, shiftHours = `OWNER_OPERATOR_BANDS.maxHoursPerDay`, wage 0), skips the `labour.workers` update and pay, and charges `wellbeing.workedHoursToday`. `src/farmbench/engine/task-assignments.ts` — `noShowProbFor` returns 0 for `W-owner` (owner is on site). | `FO-16 solo owner can take a one-off chore` (ditch_mowing OK, payCents 0, workedHoursToday > 0, labour still undefined). |
+| F-12 | Low | Implemented and verified | `src/farmbench/engine/labor-system.ts` — `runNightDomainPasses` exported (earlier worker already exported `rollInjury` and `rollWorkerIllness`). | `FO-17 Night labour helpers are importable`. |
+| F-13 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery-configure.ts` — a bound owner order must pass `operatorQualifiedForOperation` before the switch (`OPERATOR_EXHAUSTED`), and the switch hours are charged to `wellbeing.workedHoursToday` (reported as `switchLabour.workerId: W-owner`, pay 0). | `FO-18 configure_machine charges owner switch time and gates it` (OK → 0.5 h charged; exhausted → `OPERATOR_EXHAUSTED`). |
+| F-14 | Low | Implemented and verified | `src/farmbench/engine/delegation.ts` — `delegateWorkOrder` now calls `workerAvailable` + `workerWithinDailyShiftCap` itself instead of trusting the optional `isQualified` callback. | `FO-19 delegateWorkOrder refuses a hand on approved leave` (returns `OPERATOR_EXHAUSTED`, reason `worker is on approved leave`). |
+
+### Intentional behaviour changes
+
+- `assign_task` is no longer hidden before the first hire: a solo owner can now book
+  one-off chores, charged to `wellbeing.workedHoursToday` with zero pay.
+- A bound owner's `configure_machine` switch is now refused when the owner fails dispatch
+  qualification (fatigue ≥ 90 or wellbeing score < 30).
+- `calibrate_equipment` with the owner now refuses with `OWNER_HOURS_EXCEEDED` when the
+  published 12 h band would be overrun.
+- The generated tool reference under `docs/reference/tools/` was refreshed
+  (`bun run docs:tools`) because the `assign_task` description changed.
+
+### Remaining / documented limits
+
+- `scheduler-verification.ts#priceMissingRecord` still clamps the mandatory inspection
+  rework hours at 24 h rather than the 12 h band: it is an imposed rework penalty, not a
+  discretionary owner booking, so it is intentionally not gated.
+- Golden/reference artifacts were not regenerated (per run instructions); the owner-only
+  observation now carries an extra field (`owner.capacityMultiplier`), so any golden
+  observation/snapshot hash that includes the `owner` block will differ.
+  Durable-state views and public dispatcher probes were not re-run.

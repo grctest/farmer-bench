@@ -2,6 +2,7 @@
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+import { expiredProductApplied } from './waste-system.ts';
 
 export type NitrogenForm = 'anhydrous' | 'urea' | 'uan' | 'manure';
 
@@ -17,6 +18,9 @@ export interface NitrogenApplication {
 /** Fall anhydrous is gated on soil below 10 C at application. */
 export const FALL_ANHYDROUS_MAX_SOIL_TEMP_C = 10;
 
+/** First day of the crop year on which a fall anhydrous pass is allowed. */
+export const FALL_ANHYDROUS_EARLIEST_DAY = 274;
+
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
 /** True when a fall anhydrous application meets the temperature gate. */
 export function fallAnhydrousAllowed(
@@ -24,7 +28,7 @@ export function fallAnhydrousAllowed(
 ): boolean {
   assertApplication(application);
   if (application.form !== 'anhydrous') return true;
-  if (application.applicationDay < 274) return false;
+  if (application.applicationDay < FALL_ANHYDROUS_EARLIEST_DAY) return false;
   return application.soilTempC < FALL_ANHYDROUS_MAX_SOIL_TEMP_C;
 }
 
@@ -42,7 +46,7 @@ export function wetSpringRetention(
       'spring precipitation must be finite and non-negative',
     );
   }
-  const fallApplied = application.applicationDay >= 274;
+  const fallApplied = application.applicationDay >= FALL_ANHYDROUS_EARLIEST_DAY;
   const baseLoss = fallApplied ? 0.25 : 0.08;
   const wetness = Math.min(1, springPrecipMm / 300);
   const inhibitorCredit = application.inhibitorUsed ? 0.1 : 0;
@@ -291,6 +295,37 @@ export function isTopDressPastCutoff(
   return cutoff.includes(cropStage);
 }
 
+/** Read-only nitrogen application windows shared by the booking gates and reads. */
+export interface NitrogenApplicationWindows {
+  readonly topDressCutoffStages: readonly string[];
+  readonly topDressAllowed: boolean;
+  readonly fallAnhydrousEarliestDay: number;
+  readonly fallAnhydrousMaxSoilTempC: number;
+}
+
+/**
+ * Discloses the top-dress cut-off stages and the fall anhydrous window so an
+ * agent can time a pass before the booking gate refuses it.
+ */
+export function nitrogenApplicationWindows(input: {
+  readonly cropId: string | undefined;
+  readonly stage: string | undefined;
+}): NitrogenApplicationWindows {
+  const cutoff = TOP_DRESS_CUTOFF_BY_CROP[input.cropId ?? ''] ?? [
+    'flowering',
+    'grain_fill',
+    'mature',
+  ];
+  return {
+    topDressCutoffStages: [...cutoff],
+    topDressAllowed: !(
+      input.stage !== undefined && cutoff.includes(input.stage)
+    ),
+    fallAnhydrousEarliestDay: FALL_ANHYDROUS_EARLIEST_DAY,
+    fallAnhydrousMaxSoilTempC: FALL_ANHYDROUS_MAX_SOIL_TEMP_C,
+  };
+}
+
 /** Structured urea incorporation outcome exchanged between nutrient timing callers. */
 export interface UreaIncorporationOutcome {
   readonly efficacyFactor: number;
@@ -417,7 +452,9 @@ export function isFertilizerProductExpired(input: {
   const expired =
     input.expiredStock === true ||
     (input.expiryDay !== undefined && input.currentDay > input.expiryDay);
-  return { expired, blocked: expired };
+  // An expired product that would be applied is a label violation, so the
+  // waste-rule helper owns the blocked decision.
+  return { expired, blocked: expiredProductApplied(expired, true) };
 }
 
 export function fertilizerLotExpiryDay(
@@ -436,6 +473,34 @@ export function fertilizerLotExpiryDay(
       : [];
   });
   return days.length === 0 ? undefined : Math.min(...days);
+}
+
+/** Shelf life (days from delivery) of a bagged dry fertilizer lot. */
+export const FERTILIZER_SHELF_LIFE_DAYS = 240;
+
+/**
+ * Published cost (cents per treated acre) of the nitrogen stabiliser that
+ * grants the wet-spring retention credit: the inhibitor is a bought input, not
+ * a free caller boolean. Owner: nutrient timing; Sync: charged at booking.
+ */
+export const NITROGEN_INHIBITOR_CENTS_PER_ACRE = 1200;
+
+/**
+ * Day-of-year expiry stamped on a delivered fertilizer lot. Purpose: expiry is
+ * a persisted clock fact (the booking gate reads `productExpiryDay`) instead
+ * of a caller flag; a lot that would expire after the year end carries no
+ * within-year expiry. Owner: nutrient timing; Sync: written once at delivery.
+ */
+export function fertilizerExpiryDayForDelivery(
+  productId: string,
+  deliveredDay: number,
+): number | undefined {
+  if (!productId.startsWith('fertilizer-')) return undefined;
+  if (!Number.isFinite(deliveredDay) || deliveredDay < 1) {
+    throw new RangeError('delivery day must be positive and finite');
+  }
+  const expiryDay = Math.floor(deliveredDay) + FERTILIZER_SHELF_LIFE_DAYS;
+  return expiryDay <= 365 ? expiryDay : undefined;
 }
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Recommendations]]
@@ -483,6 +548,53 @@ export function fertilizerMaxRateLbPerAcre(
   if (product === undefined) return undefined;
   if (cropId === undefined) return product.default;
   return (product as Record<string, number>)[cropId] ?? product.default;
+}
+
+/**
+ * Number of maximum-rate passes a P/K product may total in one crop year.
+ * Purpose: publish the seasonal ceiling an over-application refusal reads;
+ * Owner: nutrient timing; Sync: enforced in createFertilizerWorkOrder and
+ * published by get_nutrient_status.
+ */
+export const FERTILIZER_SEASONAL_MAX_PASSES = 2;
+
+/**
+ * Season cumulative P/K ceiling (lb/ac) for one field and product. Returns
+ * undefined for products without a P/K seasonal cap (nitrogen is staged).
+ */
+export function fertilizerSeasonalMaxLbPerAcre(
+  productId: string,
+  cropId?: string,
+): number | undefined {
+  if (productId !== 'fertilizer-p2o5' && productId !== 'fertilizer-k2o') {
+    return undefined;
+  }
+  const perPass = fertilizerMaxRateLbPerAcre(productId, cropId);
+  return perPass === undefined
+    ? undefined
+    : perPass * FERTILIZER_SEASONAL_MAX_PASSES;
+}
+
+/**
+ * Crop stages after which a P/K application is out of the agronomic window:
+ * P/K needs to reach the root zone before grain fill, so flowering onward is
+ * refused. Fall and pre-plant passes stay open.
+ */
+const PK_APPLICATION_CLOSED_STAGES: readonly string[] = [
+  'flowering',
+  'grain_fill',
+  'mature',
+];
+
+/** True when a P/K pass is proposed after the crop's application window closed. */
+export function isPkPastApplicationWindow(
+  productId: string,
+  stage: string | undefined,
+): boolean {
+  if (productId !== 'fertilizer-p2o5' && productId !== 'fertilizer-k2o') {
+    return false;
+  }
+  return stage !== undefined && PK_APPLICATION_CLOSED_STAGES.includes(stage);
 }
 
 /** Structured mixing pad spill outcome exchanged between nutrient timing callers. */

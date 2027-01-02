@@ -43,6 +43,8 @@ export interface CropEconomicIndicators {
   readonly cropId: string;
   readonly grossRevenueCentsPerAcre: number | null;
   readonly seedCostCentsPerAcre: number | null;
+  /** Seed cost after the supplier's published bulk tier at one acre's seed quantity; null when no tier applies. */
+  readonly seedCostBulkCentsPerAcre?: number | null;
   readonly nitrogenCostCentsPerAcre: number | null;
   readonly variableCostCentsPerAcre: number | null;
   readonly grossMarginCentsPerAcre: number | null;
@@ -131,6 +133,42 @@ export function nitrogenCostCentsPerAcre(
   );
 }
 
+/**
+ * Seed cost per acre after the paired supplier's published bulk tier at the
+ * one-acre seed quantity. `null` when the catalog carries no supplier policy,
+ * no bulk tier, or the crop has no matching seed unit. The list-price
+ * `seedCostCentsPerAcre` stays the authoritative indicator; this exposes the
+ * discount the order path applies so planning margins are not pessimistic-by-blind.
+ */
+export function seedCostBulkCentsPerAcre(
+  crop: CropDefinition,
+  products: ProductCatalog | readonly InputProduct[],
+): number | null {
+  if (Array.isArray(products)) return null;
+  const list = seedCostCentsPerAcre(crop, products);
+  if (list === null) return null;
+  const product = findSeedProduct(crop.id, products);
+  if (product === undefined || product.supplier_id === null) return null;
+  const supplier = products.supplier_policies.find(
+    (candidate) => candidate.id === product.supplier_id,
+  );
+  if (supplier === undefined || supplier.bulk_discounts.length === 0) {
+    return null;
+  }
+  const unitsPerAcre = crop.planting.seed_rates.reduce(
+    (total, rate) =>
+      (rate.unit.split('/')[0] ?? '') === product.base_price.unit
+        ? total + rate.quantity
+        : total,
+    0,
+  );
+  const tier = [...supplier.bulk_discounts]
+    .reverse()
+    .find((discount) => unitsPerAcre >= discount.minimum_units);
+  if (tier === undefined) return null;
+  return Math.round(list * (1 - tier.discount_basis_points / 10000));
+}
+
 /** Picks the fastest catalogued machine for a crop operation, if any. */
 export function representativeMachineHoursPerHa(
   cropId: string,
@@ -166,6 +204,7 @@ export function cropEconomicIndicators(
 ): CropEconomicIndicators {
   const gross = grossRevenueCentsPerAcre(crop);
   const seed = seedCostCentsPerAcre(crop, products);
+  const seedBulk = seedCostBulkCentsPerAcre(crop, products);
   const nitrogen = nitrogenCostCentsPerAcre(crop, products);
   const variableCost =
     seed === null || nitrogen === null ? null : seed + nitrogen;
@@ -181,6 +220,7 @@ export function cropEconomicIndicators(
     cropId: crop.id,
     grossRevenueCentsPerAcre: gross,
     seedCostCentsPerAcre: seed,
+    seedCostBulkCentsPerAcre: seedBulk,
     nitrogenCostCentsPerAcre: nitrogen,
     variableCostCentsPerAcre: variableCost,
     grossMarginCentsPerAcre: grossMargin,

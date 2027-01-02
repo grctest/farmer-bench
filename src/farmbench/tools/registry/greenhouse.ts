@@ -29,7 +29,10 @@ import {
   protectedCoverShare,
 } from '../../engine/protected-cultivation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { transplantAlerts } from '../../engine/transplants.ts';
+import {
+  transplantAlerts,
+  transplantBenchCapacityCells,
+} from '../../engine/transplants.ts';
 import { dailyWeather, weatherForStateRead } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -62,6 +65,24 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string', enum: [...GREENHOUSE_ACTIONS] },
+          verb: { type: 'string', enum: [...GREENHOUSE_ACTIONS] },
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          mode: { type: 'string', enum: ['vent', 'heat', 'closed'] },
+          setpointC: { type: 'number', minimum: 2, maximum: 40 },
+          targetHumidityPct: { type: 'number', minimum: 30, maximum: 95 },
+          beneficialId: { type: 'string' },
+          beneficial: { type: 'string' },
+          beneficial_id: { type: 'string' },
+          lotId: { type: 'string' },
+          lot_id: { type: 'string' },
+        },
+      },
       invoke: (
         state: FarmState,
         args: unknown,
@@ -322,6 +343,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                     return {
                       fieldId: field.id,
                       coveredAcres: protectedCoverAcres(field),
+                      transplantBenchCells: transplantBenchCapacityCells(field),
                       mode: climate?.mode ?? null,
                       setpointC: climate?.setpointC ?? null,
                       humidityPct: climate?.humidityPct ?? null,

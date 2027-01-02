@@ -92,3 +92,37 @@ OK  src/farmbench/engine/work-windows.ts#workWindowOperationForOrder
 - **Overall verdict: Partially functional** — technical support present with defects; economic viability not established.
 - Open findings: OPE-07 (High), OPE-01 (Medium), OPE-04/08/09 (Low).
 
+
+## Implementation pass (regression verification)
+
+The five open findings were already fixed in the shared tree. This pass added and
+ran one targeted test file:
+
+```
+$ bun test tests/unit/entity-readiness/workers-equipment-operator-findings.test.ts
+10 pass, 0 fail, 112 expect() calls
+```
+
+Per-finding assertions exercised:
+
+- **OPE-07** — `runScheduler` day-scoped no-show key: same worker/day across
+  `morning|afternoon|evening` ticks returns one outcome over 40 seeds;
+  `noShowProb=0` never pauses and the order progresses.
+- **OPE-01** — `set_worker_schedule timeOffDays=14` then `shiftHours=10` keeps
+  `timeOffDays===14`; explicit `0` clears; `70` → `VALIDATION_ERROR`.
+- **OPE-08** — `assertStateInvariants` throws `/labour worker/` for operator
+  wage 1000 or 5000; passes at band edges 1800 and 3200.
+- **OPE-04** — `rollInjury` imported directly from `engine/labor-system.ts`:
+  below hours threshold no-op; fatigue-95 injury count > fresh+certified count
+  over 2000 seeds; `injuryRiskFor` ordering matches; injured worker never
+  re-injured.
+- **OPE-09** — bare `hire_worker` skill equals the `get_hire_market` ceiling;
+  declared skill 2 is clamped and echoed in `ignoredArgs.skill`.
+
+Not re-run (per task limits): full suite, repo-wide typecheck, `lat check`,
+builds, golden regeneration, fixed-seed 365-day probe.
+
+Known unrelated red test observed while sampling: `workers-equipment-operator.test.ts`
+EO-03 "a present operator progresses" now fails on the newer `withinSpendAuthority`
+/ `equipment_training` gate (no `spendLimitCents` seam in that fixture). Out of
+this report's findings; not modified.

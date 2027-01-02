@@ -5,14 +5,19 @@ import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import {
   CREDIT_DISBURSEMENT_KIND,
+  CREDIT_INSTALLMENT_INTERVAL_DAYS,
   CREDIT_LOAN_PREFIX,
+  CREDIT_PRODUCT_AMORTIZATION,
   CREDIT_PRODUCT_TERM_DAYS,
   type CreditProduct,
   creditAbsoluteDay,
   creditDisbursementRateKey,
+  creditInstallmentCents,
+  creditLoanProductFromId,
   creditRateBps,
   creditYearAndDay,
   DEFAULT_PRIME_PCT,
+  EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
   EMERGENCY_MICRO_LOAN_PREFIX,
   EMERGENCY_MICRO_PERIOD_DAYS,
   emergencyMicroLoanDrawCents,
@@ -34,6 +39,8 @@ import {
   operatingLineDrawCeilingCents,
   pendingPledgeFor,
   recordCollateralPledge,
+  resolveCollateralValueCents,
+  syncLandMortgageBalances,
 } from './lender.ts';
 import {
   adjustReputation,
@@ -233,23 +240,14 @@ export function applyCustomWorkStandingHit(
   const canonical = clientId.startsWith('neighbour:')
     ? clientId.slice('neighbour:'.length)
     : clientId;
-  const knownNeighbour = (state.neighbours ?? []).some(
-    (neighbour) => neighbour.id === canonical,
-  );
-  const withNeighbourRecord = knownNeighbour
-    ? adjustReputation(
-        withBuyer,
-        `neighbour:${canonical}`,
-        -Math.abs(hit),
-        reason,
-        postingClock,
-      )
-    : withBuyer;
+  // `adjustNeighbourStanding` mirrors the applied delta into the
+  // `neighbour:<id>` reputation record itself.
   return adjustNeighbourStanding(
-    withNeighbourRecord,
+    withBuyer,
     canonical,
     -Math.abs(hit),
     postingClock,
+    reason,
   );
 }
 
@@ -568,6 +566,38 @@ export function accrueInterest(
   );
 }
 
+/**
+ * Attaches the monthly amortisation schedule to a credit-product term loan.
+ * Bullet products, emergency micro-loans and loans with an existing schedule
+ * are left unchanged.
+ */
+function withTermLoanAmortization(
+  state: FarmState,
+  loan: TermLoanState,
+): TermLoanState {
+  if (loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) return loan;
+  if (loan.remainingInstallments !== undefined) return loan;
+  const product = creditLoanProductFromId(loan.id);
+  if (product === null) return loan;
+  const installmentCount = CREDIT_PRODUCT_AMORTIZATION[product];
+  if (installmentCount <= 1) return loan;
+  const first = creditYearAndDay(
+    creditAbsoluteDay(state.clock.yearIndex, state.clock.day) +
+      CREDIT_INSTALLMENT_INTERVAL_DAYS,
+  );
+  return {
+    ...loan,
+    installmentCents: creditInstallmentCents(
+      loan.balanceCents,
+      loan.annualInterestBps,
+      installmentCount,
+    ),
+    nextInstallmentYearIndex: first.yearIndex,
+    nextInstallmentDay: first.day,
+    remainingInstallments: installmentCount,
+  };
+}
+
 /** Issues a term loan with explicit terms and balanced cash/liability entries. */
 export function issueTermLoan(
   state: FarmState,
@@ -594,7 +624,7 @@ export function issueTermLoan(
   }
   const standingFactor = lenderStandingTermFactor(state);
   const effectiveLoan =
-    standingFactor === 1
+    standingFactor === 1 || loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)
       ? { ...loan }
       : {
           ...loan,
@@ -602,12 +632,13 @@ export function issueTermLoan(
             loan.annualInterestBps * standingFactor,
           ),
         };
+  const scheduledLoan = withTermLoanAmortization(state, effectiveLoan);
   const next = applyEffects(
     {
       ...state,
       finance: {
         ...state.finance,
-        termLoans: [...(state.finance.termLoans ?? []), effectiveLoan],
+        termLoans: [...(state.finance.termLoans ?? []), scheduledLoan],
       },
     },
     [
@@ -637,7 +668,10 @@ export function issueTermLoan(
  * marker survives even when `defaultedLoanId` names a different loan, so a
  * second default cannot re-charge interest or consequences.
  */
-function termLoanDefaultSettled(state: FarmState, loanId: string): boolean {
+export function termLoanDefaultSettled(
+  state: FarmState,
+  loanId: string,
+): boolean {
   return (
     state.finance.defaultedLoanId === loanId ||
     (state.programsState?.funds?.[`term_loan_default_settled:${loanId}`] ?? 0) >
@@ -658,6 +692,13 @@ export function accrueTermLoanInterest(
     // A defaulted loan is quarantined: it is not serviced or cured, and
     // capitalizing more interest on it only deepens a stuck liability.
     if (termLoanDefaultSettled(state, loan.id)) {
+      updatedLoans.push(loan);
+      continue;
+    }
+    // An emergency micro-loan carries its annual equivalent for disclosure
+    // only: its flat period charge is capitalized by
+    // `accrueEmergencyMicroInterest`, never by the daily annual-rate accrual.
+    if (loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) {
       updatedLoans.push(loan);
       continue;
     }
@@ -688,10 +729,10 @@ export function accrueTermLoanInterest(
     },
   );
   const next = applyEffects(
-    {
+    syncLandMortgageBalances({
       ...state,
       finance: { ...state.finance, termLoans: updatedLoans },
-    },
+    }),
     [
       {
         type: 'post',
@@ -773,26 +814,34 @@ export function accrueEmergencyMicroInterest(
   return next;
 }
 
-/** Pays matured term loans from cash and available operating credit. */
+/** Pays matured term-loan instalments from cash and available operating credit. */
 export function serviceDueTermLoans(
   state: FarmState,
   postingClock: FarmState['clock'] = state.clock,
 ): FarmState {
   let next = state;
+  const currentAbsolute = creditAbsoluteDay(
+    postingClock.yearIndex,
+    postingClock.day,
+  );
+  const hasSchedule = (loan: TermLoanState): boolean =>
+    loan.nextInstallmentYearIndex !== undefined &&
+    loan.nextInstallmentDay !== undefined &&
+    (loan.remainingInstallments ?? 0) > 0;
+  const dueAbsolute = (loan: TermLoanState): number =>
+    hasSchedule(loan)
+      ? creditAbsoluteDay(
+          loan.nextInstallmentYearIndex as number,
+          loan.nextInstallmentDay as number,
+        )
+      : creditAbsoluteDay(loan.dueYearIndex, loan.dueDay);
   const dueLoans = [...(state.finance.termLoans ?? [])].sort(
     (left, right) =>
-      left.dueYearIndex - right.dueYearIndex ||
-      left.dueDay - right.dueDay ||
+      dueAbsolute(left) - dueAbsolute(right) ||
       compareCodeUnits(left.id, right.id),
   );
   for (const loan of dueLoans) {
-    if (
-      loan.dueYearIndex > postingClock.yearIndex ||
-      (loan.dueYearIndex === postingClock.yearIndex &&
-        loan.dueDay > postingClock.day)
-    ) {
-      continue;
-    }
+    if (dueAbsolute(loan) > currentAbsolute) continue;
     // One default event per loan id. The marker (and the persisted
     // defaultedLoanId) keeps a later Night from repeating the rating and
     // reputation hit, and `continue` keeps servicing the remaining due loans.
@@ -800,10 +849,18 @@ export function serviceDueTermLoans(
     if (termLoanDefaultSettled(next, loan.id)) {
       continue;
     }
-    const requiredDrawCents = Math.max(
-      0,
-      loan.balanceCents - next.finance.cashCents,
-    );
+    const scheduled = hasSchedule(loan);
+    const remainingInstallments = loan.remainingInstallments ?? 0;
+    const finalInstalment = scheduled && remainingInstallments <= 1;
+    const dueCents = scheduled
+      ? finalInstalment
+        ? loan.balanceCents
+        : Math.min(
+            loan.installmentCents ?? loan.balanceCents,
+            loan.balanceCents,
+          )
+      : loan.balanceCents;
+    const requiredDrawCents = Math.max(0, dueCents - next.finance.cashCents);
     // The auto-draw is a draw like any other: it must honour the persisted
     // lender package ceiling and pledged-collateral headroom, not just the
     // tier cap, and it is blocked while the line is in covenant default.
@@ -821,8 +878,8 @@ export function serviceDueTermLoans(
         postingClock,
       );
     }
-    if (next.finance.cashCents < loan.balanceCents) {
-      const remembered = recordLoanDefaultConsequences(next, loan.balanceCents);
+    if (next.finance.cashCents < dueCents) {
+      const remembered = recordLoanDefaultConsequences(next, dueCents);
       next = {
         ...remembered,
         finance: {
@@ -841,14 +898,52 @@ export function serviceDueTermLoans(
       };
       continue;
     }
-    const remainingLoans = (next.finance.termLoans ?? []).filter(
-      (item) => item.id !== loan.id,
+    const remainingBalanceCents = loan.balanceCents - dueCents;
+    const principalBefore = loan.principalCents ?? loan.balanceCents;
+    const accruedInterestCents = Math.max(
+      0,
+      loan.balanceCents - principalBefore,
     );
+    const principalPaidCents = Math.max(0, dueCents - accruedInterestCents);
+    const updatedLoans =
+      remainingBalanceCents <= 0
+        ? (next.finance.termLoans ?? []).filter((item) => item.id !== loan.id)
+        : (next.finance.termLoans ?? []).map((item) => {
+            if (item.id !== loan.id) return item;
+            const updated: TermLoanState = {
+              ...item,
+              balanceCents: remainingBalanceCents,
+              ...(item.principalCents === undefined
+                ? {}
+                : {
+                    principalCents: Math.max(
+                      0,
+                      principalBefore - principalPaidCents,
+                    ),
+                  }),
+              ...(scheduled
+                ? (() => {
+                    const nextDue = creditYearAndDay(
+                      dueAbsolute(loan) + CREDIT_INSTALLMENT_INTERVAL_DAYS,
+                    );
+                    return {
+                      nextInstallmentYearIndex: nextDue.yearIndex,
+                      nextInstallmentDay: nextDue.day,
+                      remainingInstallments: Math.max(
+                        0,
+                        remainingInstallments - 1,
+                      ),
+                    };
+                  })()
+                : {}),
+            };
+            return updated;
+          });
     next = applyEffects(
-      {
+      syncLandMortgageBalances({
         ...next,
-        finance: { ...next.finance, termLoans: remainingLoans },
-      },
+        finance: { ...next.finance, termLoans: updatedLoans },
+      }),
       [
         {
           type: 'post',
@@ -857,12 +952,12 @@ export function serviceDueTermLoans(
             {
               accountId: 'term_loan',
               direction: 'debit',
-              amountCents: loan.balanceCents,
+              amountCents: dueCents,
             },
             {
               accountId: 'cash',
               direction: 'credit',
-              amountCents: loan.balanceCents,
+              amountCents: dueCents,
             },
           ],
         },
@@ -870,7 +965,7 @@ export function serviceDueTermLoans(
       postingClock,
     );
   }
-  return next;
+  return syncLandMortgageBalances(next);
 }
 
 /**
@@ -936,7 +1031,7 @@ export function requestEmergencyMicro(
   const next = issueTermLoan(withSequence, {
     id: loanId,
     balanceCents: drawnCents,
-    annualInterestBps: 0,
+    annualInterestBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
     principalCents: drawnCents,
     microInterestChargedThroughDay: clock.yearIndex * 365 + clock.day,
     dueYearIndex,
@@ -988,22 +1083,102 @@ export interface TermLoanRepayment {
 }
 
 /**
+ * Flat period charge an emergency micro-loan still owes on the clock day.
+ * Purpose: the Night accrual posts the charge at the ten-day boundary, so a
+ * repayment inside that window would otherwise settle principal only. The
+ * draw day is `dueDay - periodDays`, and the Night sets
+ * `microInterestChargedThroughDay` to the posting day, so an unchanged value
+ * means the first period charge is still outstanding. Owner: finance engine.
+ */
+function emergencyMicroPeriodChargeCents(loan: TermLoanState): number {
+  if (!loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) return 0;
+  const drawDay =
+    loan.dueYearIndex * 365 + loan.dueDay - EMERGENCY_MICRO_PERIOD_DAYS;
+  const chargedThrough = loan.microInterestChargedThroughDay ?? drawDay;
+  if (chargedThrough !== drawDay) return 0;
+  return emergencyMicroLoanInterestCents(loan.balanceCents, 1);
+}
+
+/** Cash a full term-loan payoff requires today, including a pending charge. */
+export function termLoanPayoffCents(loan: TermLoanState): number {
+  return loan.balanceCents + emergencyMicroPeriodChargeCents(loan);
+}
+
+/** Capitalizes the pending emergency micro period charge onto the loan row. */
+function settleEmergencyMicroPeriodCharge(
+  state: FarmState,
+  loan: TermLoanState,
+  clock: SimClock,
+): { readonly state: FarmState; readonly loan: TermLoanState } {
+  const chargeCents = emergencyMicroPeriodChargeCents(loan);
+  if (chargeCents <= 0) return { state, loan };
+  const updated: TermLoanState = {
+    ...loan,
+    balanceCents: loan.balanceCents + chargeCents,
+    // The charge covers this first ten-day period, so the next boundary is
+    // the due day plus one period and the Night accrual cannot double charge.
+    microInterestChargedThroughDay: loan.dueYearIndex * 365 + loan.dueDay,
+  };
+  const next = applyEffects(
+    {
+      ...state,
+      finance: {
+        ...state.finance,
+        termLoans: (state.finance.termLoans ?? []).map((item) =>
+          item.id === loan.id ? updated : item,
+        ),
+      },
+    },
+    [
+      {
+        type: 'post',
+        memo: `Emergency micro-loan period charge ${loan.id}`,
+        entries: [
+          {
+            accountId: 'interest',
+            direction: 'debit',
+            amountCents: chargeCents,
+          },
+          {
+            accountId: 'term_loan',
+            direction: 'credit',
+            amountCents: chargeCents,
+          },
+        ],
+      },
+    ],
+    clock,
+  );
+  return { state: next, loan: updated };
+}
+
+/**
  * Repays a term loan (including an emergency micro draw) from cash.
  * Purpose: the only voluntary exit from a term loan; the posting is the
  * balance authority, so the loan list and the `term_loan` account move by the
  * same amount and a repaid id is stamped on the funds seam.
  */
 export function repayTermLoan(
-  state: FarmState,
+  inputState: FarmState,
   loanId: string,
   amountCents?: number,
-  postingClock: FarmState['clock'] = state.clock,
+  postingClock: FarmState['clock'] = inputState.clock,
 ): TermLoanRepayment {
-  const loans = state.finance.termLoans ?? [];
-  const loan = loans.find((item) => item.id === loanId);
-  if (loan === undefined) {
+  const loans = inputState.finance.termLoans ?? [];
+  const found = loans.find((item) => item.id === loanId);
+  if (found === undefined) {
     throw new FarmBenchError('UNKNOWN_ID', `unknown term loan: ${loanId}`);
   }
+  // An emergency micro draw owes one flat period charge whether the Night
+  // accrual posts it at the boundary or the borrower repays inside the
+  // period; settling the pending charge here closes the interest-free window.
+  const settled = settleEmergencyMicroPeriodCharge(
+    inputState,
+    found,
+    postingClock,
+  );
+  const state = settled.state;
+  const loan = settled.loan;
   const requested = amountCents ?? loan.balanceCents;
   if (!Number.isSafeInteger(requested) || requested <= 0) {
     throw new ToolInputError(
@@ -1027,9 +1202,10 @@ export function repayTermLoan(
   const closed = remainingCents === 0;
   const clearedDefault = closed && state.finance.defaultedLoanId === loanId;
   const { defaultedLoanId, ...financeBase } = state.finance;
+  const settledLoans = state.finance.termLoans ?? [];
   const nextLoans = closed
-    ? loans.filter((item) => item.id !== loanId)
-    : loans.map((item) =>
+    ? settledLoans.filter((item) => item.id !== loanId)
+    : settledLoans.map((item) =>
         item.id !== loanId
           ? item
           : {
@@ -1047,7 +1223,7 @@ export function repayTermLoan(
       );
   const funds = state.programsState?.funds ?? {};
   const posted = applyEffects(
-    {
+    syncLandMortgageBalances({
       ...state,
       finance: {
         ...financeBase,
@@ -1064,7 +1240,7 @@ export function repayTermLoan(
             },
           }
         : {}),
-    },
+    }),
     [
       {
         type: 'post',
@@ -1134,13 +1310,24 @@ export function settleDueCreditDisbursements(
     next = issueTermLoan(next, {
       id: loanId,
       balanceCents: amountCents,
+      principalCents: amountCents,
       annualInterestBps,
       dueYearIndex: maturity.yearIndex,
       dueDay: maturity.day,
     });
     const disbursementApps = next.programsState?.applications ?? [];
     const pledgeId = pendingPledgeFor(disbursementApps, item.id);
-    if (pledgeId !== null && !isCollateralPledged(disbursementApps, pledgeId)) {
+    const pendingPledgeMarker =
+      pledgeId === null
+        ? null
+        : `${COLLATERAL_PLEDGE_PENDING_PREFIX}${item.id}:${pledgeId}`;
+    const pledgeCollateralValid =
+      pledgeId !== null && resolveCollateralValueCents(next, pledgeId) !== null;
+    if (
+      pledgeId !== null &&
+      !isCollateralPledged(disbursementApps, pledgeId) &&
+      pledgeCollateralValid
+    ) {
       next = {
         ...next,
         programsState: {
@@ -1156,6 +1343,34 @@ export function settleDueCreditDisbursements(
           ),
           funds: next.programsState?.funds ?? {},
         },
+      };
+    } else if (
+      pledgeId !== null &&
+      !pledgeCollateralValid &&
+      pendingPledgeMarker !== null
+    ) {
+      // The collateral may have been sold or its receipt removed between the
+      // approval and the disbursement. Never convert a stale pending pledge
+      // into a binding lien: disburse and drop the pending marker.
+      next = {
+        ...next,
+        programsState: {
+          applications: (next.programsState?.applications ?? []).filter(
+            (entry) => entry !== pendingPledgeMarker,
+          ),
+          funds: next.programsState?.funds ?? {},
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-CREDIT-COLLATERAL-SKIPPED-${item.id}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'COLLATERAL_PLEDGE_SKIPPED',
+            message: `Collateral ${pledgeId} no longer resolves at disbursement; no lien recorded`,
+          },
+        ],
       };
     }
     const cleanedFunds = { ...(next.programsState?.funds ?? {}) };

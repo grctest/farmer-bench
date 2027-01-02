@@ -71,7 +71,7 @@ describe('machine view projection', () => {
           areaRateAcH: 10,
           startedTick: null,
           lastProgressTick: null,
-          pausedReason: 'Repair hold',
+          pausedReason: 'machine breakdown',
           pausedDay: 1,
           pausedYearIndex: 0,
         },

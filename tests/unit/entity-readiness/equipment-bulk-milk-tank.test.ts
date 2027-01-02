@@ -16,6 +16,8 @@ import {
   dumpedMilkLossCents,
   MILK_SCC_THRESHOLDS,
   milkUnitsToLitres,
+  nextTankTempC,
+  TANK_TEMP_FREEZE_FLOOR_C,
   TANK_TEMP_FULL_DUMP_C,
   TANK_TEMP_TARGET_C,
   tankDumpNotice,
@@ -449,7 +451,14 @@ describe('BT-04 a full dump posts a real ledger loss', () => {
     };
     const after = livestockTick(cool, 'night');
     expect(herdOf(after).productUnits ?? 0).toBeGreaterThan(0);
-    expect(debitsOf(after, 'losses')).toBe(debitsOf(cool, 'losses'));
+    // Unrelated Night losses (e.g. mortality write-downs) are outside this
+    // contract; only a tank dump or capacity overflow loss would fail it.
+    const dumpPostings = after.ledger.postings.filter(
+      (posting) =>
+        posting.memo.includes('Dumped bulk milk loss') ||
+        posting.memo.includes('Bulk tank capacity overflow loss'),
+    );
+    expect(dumpPostings.length).toBe(0);
   });
 });
 
@@ -903,5 +912,324 @@ describe('FB-10-02 a herd-bound tank cannot be sold or auctioned', () => {
         (machine) => machine.machineId === TANK_ID,
       ),
     ).toBe(false);
+  });
+});
+
+describe('Entity-readiness implementation regressions (F-TANK-01..09)', () => {
+  test('F-TANK-01 a bought or leased tank is delivered with a thermostat stamp', () => {
+    const base = baseState();
+    const cash = {
+      ...base,
+      finance: { ...base.finance, cashCents: 20_000_000 },
+    };
+    const bought = invoke('buy_machine', cash, {
+      equipmentId: 'bulk_tank',
+      machineId: TANK_ID,
+    });
+    expect(bought.code).toBe('OK');
+    const purchased = bought.state.machinery.machines.find(
+      (machine) => machine.equipmentId === 'bulk_tank',
+    );
+    expect(purchased?.calibrationDays?.['thermostat']).toBeTypeOf('number');
+    // Delivered (after the 14-day lead) the fresh stamp holds full capacity.
+    const delivered = {
+      ...bought.state,
+      clock: { ...bought.state.clock, day: 20, ticks: 19 * 4 },
+    };
+    expect(
+      bulkTankCoolerCapacityCPerTick(
+        purchased as MachineState,
+        COOLER_DEFAULT_CAPACITY_C_PER_TICK,
+        delivered.clock.yearIndex,
+        delivered.clock.day,
+      ),
+    ).toBe(COOLER_DEFAULT_CAPACITY_C_PER_TICK);
+
+    const leased = invoke('lease_machine', cash, {
+      equipmentId: 'bulk_tank',
+    });
+    expect(leased.code).toBe('OK');
+    const leaseId = String(dataOf(leased)['machineId']);
+    const rented = leased.state.machinery.machines.find(
+      (machine) => machine.machineId === leaseId,
+    );
+    expect(rented?.calibrationDays?.['thermostat']).toBeTypeOf('number');
+  });
+
+  test('F-TANK-02 a tank overflow emits TANK_FULL and posts a loss', () => {
+    const bound = invoke(
+      'manage_dairy',
+      withTank(withDairy(baseState(), { head: 400 })),
+      { action: 'bind_tank', herdId: DAIRY_ID, machineId: TANK_ID },
+    );
+    expect(bound.code).toBe('OK');
+    const before = bound.state;
+    const after = livestockTick(before, 'night');
+    const notice = after.notices.find((entry) => entry.code === 'TANK_FULL');
+    expect(notice).toBeDefined();
+    expect(noticeEnablingTool('TANK_FULL')).toBe('sell_product');
+    expect(debitsOf(after, 'losses')).toBeGreaterThan(
+      debitsOf(before, 'losses'),
+    );
+    expect(
+      milkUnitsToLitres(herdOf(after).productUnits ?? 0),
+    ).toBeLessThanOrEqual(BULK_TANK_CAPACITY_L);
+  });
+
+  test('F-TANK-04 unbind_tank clears the binding and sell_machine then succeeds', () => {
+    const ready = readyFarm();
+    const unbound = invoke('manage_dairy', ready, {
+      action: 'unbind_tank',
+      herdId: DAIRY_ID,
+    });
+    expect(unbound.code).toBe('OK');
+    expect(herdOf(unbound.state).tankMachineId).toBeUndefined();
+    const sold = invoke('sell_machine', unbound.state, { machineId: TANK_ID });
+    expect(sold.code).toBe('OK');
+    // Negative: unbinding a herd with no binding is refused without mutation.
+    const again = invoke('manage_dairy', unbound.state, {
+      action: 'unbind_tank',
+      herdId: DAIRY_ID,
+    });
+    expect(again.code).toBe('PRECONDITION_FAILED');
+    expect(again.state).toBe(unbound.state);
+  });
+
+  test('F-TANK-04 lease expiry clears the herd tank binding', () => {
+    const cash = {
+      ...withDairy(baseState()),
+      finance: { ...baseState().finance, cashCents: 10_000_000 },
+    };
+    const leased = invoke('lease_machine', cash, {
+      equipmentId: 'bulk_tank',
+      machineId: TANK_ID,
+    });
+    expect(leased.code).toBe('OK');
+    const leaseId = String(dataOf(leased)['machineId']);
+    const unit = leased.state.machinery.machines.find(
+      (candidate) => candidate.machineId === leaseId,
+    );
+    // Fast-forward past the 14-day lead so the tank can be bound.
+    const delivered = {
+      ...leased.state,
+      clock: { ...leased.state.clock, day: 20, ticks: 19 * 4 },
+    };
+    const bound = invoke('manage_dairy', delivered, {
+      action: 'bind_tank',
+      herdId: DAIRY_ID,
+      machineId: leaseId,
+    });
+    expect(bound.code).toBe('OK');
+    expect(herdOf(bound.state).tankMachineId).toBe(leaseId);
+    const returned = machineryLeaseNight(bound.state, {
+      clock: {
+        ...bound.state.clock,
+        yearIndex: unit?.leaseExpiryYearIndex ?? 1,
+        day: unit?.leaseExpiryDay ?? 1,
+        phase: 'night' as const,
+      },
+      seed: SEED,
+      inspectionProbability: 0,
+    });
+    expect(
+      returned.machinery.machines.some(
+        (candidate) => candidate.machineId === leaseId,
+      ),
+    ).toBe(false);
+    expect(herdOf(returned).tankMachineId).toBeUndefined();
+  });
+
+  test('F-TANK-05 a bound cooling tank accrues service hours at Night', () => {
+    const ready = readyFarm();
+    const nightClock = clockAtTick(
+      (ready.clock.yearIndex * 365 + 180 - 1) * 4 + PHASES.indexOf('night'),
+    );
+    const nightState: FarmState = { ...ready, clock: nightClock };
+    const after = createMachinerySystem().run(nightState, {
+      completedClock: nightClock,
+      seed: SEED,
+    }) as FarmState;
+    const tank = after.machinery.machines.find(
+      (machine) => machine.machineId === TANK_ID,
+    );
+    expect(tank?.engineHours ?? 0).toBeGreaterThan(0);
+
+    // Negative: an unbound tank accrues no cooling hours.
+    const unbound = withTank(withDairy(baseState()));
+    const unboundAfter = createMachinerySystem().run(
+      { ...unbound, clock: nightClock },
+      { completedClock: nightClock, seed: SEED },
+    ) as FarmState;
+    const unboundTank = unboundAfter.machinery.machines.find(
+      (machine) => machine.machineId === TANK_ID,
+    );
+    expect(unboundTank?.engineHours ?? 0).toBe(0);
+
+    // Crossing the 100 h service interval makes the service due and lets the
+    // Night pass service the tank.
+    const nearService = readyFarm({ engineHours: 99 });
+    const serviced = createMachinerySystem().run(
+      { ...nearService, clock: nightClock },
+      { completedClock: nightClock, seed: SEED },
+    ) as FarmState;
+    const servicedTank = serviced.machinery.machines.find(
+      (machine) => machine.machineId === TANK_ID,
+    );
+    expect(servicedTank?.engineHours ?? 0).toBeGreaterThanOrEqual(
+      MACHINE_SERVICE_INTERVAL_HOURS,
+    );
+    expect(servicedTank?.lastServiceEngineHours ?? 0).toBeGreaterThanOrEqual(
+      MACHINE_SERVICE_INTERVAL_HOURS,
+    );
+  });
+
+  test('F-TANK-06 observation, dairy status and machinery status publish live fill', () => {
+    const ready = readyFarm();
+    const loaded: FarmState = {
+      ...ready,
+      livestock: ready.livestock.map((herd) =>
+        herd.id === DAIRY_ID ? { ...herd, productUnits: 1200 } : herd,
+      ),
+    };
+    const used = milkUnitsToLitres(1200);
+    const observed = buildObservation(loaded, { seed: SEED });
+    const view = observed.herds.find((herd) => herd.id === DAIRY_ID) as {
+      readonly bulkTankUsedL?: number;
+      readonly bulkTankCapacityL?: number;
+      readonly tankHeadroomL?: number;
+    };
+    expect(view?.bulkTankUsedL ?? 0).toBeCloseTo(used, 1);
+    expect(view?.bulkTankCapacityL).toBe(BULK_TANK_CAPACITY_L);
+    expect(view?.tankHeadroomL ?? 0).toBeCloseTo(
+      BULK_TANK_CAPACITY_L - used,
+      1,
+    );
+    const qualityRow = observed.v6?.quality.dairyTanks[0] as {
+      readonly bulkTankUsedL?: number;
+      readonly headroomL?: number;
+    };
+    expect(qualityRow?.bulkTankUsedL ?? 0).toBeCloseTo(used, 1);
+    expect(qualityRow?.headroomL ?? 0).toBeCloseTo(
+      BULK_TANK_CAPACITY_L - used,
+      1,
+    );
+
+    const dairyStatus = invoke('get_dairy_status', loaded, {
+      herdId: DAIRY_ID,
+    });
+    expect(dataOf(dairyStatus)['bulkTankUsedL']).toBeCloseTo(used, 1);
+    expect(dataOf(dairyStatus)['headroomL']).toBeCloseTo(
+      BULK_TANK_CAPACITY_L - used,
+      1,
+    );
+
+    const machinery = invoke('get_machinery_status', loaded, {});
+    const tankRow = (
+      dataOf(machinery)['machines'] as readonly {
+        readonly machineId?: string;
+        readonly bulkTankUsedL?: number;
+        readonly bulkTankCapacityL?: number;
+        readonly bulkTankHeadroomL?: number;
+      }[]
+    ).find((machine) => machine.machineId === TANK_ID);
+    expect(tankRow?.bulkTankUsedL ?? 0).toBeCloseTo(used, 1);
+    expect(tankRow?.bulkTankCapacityL).toBe(BULK_TANK_CAPACITY_L);
+    expect(tankRow?.bulkTankHeadroomL ?? 0).toBeCloseTo(
+      BULK_TANK_CAPACITY_L - used,
+      1,
+    );
+
+    // Negative: emptying the herd bucket frees tank space in the readout.
+    const emptied: FarmState = {
+      ...loaded,
+      livestock: loaded.livestock.map((herd) =>
+        herd.id === DAIRY_ID ? { ...herd, productUnits: 0 } : herd,
+      ),
+    };
+    const machineryAfter = invoke('get_machinery_status', emptied, {});
+    const tankRowAfter = (
+      dataOf(machineryAfter)['machines'] as readonly {
+        readonly machineId?: string;
+        readonly bulkTankUsedL?: number;
+      }[]
+    ).find((machine) => machine.machineId === TANK_ID);
+    expect(tankRowAfter?.bulkTankUsedL).toBe(0);
+  });
+
+  test('F-TANK-07 a dumped load posts one loss with no offsetting income', () => {
+    const state = readyFarm();
+    const warm: FarmState = {
+      ...state,
+      events: [
+        ...state.events,
+        {
+          id: 'EV-BT-DUMP-LOSS',
+          eventId: 'cooler_failure',
+          name: 'Bulk tank cooler failure',
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          phase: 'morning' as const,
+          startTick: state.clock.ticks,
+          expiresAtTick: state.clock.ticks + 16,
+          severity: 'medium' as const,
+          affectedSystems: ['livestock'],
+        },
+      ],
+      livestock: state.livestock.map((herd) =>
+        herd.id === DAIRY_ID
+          ? { ...herd, productUnits: 1200, tankTempC: 9 }
+          : herd,
+      ),
+    };
+    const after = livestockTick(warm, 'night', 180);
+    const dumpPostings = after.ledger.postings.filter((entry) =>
+      entry.memo.startsWith('Dumped bulk milk loss'),
+    );
+    expect(dumpPostings.length).toBe(1);
+    const posting = dumpPostings[0];
+    expect(posting?.onceKey).toBeDefined();
+    const accounts = (posting?.entries ?? []).map(
+      (entry) => `${entry.accountId}:${entry.direction}`,
+    );
+    expect(accounts).toContain('losses:debit');
+    expect(accounts).not.toContain('livestock_sales:credit');
+  });
+
+  test('F-TANK-08 a sub-zero ambient clamps at the freeze floor', () => {
+    expect(TANK_TEMP_FREEZE_FLOOR_C).toBe(0);
+    expect(nextTankTempC(3, { coolerFailure: false, ambientC: -10 })).toBe(
+      TANK_TEMP_FREEZE_FLOOR_C,
+    );
+  });
+
+  test('F-TANK-09 the catalog milk_capacity_l is the single capacity authority', () => {
+    const row = catalog.equipment.machines.find(
+      (machine) => machine.id === 'bulk_tank',
+    );
+    expect(row?.milk_capacity_l).toBe(BULK_TANK_CAPACITY_L);
+    const ready = readyFarm();
+    const resized: FarmState = {
+      ...ready,
+      machinery: {
+        ...ready.machinery,
+        machines: ready.machinery.machines.map((machine) =>
+          machine.machineId === TANK_ID
+            ? { ...machine, milkCapacityL: 1000 }
+            : machine,
+        ),
+      },
+    };
+    const dairyStatus = invoke('get_dairy_status', resized, {
+      herdId: DAIRY_ID,
+    });
+    expect(dataOf(dairyStatus)['bulkTankCapacityL']).toBe(1000);
+    const machinery = invoke('get_machinery_status', resized, {});
+    const tankRow = (
+      dataOf(machinery)['machines'] as readonly {
+        readonly machineId?: string;
+        readonly bulkTankCapacityL?: number;
+      }[]
+    ).find((machine) => machine.machineId === TANK_ID);
+    expect(tankRow?.bulkTankCapacityL).toBe(1000);
   });
 });

@@ -122,3 +122,61 @@ were read or targeted for the lime trace:
   work-order inventory reservation implemented.
 - Key open defects: L-01, L-02, L-03 (High); L-04–L-07 (Medium); L-08–L-11
   (Low).
+
+## Implementation verification (2026-01-01)
+
+Runtime verification after the fixes (bun 1.5.0, single-seed, scoped files
+only). Every command below was run from the repo root.
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `bun test tests/unit/entity-readiness/inputs-lime.test.ts` | **20 pass, 0 fail** — new L-01..L-11 regression file |
+| 2 | `bun test tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts` | 14 pass, 0 fail |
+| 3 | `bun test tests/unit/engine/lime-advice-observation.test.ts` | 3 pass, 0 fail (assertion updated to the surface-default contract) |
+| 4 | `bun test tests/unit/entity-readiness/equipment-lime-capable-spreader.test.ts` | 22 pass, 0 fail |
+| 5 | `bun test tests/unit/w3-read-tools.test.ts tests/vra-schema.test.ts` | 20 pass, 0 fail |
+| 6 | `bun test tests/unit/engine/enh-input-market-honesty.test.ts` | 12 pass, 1 pre-existing failure (`manage_sprayer` echo), unrelated |
+| 7 | `bun test tests/unit/engine/soil-tillage-nutrients.test.ts` | 14 pass, 2 pre-existing failures (establishment bonus legs, lime staleness property), unrelated |
+| 8 | `bun test tests/unit/w4-workorders.test.ts` | 9 pass, 4 pre-existing failures (`FROST_RISK`/`ZONE_NOT_MATURE`/`PRECONDITION_FAILED` codes), unrelated |
+| 9 | `bunx biome check <touched files>` | no new diagnostics from the added code (pre-existing lint warnings remain); `biome format --write` applied to the 4 files with format drift |
+| 10 | `bun run lat check` | 324 pre-existing errors in the shared tree; **none** in `lat.md/crops.md` or `lat.md/precision-agronomy.md` |
+| 11 | ad-hoc probe script (run then removed): `bun run /tmp/lime-probe.ts` | `limePhResponse(6.9,1)=6.9`, `limePhResponse(5.5,2)=6.8`, `rec(5.5->6.8)=2` reaching 6.8 |
+
+### Fix trace per finding
+
+- **L-01**: `limePhResponse` returns `ph` unchanged when `ph >= LIME_NEUTRAL_PH`
+  (`soil-variable-rate.ts`).
+- **L-02**: `limeRecommendationTonsPerAcre` capped at
+  `LIME_SATURATION_TONS_PER_ACRE = 2`; `createLimeWorkOrder` emits an
+  `over-application` warning when `tonsPerAcre > 2`.
+- **L-03**: `field.lime.pendingTonsPerAcre` stamped on a surface pass
+  (`applyLimeWorkOrder`, `settleZonedLime`); the tillage branch of
+  `applyFieldOperationCompletion` re-applies the booked rate so pH reaches 6.8
+  and clears the pending stamp.
+- **L-04**: `limeAdvice.expectedPh`/`expectedPhDelta` now equal the default
+  surface booking; `incorporatedExpectedPh`/`incorporatedExpectedPhDelta` and
+  `incorporationRequired: true` published alongside.
+- **L-05**: `activateCropWorkOrderCore` removes the proposed order on every
+  capability/power refusal, so no reserving order survives an
+  `IMPLEMENT_INCOMPATIBLE` / `NO_CAPABLE_EQUIPMENT` response.
+- **L-06**: `order_input` reads `product`, `item`, `productId`, `product_id`.
+- **L-07**: fertilize auto-binding pairs tractor + spreader (`attachmentId`),
+  prefers `effectData.spreaderId`, and queues with `no_capable_equipment`
+  rather than `phase_capacity`; omitted `spreaderId` refusal names the owned
+  kitted spreader with `enablingArgs`.
+- **L-08**: `LIME_TON_LB = 2000` / `LIME_TON_KG = 907.18474`, catalog note
+  updated, `tonDefinition` in the booking response.
+- **L-09**: `order_input` echoes supplied price keys in `ignoredArgs` with
+  `priceAuthority: 'catalog-derived'`.
+- **L-10**: `INSUFFICIENT_INVENTORY` → `enablingTool: 'order_input'`;
+  `INSUFFICIENT_FUNDS` → `enablingTool: 'borrow_operating_line'`.
+- **L-11**: `limeAdvice.requires` plus prerequisite fields when no kitted
+  spreader is owned.
+
+### Shared-tree note
+
+The working tree is shared with parallel entity-readiness workers. Failures
+listed as "pre-existing" in rows 6–8 (`manage_sprayer` echo, establishment
+bonus legs, lime staleness property, `FROST_RISK`/`ZONE_NOT_MATURE` codes) do
+not touch lime and were present in unrelated files outside this report's
+scope; they were not modified here.

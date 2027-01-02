@@ -395,3 +395,54 @@ and register the two notice codes in the tools map.
 - **Negative regression:** registering two pumps in one day fails with a clear
   duplicate-id code, not a silent overwrite.
 
+
+---
+
+# Implementation status (2027-01-02)
+
+All twelve findings are **Implemented and verified** against the current tree.
+Several shared infrastructure defects had already been fixed by parallel
+entity-readiness work in the same working tree (overdue origin, monthly wear,
+field-factor consumer, construct completion, signed countdown, observation
+rows, flood cap, inspection year key, default-id sequence, dispose derate and
+notice-code map); they were re-verified for `pump` and pinned in
+`tests/unit/pump-entity-readiness.test.ts`. The repair to the remaining
+pump-specific defects was made in this pass.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| PUMP-01 | High | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts#infrastructureDueOrigin`, `infrastructureOverdueDays`, `infrastructureDaysUntilDue` | `tests/unit/pump-entity-readiness.test.ts` "PUMP-01 annual overdue clock resets after an on-time inspection" (2 tests); `tests/unit/r45-agent3-due-date.test.ts` |
+| PUMP-02 | High | Implemented and verified | `src/farmbench/engine/scheduler/index.ts#orderInfrastructureGate`, `orderBlockedByInfrastructure`; `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` (fails the order with `PUMP_DEPENDENT_ORDER_BLOCKED`, no water/energy booked); Night notice kept in `applyPumpDependentOrderExposure` | `tests/unit/pump-entity-readiness.test.ts` "PUMP-02 a failed pump blocks an in-flight irrigation order" (3 tests) |
+| PUMP-03 | High | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` — a healthy pump now confers the bounded `FIELD_INFRASTRUCTURE_SERVICE_UPLIFT` (caps at 1.05, no stacking with healthy drainage) | `tests/unit/pump-entity-readiness.test.ts` "PUMP-03 a healthy pump is a positive service, not a pure liability" (2 tests) |
+| PUMP-04 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_MONTHLY_WEAR_PCT`, `advanceInfrastructureNight` (30-day wear pass) | `tests/unit/pump-entity-readiness.test.ts` "PUMP-04 a healthy pump decays on the monthly wear cadence" |
+| PUMP-05 | Medium | Implemented and verified | consumed by `src/farmbench/engine/agronomy.ts` `physicalQualityRaw`; persisted by `applyInfrastructureServiceDerates` | `tests/unit/pump-entity-readiness.test.ts` "PUMP-05 field.infrastructureServiceFactor is persisted and read" |
+| PUMP-06 | Medium | Implemented and verified | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` applies `construct_infrastructure` (idempotent per order id); `get_infrastructure_status` publishes `constructAvailable`/`constructEnablingTool` for the loader requirement | `tests/unit/pump-entity-readiness.test.ts` "PUMP-06 construct completion applies the pump condition gain once" |
+| PUMP-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` uses `infrastructureDaysUntilDue`; `src/farmbench/engine/observe-views.ts` asset rows add `overdueDays`, `repairCostCents`, `enablingTool` | `tests/unit/pump-entity-readiness.test.ts` "PUMP-07 status countdown is signed and observation asset rows are complete" (2 tests) |
+| PUMP-08 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` caps `exposurePctFor` at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` (15%); storm scope is a deliberate farm-level event, and hail already localises per field via `hailLocalSeverity(asset.fieldId)` | `tests/unit/pump-entity-readiness.test.ts` "PUMP-08 flood exposure is capped at the published 15%" |
+| PUMP-09 | Medium | Implemented and verified | `src/farmbench/tools/registry/water.ts#get_water_status` now publishes an `infrastructure` list of pump/well rows (conditionPct, dueDay, overdueDays, daysUntilDue, serviceFactor, failed, enablingTool); `STATUS_TOOL_BY_WATCH_KIND.pump` stays `get_water_status` | `tests/unit/pump-entity-readiness.test.ts` "PUMP-09 the pump asset-watch status tool reveals pump state" (2 tests) |
+| PUMP-10 | Low | Implemented and verified | `src/farmbench/engine/water-operations.ts#waterSystemStatus` derives `failedPumpAssetIds`/`failedWellAssetIds` from `conditionPct <= STRUCTURE_FAILED_CONDITION_PCT` as well as the `failed` stamp (yard supply is declared farm-wide) | `tests/unit/pump-entity-readiness.test.ts` "PUMP-10 low-condition stock-water failure is attributed to the pump" |
+| PUMP-11 | Low | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` draw key `infrastructure:${yearIndex}:${assetId}` | `tests/unit/pump-entity-readiness.test.ts` "PUMP-11 the inspection draw is keyed by crop year" |
+| PUMP-12 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts` default-id sequence; `dispose_infrastructure_asset` wraps `applyInfrastructureServiceDerates`; `NOTICE_TOOL_BY_CODE` maps `INFRASTRUCTURE_FAILED_PUMP` and `INFRASTRUCTURE_INSPECTION_DUE` | `tests/unit/pump-entity-readiness.test.ts` "PUMP-12 local drift: unique default id, dispose derate, notice tools" (2 tests) |
+
+## Intentional behavior changes
+
+- **Pump order gate (PUMP-02):** an `irrigate_field` order whose field pump or
+  well fails after dispatch is now paused by the scheduler and refused at
+  settlement (`PUMP_DEPENDENT_ORDER_BLOCKED`); previously only a Night notice
+  was emitted and the water/energy still booked.
+- **Healthy pump uplift (PUMP-03):** a healthy pump lifts the persisted field
+  infrastructure service factor by 5% (`FIELD_INFRASTRUCTURE_SERVICE_UPLIFT`),
+  capped and non-stacking with a healthy drainage uplift. A farm with no pump
+  stays at 1.
+- **Status surface (PUMP-09):** `get_water_status` now returns pump/well
+  infrastructure rows; no field was removed.
+- **Stock-water attribution (PUMP-10):** a pump at condition ≤ 20 now names
+  itself in `failedPumpAssetIds`, so the herd-tick notice points at
+  `repair_infrastructure_asset`.
+
+## Golden / reference artifact impact
+
+No golden/reference artifacts were regenerated. The healthy-pump uplift, the
+scheduler pump pause and the `get_water_status` `infrastructure` block could
+move fixtures that own a pump; fixtures with the standard opening (no pump) stay
+bit-identical.

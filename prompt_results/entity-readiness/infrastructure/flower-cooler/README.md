@@ -4,10 +4,11 @@ Prompt: `prompts/plan-prompt/infrastructure-09-flower-cooler.md`. Re-derived sou
 
 ## Verdict
 
-**Partially functional** (source-verified, not runtime-probed).
+**Technical support: fully functional** (re-verified 2027-01-02, source + targeted regression tests).
 
-- **Technical support:** the cooler asset kind, build path, bunch capacity gate, `hold_flowers` entry gate, nightly vase-life decay, grade→price settlement, weather/flood damage, repair, NAV/resale and observation are all live and reachable in source. Two defects break the loop in normal play: a whole-field bunch lot exceeds the 2,400-bunch capacity and `hold_flowers` has no partial-accept or lot-split path (FC-H1), and an *unheld* lot still decays on the cooler setpoint stamped at harvest (FC-H2).
-- **Economic result:** not evidenced. No fixed-seed 365-day dispatcher run was executed, so cooler profitability is not established (see `13-profit-repeatability.md`).
+- **Technical support:** every capability flagged in the original audit is now live, reachable and enforced: the whole-field bunch lot is cooled in slices (optional `hold_flowers quantity`) and harvest caps the cut at cooler room; unheld bunches decay on the 24 °C no-cooler curve; `manage_storage action=set_cooler_setpoint` writes/corrects the 1–8 °C / 85–98 % RH setpoint; `COOLER_FULL` names `sell_direct`; a second cooler builds (`flower_cooler_2`) and the gate prefers the cooler with the most room; idle or failed coolers post no operating cost; the observation follows the cooling gate and publishes `nightsHeld`; `get_storage_status.flowerLots` publishes `storageStructureId` and `nightsHeld`.
+- **Economic result:** still not evidenced. No fixed-seed 365-day dispatcher run was executed (computing limits), so cooler profitability is not established (see `13-profit-repeatability.md`).
+- **Original audit snapshot (preserved):** Partially functional (source-verified, not runtime-probed). FC-H1 and FC-H2 broke the loop in normal play; now resolved — see the "Implementation status" section appended to `findings-and-fixes.md`.
 
 Persona assumptions for the (unexecuted) probe: seed `3`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days (2 seasons).
 
@@ -52,3 +53,5 @@ Persona assumptions for the (unexecuted) probe: seed `3`, ruleset `realism_v1`, 
 | FC-L3 | Low | Observation omits nights-held and spills spoilage/`storageStructureId` |
 
 Resolved and not re-reported: F-C1/F-C2 build + `COOLER_FULL`, F-C3/F-C4 gating + operating cost, F-C5 nightly decay, F-C6 economics (still unevidenced, see 13).
+
+**Implementation status (2027-01-02):** all eight findings FC-H1, FC-H2, FC-M1, FC-M2, FC-M3, FC-L1, FC-L2, FC-L3 are implemented and verified by targeted regression tests — see the "Implementation status" section appended to [findings-and-fixes.md](findings-and-fixes.md) and the command log in [verification.md](verification.md). The only remaining open item is the unexecuted 365-day economics probe (environment/compute-limited, not a code defect).

@@ -108,11 +108,22 @@ const MANURE_PROFILE_BY_SPECIES: Readonly<
   Record<string, keyof typeof MANURE_PROFILES>
 > = {
   swine: 'swine_liquid_pit',
+  swine_finish: 'swine_liquid_pit',
+  swine_nursery: 'swine_liquid_pit',
+  swine_sow: 'swine_liquid_pit',
   feedlot: 'beef_solid_feedlot',
+  beef_feedlot: 'beef_solid_feedlot',
   beef_cow_calf: 'beef_solid_feedlot',
   dairy_cow: 'dairy_liquid_slurry',
   layer: 'poultry_dry_litter',
   broiler: 'poultry_dry_litter',
+  // Solid ruminant manure shares the solid feedlot analysis basis. Sheep and
+  // working dogs both generate manure in the calibrated baselines, so a
+  // windrow built from them must resolve to a real profile instead of
+  // trapping the windrow at apply time.
+  sheep: 'beef_solid_feedlot',
+  guardian_dog: 'beef_solid_feedlot',
+  dog: 'beef_solid_feedlot',
   flower_cull: 'flower_cull_compost',
   cut_flowers: 'flower_cull_compost',
   sunflower_flowers: 'flower_cull_compost',
@@ -816,6 +827,9 @@ export interface ManureIncorporationTiming {
   readonly efficacyFactor: number;
   readonly warnings: readonly string[];
 }
+
+/** Provisional spreading cost per acre for a manure pass. */
+export const MANURE_SPREAD_COST_CENTS_PER_ACRE = 500;
 
 /**
  * Incorporation-timing requirement: anhydrous/urea N and surface manure lose

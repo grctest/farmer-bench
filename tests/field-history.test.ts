@@ -4,6 +4,7 @@ import { applyFieldOperationCompletion } from '../src/farmbench/engine/crop-oper
 import { refinedRotationQualityFactor } from '../src/farmbench/engine/crop-quality.ts';
 import { applyZoneDECommit } from '../src/farmbench/engine/crop-zone-commit.ts';
 import {
+  mergeFieldZoneHistoriesToField,
   plantingRotationQuality,
   rotationAcceptance,
   withFieldZoneHistories,
@@ -245,7 +246,13 @@ describe('zone history invariants', () => {
       }[],
     ): FarmState => ({
       ...base,
-      fields: [{ ...field, zoneHistories: { 'Z-HIST': history } }],
+      fields: [
+        {
+          ...field,
+          zoneHistories: { 'Z-HIST': history },
+          fieldHistory: mergeFieldZoneHistoriesToField({ 'Z-HIST': history }),
+        },
+      ],
     });
     expect(() =>
       assertHistoryAndGradedLots(

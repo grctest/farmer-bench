@@ -4,10 +4,12 @@ Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/equipment-
 
 ## Verdict
 
-**Partially functional** — source-verified. The core operating loop for the `forage_cutter` (catalog identity → acquisition/lease → work order → mow/rake/bale → curing, rain and early-cut quality → storage → wear/service/breakdown/repair → winter lay-up/cold start → resale/auction/NAV) is wired and reachable, but two Medium gaps remain (mower settings are not writable; storage capacity does not gate mow/rake orders).
+**Fully functional** — source-verified and implementation-verified.
 
-- **Technical support:** 13 stages traced: 10 fully functional, 2 partially functional (05 settings/calibration, 06 storage buffer), 1 not economically verifiable (13). 43/43 cited source symbols resolve; 5 Low/Medium findings recorded.
-- **Economic result:** **not established**. No fixed-seed 365-day dispatcher probe was executed (no operator authorization), so neither cutter profitability nor second-season repeatability was measured. Source arithmetic proves mechanics (e.g. used condition 58 → work rate 0.86, hazard 0.073) but not an economic outcome.
+All five findings from the 2026-12-29 audit (F-01…F-05) are now implemented and covered by regression tests in `tests/unit/entity-readiness/equipment-forage-cutter.test.ts`; the original "Partially functional" verdict is superseded (see [findings-and-fixes.md](findings-and-fixes.md) → Implementation status). The original audit evidence below is preserved.
+
+- **Technical support:** 13 stages traced: 12 fully functional, 1 not economically verifiable (13). 43/43 cited source symbols resolve; 5 findings recorded and all 5 implemented and verified.
+- **Economic result:** **not established**. No fixed-seed 365-day dispatcher probe was executed, so neither cutter profitability nor second-season repeatability was measured. Source arithmetic proves mechanics and the implementation is unit-tested, but not an economic outcome.
 
 ## Evidence classes
 
@@ -30,8 +32,8 @@ Seed `farmbench` (default), difficulty/ruleset `standard`, canonical opening sta
 | [02 Acquisition](02-acquisition-cash-lease-lead-used.md) | Fully functional | 1,200,000¢ cash / 630,000¢ used / 27,000¢ lease; 7-day lead; used 58 @ 2000 h |
 | [03 Work, scope, compatibility](03-work-enabled-crop-scope-compatibility.md) | Fully functional | `CROP_SCOPE_MISMATCH` gate, 75 hp tractor, 0.5 h attach, 5.5 ac/h; F-04 Low drift |
 | [04 Field conditions](04-field-conditions.md) | Fully functional | ×2.5 mud / ×1.6 frozen / ×1.5 forced; cold wear 4 vs 0.5; rates 1 / 0.8–0.9 / grounded |
-| [05 Settings, calibration](05-settings-calibration.md) | Partially functional | F-01 Medium: mower settings never writable, quality debit always 0; F-03 Low |
-| [06 Operation, capacity, buffers, refuel](06-operation-capacity-buffers-refuel.md) | Partially functional | F-02 Medium: storage capacity gates bale only, not mow/rake |
+| [05 Settings, calibration](05-settings-calibration.md) | Fully functional | F-01 implemented: mower settings writable via `calibrate_equipment`, pre-cut disclosure, quality debit verified; F-03 implemented |
+| [06 Operation, capacity, buffers, refuel](06-operation-capacity-buffers-refuel.md) | Fully functional | F-02 implemented: storage capacity gates mow/rake scheduling with `STORAGE_FULL` |
 | [07 Wear, service, breakdown](07-wear-service-breakdown.md) | Fully functional | `applyMachineWear`, 100 h / 500 km, hazard formula, cap 0.6 |
 | [08 Repair and parts](08-repair-parts.md) | Fully functional | Dealer/express/yard, quote = ledger, non-destructive refusals |
 | [09 Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional | 8,500¢ lay-up, 8%/night cold cap, 0.25 cold-start risk, unlay/refuel |
@@ -49,6 +51,8 @@ See [findings-and-fixes.md](findings-and-fixes.md):
 - **F-03 (Low)** — new mower stamped `combine` instead of `mower`.
 - **F-04 (Low)** — two `harvestImplementCoversCrop` helpers disagree on `mower`.
 - **F-05 (Low)** — legacy auction age constants (4%/yr, 0.4 floor) exported but unused.
+
+All five findings are implemented and verified; see the Implementation status section of [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Method
 

@@ -112,3 +112,45 @@ at runtime; every behavioural statement is `source-verified`. Re-running `bun te
 - Overall verdict: **Partially functional**
 - Economic result: not verified (no fixed-seed run executed)
 
+
+---
+
+## Implementation verification (2027-01-01)
+
+After the fixes, the following commands were run against the working tree (`/workspace/farmer-bench`).
+Every exit code below is 0 unless marked.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/field-zones.test.ts` | 7 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/field-zones-readiness.test.ts` (new regression file) | 6 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/zone-commit-grid-delta.test.ts` | 6 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/zone-persistence.test.ts` | 13 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/zone-rollup-readiness.test.ts` | 5 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/v3-water-irrigation-fixes.test.ts` | 11 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/zone-observability-contract.test.ts` | 8 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/zone-stress-producer.test.ts` | 2 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/wave4-observation-fixes.test.ts` | 8 pass, 0 fail |
+| `timeout 400 bun test tests/unit/engine/enh-zone-nav.test.ts` | 2 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/zone-strip-geometry-observability.test.ts` | 13 pass, 0 fail |
+| `timeout 400 bun test tests/unit/engine/zoned-harvest-parity.test.ts` | 8 pass, **2 fail — pre-existing**, identical on a clean `git archive HEAD` checkout (sclerotinia value factor, bloom-insecticide pollen hazard); not caused by these changes |
+| `timeout 180 bunx biome check <12 touched files>` | 0 errors, 12 pre-existing lint warnings |
+| `timeout 180 bunx biome format --write <touched files>` | applied |
+| `timeout 180 bun run lat check` | 329 pre-existing errors repo-wide; **0** in `lat.md/spatial-realism.md` after the doc update |
+
+### Probes
+
+- Opening NAV probe (`/tmp/probe-nav.ts`): `environmentalQualityBreakdown(state).soilQualityCents`
+  on the canonical opening is `-33,824` cents after the zone rollup + F-01b scaling fix, against
+  `-32,000` cents with the field-soil-only read.
+- Opening zone-soil probe (`/tmp/probe-zones.ts`): `F-001` `zoneSoils.Z-01.phosphorusKgHa = 44.384`,
+  `Z-02 = 30.894` (a +/-10..20% nudge around the field mean) instead of the pre-fix `4.438 / 3.089`.
+
+### New regression tests (`tests/unit/engine/field-zones-readiness.test.ts`)
+
+1. `F-01 the soil-quality NAV bucket prices the acreage-weighted zone soil`
+2. `F-02 a zone spray commit persists the per-zone annual spray rate`
+3. `F-02 an over-ceiling zone annual rate blocks only that zone`
+4. `F-03 re-planning zones keeps the surviving zone prior crop history`
+5. `F-04 a dry quarter-day flux draws down every zone soil water`
+6. `F-09 an over-ceiling zone annual rate yields a zone briefing alert`

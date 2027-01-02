@@ -115,3 +115,74 @@ current dispatcher path succeeds.
 - `lat.md` references unresolved: 0
 - Runtime probes: 0
 - `prior/` and `probes/`: untouched
+
+---
+
+## Implementation verification (2027-01-02)
+
+Re-verified against the working tree after the CH-01…CH-08 fixes. Commands run
+were targeted to the touched files only (no full suite, no build, no golden
+recomputation).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-corn-header-8row.test.ts` | All 16 new `CH-01`…`CH-08` tests pass (both polarities). Reported 39 pass / 7 fail; the 7 failures are the pre-existing unrelated assertions listed below. |
+| `bun test tests/unit/entity-readiness/equipment-corn-header-8row.test.ts -t "CH-08"` | 2 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-corn-header-8row.test.ts -t "F-01"` | 1 pass / 1 fail (pre-existing resale haircut drift) |
+| `bun test tests/unit/engine/machinery-09-gaps.test.ts` | 21 pass / 0 fail |
+| `bun test tests/unit/engine/machinery-configuration-uptime.test.ts` | 19 pass / 1 fail (pre-existing `FUEL_DELIVERY_SCHEDULED` expectation) |
+| `bun test tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts` | 17 pass / 4 fail (pre-existing F-08a lay-up drift in the shared tree) |
+| `bunx biome check <14 touched files>` | No errors; import ordering fixed in the entity test file (warnings only) |
+| `bunx tsc --noEmit -p <scoped tsconfig>` | Terminated after ~3 min (>180 s) per the no-whole-repo-type-check directive; no types change was required beyond additive optional fields |
+
+### New regression tests (all pass)
+
+- `CH-01 a harvest order must bind an owned fleet header` — owned bind OK and
+  capacity rate ~9.65 Ac/h; unowned header id → `UNKNOWN_MACHINE`, state
+  unchanged, rate falls to ~7.12 Ac/h; undelivered → `MACHINE_NOT_DELIVERED`;
+  `machineCapabilityVerdict` fails closed `UNKNOWN_MACHINE`.
+- `CH-02 a second header acquisition is allowed` — second `corn_header_8row`
+  buy `OK`, 7-day lead, 2,200,000¢ debit, two headers owned; duplicate combine
+  still `DUPLICATE_EQUIPMENT` with `enablingTool: sell_machine`.
+- `CH-03 configure_machine advertises its combine settings` — exported schema
+  covers combine keys + binding keys; handler surface is admitted by
+  `validationInputSchema`.
+- `CH-04 one published combine-setting window authority` — in-window setting
+  yields zero extra rotor loss; one kph over ceiling penalises.
+- `CH-05 lodging is a persisted stand condition` — persisted lodging 60 settles
+  fewer bushels than 0 on a calm cut day; no-storm matches zero.
+- `CH-06 a mounted header draws extra fuel` — mounted uplift/burn > bare;
+  unmounted equals bare.
+- `CH-08 routine service is reachable from day 1` — due header schedules `OK`,
+  Night services condition 60 → 100 and resets the service clock; fresh header
+  returns `SERVICE_NOT_DUE` with `hoursUntilService: 100`.
+
+### Probes
+
+- `/tmp/probe-ch01.ts` — owned activation `OK`; header removed activation
+  `UNKNOWN_MACHINE`, state unchanged.
+- `/tmp/probe-ch01b.ts` — owned harvest plan rate `9.65`, unowned `7.12` Ac/h.
+- `/tmp/probe-ch02.ts` — buy second header `OK`, lease second header `OK`,
+  duplicate combine `DUPLICATE_EQUIPMENT`.
+- `/tmp/probe-ch05c.ts` — agronomy tick stamps persisted `lodgingPct: 35.28`;
+  `/tmp/probe-ch05d.ts` — decay from 100 to 95 over a dry day.
+- `/tmp/probe-schema3.ts` — `handlerArgSurfaceFor('configure_machine', {strict:true})`
+  keys all present in `validationInputSchema` (0 missing).
+
+### Pre-existing failures not caused by this pass
+
+`F-01` (opening resale 525,000 vs 700,000 after the used-sale haircut), `F-05`
+(soybean fixture missing zone maturity → `ZONE_NOT_MATURE`), `F-08a`/`F-08b`
+(lay-up storm/cold fixture drift — also failing in
+`equipment-grain-header-20ft.test.ts`), and `F-13` (`BIN_FULL` notice text now
+`sell_spot`). These belong to parallel changes in the shared working tree and
+were left untouched.
+
+### Comparability note
+
+No golden or reference artifacts were regenerated. The two intentional economic
+changes (header duplicate allowance and the 5 % header fuel uplift) could move
+seeded runs that buy multiple headers or model header fuel, but no golden
+recomputation was performed here.

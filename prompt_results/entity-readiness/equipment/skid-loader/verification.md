@@ -96,3 +96,52 @@ Night pass / registry and are not defects.
   year comparisons only.
 - Economic viability is arithmetic, not a measured run.
 
+
+
+## Implementation verification (2026-01-02)
+
+Targeted tests were used (no whole-repo tsc, no full suite, no repo-wide lat
+check).
+
+- `tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts`
+  (new): 14 pass, 0 fail. Covers F-01 (`sell_machine` and
+  `settle_machine_auction` detach `attachmentId`/`configure.attachmentId`),
+  F-02 (overdue tyres raise `workOrderFuelBurnL`), F-03 (`hire_contractor`
+  service `construct` restores a structure with no loader owned; unknown
+  service refuses), F-04 (`APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT === 0.05`;
+  `repairDowntimeDays` keys on `breakdownCondition`), F-05 (40-point annual
+  construct cap, duplicate work-order id refused), F-06 (unowned
+  `requiredAttachmentId` returns `UNKNOWN_MACHINE`; owned one books).
+
+Source changes made in this pass:
+
+- `src/farmbench/engine/equipment-acquisition.ts` — `detachSoldMachine` matches
+  both machine id and equipment id; `sellMachine` passes both ids.
+- `src/farmbench/tools/registry/machinery-auction.ts` — `settle_machine_auction`
+  removes the sold machine via `sellMachine`, so attachments detach there too.
+- `src/farmbench/engine/contractor-capacity.ts`,
+  `src/farmbench/tools/registry/machinery/hire-contractor.ts`,
+  `src/farmbench/engine/coop-system.ts`,
+  `src/farmbench/engine/state/record-state.ts`,
+  `src/farmbench/tools/registry/advanced-systems.ts` — new `construct`
+  contractor service wired through immediate hire and booking settlement.
+- `src/farmbench/tools/registry-work-orders.ts` — ownership check on
+  `requiredAttachmentId`; capacity sizing ignores unowned raw attachment ids.
+
+Already-fixed findings re-verified (no source change needed): F-02
+(`calibrationFuelUpliftPct` + `SOFT_TYRE_FUEL_UPLIFT_PCT`), F-04
+(`APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT = 0.05`, `breakdownCondition`
+downtime), F-05 (`STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT = 40`).
+
+Observed unrelated failures in the shared tree (pre-existing / parallel work,
+not introduced here): `equipment-skid-loader.test.ts` (3: SL-002
+repair_structure expectation vs current machinery-repair.ts; SL-007 resale
+figure), `contractors-capacity-guard.test.ts` (3: plant_field schema rejects
+`contractorBookingId`), `final-equip-skidloader.test.ts` (1:
+configure-without-operation code), `contractor-quote.test.ts` (1: quotes list
+length 12 vs 9), `contractors-custom-baling.test.ts` (shared forage/quote
+drift), `machinery-auction-readiness` / `equipfixes-machinery` (shared
+machinery-configure / cold-exposure drift).
+
+Environment-limited: no whole-repo `tsc`, no full `bun test`, no repo-wide
+`lat check`, no golden regeneration.

@@ -32,6 +32,7 @@ import {
   isFenceDown,
   isHousingKind,
   PASTURE_FORAGE_BASE_VALUE_CENTS_PER_KG,
+  paddockFenceDown,
   paddockForageValueCentsPerKg,
   paddockStandQuality,
   pastureStandQuality,
@@ -47,6 +48,7 @@ import {
   FAILED_BARN_CAPACITY_LOSS_HEAD,
   failedInfrastructureCount,
   HOUSING_SQ_FT_PER_HEAD,
+  repairInfrastructureAsset,
   structureProvidesService,
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -344,6 +346,12 @@ function invokeCreateHousing(
     kind: kindValue,
     capacityHead,
     condition,
+    // A caller-built pen owes its usable floor area to the barn: the link is
+    // recorded so the barn cannot be sold out from under a housed herd, and so
+    // a pen whose barn is gone refuses newcomers instead of keeping its cap.
+    ...(barn === undefined || facility !== undefined
+      ? {}
+      : { structureId: barn.id }),
     ...(facility === undefined
       ? {}
       : {
@@ -491,7 +499,7 @@ export function invokeMoveHerd(
     if (paddock === undefined) {
       return { state, code: 'UNKNOWN_ID', data: { paddockId } };
     }
-    if (isFenceDown(paddock)) {
+    if (paddockFenceDown(state, paddock)) {
       return {
         state,
         code: FENCE_DOWN,
@@ -513,6 +521,30 @@ export function invokeMoveHerd(
     failedInfrastructureCount(state, 'barn'),
     barnCapacityLossHead(state),
   );
+  // A pen whose backing structure is gone has no usable space: the head cap was
+  // granted by that structure's floor area, so selling it must not leave a
+  // working pen behind.
+  const backingStructureId = housing.structureId;
+  if (
+    backingStructureId !== undefined &&
+    !state.structures.some((structure) => structure.id === backingStructureId)
+  ) {
+    return {
+      state,
+      code: HOUSING_FULL,
+      data: {
+        herdId,
+        housingId,
+        capacityHead: 0,
+        nominalCapacityHead: housing.capacityHead,
+        failedBarns: Math.max(1, failedBarns),
+        assignedHead: currentAssigned,
+        requestedHead: found.herd.head,
+        reason: `backing structure ${backingStructureId} no longer exists`,
+        enablingTool: 'build_structure',
+      },
+    };
+  }
   const usableHousing: HousingState = {
     ...housing,
     capacityHead: Math.max(
@@ -590,61 +622,101 @@ function invokeFenceCheck(
     return { state, code: 'UNKNOWN_ID', data: { paddockId } };
   }
   const repair = input['repair'] === true || input['fix'] === true;
-  if (isFenceDown(paddock) && !repair) {
+  // A failed farm-wide fence/gate asset is the same physical fence book as the
+  // paddock flag: name it and repair it here so both clear together.
+  const farmFenceFailures = (
+    state.extendedSystems?.infrastructure?.assets ?? []
+  ).filter(
+    (asset) =>
+      asset.failed === true &&
+      (asset.kind === 'fence' || asset.kind === 'gate') &&
+      asset.fieldId === undefined,
+  );
+  const paddockFenceBroken = isFenceDown(paddock);
+  const fenceDown = paddockFenceDown(state, paddock);
+  if (fenceDown && !repair) {
     return {
       state,
       code: FENCE_DOWN,
-      data: { paddockId, fenceOk: false, reason: 'paddock fence is down' },
+      data: {
+        paddockId,
+        fenceOk: false,
+        reason: paddockFenceBroken
+          ? 'paddock fence is down'
+          : 'perimeter fence asset is failed',
+        ...(farmFenceFailures.length === 0
+          ? {}
+          : {
+              failedAssetIds: farmFenceFailures.map((asset) => asset.id),
+              failedKinds: [
+                ...new Set(farmFenceFailures.map((asset) => asset.kind)),
+              ],
+              enablingTool: 'repair_infrastructure_asset',
+            }),
+      },
     };
   }
-  if (isFenceDown(paddock) && repair) {
-    if (state.finance.cashCents < FENCE_REPAIR_COST_CENTS) {
+  if (fenceDown && repair) {
+    const repairCostCents =
+      (paddockFenceBroken ? FENCE_REPAIR_COST_CENTS : 0) +
+      farmFenceFailures.reduce(
+        (total, asset) => total + asset.repairCostCents,
+        0,
+      );
+    if (state.finance.cashCents < repairCostCents) {
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
         data: {
           enablingTool: 'borrow_operating_line',
           paddockId,
-          requiredCents: FENCE_REPAIR_COST_CENTS,
+          requiredCents: repairCostCents,
         },
       };
     }
-    const ledger = postLedgerEntry(
-      state.ledger,
-      state.clock,
-      `Paddock fence repair: ${paddockId}`,
-      [
-        {
-          accountId: 'repairs',
-          direction: 'debit',
-          amountCents: FENCE_REPAIR_COST_CENTS,
-        },
-        {
-          accountId: 'cash',
-          direction: 'credit',
-          amountCents: FENCE_REPAIR_COST_CENTS,
-        },
-      ],
-    );
-    const paddocks = (state.paddocks ?? []).map((paddock, paddockIndex) =>
-      paddockIndex === index ? { ...paddock, fenceOk: true } : paddock,
-    );
-    return {
-      state: {
-        ...state,
-        paddocks,
+    let next: FarmState = state;
+    if (paddockFenceBroken) {
+      const ledger = postLedgerEntry(
+        next.ledger,
+        next.clock,
+        `Paddock fence repair: ${paddockId}`,
+        [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: FENCE_REPAIR_COST_CENTS,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: FENCE_REPAIR_COST_CENTS,
+          },
+        ],
+      );
+      next = {
+        ...next,
+        paddocks: (next.paddocks ?? []).map((entry, entryIndex) =>
+          entryIndex === index ? { ...entry, fenceOk: true } : entry,
+        ),
         ledger,
         finance: {
-          ...state.finance,
+          ...next.finance,
           cashCents: accountBalanceCents(ledger, 'cash'),
         },
-      },
+      };
+    }
+    for (const asset of farmFenceFailures) {
+      next = repairInfrastructureAsset(next, asset.id, next.clock);
+    }
+    return {
+      state: next,
       code: 'OK',
       data: {
         paddockId,
         fenceOk: true,
         repaired: true,
-        costCents: FENCE_REPAIR_COST_CENTS,
+        costCents: repairCostCents,
+        repairedAssetIds: farmFenceFailures.map((asset) => asset.id),
       },
     };
   }
@@ -723,7 +795,7 @@ function invokeRotatePasture(
   if (destination === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { paddockId: toPaddockId } };
   }
-  if (isFenceDown(destination)) {
+  if (paddockFenceDown(state, destination)) {
     return {
       state,
       code: FENCE_DOWN,
@@ -1128,6 +1200,12 @@ function invokeAssignPasture(
         ...(assignment.enablingTool === undefined
           ? {}
           : { enablingTool: assignment.enablingTool }),
+        ...(assignment.failedAssetIds === undefined
+          ? {}
+          : { failedAssetIds: assignment.failedAssetIds }),
+        ...(assignment.failedKinds === undefined
+          ? {}
+          : { failedKinds: assignment.failedKinds }),
       },
     };
   }

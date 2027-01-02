@@ -70,20 +70,33 @@ or live model provider was run.
 
 Run against current source, importing `exportToolSchemas` and `validateToolArgs`:
 
-| Call | Result |
+| Call | Result (after implementation) |
 |---|---|
 | `configure_machine { machineId, attachmentId: 'skid_loader_forks' }` | ok |
-| `configure_machine { ..., subTask: 'lift' }` | rejected — additional property |
-| `configure_machine { ..., actualLoadT: 1.4 }` | rejected — additional property |
-| `configure_machine { ..., misuseOverride: true }` | rejected — additional property |
+| `configure_machine { ..., subTask: 'lift' }` | ok (advertised) |
+| `configure_machine { ..., actualLoadT: 1.4 }` | ok (advertised) |
+| `configure_machine { ..., misuseOverride: true }` | ok (advertised) |
 | `configure_machine { ..., attachmentKind: 'loader' }` | ok |
 | `start_work_order { operation: 'construct', structureId, requiredAttachmentId }` | ok |
-| `start_work_order { operation: 'construct', structureId, subTask: 'lift' }` | rejected — additional property |
+| `start_work_order { operation: 'construct', structureId, subTask: 'lift' }` | ok (advertised) |
 | `buy_machine { equipmentId: 'skid_loader_forks', used: true }` | ok |
-| `buy_machine { equipmentId: 'skid_loader_forks', recommendationId: 'r' }` | rejected — additional property (F-SLF-08) |
+| `buy_machine { equipmentId: 'skid_loader_forks', recommendationId: 'r' }` | ok — schema admits it; handler returns `UNKNOWN_ID` for an unknown id (F-SLF-08) |
 
 The `exportToolSchemas` output confirms `buy_machine`/`configure_machine`/
 `start_work_order` are exported closed schemas (`additionalProperties: false`).
+
+## Implementation verification (2026-01-02)
+
+| Finding | Verification |
+|---|---|
+| F-SLF-01 | `equipment-skid-loader-implementation.test.ts` EQ-C1 positive/negative pass (work-priced gain) |
+| F-SLF-02 | schema probe plus BLF-H1/BLF-02 tests pass |
+| F-SLF-03 | `equipment-skid-loader-forks-implementation.test.ts` observation tests pass |
+| F-SLF-04 | forks acquire without tank; base loader keeps 70 L; bucket SLB-L2 still passes |
+| F-SLF-05 | coded `CONSTRUCT_ALREADY_APPLIED_THIS_YEAR` notice emitted at the annual cap |
+| F-SLF-06 | `fuelBurnLPerHour` published; `pumpRateLPerHour` only for irrigation |
+| F-SLF-07 | catalog `suitableConstructTasks` overrides the table and drives the gate |
+| F-SLF-08 | `buy_machine` schema accepts `recommendationId`, handler consumes it |
 
 ## lat.md references consulted
 
@@ -101,6 +114,8 @@ The `exportToolSchemas` output confirms `buy_machine`/`configure_machine`/
 
 ## Checks not performed
 
-- No fixed-seed 365-day public-dispatcher run (no `runtime-probed` claims).
-- No `bun test`, full check chain, or live provider.
-- No source, test, catalog, config or `lat.md/` modifications.
+- No fixed-seed 365-day public-dispatcher run (no end-to-end profitability
+  claim).
+- No full-repo check chain, repo-wide `tsc`, or live provider.
+- No source, test, catalog, config or `lat.md/` modifications outside the
+  targeted fixes listed in `findings-and-fixes.md`.

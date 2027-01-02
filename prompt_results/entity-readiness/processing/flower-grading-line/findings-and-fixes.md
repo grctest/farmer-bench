@@ -61,3 +61,56 @@ lots, the flower cooler, the cutting crew, florist buyer outlets, power/packagin
 Grain mills, cheese/butter/canning/freezing/curing, livestock, bees, orchard, greenhouse,
 employee management and the farmer's home life are out of scope.
 
+## Implementation status (2027-01-02)
+
+Every finding was re-checked against the current tree, implemented, and verified with a
+targeted regression test. Regression test file:
+`tests/unit/entity-readiness/processing-flower-grading-line.test.ts` (10 tests, all
+passing).
+
+| Id | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| FG-01 | Critical | Implemented and verified | `src/farmbench/engine/value-added-processing.ts` — `PROCESSING_LINES.flower_grading_line` (`label: 'Flower bunch grading / cooling / packing line'`, `capitalCents 750_000`, `capacityKgPerDay 109`, `capacityBunchesPerDay 300`, `stages ['grade','cool','pack']`, `labourMinutesPerKg 4`, `energyCentsPerKg 3`, `yieldRatio 1`, `shelfLifeDays 14`, `inputProductId 'flower'`, `inputAliases ['cut_flowers','sunflower_flowers']`, `salePriceCentsPerKg 1_800`); new `processingLineBunchCapacity`; `buildProcessingLine` writes the NAV structure in `bunches/day` for bunch lines. `src/farmbench/engine/observe-alerts.ts` and `src/farmbench/tools/registry/value-added-processing.ts` publish `capacityBunchesPerDay` / `stages`. | `processing-flower-grading-line.test.ts > FG-01 the value-added flower_grading_line covers grade, cool and pack` (profile fields, build posts one `bunches/day` NAV structure, duplicate build `ALREADY_INSTALLED`, `processValueAddedBatch` consumes a bunch lot and mints `processed_flower_grading_line`, invariants pass) |
+| FG-02 | High | Implemented and verified | `src/farmbench/engine/postharvest.ts#processHarvestLot` — cull refusal for flower bunches before any premium math: `{ ok:false, code:'UNSOUND_LOT', data:{ lotId, enablingTool:'dispose_flower_lot' } }`; no lot minted, no ledger entry. | `processing-flower-grading-line.test.ts > FG-02 the bench refuses a cull bunch without minting a graded lot`; stale contract test updated in `tests/unit/agent-sales-readiness-v2-flower-grade-premium.test.ts` (`grade-less lot is refused as UNSOUND_LOT`) |
+| FG-03 | High | Implemented and verified | Bench constants were already rebalanced in the current tree (`POSTHARVEST_LINES.flower_grading` labour 4 min/kg, energy 1 c/kg → cost ≈ 43.9 c/bunch vs 97.5 c premium); no code change needed. Regression guard added. | `processing-flower-grading-line.test.ts > FG-03 the published bench premium clears labour plus energy per bunch` (`flowerGradingMarginPerBunch().netCentsPerBunch > 0`) |
+| FG-04 | High | Implemented and verified | `src/farmbench/engine/postharvest.ts#gradedFlowerShelfLifeDays` (cooler-mode/shelf-life derivation, optional packed bonus); `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` already skips graded/processed ornamental lots, leaving one expiry clock. Graded lots now carry `storageStructureId` so the cooler serves the graded readout too. | `processing-flower-grading-line.test.ts > FG-04 a cooler held graded lot outlives an ambient one and keeps one clock` |
+| FG-05 | High | Implemented and verified | `src/farmbench/tools/registry/market-channels.ts` — new `flowerGradingRequired`; `sell_direct` `gradeAccepted` excludes raw bunches at premium florist channels and returns `UNACCEPTED_GRADE` with `gradingRequired: true`, `enablingTool: 'process_harvest_lot'` (cooling gate still fires first). `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` `isSaleable` requires a `-GRADED` lineage (`QUALITY_REFUSED` + `process_harvest_lot` for held ungraded bunches). `src/farmbench/engine/observe-alerts.ts#valueAddedObservation` and `observe-views.ts#postharvestView` surface `flowerNextEnablingTool`. | `processing-flower-grading-line.test.ts > FG-05 a raw bunch is refused at florist_direct until it is graded`; existing flower-sale test fixtures updated to graded lots (`tests/flower-cooler.test.ts`, `tests/flower-demand.test.ts`, `tests/unit/agent-sales-readiness-v2-*.test.ts`, `tests/unit/engine/cut-flowers-entity-readiness.test.ts`, `tests/unit/engine/enh-flower-cost-stack.test.ts`, `tests/unit/engine/flower-enterprise-budget-entity.test.ts`, `tests/unit/agent-sales-readiness-v2-flower-holiday-demand.test.ts`) |
+| FG-06 | Medium | Implemented and verified | `src/farmbench/engine/postharvest.ts#processHarvestLot` accepts `idempotencyKey`, persists it on `GradedLotState.idempotencyKey` and replays the existing graded lot (same id, no cash change; a different lot with the same key → `CALL_ID_CONFLICT`). `src/farmbench/tools/registry/crop-animal-expansion.ts#process_harvest_lot` reads `idempotencyKey`/`idempotency_key`/`requestId`/`request_id`; `src/farmbench/tools/input-schema-fallbacks.ts` admits the new keys. | `processing-flower-grading-line.test.ts > FG-06 a retried grading call with the same key returns the same graded lot` |
+| FG-07 | Medium | Implemented and verified | `POSTHARVEST_LINES.flower_grading` gains `packagingCentsPerBunch: 2` and `packedShelfLifeBonusDays: 4`; `processHarvestLot` accepts `packed`, charges packaging per consumed bunch (posted `storage` debit / `cash` credit), stamps `GradedLotState.packed` and extends `gradedShelfLifeDays`. `process_harvest_lot` reads `packed`. | `processing-flower-grading-line.test.ts > FG-07 packing charges per bunch and extends the graded shelf life` |
+| FG-08 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#valueAddedObservation` (`flowerGradeCounts`, `flowerUngradedBunches`, `flowerNextEnablingTool`), `src/farmbench/engine/observe-views.ts#postharvestView` (same three fields), `src/farmbench/tools/registry/crop-animal-expansion.ts#get_postharvest_status` (`flowerGradeCounts`). | `processing-flower-grading-line.test.ts > FG-08 observation publishes flower grade counts and the next enabling tool` |
+| FG-09 | Medium | Implemented and verified | `src/farmbench/engine/postharvest.ts#processHarvestLot` stamps `sourceCutAtYearIndex`/`sourceCutAtDay` (from `storageQuality.storedYearIndex/Day`) and `sourceStemQuality` (from `storageQuality.flowerQuality`) on both the bench and hand-graded lots. | `processing-flower-grading-line.test.ts > FG-09 a graded flower lot carries its cut date and stem quality` |
+| FG-10 | Low | Implemented and verified | `POSTHARVEST_LINES.flower_grading` now documents `gradeFromPersistedQuality: true`; the bench reads `flowerBenchPromotedGrade` (one-step promotion off persisted quality, cull never promotes). | `processing-flower-grading-line.test.ts > FG-10 the bench grade comes from persisted quality, not a static label` |
+
+### Intentional behaviour changes
+
+- A cull (or grade-less) flower bunch is now refused at the grading bench with
+  `UNSOUND_LOT` instead of being graded and paying the 15% value premium.
+- Raw ornamental bunches are no longer accepted at `florist_direct` through `sell_direct`
+  or `settle_florist_demand` until they carry a `-GRADED` lineage from the grading line
+  (the cooling gate still runs first). The cull outlet `flower_cull` is unaffected.
+- `process_harvest_lot` now admits `idempotencyKey`/`requestId`/`packed` caller keys; a
+  packed bench pass adds the packaging cost and shelf-life bonus.
+- The value-added `PROCESSING_LINES` catalog now includes `flower_grading_line`, whose
+  NAV structure publishes a `bunches/day` capacity.
+
+### Shared-tree blockers observed while verifying (not caused by this work)
+
+- `tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` and
+  `tests/unit/v6-minimum-input-flower-farmer.test.ts` fail at module load with
+  `ReferenceError: Cannot access 'observeToolEntries' before initialization`
+  (`src/farmbench/tools/registry.ts:136`).
+- `tests/unit/v6-flower-farmer.test.ts` fails at module load with
+  `SyntaxError: Export named 'gradedLotPriceCentsPerKg' not found in module
+  .../value-added-processing.ts` — the export is present in `HEAD` but removed from the
+  concurrent working tree while `markets-specialty.ts` still imports it.
+- `tests/unit/engine/graded-lot-expiry.test.ts` has two unrelated failures
+  (`NO_CONTRACT: sugar_beet requires a signed open buyer contract...` and
+  `UNIT_MISMATCH`) from concurrent market-sale changes.
+- `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` VA-16 applies the
+  florist_c haircut twice (`netPriceMultiplier` on the finished lot) — a concurrent
+  processing-path regression, not part of this report.
+- `tests/unit/tools/registry-inventory.test.ts` canonical-union test is one tool behind
+  (`settle_negotiated_input`), and `tests/unit/engine/sunflower-oil-buyer.test.ts` /
+  `tests/unit/engine/enh-price-authority.test.ts` report unrelated concurrent market
+  failures.
+

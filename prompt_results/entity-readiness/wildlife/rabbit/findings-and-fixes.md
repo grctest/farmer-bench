@@ -316,3 +316,46 @@ active-only, but history is lost without an explicit notice.
   `wildlifeTreatmentDecision` reports acre-scaled totals (lines 411–498).
 - WLD-*-08: an all-zero scout on an unseamed field returns unchanged state and charges
   no fee (`scout_wildlife` lines 78–92; `recordWildlifeObservation` lines 878–886).
+
+---
+
+## Implementation status (2027-01-02)
+
+All nine open findings were re-derived against the current tree and implemented. Every
+item is **Implemented and verified**; nothing is Blocked.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| RAB-01 | High | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts#get_wildlife_status` now publishes only the sighting-derived `fieldDamageFactor`/`damageShare`/`damageBreakdown` from `wildlifeObservedDamageBreakdown`, returns null/empty on a stale sighting and omits recommendations (naming `scout_wildlife`); `src/farmbench/engine/observe-alerts.ts` `wildlifeObservation.fieldFactor` is derived from `freshWildlifeObservation` only; neither read falls back to hidden `wildlifePressure`. | `tests/unit/entity-readiness/wildlife-rabbit.test.ts` RAB-01; existing `stale sightings omit recommendations…`, `wildlife-goose/deer/crow` tests. |
+| RAB-02 | High | Implemented and verified | `src/farmbench/engine/wildlife.ts#installWildlifeControl` requires a fresh sighting when `requireEconomicPayback` is true and returns `SCOUT_REQUIRED` (`enablingTool: 'scout_wildlife'`); the hidden-pressure fallback is gone. | `wildlife-rabbit.test.ts` RAB-02; `agent-readiness-v6-vertebrate-pest-farmer.test.ts` `install payback enforcement requires a fresh sighting`. |
+| RAB-03 | Medium | Implemented and verified | `economicThresholdForSpecies` now solves the season-integrated protected share (`wildlifeMeanDailyDeficit` / `wildlifeProtectedSeasonShare` / `wildlifeSeasonLossShare`), and `wildlifeTreatmentDecision` reuses that authority for threshold, preventable loss and acre-scaled totals; `wildlifeFieldFactor` uses the same per-day weighted band. | `wildlife-rabbit.test.ts` RAB-03; `wildlife-goose.test.ts` WLD-GOOSE-01. |
+| RAB-04 | Medium | Implemented and verified | Added `rabbit_fence` ("Rabbit exclusion fencing", `targetIds: ['rabbit']`, 3,200¢/ac, 0.72 efficacy, 240-day persistence, 0.0005 habituation) to `WILDLIFE_CONTROLS`; it flows automatically into `wildlifeControlCatalogue`, the observation catalogue and the install schema; `cheapestControlForSpecies('rabbit')` remains `repellent` so existing thresholds do not move. | `wildlife-rabbit.test.ts` RAB-04 (published, durable, suppresses rabbit only, non-target controls leave remaining damage at 1). |
+| RAB-05 | Low | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts#install_wildlife_control` reads `enforcePayback`/`enforce_payback` via `booleanArgAny`, gives `advisoryOnly` precedence, echoes `enforcePayback` and `advisoryOnly` in `data`; the fallback arg table and audited-arg entries classify both keys as `honoured`. | `wildlife-rabbit.test.ts` RAB-05/07; `agent-readiness-v6-vertebrate-pest-farmer.test.ts` VP-62-1; deer/goose enforcePayback tests. |
+| RAB-06 | Low | Implemented and verified | Added `wildlifeBandStartDay` / `wildlifeBandEndDay` (band clipped to the vulnerable window) and published `bandStartDay`/`bandEndDay` in `buildObservation().wildlife.species` and the per-field `wildlifeObservation.species[]`. Rabbit's clipped band reports 0–90 (`peakDay + spreadDays = 170` stays documented as the pre-clip band). `wildlifeFlockPhase` already reports `leaving` on day 90 and `absent` on day 91. | `wildlife-rabbit.test.ts` RAB-06. |
+| RAB-07 | Low | Implemented and verified | `installWildlifeControl` returns `{ enablingTool, requiredCents, cashCents }` on `INSUFFICIENT_FUNDS`, `{ enablingTool, activeControlId }` on `DUPLICATE_CONTROL`, `{ enablingTool, activeControls, maxControlsPerField }` on `RECORD_CAP_EXCEEDED`, and threshold metadata on `BELOW_ECONOMIC_THRESHOLD`; the registry handler preserves them. The dispatcher exposes the public code `INSUFFICIENT_CASH` with `rawCode: 'INSUFFICIENT_FUNDS'` and keeps `enablingTool: 'borrow_operating_line'`. | `wildlife-rabbit.test.ts` RAB-05/07 (insufficient-cash metadata, no ledger entry); `wildlife-goose.test.ts` WLD-GOOSE-06. |
+| RAB-08 | Low | Implemented and verified | `scout_wildlife` now honours a caller-supplied `noiseMultiplier`/`noise_multiplier` within the published 0.5–2 clamp and echoes the effective value instead of returning it in `ignoredArgs`; an in-season host scout records its sighting through `recordWildlifeObservation(..., { allowZero: true })` even when the noisy draw rounds to zero, so seam activation does not depend on a lucky noise roll, and reports `belowDetection: true`. Out-of-season/non-host scouts still return `NO_WILDLIFE_OBSERVATION` with no charge or seam. | `wildlife-rabbit.test.ts` RAB-08; `wildlife.test.ts` `scout_wildlife charges owner hours and honours the bounded noise multiplier`; `wildlife-scout-noop.test.ts`. |
+| RAB-09 | Low | Implemented and verified | `WildlifeFieldState.controlHistory` (bounded by `MAX_WILDLIFE_CONTROL_HISTORY_PER_FIELD = 16`) retains expired controls when `installWildlifeControl` retires them; the install response reports `retiredControls`/`controlHistoryRetained`; `get_wildlife_status.controls` and the per-field observation controls list include retired records with `expired: true`; the active cap still counts only `controlEfficacy > 0`; invariants validate history ids/bounds. | `wildlife-rabbit.test.ts` RAB-09 (engine + observation); `wildlife.test.ts` `expired controls and stale observations are recycled…`. |
+
+### Stale reference artifacts (documented, not regenerated)
+
+- The dated provider tool manifests under `docs/reference/tools/` (`field-work-17.json`
+  `scout_wildlife`, `field-work-18.json` `install_wildlife_control`,
+  `field-work-19.json` `get_wildlife_status`) pre-date this pass. The `scout_wildlife`
+  and `get_wildlife_status` descriptions and the `install_wildlife_control` response
+  fields changed, and the wildlife observation catalogue gained `bandStartDay`/
+  `bandEndDay`, so those manifests will drift until regenerated
+  (`bun run api:manifest` was intentionally not run). Strict response-shape snapshot
+  comparisons against those files are no longer valid proof of current output.
+
+### Intentional behaviour changes
+
+- The public `scout_wildlife` tool now applies the caller's bounded `noiseMultiplier`
+  instead of echoing it in `ignoredArgs` (two existing tests were updated to the new
+  contract).
+- An in-season host scout with an all-zero noisy reading now activates the wildlife
+  seam and reports `belowDetection: true` rather than silently skipping activation.
+- `WILDLIFE_CONTROLS` gained a sixth product (`rabbit_fence`); the arithmetic of the
+  previous five profiles is unchanged.
+- `scout_wildlife` description and `get_wildlife_status` description were corrected to
+  describe the sighting-derived factor and the bounded noise parameter.
+

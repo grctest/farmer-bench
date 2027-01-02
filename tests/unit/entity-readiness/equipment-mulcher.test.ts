@@ -1,19 +1,27 @@
 /** Acceptance regressions for the mulcher entity-readiness fixes (MUL-001..013). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { mulcherCalibrationLossPct } from '../../../src/farmbench/engine/calibration.ts';
 import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import { plantIntercrop } from '../../../src/farmbench/engine/intercropping.ts';
 import {
   checkMachineConfigure,
+  dayOrdinal,
   machineMaintenanceCostCents,
 } from '../../../src/farmbench/engine/machinery.ts';
+import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { capacityResourcesForState } from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { MachineState } from '../../../src/farmbench/engine/state/land-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import { requiredSpecialtyForOperation } from '../../../src/farmbench/engine/workforce.ts';
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
+import {
+  exportToolSchemas,
+  findTool,
+} from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#equipment-mulcher]]
@@ -96,7 +104,7 @@ describe('MUL-001 bound-machine capability gates mulch and cover termination', (
       catalogView,
     );
     expect(verdict.ok).toBe(false);
-    expect(verdict.code).toBe('NO_CAPABLE_EQUIPMENT');
+    expect(verdict.code).toBe('IMPLEMENT_INCOMPATIBLE');
     expect(verdict.data.enablingTool).toBe('configure_machine');
   });
 });
@@ -533,5 +541,211 @@ describe('MUL-011 overdue service gates work with an enabling tool', () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.code).toBe('DUE_SERVICE');
     expect(verdict.data.enablingTool).toBe('schedule_maintenance');
+  });
+});
+
+describe('MULCHER-H-01 the mulcher is a mounted implement, not a fleet capability', () => {
+  test('positive: the owned mulcher on the 75 hp tractor passes the gate', () => {
+    const state = base();
+    const bound = {
+      ...tractor(state),
+      attachmentId: 'mulcher',
+      fuelTankL: 100,
+      winterDiesel: true,
+    };
+    expect(
+      machineCapabilityVerdict(
+        state,
+        fieldOrder(state, 'mulch'),
+        bound,
+        catalogView,
+      ).ok,
+    ).toBe(true);
+  });
+
+  test('negative: a 60 hp tractor cannot carry the mulcher', () => {
+    const state = base();
+    const weakCatalog = {
+      machines: catalogView.machines.map((machine) =>
+        machine.id === 'utility_tractor_75'
+          ? { ...machine, power_hp: 60 }
+          : machine,
+      ),
+    };
+    const bound = {
+      ...tractor(state),
+      attachmentId: 'mulcher',
+      fuelTankL: 100,
+      winterDiesel: true,
+    };
+    const verdict = machineCapabilityVerdict(
+      state,
+      fieldOrder(state, 'mulch'),
+      bound,
+      weakCatalog,
+    );
+    expect(verdict.ok).toBe(false);
+    expect(verdict.code).toBe('IMPLEMENT_INCOMPATIBLE');
+  });
+
+  test('negative: neither mulch nor terminate_cover passes a bare tractor', () => {
+    const state = base();
+    const bare = { ...tractor(state), fuelTankL: 100, winterDiesel: true };
+    for (const operation of ['mulch', 'terminate_cover']) {
+      const verdict = machineCapabilityVerdict(
+        state,
+        fieldOrder(state, operation),
+        bare,
+        catalogView,
+      );
+      expect(verdict.ok).toBe(false);
+      expect(verdict.code).toBe('IMPLEMENT_INCOMPATIBLE');
+      expect(verdict.data.enablingTool).toBe('configure_machine');
+    }
+  });
+});
+
+describe('MULCHER-M-01 the overdue mulcher calibration debit settles', () => {
+  function mulchSettlementState(
+    calibrationDays: { readonly mulcher: number } | undefined,
+  ): FarmState {
+    const state = base();
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const clock = {
+      ...state.clock,
+      yearIndex: 1,
+      day: 10,
+      phase: 'night' as const,
+    };
+    const ownedMulcher = {
+      ...tractor(state),
+      machineId: 'mulcher-owned-1',
+      equipmentId: 'mulcher',
+      ...(calibrationDays === undefined ? {} : { calibrationDays }),
+    } as MachineState;
+    return {
+      ...state,
+      clock,
+      fields: [{ ...field, residueKgHa: 1000 }],
+      machinery: {
+        ...state.machinery,
+        machines: [...state.machinery.machines, ownedMulcher],
+      },
+      workOrders: [
+        {
+          ...fieldOrder(state, 'mulch'),
+          id: 'WO-MULCH-CAL',
+          status: 'complete',
+          lastMachineId: ownedMulcher.machineId,
+          lastProgressTick: clock.ticks,
+          lastProgressHours: 1,
+        } as unknown as WorkOrderState,
+      ],
+    };
+  }
+
+  test('positive: an overdue mulcher loses residue and discloses MULCHER_UNCALIBRATED', () => {
+    const state = mulchSettlementState({ mulcher: 1 });
+    const result = createMachinerySystem({ equipment: catalogView }).run(
+      state,
+      { completedClock: state.clock, seed: SEED },
+    );
+    expect(result.fields[0]?.residueKgHa).toBeCloseTo(
+      1000 * (1 - mulcherCalibrationLossPct(true) / 100),
+      5,
+    );
+    expect(
+      result.notices.some((notice) => notice.code === 'MULCHER_UNCALIBRATED'),
+    ).toBe(true);
+  });
+
+  test('negative: a fresh mulcher stamp leaves the residue untouched', () => {
+    const state = mulchSettlementState({
+      mulcher: dayOrdinal(1, 10),
+    });
+    const result = createMachinerySystem({ equipment: catalogView }).run(
+      state,
+      { completedClock: state.clock, seed: SEED },
+    );
+    expect(result.fields[0]?.residueKgHa).toBe(1000);
+    expect(
+      result.notices.some((notice) => notice.code === 'MULCHER_UNCALIBRATED'),
+    ).toBe(false);
+  });
+});
+
+describe('MULCHER-M-02 mulch and terminate_cover are discoverable', () => {
+  test('positive: start_work_order publishes an operation enum naming both', () => {
+    const schema = exportToolSchemas().find(
+      (entry) => entry.name === 'start_work_order',
+    );
+    if (schema === undefined) throw new Error('missing start_work_order');
+    const properties =
+      (schema.inputSchema as { properties?: Record<string, unknown> })
+        .properties ?? {};
+    const operation = properties['operation'] as { enum?: unknown } | undefined;
+    expect(Array.isArray(operation?.enum)).toBe(true);
+    expect(operation?.enum).toContain('mulch');
+    expect(operation?.enum).toContain('terminate_cover');
+    expect(schema.description).toContain('mulch');
+  });
+
+  test('negative: schema validation rejects an unknown operation', () => {
+    const tool = findTool('start_work_order');
+    if (tool === undefined) throw new Error('missing start_work_order');
+    const check = validateToolArgs(tool, {
+      operation: 'not_a_work_operation',
+      fieldId: 'F-001',
+    });
+    expect(check.ok).toBe(false);
+  });
+});
+
+describe('MULCHER-L-01 terminate_cover needs the machine_operator specialty', () => {
+  test('positive: terminate_cover maps to machine_operator', () => {
+    expect(requiredSpecialtyForOperation('terminate_cover')).toBe(
+      'machine_operator',
+    );
+    expect(requiredSpecialtyForOperation('mulch')).toBe('machine_operator');
+  });
+});
+
+describe('MULCHER-L-02 a tankless implement binding is recoverable', () => {
+  test('positive: binding the mulcher alone names configure_machine, not refuel', () => {
+    const state = base();
+    const { fuelTankL: _fuelTankL, ...withoutTank } = tractor(state);
+    const mulcherOnly = {
+      ...withoutTank,
+      machineId: 'mulcher-owned-2',
+      equipmentId: 'mulcher',
+    } as MachineState;
+    const verdict = machineCapabilityVerdict(
+      state,
+      fieldOrder(state, 'mulch'),
+      mulcherOnly,
+      catalogView,
+    );
+    expect(verdict.ok).toBe(false);
+    expect(verdict.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(verdict.data.enablingTool).toBe('configure_machine');
+  });
+
+  test('negative: a refuelled tractor with the mulcher still passes the fuel gate', () => {
+    const state = base();
+    const bound = {
+      ...tractor(state),
+      attachmentId: 'mulcher',
+      fuelTankL: 100,
+      winterDiesel: true,
+    };
+    expect(
+      machineCapabilityVerdict(
+        state,
+        fieldOrder(state, 'mulch'),
+        bound,
+        catalogView,
+      ).ok,
+    ).toBe(true);
   });
 });

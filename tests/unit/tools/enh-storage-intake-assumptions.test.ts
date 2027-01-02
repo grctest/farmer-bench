@@ -185,8 +185,8 @@ describe('storage intake rule matches the engine refusal', () => {
     };
     expect(rules.baleIntake.refusalCode).toBe('STORAGE_FULL');
     expect(rules.baleIntake.enablingTool).toBe('manage_forage');
-    expect(rules.baleIntake.blocksMowing).toBe(false);
-    expect(rules.baleIntake.blocksRaking).toBe(false);
+    expect(rules.baleIntake.blocksMowing).toBe(true);
+    expect(rules.baleIntake.blocksRaking).toBe(true);
     expect(
       rules.baleIntake.storage.find((item) => item.storageId === 'barn')
         ?.atCapacity,

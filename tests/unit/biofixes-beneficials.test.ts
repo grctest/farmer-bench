@@ -205,10 +205,10 @@ describe('biofixes: beneficial releases', () => {
     );
   });
 
-  test('every beneficial target resolves to a published insect pest', () => {
+  test('every beneficial target resolves to a published pest or disease profile', () => {
     for (const profile of Object.values(BENEFICIAL_PROFILES)) {
       for (const pestId of profile.targetPestIds) {
-        expect(PEST_PROFILES[pestId]?.kind).toBe('insect');
+        expect(['insect', 'disease']).toContain(PEST_PROFILES[pestId]?.kind);
       }
     }
     expect(BENEFICIAL_PROFILES.predatory_mite.targetPestIds).toEqual([

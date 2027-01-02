@@ -1,6 +1,7 @@
 /** Implementation gaps closure phase 3: good versus bad farming, compliance violations and recovery. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { crpPaymentDay } from '../../../src/farmbench/engine/calibrated-finance.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import {
@@ -19,19 +20,20 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../../helpers/manure-spreader.ts';
 
 /** Morning session with a trusted supplier fixture so input orders fill in full. */
 async function morningState(seed: string) {
   const run = await createRun({ seed });
   return createSession({
     ...run,
-    state: {
+    state: withManureSpreader({
       ...run.state,
       reputation: {
         ...(run.state.reputation ?? { counterparties: {} }),
         counterparties: {
           ...(run.state.reputation?.counterparties ?? {}),
-          input_supplier: {
+          'input_supplier:coop_standard': {
             score: 100,
             defaults: 0,
             violations: 0,
@@ -39,9 +41,18 @@ async function morningState(seed: string) {
             lastUpdateDay: 1,
             lastReason: 'trusted supplier fixture',
           },
+          'input_supplier:chemical_dealer': {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+
         },
       },
-    },
+    }),
   });
 }
 
@@ -461,7 +472,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
   test('CRP planting is allowed but voids the rental with a fine', async () => {
     const run = await createRun({ seed: 'round3-crp-test' });
     const parcel = {
-      parcelId: 'T-CRP',
+      parcelId: 'crp_ready_strip_35',
       acres: 10,
       soilClass: 'B',
       tenure: 'owned' as const,
@@ -471,11 +482,15 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     const state = {
       ...run.state,
       land: { parcels: [...run.state.land.parcels, parcel] },
+      programsState: {
+        applications: ['acreage_report:0:cover_mix:10:1'],
+        funds: {},
+      },
       reputation: {
         ...(run.state.reputation ?? { counterparties: {} }),
         counterparties: {
           ...(run.state.reputation?.counterparties ?? {}),
-          input_supplier: {
+          'input_supplier:coop_standard': {
             score: 100,
             defaults: 0,
             violations: 0,
@@ -483,12 +498,21 @@ describe('implementation-gaps closure: good vs bad farming', () => {
             lastUpdateDay: 1,
             lastReason: 'trusted supplier fixture',
           },
+          'input_supplier:chemical_dealer': {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+
         },
       },
     };
     const session = createSession({ ...run, state });
     const enroll = await invokeTool(session, 'enroll_crp', {
-      parcelId: 'T-CRP',
+      parcelId: 'crp_ready_strip_35',
     });
     expect(enroll.code).toBe('OK');
     // Planting the enrolled parcel is NOT blocked...
@@ -503,7 +527,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
           ...session.run.state.fields,
           {
             id: 'F-CRP',
-            parcelId: 'T-CRP',
+            parcelId: 'crp_ready_strip_35',
             acres: 10,
             widthM: 200,
             lengthM: 202,
@@ -559,7 +583,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     const after = finance.run(session.run.state, {
       completedClock: {
         ...session.run.state.clock,
-        day: 200,
+        day: crpPaymentDay(),
         phase: 'night' as const,
       },
       seed: 'round3-crp-test',

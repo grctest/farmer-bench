@@ -314,14 +314,16 @@ describe('identity-preserved settlement readiness', () => {
                 },
           ),
         })),
-        clock: clockAtTick((265 - 1) * 4),
+        // Day 245 = Oct 31: inside the published corn harvest window
+        // (Sep 20 - Nov 10, run days ~249-255 of the calendar year).
+        clock: clockAtTick((245 - 1) * 4),
         supplyShocks: { records: [] },
         extendedSystems: {
           ...st().extendedSystems,
           workWindow: {
             today: {
               yearIndex: 0,
-              day: 265,
+              day: 245,
               smokeIndex: 0,
               lightningWindow: false,
               restartDelayHours: 0,
@@ -437,8 +439,8 @@ describe('identity-preserved settlement readiness', () => {
     const identity = recordOf(sampleData['identity']);
     expect(identity['approvedSkuId']).toBe('seed-corn');
     expect(identity['offTypePct']).toBeCloseTo(0.01, 5);
-    expect(identity['cleanoutHoursLogged']).toBe(2);
-    expect(identity['cleanoutHoursRequired']).toBe(2);
+    expect(identity['cleanoutHoursLogged']).toBe(4);
+    expect(identity['cleanoutHoursRequired']).toBe(4);
 
     const cashBefore = st().finance.cashCents;
     const settled = await call(session, 'settle_specialty_contract', {

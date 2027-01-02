@@ -187,7 +187,9 @@ describe('orchard and perennial husbandry', () => {
     expect(block.pruneEndDay).toBe(70);
     expect(block.establishmentCostCentsPerAcre).toBe(1_800_000);
     expect(block.bearingGrossRevenueCentsPerAcre).toBe(900_000);
-    expect(block.paybackYears).toBe(2);
+    expect(block.annualCareCostCentsPerAcre).toBe(56_000);
+    expect(block.bearingNetRevenueCentsPerAcre).toBe(844_000);
+    expect(block.paybackYears).toBe(6);
     expect(block.paybackBeyondHorizon).toBe(true);
   });
 
@@ -255,17 +257,22 @@ describe('orchard and perennial husbandry', () => {
     expect(String(block?.['warning'])).toContain('Unknown perennial profile');
   });
 
-  test('removal is NAV-neutral and care on a blockless field is precise', () => {
+  test('removal is NAV-neutral in a later year and care on a blockless field is precise', () => {
     const state = appleBlock();
     const structure = state.structures.find(
       (item) => item.id === `PERENNIAL-${FIELD}`,
     );
     if (structure === undefined) throw new TypeError('missing block asset');
     const cashBefore = state.finance.cashCents;
-    const removed = removeBlock(state, FIELD, state.clock);
+    const nextYearClock = {
+      ...state.clock,
+      yearIndex: state.clock.yearIndex + 1,
+    };
+    const removed = removeBlock(state, FIELD, nextYearClock);
     expect(removed.ok).toBe(true);
     if (!removed.ok) throw new TypeError('removal failed');
     expect(removed.data['salvageValueCents']).toBe(structure.resaleValueCents);
+    expect(removed.data['sameYearRemovalChargeCents']).toBe(0);
     expect(removed.state.finance.cashCents).toBe(
       cashBefore + structure.resaleValueCents,
     );
@@ -282,7 +289,7 @@ describe('orchard and perennial husbandry', () => {
     });
   });
 
-  test('removal discloses the NAV-basis haircut and leaves total NAV unchanged', () => {
+  test('removal discloses the carried NAV basis and leaves total NAV unchanged', () => {
     const state = appleBlock();
     const structureId = blockStructureId(FIELD);
     const damaged = applyStructureWeatherDamage(state, {
@@ -296,11 +303,6 @@ describe('orchard and perennial husbandry', () => {
     );
     if (structure === undefined) throw new TypeError('missing block asset');
     expect(structure.condition).toBeLessThan(100);
-    const structureWithBasis = structure as typeof structure & {
-      readonly fullResaleValueCents?: number;
-    };
-    const navBasisCents =
-      structureWithBasis.fullResaleValueCents ?? structure.resaleValueCents;
     const navBefore = computeNav(damaged);
     const withoutStructure: FarmState = {
       ...damaged,
@@ -308,18 +310,19 @@ describe('orchard and perennial husbandry', () => {
     };
     const carriedNavCents =
       navBefore.total - computeNav(withoutStructure).total;
-    const removed = removeBlock(damaged, FIELD, damaged.clock);
+    // Remove in a later crop year so no same-year removal charge applies.
+    const removalClock = {
+      ...damaged.clock,
+      yearIndex: damaged.clock.yearIndex + 1,
+    };
+    const removed = removeBlock(damaged, FIELD, removalClock);
     expect(removed.ok).toBe(true);
     if (!removed.ok) throw new TypeError('removal failed');
-    expect(removed.data['navBasisCents']).toBe(navBasisCents);
+    expect(removed.data['navBasisCents']).toBe(carriedNavCents);
+    expect(removed.data['navBasisCents']).toBe(structure.resaleValueCents);
     expect(removed.data['salvageValueCents']).toBe(structure.resaleValueCents);
     expect(carriedNavCents).toBe(structure.resaleValueCents);
-    expect(removed.data['removalHaircutCents']).toBe(
-      navBasisCents - structure.resaleValueCents,
-    );
-    expect(removed.data['removalHaircutCents']).toBe(
-      navBasisCents - carriedNavCents,
-    );
+    expect(removed.data['removalHaircutCents']).toBe(0);
     expect(computeNav(removed.state).total).toBe(navBefore.total);
   });
 

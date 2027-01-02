@@ -8,6 +8,22 @@
 export interface WaterAllocationState {
   readonly id: string;
   readonly sourceType: 'well' | 'surface' | 'reclaimed';
+  /**
+   * Catalog source id the right was purchased from (for example
+   * `domestic_well`). Purpose: resolves the drought availability curve by the
+   * purchased source row instead of the first row of the same source type.
+   * Owner: tools/registry/water.ts (purchase) / engine/water-rights.ts
+   * (acquire). Sync: optional for legacy and implicit rights, which fall back
+   * to the source-type curve.
+   */
+  readonly sourceId?: string;
+  /**
+   * True for the lazily created legacy farmstead well credited from parcel
+   * features rather than bought. Purpose: keeps an unbought allowance out of
+   * the `waterRights` NAV bucket. Owner: engine/water-rights.ts. Sync:
+   * `acquireWaterRight` always writes an explicit purchase (implicit absent).
+   */
+  readonly implicit?: boolean;
   readonly acres: number;
   /** Annual allocation in megalitres. */
   readonly annualLimitMl: number;

@@ -542,14 +542,14 @@
   },
   {
     "name": "build_structure",
-    "description": "Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; fixed structures refuse duplicates while grain bins and flower coolers allocate the next free id so additional capacity can always be built.",
+    "description": "Build a barn, machine shed, hopper grain bin, grain silo, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; fixed structures refuse duplicates while grain bins, silos and flower coolers allocate the next free id so additional capacity can always be built.",
     "domain": "operations",
     "action": "build_structure",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "build_structureInput",
-      "description": "Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; fixed structures refuse duplicates while grain bins and flower coolers allocate the next free id so additional capacity can always be built.",
+      "description": "Build a barn, machine shed, hopper grain bin, grain silo, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; fixed structures refuse duplicates while grain bins, silos and flower coolers allocate the next free id so additional capacity can always be built.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -559,6 +559,7 @@
             "barn",
             "machine_shed",
             "grain_bin_hopper",
+            "silo",
             "flower_cooler"
           ],
           "maxLength": 65536
@@ -654,6 +655,14 @@
           "maxLength": 65536
         },
         "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "duty": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dutyKind": {
           "type": "string",
           "maxLength": 65536
         },

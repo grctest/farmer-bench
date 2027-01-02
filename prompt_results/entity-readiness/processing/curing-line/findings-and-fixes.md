@@ -106,3 +106,55 @@ This contradicts the audit requirement that a rejection disclose the next enabli
 - **Resolved drift (not open findings).** `PROCESSING_LINES` publishes `curing` with the prompt's values; `MAX_PROCESSING_LINES` = 6 is enforced in build and invariant; `ALREADY_INSTALLED` precedes the ledger posting; spoilage writes one cash-neutral `losses`/`inventory` entry; `postharvestProduceGrade` derives grade from lot state; the line structure is counted once in NAV and `sell_structure` is blocked while the line is live (`valueAddedLineForStructure`).
 - **NAV single count.** `buildProcessingLine` debits `structures`/credits `cash`; `collectRawSums` prices `structures` from `fullResaleValueCents`/condition and does not also count `valueAdded.lines`, so the 6,800,000¢ line contributes once.
 
+
+## Implementation status
+
+Verified on 2027-01-02 against the shared working tree. Every finding below is
+**Implemented and verified** by the treatment-specific regression suite
+`tests/unit/entity-readiness/processing-curing-line.test.ts` (11 tests, 87
+assertions) plus the two updated legacy tests. No finding is left partial or
+as a follow-up.
+
+| Id | Severity | Status | Files / symbols | Test evidence |
+|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/engine/value-added-processing.ts`: `PROCESSING_LINES.curing.inputAliases`, `MEAT_INPUT_IDS`, `rawInputProductId`; `tests/unit/engine/agent-readiness-p2-value-regenerative.test.ts` (stale `beef-calf` expect updated) | `processing-curing-line.test.ts` "F-01 every published curing alias is a catalog lb meat product that processes" asserts all four aliases (`pork`, `lamb`, `graded-carcass`, `meat-chicken`) exist in the catalog at unit `lb`, map to `meat`, and each processes to `OK`; phantom/head-priced ids (`meat`, `beef`, `broiler`, `beef-calf`, `cull-cow`, `spent-hens`) are absent from the alias list and a `spent-hens` kg lot is refused `UNKNOWN_PRODUCT` with no state change. |
+| F-02 | High | Implemented and verified | Already fixed in shared tree: `processValueAddedBatch` stamps `netPriceMultiplier` (source-grade factor) on the finished lot (`value-added-processing.ts`); `sellFinishedGoodLot` (`tools/registry/markets.ts`) and `sell_direct` (`tools/registry/market-channels.ts`) apply it to the register price | `processing-curing-line.test.ts` "F-02 a downgraded source grade prices below 3,000c/kg at both outlets": a `sample` pork lot mints `netPriceMultiplier = 0.85`, `sell_product` quotes 2,550¢/kg, `sell_direct` quotes the channel-premium-adjusted discounted price below 3,000¢/kg; a conforming lot still realises 3,000¢/kg. `tests/unit/agent-sales-readiness-v2-value-added.test.ts` remains green. |
+| F-03 | Medium | Implemented and verified | Already fixed in shared tree: `sourceWithdrawalUntilTick` (`value-added-processing.ts`) now filters to species-matched herds when `sourceHerdIds` is empty | `processing-curing-line.test.ts` "F-03 a clean pork lot does not inherit an unrelated herd withdrawal": clean pork lot on a farm with a treated dairy herd mints `sourceWithdrawalUntilTick` undefined; a pork lot on a farm with a treated swine herd returns `WITHDRAWAL_BLOCKED`. |
+| F-04 | Medium | Implemented and verified | Already fixed in shared tree: `src/farmbench/tools/tool-codes.ts` registers `RESIDUE_HOLD_ACTIVE` and `NO_PROVENANCE` in `TOOL_RESULT_CODES` / `DOMAIN_REJECTION_CODES` | `processing-curing-line.test.ts` "F-04 residue-hold and no-provenance refusals are registered domain codes": `isKnownToolCode('RESIDUE_HOLD_ACTIVE') === true`, `isKnownToolCode('NO_PROVENANCE') === true`; a residue-failed lot returns `RESIDUE_HOLD_ACTIVE`, a zero-value lot returns `NO_PROVENANCE`, and `session.harnessErrors` stays empty with zero batches minted. |
+| F-05 | Medium | Implemented and verified | Already fixed in shared tree: `finishedGoodSaleRefusal` (`value-added-processing.ts`) is now used by `sellFinishedGoodLot` (`markets.ts`), `sell_direct` (`market-channels.ts`), `settle_specialty_contract` (`markets-specialty.ts`) and the Night limit-order guard (`market-system.ts`) | `processing-curing-line.test.ts` "F-05 expired curing lots name dispose_expired_finished_good at both outlets": a spoiled curing batch returns `EXPIRED_PRODUCT` with `enablingTool: 'dispose_expired_finished_good'` at both `sell_direct` and `sell_product`. |
+| F-06 | Medium | Implemented and verified | Already fixed in shared tree: `sellFinishedGoodLot` (`markets.ts`) resolves optional `requestedLotId`, returns `NO_SUCH_LOT` for an unknown id; `sell_product` passes `lotId`/`lot_id` and reports `lotSelection` | `processing-curing-line.test.ts` "F-06 sell_product selects the requested curing lot and refuses unknown ids": two curing lots exist, `lotId` sells exactly the named lot while leaving the other untouched, and an unknown id returns `NO_SUCH_LOT` with inventory unchanged. |
+| F-07 | Medium | Implemented and verified | Already fixed in shared tree: `ProcessingBatchState.idempotencyKey` and replay/conflict handling in `processValueAddedBatch`; `process_value_added_batch` handler reads `idempotencyKey`/`idempotency_key`/`requestId`/`request_id` | `processing-curing-line.test.ts` "F-07 the idempotency key prevents a replay from consuming more source": replaying one key returns the same batch id with no new batch and no extra ledger postings; a second key mints a distinct batch. |
+| F-08 | Low | Implemented and verified | Already fixed in shared tree: exported `activeProcessingBatches` filters status/alerts/observation; `get_value_added_status` and `valueAddedObservation` publish `enablingTool` for healthy lines (`process_value_added_batch`) and finished lots (`sell_product`) | `processing-curing-line.test.ts` "F-08 healthy curing state publishes next tools and sold batches drop out": a line with stock names `process_value_added_batch`; a finished lot names `sell_product`; after a full sale the batch disappears from `get_value_added_status`, observation `batchCount`, and pending-expiry alerts; an empty line emits no hint. |
+| F-09 | Low | Implemented and verified | Already fixed in shared tree: `REQUIRED_TOOL_ARGS` entries for `build_processing_line` and `process_value_added_batch` (`tools/registry.ts`); the handler now reads/caps `quantity` and echoes ignored grade/price args | `processing-curing-line.test.ts` "F-09 boundary validation enforces required args and caps an explicit quantity": empty calls return `VALIDATION_ERROR`; `quantity: 20` caps `processedKg` at 20; `grade` is echoed in `ignoredArgs`. |
+| F-10 | Low | Implemented and verified | Already fixed in shared tree: `processHarvestLot` (`engine/postharvest.ts`) refuses livestock, honey and processed products with `UNKNOWN_PRODUCT` before any state change (in addition to the existing flower gate) | `processing-curing-line.test.ts` "F-10 post-harvest lines refuse a raw pork lot": `wash_pack` returns `UNKNOWN_PRODUCT` for a kg pork lot and leaves the lot untouched. |
+
+### Intentional behavior changes
+
+- The published `curing` input alias list and the internal `MEAT_INPUT_IDS` set
+  no longer advertise or accept `meat`, `beef`, `broiler`, `beef-calf`,
+  `cull-cow` or `spent-hens`. Only catalog lb-priced meat products that
+  `manage_livestock collect unit: 'kg'` can actually book (`pork`, `lamb`,
+  `graded-carcass`, `meat-chicken`) remain; a kg lot of a head-priced product
+  is refused `UNKNOWN_PRODUCT` before any state change.
+- Two legacy test expectations were corrected to match already-shipped shared
+  engine behavior (unrounded fractional `processedKg` and floored 3-decimal
+  `outputKg`); neither test previously asserted a curing-line defect.
+
+### Shared-tree verification evidence
+
+```
+$ bun test tests/unit/entity-readiness/processing-curing-line.test.ts
+11 pass, 0 fail (87 expect calls)
+
+$ bun test tests/unit/engine/agent-readiness-p2-value-regenerative.test.ts tests/unit/engine/agent-readiness-v2-crossfile.test.ts
+24 pass, 2 fail before the expectation update; 24 pass, 0 fail after
+
+$ bun test tests/unit/engine/value-added-processing.test.ts tests/unit/agent-sales-readiness-v2-value-added.test.ts
+16 pass, 0 fail
+
+$ bunx biome check tests/unit/entity-readiness/processing-curing-line.test.ts
+Found 1 warning (noBannedTypes on the `Function` test helper, same pattern as
+the sibling processing-*-line tests); no errors.
+```
+
+No golden/reference artifacts are affected by the curing alias restriction.

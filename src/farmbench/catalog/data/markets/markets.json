@@ -117,7 +117,8 @@
         "sunflower",
         "canola",
         "dry_bean",
-        "oats"
+        "oats",
+        "sorghum"
       ],
       "delivery_slots": ["morning"],
       "price_premium_pct": 2,
@@ -157,7 +158,8 @@
         "dry_bean",
         "alfalfa",
         "canola",
-        "oats"
+        "oats",
+        "sorghum"
       ],
       "product_ids": ["eggs"],
       "delivery_slots": ["afternoon"],
@@ -248,7 +250,8 @@
         "sunflower",
         "dry_bean",
         "alfalfa",
-        "canola"
+        "canola",
+        "sorghum"
       ],
       "delivery_slots": ["morning", "afternoon"],
       "price_premium_pct": 8,
@@ -263,11 +266,54 @@
       }
     },
     {
+      "id": "feed_mill",
+      "name": "Feed mill",
+      "channel_type": "elevator",
+      "crop_ids": [
+        "corn",
+        "corn_early",
+        "barley",
+        "oats",
+        "sorghum",
+        "winter_wheat",
+        "soybean"
+      ],
+      "delivery_slots": ["morning", "afternoon"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
       "id": "cover_mix_service",
       "name": "Cover-mix soil service (no sale outlet)",
       "channel_type": "contract",
       "crop_ids": ["cover_mix"],
       "delivery_slots": ["morning"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "export_terminal",
+      "name": "Regional rail export terminal (outside the 150-mile CDL exemption)",
+      "channel_type": "elevator",
+      "crop_ids": ["corn", "corn_early", "soybean", "winter_wheat", "oats", "sorghum", "barley", "canola"],
+      "delivery_slots": ["morning", "afternoon"],
+      "buyer_contact_id": "elevator-staff",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ],
+  "contacts": [
+    {
+      "id": "elevator-staff",
+      "name": "Dale Whitcomb",
+      "role": "Elevator buyer",
+      "channel_ids": ["spot_elevator", "florist_direct", "flower_cull", "oil_crush"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"

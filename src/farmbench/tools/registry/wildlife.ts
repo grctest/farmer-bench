@@ -15,8 +15,12 @@ import {
   targetObservedPressure,
   WILDLIFE_CONTROLS,
   WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
-  wildlifeDamageBreakdown,
+  WILDLIFE_IDS,
+  WILDLIFE_PROFILES,
+  wildlifeControlStatus,
+  wildlifeInSeasonOnDay,
   wildlifeObservation,
+  wildlifeObservedDamageBreakdown,
   wildlifeTreatmentDecision,
 } from '../../engine/wildlife.ts';
 import {
@@ -80,7 +84,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'scout_wildlife',
       phase: 'M/A/E',
       description:
-        'Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee and owner hours, returns a seeded noisy per-species pressure estimate, and appends a bounded wildlife observation. Noise is engine-controlled (a caller-supplied noiseMultiplier is ignored and echoed in ignoredArgs). Scouting activates the wildlife damage model for this field; get_wildlife_status reports the resulting damage factor and the per-species damage share so the loss is attributable.',
+        'Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee and owner hours, returns a seeded noisy per-species pressure estimate, and appends a bounded wildlife observation. Noise is engine-controlled; noiseMultiplier/noise_multiplier is honoured within the published 0.5-2 range and echoed beside the observation. Scouting activates the wildlife damage model for this field on any in-season host crop even when the noisy reading rounds to zero (belowDetection: true); get_wildlife_status reports the sighting-derived damage factor and the per-species damage share so the loss is attributable.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -98,10 +102,21 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
         }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const noiseMultiplier = 1;
-        const noiseArgSupplied =
-          input['noiseMultiplier'] !== undefined ||
-          input['noise_multiplier'] !== undefined;
+        const noiseRaw = input['noiseMultiplier'] ?? input['noise_multiplier'];
+        const noiseMultiplier =
+          typeof noiseRaw === 'number' && Number.isFinite(noiseRaw)
+            ? Math.min(2, Math.max(0.5, noiseRaw))
+            : 1;
+        const cropId = field.cropStand?.cropId;
+        const inSeasonHost =
+          cropId !== undefined &&
+          WILDLIFE_IDS.some(
+            (speciesId) =>
+              (
+                WILDLIFE_PROFILES[speciesId].crops as readonly string[]
+              ).includes(cropId) &&
+              wildlifeInSeasonOnDay(speciesId, state.clock.day),
+          );
         const seamWasActive = field.wildlife !== undefined;
         const costCents = scoutingCostCents(field.acres);
         if (state.finance.cashCents < costCents) {
@@ -139,6 +154,8 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           fieldId,
           values,
           state.clock,
+          undefined,
+          { allowZero: inSeasonHost },
         );
         if (!recorded.ok) {
           return { state, code: recorded.code, data: { fieldId } };
@@ -147,8 +164,8 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           recorded.state.fields.find((item) => item.id === fieldId)
             ?.wildlife !== undefined;
         if (!recorded.recorded) {
-          // A zero draw on an unseamed field changes nothing; never charge the
-          // scouting fee or claim activation for it.
+          // A zero draw outside an in-season host window is a no-op on any
+          // field; never charge the scouting fee or claim activation for it.
           return {
             state: recorded.state,
             code: 'NO_WILDLIFE_OBSERVATION',
@@ -158,7 +175,20 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
               values,
               seamActive,
               damageModelActivated: false,
-              enablingTool: 'plant_field',
+              reason:
+                field.cropStand === undefined
+                  ? 'no-planted-stand'
+                  : 'out-of-season-or-non-host',
+              message:
+                field.cropStand === undefined
+                  ? 'field has no planted stand to scout'
+                  : 'no host vertebrate species is in its seasonal window for this crop',
+              // A fallow field has nothing to scout; a planted field outside
+              // the species window is retried with another scout visit.
+              enablingTool:
+                field.cropStand === undefined
+                  ? 'plant_field'
+                  : 'scout_wildlife',
             },
           };
         }
@@ -191,9 +221,12 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             costCents,
             ownerHours,
             values,
+            noiseMultiplier,
             seamActive,
             damageModelActivated: !seamWasActive && seamActive,
-            ...(noiseArgSupplied ? { ignoredArgs: ['noiseMultiplier'] } : {}),
+            ...(Object.values(values).every((value) => value === 0)
+              ? { belowDetection: true }
+              : {}),
           },
         };
       },
@@ -207,7 +240,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'install_wildlife_control',
       phase: 'M/A/E',
       description:
-        'Buy and install one physical or deterrent wildlife control on a field. The economic payback threshold is enforced by default against a fresh scout_wildlife sighting priced at the field crop catalog value (cropValueCentsPerAcre; cropValueBasis=provisional_flat_proxy falls back to 100000): with no fresh sighting the install is refused as SCOUT_REQUIRED, and a below-threshold purchase is refused before cash moves. Pass advisoryOnly=true (or advisory_only) for research to record the control without enforcement, or enforcePayback=false (or enforce_payback); the effective flag is echoed back. Returns cost, the requested controlId, the recordId and the crop value basis; efficacy decays and controls expire.',
+        'Buy and install one physical or deterrent wildlife control on a field. Installing alone never activates vertebrate damage on an unscouted field; scout_wildlife is the opt-in that records a sighting and activates the damage model. The economic payback threshold is enforced by default against a fresh scout_wildlife sighting priced at the field crop catalog value (cropValueCentsPerAcre; cropValueBasis=provisional_flat_proxy falls back to 100000): with no fresh sighting the install is refused as SCOUT_REQUIRED, and a below-threshold purchase is refused before cash moves. Pass advisoryOnly=true (or advisory_only) for research to record the control without enforcement, or enforcePayback=false (or enforce_payback); the effective flag is echoed back. Returns cost, the requested controlId, the recordId and the crop value basis; efficacy decays and controls expire.',
       inputSchema: schemaWithExtraArgs(
         'install_wildlife_control',
         'field_work',
@@ -223,7 +256,14 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const controlId = stringArgAny(input, 'controlId', 'control_id');
         if (!isWildlifeControlId(controlId)) {
-          return { state, code: 'UNKNOWN_PRODUCT', data: { controlId } };
+          return {
+            state,
+            code: 'UNKNOWN_PRODUCT',
+            data: {
+              controlId,
+              allowedControlIds: Object.keys(WILDLIFE_CONTROLS),
+            },
+          };
         }
         const advisoryOnly =
           booleanArgAny(input, 'advisoryOnly', 'advisory_only') === true;
@@ -295,7 +335,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field, plus the field damage factor and per-species damage share derived from the seeded model (the share names which species drives the loss). With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control priced at the field crop catalog value (cropValueCentsPerAcre); a stale or missing sighting omits recommendations and names scout_wildlife. Read-only; returns nulls when the field has never been scouted or protected.',
+        'Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field, plus the sighting-derived damage factor and per-species damage share (the share names which species drives the loss; expired controls stay readable with expired: true). With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control priced at the field crop catalog value (cropValueCentsPerAcre); a stale or missing sighting omits recommendations and names scout_wildlife. Read-only; returns nulls when the field has never been scouted or protected.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -312,7 +352,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const installed = field.wildlife?.controls ?? [];
-        const seed = context?.seed ?? 'farmbench';
+        const controlHistory = field.wildlife?.controlHistory ?? [];
         const pressureStatus = observedWildlifePressureStatus(
           field,
           state.clock,
@@ -320,7 +360,9 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
         const observation = freshWildlifeObservation(field, state.clock);
         const decisionValues = observation?.values;
         const cropValue = resolveWildlifeCropValue(field, context?.catalog);
-        const damage = wildlifeDamageBreakdown(field, state.clock, seed);
+        // Advisory only: derived from the fresh noisy sighting, never from the
+        // hidden seeded draw, so a status read cannot reverse the pressure.
+        const damage = wildlifeObservedDamageBreakdown(field, state.clock);
         const damageModelActive =
           (field.wildlife?.observations.length ?? 0) > 0;
         const hasActiveControl = installed.some(
@@ -335,6 +377,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                   cropValue.value,
                   decisionValues,
                   field.acres,
+                  field.cropStand?.cropId,
                 );
                 return {
                   controlId,
@@ -360,9 +403,17 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             cropValueCentsPerAcre: cropValue.value,
             cropValueBasis: cropValue.basis,
             fieldDamageFactor:
-              field.wildlife === undefined ? null : damage.factor,
-            damageShare: damage.totalDamageShare,
-            damageBreakdown: damage.species,
+              field.wildlife === undefined || observation === undefined
+                ? null
+                : damage.factor,
+            damageShare:
+              field.wildlife === undefined || observation === undefined
+                ? 0
+                : damage.totalDamageShare,
+            damageBreakdown:
+              field.wildlife === undefined || observation === undefined
+                ? []
+                : damage.species,
             ...(damageModelActive
               ? {}
               : {
@@ -371,6 +422,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                 }),
             ...(decisionValues === undefined
               ? {
+                  enablingTool: 'scout_wildlife',
                   staleRecommendations: {
                     reason: damageModelActive
                       ? 'stale-sighting'
@@ -378,9 +430,14 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                     enablingTool: 'scout_wildlife',
                   },
                 }
-              : {}),
+              : {
+                  // Fresh sighting: name the next action the readout enables.
+                  enablingTool: hasActiveControl
+                    ? 'scout_wildlife'
+                    : 'install_wildlife_control',
+                }),
             ...(recommendations === undefined ? {} : { recommendations }),
-            controls: installed.map((control) => {
+            controls: [...installed, ...controlHistory].map((control) => {
               const profile = isWildlifeControlId(control.controlId)
                 ? WILDLIFE_CONTROLS[control.controlId]
                 : undefined;
@@ -393,11 +450,14 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                       cropValue.value,
                       decisionValues,
                       field.acres,
+                      field.cropStand?.cropId,
                     );
+              const status = wildlifeControlStatus(control, state.clock);
               return {
                 id: control.id,
                 controlId: control.controlId,
                 efficacy: controlEfficacy(control, state.clock),
+                expired: status.expired,
                 ...(decision === null
                   ? {}
                   : {

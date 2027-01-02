@@ -4,10 +4,25 @@ Audit of `prompts/plan-prompt/equipment-29-potato-harvester-2row.md`, re-derived
 
 ## Verdict
 
-**Partially functional** — the machine's catalog identity, acquisition, crop-scope gating, work-order dispatch, wear/breakdown, repair, lay-up, grading and resale paths are present, wired and persisted end to end in source. Material gaps remain: the lifting-window acquisition gate omits this machine (falling back to a misapplied planting-window refusal), the store-full preflight at lifting is bushel-only, there is no potato-lift contractor service (only the grain-named `combine_harvest` slot with a combine rate), a used purchase is marked down by ~2.09 M¢ of NAV on the tick it is bought, and stone-ingestion condition loss lands on the tractor rather than the lifter in the valid binding. No fixed-seed dispatcher probe was executed, so runtime success is not claimed.
+**Implemented and verified** — every finding from the 2026-12-29 audit (HARV-01..HARV-08) is fixed in the shared tree and covered by a targeted regression test in `tests/unit/entity-readiness/equipment-potato-harvester-2row.test.ts` (23 pass, 0 fail). The machine's catalog identity, acquisition, crop-scope gating, work-order dispatch, wear/breakdown, repair, lay-up, grading and resale paths are present, wired and persisted end to end; the lifting-window acquisition gate, root-store preflight, potato-lift contractor service, used-purchase NAV basis, near-service rate factor, operator tier qualification write and implement-scoped stone damage are all enforced.
 
-- Technical support: **partially functional** (all cited anchors resolve; core loop is wired; the gaps above are source-verifiable).
-- Economic result: **not re-probed** — no fixed-seed 365-day run was executed; no profitability claim is made.
+- Technical support: **implemented and verified** — source-verified plus targeted regression tests; no fixed-seed 365-day dispatcher run was executed.
+- Economic result: **not runtime-probed** — a fixed-seed 365-day run was not executed; no profitability claim is made.
+
+### Implementation snapshot (2027-01-02)
+
+| Id | Status |
+|---|---|
+| HARV-01 | Implemented and verified |
+| HARV-02 | Implemented and verified |
+| HARV-03 | Implemented and verified |
+| HARV-04 | Implemented and verified |
+| HARV-05 | Implemented and verified |
+| HARV-06 | Implemented and verified (legacy literals gone from `machinery.ts`) |
+| HARV-07 | Implemented and verified |
+| HARV-08 | Implemented and verified |
+
+Full details are appended to [findings-and-fixes.md](findings-and-fixes.md) under "Implementation status".
 
 ### Fixed assumptions for the audit
 

@@ -4,7 +4,30 @@ Static audit report for `prompts/plan-prompt/equipment-35-grain-dryer.md`.
 Re-derived from current source on 2026-12-29. Source-only: no fixed-seed dispatcher
 probe was run (runtime probe optional, not authorized).
 
-## Verdict
+## Verdict (post-implementation, 2026-01-02)
+
+**Functional and enforced.** All thirteen original findings (GD-01..GD-13) are
+implemented and verified by targeted regression tests:
+`manage_storage action=build_dryer` and `action=sell_dryer` acquire and dispose
+of the persisted dryer at a priced basis (with `equipment` ledger postings and
+NAV inclusion); `set_drying_temp`/`refuel_dryer` refuse without an acquired
+asset and name `build_dryer`; running hours wear the dryer with a seeded
+breakdown, `repair_dryer` restores it once for 15,000 c and a
+`storage:dryer_condition` alert warns before failure; storm and flood exposure
+reach the dryer with flood protection; a manual or Night batch charges owner
+hours; heat damage above the crop ceiling is reachable through the explicit
+`overCeiling` opt-in already wired in `set_drying_temp`; the 0.018–0.022
+gal/bu/point calibration band and its midpoint provenance are published by
+`get_storage_status`, `estimate` and dry-batch payloads; accumulated
+wet-holding mycotoxin risk survives drying via a persisted snapshot; overflow
+and estimate payloads quote the commercial drying alternative; the dryer
+controller scale gate is 40 acres; and the invariant bounds an engine-acquired
+dryer's fuel rate to the calibrated litres band.
+
+See `findings-and-fixes.md` "Implementation status (2026-01-02)" for files,
+symbols and test evidence per finding.
+
+### Original audit verdict (2026-12-29, preserved)
 
 **Partially functional** — the synchronous `manage_storage action=dry_batch` loop,
 the calibrated 0.02 gal/bu/point fuel meter, the 500 bu/h capacity ceiling, the

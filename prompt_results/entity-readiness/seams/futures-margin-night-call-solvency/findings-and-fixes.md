@@ -262,3 +262,44 @@ call → liquidation walk only).
 `marginCents`.
 **Negative regression:** a deposit below the shortfall leaves the deadline in
 place.
+
+---
+
+# Implementation status
+
+Re-verified against the live tree on 2027-01-02. Every finding is
+**Implemented and verified** by a regression test that exercises the fixed
+behaviour end-to-end.
+
+| Id | Severity | Status | Files / symbols changed | Test evidence |
+|---|---|---|---|---|
+| FMN-02 | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`TOOL_RESULT_CODES`, `DOMAIN_REJECTION_CODES` carry `INVALID_DEPOSIT`) | `tests/unit/entity-readiness/futures-position-readiness.test.ts` → `FUT-04 an over-cash deposit is rejected without a harness fault` |
+| FMN-03 | Medium | Implemented and verified | `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance` clears call fields when `equity >= floor` | `tests/unit/engine/sales-readiness-futures-margin.test.ts` → `F-01 stale margin-call deadline` |
+| FMN-04 | Medium | Implemented and verified | `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance` compares absolute ordinals (`yearIndex * 365 + day`) | `tests/unit/engine/sales-readiness-futures-margin.test.ts` → `F-02 year-boundary cure window` |
+| FMN-05 | Medium | Implemented and verified | `src/farmbench/engine/market-system.ts#depositFuturesMargin` (new optional `depositId`, `FUTURES-DEPOSIT:<positionId>:<id>` once key, `replayed` flag); `src/farmbench/tools/registry/markets.ts#deposit_futures_margin` (reads `depositId`/`deposit_id`/`onceKey`/`once_key`); `src/farmbench/tools/input-schema-fallbacks.json` + `AUDITED_TOOL_ARG_KEYS` (`deposit_futures_margin` honoured keys) | `tests/unit/entity-readiness/futures-position-readiness.test.ts` → `FUT-21 deposit_futures_margin is idempotent by depositId` (both the replay and the two-distinct-ids cases) |
+| FMN-06 | Medium | Implemented and verified | `src/farmbench/engine/observe-views-slices.ts` (`SALES_SLICE_FLOOR` carries `marketPositions`) | `tests/unit/entity-readiness/futures-position-readiness.test.ts` → `FUT-08 margin positions survive the sales-slice budget` |
+| FMN-08 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` now derives `unrealizedCents` from the live `markCents` (never the persisted Night value) | `tests/unit/entity-readiness/futures-position-readiness.test.ts` → `FUT-22 observation unrealized P&L follows the live mark` |
+| FMN-09 | Medium | Implemented and verified | `src/farmbench/engine/lender.ts#covenantInputsFromState` includes `accountBalanceCents(ledger, 'margin')` in `currentAssetsCents` | `tests/unit/entity-readiness/futures-position-readiness.test.ts` → `FUT-10 margin stays in covenant current assets` |
+| FMN-07 | Low | Implemented and verified | `src/farmbench/tools/registry/quotes.ts#get_futures_positions` (`enablingTool` derived: empty→`buy_futures`, live call→`deposit_futures_margin`, else `close_position`); `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (`deposit_futures_margin` when equity is below the floor) | `tests/unit/entity-readiness/futures-position-readiness.test.ts` → `FUT-13`/`FUT-14`; `tests/unit/engine/sales-readiness-futures-margin.test.ts` → `F-07` |
+| FMN-10 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`futures_margin_call:<id>` deadline + `deposit_futures_margin`); `src/farmbench/engine/finance/obligations-night.ts` + `src/farmbench/tools/registry/finance.ts` (`accounts_payable` payables row and `pay_accounts_payable` tool) | `tests/unit/engine/sales-readiness-futures-margin.test.ts` → `F-10 accounts payable settlement` |
+| FMN-11 | Low | Implemented and verified | `src/farmbench/tools/registry/quotes.ts#get_futures_positions` calls `nightlyPositionMarks` (live caller) | `tests/unit/entity-readiness/futures-position-readiness.test.ts` → `FUT-20 nightlyPositionMarks feeds get_futures_positions` |
+| FMN-12 | Low | Implemented and verified | `src/farmbench/tools/registry/markets.ts#buy_futures` defaults `deliveryDay` 90 days ahead (never same day) | `tests/unit/engine/sales-readiness-futures-margin.test.ts` → `F-09 buy_futures default delivery day` |
+| FMN-13 | Low | Implemented and verified | `src/farmbench/tools/registry/markets.ts#buy_futures` requires `Number.isSafeInteger(quantityBu)` | `tests/unit/entity-readiness/futures-position-readiness.test.ts` → `FUT-18 fractional bushels are rejected` |
+| FMN-14 | Low | Implemented and verified | new tests in `tests/unit/entity-readiness/futures-position-readiness.test.ts` (FUT-21/22/23) | `FUT-23 deposit_futures_margin cures a live call` (covering deposit clears the deadline; token deposit leaves it) |
+
+## Intentional behaviour changes
+
+- `deposit_futures_margin` accepts an optional idempotency id and returns
+  `replayed: true` when the same id is submitted twice; the ledger posting
+  carries the `FUTURES-DEPOSIT:<positionId>:<id>` once key so a retry never
+  transfers cash twice.
+- The observation `marketPositions` slice now republishes live unrealized P&L
+  from the current mark instead of last Night's persisted value.
+
+## Comparability / stale reference artifacts
+
+- `docs/reference/tools/markets-11.json` (generated provider schema manifest)
+  was **not** regenerated (forbidden in this pass). Its
+  `deposit_futures_margin` entry is now stale: it lacks the `depositId`
+  argument and the updated description. Provider-facing behaviour is
+  unaffected; only the committed manifest lags.

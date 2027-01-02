@@ -1,14 +1,14 @@
 [
   {
     "name": "create_lease",
-    "description": "Lease a catalog parcel for cash rent, flex, 50/50 crop-share, or grazing terms. Requires parcelId; materializes a leased parcel and a plantable field. Pass structure (fixed|flex|crop_share|grazing) and optional landlordId; rent defaults to the Story County cash-rent band when no rate is supplied.",
+    "description": "Lease a catalog parcel for cash rent, flex, 50/50 crop-share, or grazing terms. Requires parcelId; materializes a leased parcel and a plantable field. Pass structure (fixed|flex|crop_share|grazing) and optional landlordId; rent defaults to the parcel soil/cycle auction reserve, cleared at the same neighbour-competition price as the rent auction when the parcel has one (or the Story County cash-rent band where no reserve exists).",
     "domain": "leases",
     "action": "create",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "create_leaseInput",
-      "description": "Lease a catalog parcel for cash rent, flex, 50/50 crop-share, or grazing terms. Requires parcelId; materializes a leased parcel and a plantable field. Pass structure (fixed|flex|crop_share|grazing) and optional landlordId; rent defaults to the Story County cash-rent band when no rate is supplied.",
+      "description": "Lease a catalog parcel for cash rent, flex, 50/50 crop-share, or grazing terms. Requires parcelId; materializes a leased parcel and a plantable field. Pass structure (fixed|flex|crop_share|grazing) and optional landlordId; rent defaults to the parcel soil/cycle auction reserve, cleared at the same neighbour-competition price as the rent auction when the parcel has one (or the Story County cash-rent band where no reserve exists).",
       "type": "object",
       "additionalProperties": false,
       "properties": {

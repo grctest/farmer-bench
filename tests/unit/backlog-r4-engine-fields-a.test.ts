@@ -7,7 +7,7 @@ import { buildSalesObservationSlices } from '../../src/farmbench/engine/observe-
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import {
   controlEfficacy,
-  wildlifeFieldFactor,
+  wildlifeObservedDamageBreakdown,
 } from '../../src/farmbench/engine/wildlife.ts';
 
 // @lat: [[unit#Unit test suite#backlog-r4-engine-fields-a]]
@@ -97,7 +97,7 @@ describe('round-4 engine field projections', () => {
     expect(control?.expired).toBe(false);
   });
 
-  test('wildlife observation publishes the whole-field yield factor with a seed', () => {
+  test('wildlife observation publishes the sighting-derived yield factor', () => {
     const state = wildlifeState({
       controls: [],
       observations: [
@@ -109,10 +109,9 @@ describe('round-4 engine field projections', () => {
         },
       ],
     });
-    const seed = 'r4-engine-fields-a-seed';
-    const row = buildObservation(state, { navCents: 0, seed }).fields[0]!;
+    const row = buildObservation(state, { navCents: 0 }).fields[0]!;
     expect(row.wildlifeObservation?.fieldFactor).toBe(
-      wildlifeFieldFactor(state.fields[0]!, state.clock, seed),
+      wildlifeObservedDamageBreakdown(state.fields[0]!, state.clock).factor,
     );
   });
 

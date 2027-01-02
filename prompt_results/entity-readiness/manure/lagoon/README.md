@@ -2,7 +2,47 @@
 
 Audit of the single manure-storage facility **`lagoon` (Lagoon)** against `prompts/plan-prompt/manure-02-manure-lagoon.md`. Re-derived from current source on **2026-12-29**. No runtime probe was run.
 
-## Verdict
+## Verdict (post-implementation, 2027-01-02)
+
+**Fully functional (source-verified); all 14 findings implemented and verified.**
+
+Every finding from the original audit — LAG-01 through LAG-14 — is now
+implemented and covered by the regression suite
+`tests/unit/entity-readiness/manure-lagoon.test.ts` (16 tests, all pass):
+
+- LAG-01 dispose is refused while a windrow references the facility and
+  clears overflow marks on removal.
+- LAG-02 an unfiled required initial MMP is noticed and fined once after
+  `MMP_INITIAL_FILING_DEADLINE_DAY`.
+- LAG-03 a seeded prior-year MMP plan makes the annual fee and its 10 % late
+  penalty reachable inside year 0.
+- LAG-04 `get_mmp_status.facilities` includes registered storage facilities
+  with their contributing AU.
+- LAG-05 `apply_manure` requires a fertilize-capable spreader
+  (`INSUFFICIENT_CAPACITY` / `buy_machine` when absent) and debits a spread
+  cost.
+- LAG-06 a duplicate same-day compost application is refused without charging
+  or consuming the windrow.
+- LAG-07 `apply_manure` draws stored lagoon mass when the herd pool is empty.
+- LAG-08 snake_case aliases (`facility_id`, `windrow_id`, `capacity_kg`,
+  `feedstock_kg`, `distance_km`) are accepted.
+- LAG-09 a worn facility can be repaired through `manage_manure action=repair`.
+- LAG-10 `apply_manure` declares its required-argument groups.
+- LAG-11 the waste duty is state-derived (`defaultWasteDutyForState`),
+  published by `get_waste_status`, charged by `collect_waste`, and a missed
+  pickup posts one bounded fine.
+- LAG-12 feedlot generation uses the calibrated `beef_feedlot` baseline.
+- LAG-13 the construction-review threshold has one authority.
+- LAG-14 registration returns `costCents`; status returns `overflowFineCents`
+  and `conditionPct`.
+
+**Technical support: fully supported.** **Economic result: not runtime-probed**
+— source-derived arithmetic only; the lagoon remains a capital and compliance
+cost that only pays back if the manure is exported or its nutrients are
+credited. The full per-finding record, files/symbols and evidence are in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-02).
+
+## Verdict (original audit snapshot, 2026-12-29)
 
 **Partially functional** — source-only verdict.
 

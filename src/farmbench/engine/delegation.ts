@@ -10,10 +10,15 @@ import type { SimClock } from './clock.ts';
 import {
   assertWithholdingReconciled,
   failedTaskWithholdingCents,
+  HOURS_PER_ORDER_PHASE_TICK,
   workerAvailable,
+  workerWithinDailyShiftCap,
 } from './labor.ts';
 import { appendOperationsLogEntry } from './operations-log.ts';
-import type { WorkOrderState } from './scheduler/work-orders.ts';
+import {
+  WORK_ORDER_OPERATIONS,
+  type WorkOrderState,
+} from './scheduler/work-orders.ts';
 import type { TaskAssignmentState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -43,8 +48,13 @@ export const OWNER_SPAN_OF_CONTROL = 10;
 /** Number of direct reports one hired foreman can supervise. */
 export const FOREMAN_SPAN_OF_CONTROL = 5;
 
-/** Review score a foreman must clear to override a failed critical ticket. */
-export const FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE = 0.9;
+/**
+ * Review score a foreman must clear to override a failed critical ticket.
+ * Matches the neutral hand score ([[DEFAULT_PERFORMANCE_SCORE]] = 0.85), so a
+ * foreman with a clean review record can re-open a failed ticket held by a
+ * freshly hired hand instead of the floor being unreachable until coaching.
+ */
+export const FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE = 0.85;
 
 /** One node in the agent-visible org chart. */
 export interface OrgChartNode {
@@ -154,9 +164,7 @@ export function delegationView(state: FarmState): {
 /** Rejects duplicate owners, unknown managers, cycles, non-foreman supervisors and over-span. */
 export function assertOrgHierarchy(state: FarmState): void {
   if (
-    (state.labour?.workers ?? []).some(
-      (worker) => worker.employed && worker.id === ORG_OWNER_ID,
-    )
+    (state.labour?.workers ?? []).some((worker) => worker.id === ORG_OWNER_ID)
   ) {
     throw new TypeError(`duplicate owner worker id ${ORG_OWNER_ID}`);
   }
@@ -325,12 +333,12 @@ export function verifyTask(
     (entry) => entry.id === taskId,
   );
   if (task === undefined || task.status === undefined) {
-    // Hauls are work orders, not lifecycle tickets. A `taskId` naming a haul
-    // order records the manager's outcome on the operator seam so the night
-    // quality pass can score it; chore tickets keep their existing path.
-    const order = state.workOrders.find(
-      (candidate) => candidate.id === taskId && candidate.operation === 'haul',
-    );
+    // Work orders are not lifecycle tickets, so their ids never resolve in
+    // `taskAssignments`. Any bound work order (haul, harvest, till, spray,
+    // plant, irrigate_run, ...) records the manager's outcome on the
+    // operator seam so the night quality pass can score it; chore tickets
+    // keep their existing path.
+    const order = state.workOrders.find((candidate) => candidate.id === taskId);
     if (order === undefined || order.operatorId === null) {
       return { ok: false, code: 'UNKNOWN_TASK' };
     }
@@ -390,17 +398,31 @@ export function verifyTask(
   }
   const failedCritical =
     task.status === 'failed' && TASK_KIND_SPECS[task.kind]?.critical === true;
-  const foremanOverride =
-    failedCritical &&
-    reviewerId !== ORG_OWNER_ID &&
-    reviewerId === task.managerId &&
-    canSupervise(state, reviewerId) &&
-    supervisorAvailable(state, reviewerId) &&
-    state.workerSeams?.find((entry) => entry.workerId === reviewerId)
-      ?.autoVerify === true &&
-    taskReviewScore(state, task) >= FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE;
-  if (failedCritical && reviewerId !== ORG_OWNER_ID && !foremanOverride) {
-    return { ok: false, code: 'NOT_TASK_MANAGER' };
+  let foremanOverride = false;
+  if (failedCritical && reviewerId !== ORG_OWNER_ID) {
+    // Split the failure codes so a foreman is told which gate blocks the
+    // re-open: wrong manager, exhausted manager, missing autonomy policy, or a
+    // review record below the override floor. Collapsing all of these into
+    // NOT_TASK_MANAGER left the agent with no enabling path.
+    if (!canSupervise(state, reviewerId)) {
+      return { ok: false, code: 'MANAGER_NOT_FOREMAN' };
+    }
+    if (reviewerId !== task.managerId) {
+      return { ok: false, code: 'NOT_TASK_MANAGER' };
+    }
+    if (!supervisorAvailable(state, reviewerId)) {
+      return { ok: false, code: 'MANAGER_EXHAUSTED' };
+    }
+    const reviewerSeam = state.workerSeams?.find(
+      (entry) => entry.workerId === reviewerId,
+    );
+    if (reviewerSeam?.autoVerify !== true) {
+      return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
+    }
+    if (taskReviewScore(state, task) < FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE) {
+      return { ok: false, code: 'AUTONOMY_POLICY_BLOCKED' };
+    }
+    foremanOverride = true;
   }
   const reopeningFailed = failedCritical;
   if (
@@ -589,6 +611,9 @@ export function nightAutoVerify(
   task: TaskAssignmentState,
 ): boolean {
   if (TASK_KIND_SPECS[task.kind]?.critical !== true) return false;
+  // A refusal is an explicit safety hold for manager re-instruction; the Night
+  // pass must never auto-verify or fail it.
+  if (task.status === 'refused') return false;
   if (!reviewPending(task)) return false;
   const managerId = task.managerId ?? ORG_OWNER_ID;
   if (managerId === ORG_OWNER_ID) return false;
@@ -803,6 +828,15 @@ export function foremanCanAssignOrder(operation: string): boolean {
   return !(FOREMAN_BLOCKED_OPERATIONS as readonly string[]).includes(operation);
 }
 
+/**
+ * Work-order operations a foreman may delegate on its own authority: the
+ * published complement of [[FOREMAN_BLOCKED_OPERATIONS]]. Exported so the
+ * observation and tool descriptions name the allowed set instead of making
+ * the agent infer it from a blocklist.
+ */
+export const FOREMAN_ALLOWED_OPERATIONS: readonly WorkOrderState['operation'][] =
+  WORK_ORDER_OPERATIONS.filter((operation) => foremanCanAssignOrder(operation));
+
 /** Maximum stored blockers, clarifications and refusals per task. */
 export const MAX_TASK_MESSAGES = 8;
 
@@ -971,22 +1005,44 @@ export function delegateWorkOrder(
   if (managerId !== ORG_OWNER_ID && managerFor(state, workerId) !== managerId) {
     return { ok: false, code: 'NOT_TASK_MANAGER' };
   }
-  if (worker.illness !== undefined) {
+  // The delegation itself must refuse a hand on approved leave, over the daily
+  // shift band or already exhausted, rather than trusting the optional
+  // qualification callback a tool caller may or may not supply.
+  if (
+    !workerAvailable(worker, HOURS_PER_ORDER_PHASE_TICK) ||
+    !workerWithinDailyShiftCap(state, worker, HOURS_PER_ORDER_PHASE_TICK)
+  ) {
     return {
       ok: false,
       code: 'OPERATOR_EXHAUSTED',
       data: {
         workerId,
-        reason: 'worker is ill; reassign the order to another qualified worker',
+        reason:
+          worker.illness !== undefined
+            ? 'worker is ill; reassign the order to another qualified worker'
+            : (worker.timeOffDays ?? 0) > 0
+              ? 'worker is on approved leave'
+              : worker.injury !== undefined
+                ? 'worker is injured'
+                : worker.fatigue >= 90
+                  ? 'worker is exhausted'
+                  : 'worker daily shift-hour limit would be exceeded',
         enablingTool: 'delegate_work_order',
       },
     };
   }
-  if (worker.fatigue >= 90 || worker.injury !== undefined) {
-    return { ok: false, code: 'OPERATOR_EXHAUSTED' };
-  }
   if (managerId !== ORG_OWNER_ID && !foremanCanAssignOrder(order.operation)) {
-    return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
+    return {
+      ok: false,
+      code: 'FOREMAN_NOT_AUTHORISED',
+      data: {
+        operation: order.operation,
+        blockedOperations: [...FOREMAN_BLOCKED_OPERATIONS],
+        ownerMustDelegate: true,
+        enablingTool: 'delegate_work_order',
+        next: `the owner must hand ${order.operation} to ${workerId} by calling delegate_work_order with managerId ${ORG_OWNER_ID}`,
+      },
+    };
   }
   const cashCostCents = delegatedJobCostCentsForOrder(state, order, workerId);
   if (!withinSpendAuthority(state, managerId, order.acres, cashCostCents)) {

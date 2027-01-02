@@ -38,5 +38,13 @@ export function sprayEfficacyForField(
   const overapplyPct = recentSpray.effectData.overapplyPct ?? 0;
   const overlapPct = recentSpray.effectData.overlapPct ?? 0;
   const haircut = Math.min(0.5, Math.max(0, overapplyPct + overlapPct));
-  return base * (1 - haircut);
+  // A rained-off pass deposits less product on the canopy: the completion
+  // stamp records the wash-off share, and the pest-quality reset must honour
+  // it instead of treating a weather-washed spray as fully effective.
+  const washoffRaw = recentSpray.effectData.washoffFactor;
+  const washoffFactor =
+    typeof washoffRaw === 'number' && Number.isFinite(washoffRaw)
+      ? Math.max(0, Math.min(1, washoffRaw))
+      : 0;
+  return base * (1 - haircut) * (1 - washoffFactor);
 }

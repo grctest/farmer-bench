@@ -102,11 +102,14 @@ describe('deduped intake and replay guards (NF-02, FB-01, FB-04, FB-05)', () => 
       neighbourId: FOOD_BANK,
       product: 'corn',
       quantity: 2.5,
+      actingAs: 'W-owner',
     });
     expect(donate.code).toBe('VALIDATION_ERROR');
     const buy = invoke('trade_with_neighbour', starter(), {
       action: 'buy',
-      neighbourId: FOOD_BANK,
+      // Trade counterparties are farms and beekeepers; a food bank is a
+      // donation outlet only (TRADE_COUNTERPARTY_KINDS).
+      neighbourId: 'neighbour-hansen',
       product: product.id,
       quantity: 2.5,
     });
@@ -137,6 +140,7 @@ describe('deduped intake and replay guards (NF-02, FB-01, FB-04, FB-05)', () => 
       neighbourId: FOOD_BANK,
       product: 'corn',
       quantity: 2,
+      actingAs: 'W-owner',
     });
     expect(result.code).toBe('INTAKE_CAPACITY_EXCEEDED');
     expect(dataOf(result)['enablingTool']).toBe('advance_one_day');
@@ -153,6 +157,7 @@ describe('deduped intake and replay guards (NF-02, FB-01, FB-04, FB-05)', () => 
       neighbourId: FOOD_BANK,
       product: 'corn',
       quantity: 1,
+      actingAs: 'W-owner',
     });
     expect(first.code).toBe('OK');
     const transferId = String(dataOf(first)['transferId']);
@@ -161,6 +166,7 @@ describe('deduped intake and replay guards (NF-02, FB-01, FB-04, FB-05)', () => 
       product: 'corn',
       quantity: 2,
       transferId,
+      actingAs: 'W-owner',
     });
     expect(replay.code).toBe('DUPLICATE_DONATION');
     expect(replay.state).toBe(first.state);

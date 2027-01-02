@@ -76,3 +76,76 @@ Static re-verification on **2026-12-29** against the current `src/` and `lat.md/
 - Committed artifacts (tests, manifests, golden runs) were not used as proof of today's behavior.
 - The prompt's mention of "scouting" as a stockpile surface was checked and is not present; the actual surfaces are `get_field_status` and the observation.
 
+
+## Implementation verification (2026-01-02)
+
+Re-checked all STK-01..STK-18 findings against the current shared working tree and completed
+the remaining gaps. Commands run (all from `/workspace/farmer-bench`):
+
+```bash
+bun test tests/unit/entity-readiness/manure-stockpile.test.ts
+# 21 pass, 0 fail (71 expect() calls)
+
+bun test tests/unit/entity-readiness/manure-pit.test.ts tests/unit/final-pest-manure-waste.test.ts
+# 20 pass, 0 fail
+
+bun test tests/unit/entity-readiness/manure-lagoon.test.ts tests/unit/engine/manure-storage.test.ts
+# 29 pass, 0 fail
+
+bun test tests/unit/tools/manure-schema-and-invariant.test.ts tests/unit/manure-fixes-settlement.test.ts
+# 11 pass, 2 fail — both pre-existing stale fixtures (see below)
+
+bunx biome check --write tests/unit/entity-readiness/manure-stockpile.test.ts
+# 1 file fixed
+
+bunx biome check src/farmbench/engine/waste-system.ts src/farmbench/engine/manure-storage.ts \
+  src/farmbench/tools/registry/manure.ts src/farmbench/tools/registry/manure-storage.ts \
+  src/farmbench/tools/registry/operations.ts
+# 1 pre-existing format error in waste-system.ts (unrelated noticeOrdinal line); no errors on new code
+```
+
+### Files changed in this pass
+
+- `src/farmbench/engine/waste-system.ts`
+  - `advanceWasteNightTick`: added `manure_storage` to `missedDuties` when a storage facility is
+    at/above `MANURE_STORAGE_DUTY_FILL_PCT`; emitted a dated `NOTICE_TO_COMPLY` notice from the
+    missed-duty path (live producer for the existing overdue-fine branch); corrected the
+    `manureStorageSafe` doc comment.
+- `src/farmbench/tools/registry/operations.ts`
+  - `get_waste_status` inspection preview now mirrors the `manure_storage` missed duty.
+- `src/farmbench/tools/registry/manure.ts`
+  - `apply_manure` result returns `enablingTool: 'set_field_setbacks'` when field distances are
+    unknown.
+- `src/farmbench/tools/registry/manure-storage.ts`
+  - `manage_manure` order `19.1` → `19.25` (distinct from `activate_pollution_rider`).
+  - `manage_manure action=apply` returns `enablingTool: 'set_field_setbacks'` when the spread
+    warns `setback_unknown`.
+- `src/farmbench/engine/manure-storage.ts`
+  - `MANURE_STORAGE_KINDS.stockpile.label` → `Manure stockpile`.
+  - `manureFacilityRegistrationCostCents` floors positive capacities at 1¢.
+  - Duplicate facility registration returns `DUPLICATE_ID` (not `ALREADY_CONTAINED`).
+- `tests/unit/entity-readiness/manure-stockpile.test.ts` (new): regression tests for STK-01..STK-18.
+
+### Pre-existing failures observed in shared tree (not introduced by this work)
+
+`tests/unit/manure-fixes-settlement.test.ts` fails 2 tests with `INVARIANT_VIOLATION`:
+"a haul-sold lot retires without a second cash credit" and "a flagged application is not debited
+again at Night". Both tests overwrite `facility.levelKg` (or omit `massLedger`) after Night fill
+without reconciling the mass ledger, so the unchanged
+`assertManureStorageMassConservation` invariant (`[manure storage mass conservation] manure
+storage mass is not conserved`) rejects the dispatch. Reproduced standalone with a probe; the
+failure is in the test fixtures, unrelated to the STK changes.
+
+### Not run (environment/scoped out per task instructions)
+
+- Full test suite, `bun run types`, 365-day/730-day sweeps, golden/reference regeneration.
+- `lat check` (no `lat.md` file was modified).
+
+### Additional implementation notes
+
+- `tests/unit/entity-readiness/manure-stockpile.test.ts` uses 2.3M kg capacity for the 500 AU MMP
+  threshold because the shared tree uses the 180-day storage-design conversion
+  (`MANURE_STORAGE_AU_PER_KG_CAPACITY = 1/(25×180)`), not the 0.04 AU/kg assumed by the original
+  audit arithmetic.
+- Stage 9 economic repeatability is still not runtime-probed on a 365-day fixed seed; the
+  regression suite proves each mechanic in isolation.

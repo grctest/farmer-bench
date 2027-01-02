@@ -24,7 +24,10 @@ import {
   deliveryWindowStandingDelta,
 } from '../../engine/direct-channels.ts';
 import { byproductSaleGate } from '../../engine/diversified-enterprises.ts';
-import { effectiveGradeForLot } from '../../engine/drying.ts';
+import {
+  effectiveGradeForLot,
+  settlementGradeForLot,
+} from '../../engine/drying.ts';
 import { assertLotSaleable, deliveryDaysLate } from '../../engine/elevator.ts';
 import {
   FLOWER_GRADES,
@@ -44,6 +47,7 @@ import {
 import { flowerLotCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import { isLotQuarantined } from '../../engine/livestock-depth.ts';
 import {
   CONTRACT_FALLBACK_FACTOR,
   contractFallbackPriceCents,
@@ -55,6 +59,7 @@ import {
   maltingBarleyPriceAdjustment,
   settledLotPriceCents,
   UNIT_MISMATCH_CODE,
+  withSaleRefusalPersisted,
 } from '../../engine/market-sale-paths.ts';
 import {
   createMarketState,
@@ -113,7 +118,8 @@ import { consumeInventoryQuantity } from '../../engine/storage-logistics.ts';
 import {
   effectiveShelfLifeDays,
   finishedGoodSaleGate,
-  gradedLotPriceCentsPerKg,
+  finishedGoodSaleRefusal,
+  gradedLotPriceCentsPerUnit,
   isGradedLotId,
 } from '../../engine/value-added-processing.ts';
 import {
@@ -808,9 +814,30 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           context?.catalog?.varieties,
           lot,
         );
-        const identity = deriveIdentityRecord(state, lot, programmeId, {
-          ...(allowedVarietyIds === undefined ? {} : { allowedVarietyIds }),
-        });
+        const oilPct = numberArg(input, 'oilPct', Number.NaN);
+        const ffaPct = numberArg(input, 'ffaPct', Number.NaN);
+        if (
+          (Number.isFinite(oilPct) && (oilPct < 0 || oilPct > 100)) ||
+          (Number.isFinite(ffaPct) && (ffaPct < 0 || ffaPct > 100))
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              lotId,
+              oilPct: Number.isFinite(oilPct) ? oilPct : null,
+              ffaPct: Number.isFinite(ffaPct) ? ffaPct : null,
+              reason: 'oilPct and ffaPct must be percentages between 0 and 100',
+            },
+          };
+        }
+        const identity = {
+          ...deriveIdentityRecord(state, lot, programmeId, {
+            ...(allowedVarietyIds === undefined ? {} : { allowedVarietyIds }),
+          }),
+          ...(Number.isFinite(oilPct) ? { oilPct } : {}),
+          ...(Number.isFinite(ffaPct) ? { ffaPct } : {}),
+        };
         const gates = specialtyIdentityGates(programmeId, identity, {
           ...(allowedVarietyIds === undefined ? {} : { allowedVarietyIds }),
         });
@@ -1410,20 +1437,38 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // The persisted food-safety quarantine hold is a lot fact every outlet
+        // honours: the shared guard's food-safety arm is disabled on the grain
+        // sale paths (the feed-assay arm is a feed-lot gate), so the quarantine
+        // hold is applied here directly rather than skipped by this outlet.
+        if (isLotQuarantined(lot)) {
+          return {
+            state,
+            code: 'LOT_QUARANTINED',
+            data: {
+              lotId: lot.id,
+              productId: lot.productId,
+              assay: 'contaminated',
+            },
+          };
+        }
         if (lot.productId.startsWith('processed_')) {
           const block = finishedGoodSaleGate(state, lot, state.clock);
           if (block !== null) {
+            const refusal = finishedGoodSaleRefusal(block, lot.id);
             return {
               state,
-              code: block,
+              code: refusal?.code ?? block,
               data: {
                 lotId,
                 sourceLotId:
                   state.extendedSystems?.valueAdded?.batches.find(
                     (batch) => batch.outputLotId === lot.id,
                   )?.sourceLotId ?? null,
-                reason: `finished-good sale blocked: ${block.toLowerCase().replaceAll('_', ' ')}`,
-                enablingTool: 'process_value_added_batch',
+                reason:
+                  refusal?.reason ??
+                  `finished-good sale blocked: ${block.toLowerCase().replaceAll('_', ' ')}`,
+                enablingTool: refusal?.enablingTool ?? 'get_food_safety_status',
                 settlementCents: 0,
               },
             };
@@ -2012,10 +2057,17 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           }
           gradeInput = persisted;
         } else {
+          // One settlement-grade authority at every outlet: heating, wet
+          // holding, chilling and co-storage bin mixing cap the lot to
+          // `sample` here exactly as at spot, elevator and direct, so a
+          // better persisted grade cannot be arbitraged through a contract.
+          const gatedGrade = settlementGradeForLot(state, lot);
           gradeInput =
-            typeof lot.grade === 'string' && lot.grade.length > 0
-              ? lot.grade
-              : 'grade_1';
+            typeof gatedGrade === 'string' && gatedGrade.length > 0
+              ? gatedGrade
+              : typeof lot.grade === 'string' && lot.grade.length > 0
+                ? lot.grade
+                : 'grade_1';
         }
         // Contamination state is a persisted lot fact (Fusarium rejection,
         // DON risk above the published reject band, egg contamination); a
@@ -2066,10 +2118,11 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           // that includes the packhouse premium: its book value is a cost
           // basis, and this outlet must not cap it at the raw market quote.
           marketPriceCentsPerUnit:
-            isGradedLotId(lot.id) && gradedLotPriceCentsPerKg(lot) !== undefined
+            isGradedLotId(lot.id) &&
+            gradedLotPriceCentsPerUnit(lot) !== undefined
               ? Math.max(
                   marketPriceCents,
-                  gradedLotPriceCentsPerKg(lot) ?? marketPriceCents,
+                  gradedLotPriceCentsPerUnit(lot) ?? marketPriceCents,
                 )
               : marketPriceCents,
           ...(isGradedLotId(lot.id) ? { bookValueIsCostBasisOnly: true } : {}),
@@ -2077,7 +2130,11 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         });
         if (settledPricing.refusal !== undefined) {
           return {
-            state,
+            state: withSaleRefusalPersisted(
+              state,
+              lotId,
+              settledPricing.refusal,
+            ),
             code: settledPricing.refusal.code,
             data: {
               lotId,

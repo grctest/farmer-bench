@@ -26,6 +26,8 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { exportToolSchemas } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
+import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
+import { plantingSeedBufferFor } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#equipment-planter-16row]]
 const catalog = await loadCatalogBundle();
@@ -211,6 +213,9 @@ describe('P16-03 calibrate requires a kind', () => {
       (candidate) => candidate.equipmentId === 'planter_8row',
     );
     if (machine === undefined) throw new Error('missing planter');
+    // The opening fleet ships calibrated (F-04 NEW-CAL-DEBT); age the stamp so
+    // the once-per-interval guard admits a fresh calibration.
+    machine.calibrationDays = { planter: -400 };
     const result = await invokeTool(session, 'calibrate_equipment', {
       machineId: machine.machineId,
       kind: 'planter',
@@ -524,5 +529,220 @@ describe('P16-13 service becomes due automatically at the interval', () => {
     expect(
       broke.notices.some((item) => item.code === 'MAINTENANCE_DEFERRED'),
     ).toBe(true);
+  });
+});
+
+describe('F-P16-01 a worn planter slows the planting rate', () => {
+  test('condition 60 planter works fewer acres per tick than condition 100', () => {
+    const base = baseState();
+    const tractor = base.machinery.machines.find(
+      (item) => item.equipmentId === 'row_crop_tractor_150',
+    );
+    if (tractor === undefined) throw new Error('missing tractor');
+    const workedAcresFor = (planterCondition: number): number => {
+      const planter = {
+        machineId: 'M-P16-RATE',
+        equipmentId: 'planter_16row',
+        condition: planterCondition,
+        engineHours: 0,
+        resaleValueCents: 100,
+        calibrationDays: { planter: 0 },
+      };
+      const order: WorkOrderState = {
+        ...plantOrder(base, tractor.machineId),
+        configuredAttachmentId: 'planter_16row',
+        operatorId: 'W-owner',
+      };
+      const state: State = {
+        ...base,
+        machinery: {
+          machines: [
+            ...base.machinery.machines.map((item) =>
+              item.machineId === tractor.machineId
+                ? { ...item, attachmentId: 'planter_16row' }
+                : item,
+            ),
+            planter,
+          ],
+        },
+        workOrders: [order],
+      };
+      const result = runScheduler(
+        state,
+        4,
+        state.clock,
+        { crew: 3, machines: 3, trucks: 2, overheadReserveHours: 0 },
+        catalog.crops,
+        'p16-worn-rate',
+        catalog.equipment,
+      );
+      return result.state.workOrders[0]?.progressPct ?? 0;
+    };
+    const fresh = workedAcresFor(100);
+    const worn = workedAcresFor(60);
+    expect(fresh).toBeGreaterThan(0);
+    expect(worn).toBeGreaterThan(0);
+    expect(worn).toBeLessThan(fresh);
+  });
+});
+
+describe('F-P16-09 calibrate_equipment is idempotent within the interval', () => {
+  test('a same-day repeat returns ALREADY_CALIBRATED and charges no hours', async () => {
+    const session = createSession(
+      await createRun({ seed: 'p16-calibrate-twice' }),
+    );
+    const machine = session.run.state.machinery.machines.find(
+      (candidate) => candidate.equipmentId === 'planter_8row',
+    );
+    if (machine === undefined) throw new Error('missing planter');
+    // The opening fleet ships calibrated (NEW-CAL-DEBT); age the stamp so the
+    // first call is a real calibration and the same-day repeat is the no-op.
+    machine.calibrationDays = { planter: -400 };
+    const first = await invokeTool(session, 'calibrate_equipment', {
+      machineId: machine.machineId,
+      kind: 'planter',
+    });
+    expect(first.code).toBe('OK');
+    const workedAfterFirst =
+      session.run.state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+    const second = await invokeTool(session, 'calibrate_equipment', {
+      machineId: machine.machineId,
+      kind: 'planter',
+    });
+    expect(second.code).toBe('ALREADY_CALIBRATED');
+    const workedAfterSecond =
+      session.run.state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+    expect(workedAfterSecond).toBe(workedAfterFirst);
+  });
+});
+
+describe('F-P16-03 no-till coulter earns a residue-cutting credit', () => {
+  test('a fitted coulter raises yield potential on high-residue ground', () => {
+    const base = baseState();
+    const residueField = { ...base.fields[0], residueKgHa: 3_000 };
+    if (residueField === undefined) throw new Error('missing field');
+    const standForResidue = (
+      configure: Record<string, unknown>,
+    ): number | undefined => {
+      const machine = {
+        machineId: 'M-P16-C',
+        equipmentId: 'planter_16row',
+        condition: 100,
+        engineHours: 0,
+        resaleValueCents: 100,
+        configure,
+      };
+      const staged: State = {
+        ...base,
+        fields: [residueField, ...base.fields.slice(1)],
+        machinery: { machines: [...base.machinery.machines, machine] },
+      };
+      const next = applyCropWorkOrderCompletion(
+        staged,
+        plantOrder(staged, machine.machineId),
+        catalog.crops,
+        { ...staged.clock, phase: 'afternoon' },
+      );
+      return next.fields[0]?.cropStand?.yieldPotentialPerAcre;
+    };
+    const bare = standForResidue({});
+    const coulter = standForResidue({
+      installedOptions: ['no_till_coulter'],
+    });
+    expect(coulter).toBeGreaterThan(bare ?? 0);
+  });
+
+  test('a coulter on clean ground does not add a free bonus', () => {
+    const clean = standFor({}).stand;
+    const coulterClean = standFor({
+      installedOptions: ['no_till_coulter'],
+    }).stand;
+    expect(coulterClean?.yieldPotentialPerAcre).toBe(
+      clean?.yieldPotentialPerAcre,
+    );
+  });
+});
+
+describe('F-P16-04 seed buffer is sized by the planter rate', () => {
+  test('20 acres at 9 ac/h exposes a 1-hour / 9-acre buffer', () => {
+    const buffer = plantingSeedBufferFor({
+      acres: 20,
+      acresPerHour: 9,
+      seedUnits: 33_500 * 20,
+    });
+    expect(buffer.acresPerHour).toBe(9);
+    expect(buffer.bufferHours).toBe(1);
+    expect(buffer.bufferAcres).toBe(9);
+    expect(buffer.coveredAcres).toBe(29);
+    expect(buffer.bufferSeedUnits).toBe(33_500 * 9);
+    expect(buffer.runHoursAtRate).toBeCloseTo(2.22, 1);
+  });
+
+  test('the booking response publishes the seed buffer', () => {
+    const text = source('tools/registry-work-order-planting.ts');
+    expect(text).toContain('seedBuffer: plantingSeedBufferFor(');
+  });
+});
+
+describe('F-P16-07 an underpowered tractor carries structured hp data', () => {
+  test('configure_machine names the 150 hp shortfall', async () => {
+    const session = createSession(
+      await createRun({ seed: 'p16-underpowered' }),
+    );
+    session.run.state = {
+      ...session.run.state,
+      machinery: {
+        ...session.run.state.machinery,
+        machines: [
+          ...session.run.state.machinery.machines,
+          {
+            machineId: 'M-P16-UNDER',
+            equipmentId: 'planter_16row',
+            condition: 100,
+            engineHours: 0,
+            resaleValueCents: 0,
+          } as (typeof session.run.state.machinery.machines)[number],
+        ],
+      },
+    };
+    const tractor = session.run.state.machinery.machines.find(
+      (item) => item.equipmentId === 'utility_tractor_75',
+    );
+    if (tractor === undefined) throw new Error('missing 75 hp tractor');
+    const result = await invokeTool(session, 'configure_machine', {
+      machineId: tractor.machineId,
+      attachmentId: 'M-P16-UNDER',
+    });
+    expect(result.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    const data = result.data as {
+      readonly requiredPowerHp?: number;
+      readonly offeredPowerHp?: number | null;
+    };
+    expect(data.requiredPowerHp).toBe(150);
+    expect(data.offeredPowerHp).toBe(75);
+  });
+});
+
+describe('F-P16-02 a leased planter is calibration-fresh on delivery', () => {
+  test('lease_machine stamps calibrationDays for the planter', async () => {
+    const session = createSession(await createRun({ seed: 'p16-lease-cal' }));
+    const qualified: State = {
+      ...session.run.state,
+      finance: { ...session.run.state.finance, cashCents: 50_000_000 },
+      machinery: {
+        ...session.run.state.machinery,
+        operatorQualifiedTiers: ['T2'],
+      },
+    };
+    session.run.state = qualified;
+    const leased = await invokeTool(session, 'lease_machine', {
+      equipmentId: 'planter_16row',
+      machineId: 'M-P16-LEASE-CAL',
+    });
+    expect(leased.code).toBe('OK');
+    const machine = session.run.state.machinery.machines.find(
+      (item) => item.equipmentId === 'planter_16row' && item.leased === true,
+    );
+    expect(machine?.calibrationDays?.['planter']).toBeTypeOf('number');
   });
 });

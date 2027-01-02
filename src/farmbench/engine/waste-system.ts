@@ -32,6 +32,8 @@ declare module './state/types.ts' {
     readonly pollutionRider?: {
       readonly active: boolean;
       readonly capCents: number;
+      /** Cover still available after prior spills consumed the cap. */
+      readonly remainingCapCents?: number;
     };
   }
 }
@@ -304,6 +306,14 @@ export function wasteLiabilityPostedKey(spillId: string): string {
 }
 
 /**
+ * Persisted pollution-rider cover consumed by one spill. Purpose: a purchased
+ * rider cap is spent once across spills instead of re-absorbing every spill.
+ */
+export function wasteLiabilityCoverKey(spillId: string): string {
+  return `waste_liability_cover:${spillId}`;
+}
+
+/**
  * Stable ledger marker binding one waste charge to its domain coordinate.
  * Purpose: the programs-state stamps keep notices single, while this key
  * keeps the cash posting single even when a stamp is dropped by a repair.
@@ -432,6 +442,11 @@ export function noticeToComplyPassed(
   return currentDay > noticeToComplyDeadline(issuedDay);
 }
 
+/** Persisted stamp recording that one notice-to-comply was complied with. */
+export function noticeToComplyComplyKey(noticeId: string): string {
+  return `notice_to_comply_complied:${noticeId}`;
+}
+
 // @lat: [[environmental-systems#Environmental systems#Manure storage and valorization]]
 /** Returns the fine accrued while a notice-to-comply is ignored. */
 export function noticeFineCents(
@@ -450,7 +465,8 @@ export function noticeFineCents(
  * Reports whether manure storage has the required freeboard before spring.
  *
  * The freeboard margin keeps the store from topping over; a store filled past
- * it is a spill waiting to happen and blocks further spreading.
+ * it is a spill waiting to happen and a spread drawn from it is penalised as
+ * an unsafe-freeboard runoff risk.
  */
 export function manureStorageSafe(
   capacityMm: number,
@@ -508,39 +524,59 @@ export function advanceWasteNightTick(
   // posts exactly one notice.
   const lastCollectionDay = waste.lastCollectionDay;
   const lastCollectionYearIndex = waste.lastCollectionYearIndex;
-  if (
-    lastCollectionDay !== undefined &&
-    lastCollectionYearIndex !== undefined
-  ) {
-    const dueOrdinal =
-      wasteDayOrdinal(lastCollectionYearIndex, lastCollectionDay) +
-      WASTE_COLLECTION_INTERVAL_DAYS;
-    const dueYearIndex = Math.floor(dueOrdinal / DAYS_PER_CROP_YEAR);
-    const dueDay = (dueOrdinal % DAYS_PER_CROP_YEAR) + 1;
-    if (collectionMissed(clock.day, dueDay, clock.yearIndex, dueYearIndex)) {
-      const marker = `waste_collection_missed:${dueOrdinal}`;
-      if (!applications.includes(marker)) {
-        applications.push(marker);
-        applicationsChanged = true;
-        next = {
-          ...next,
-          notices: [
-            ...next.notices,
-            {
-              id: uniqueNoticeId(
-                `NOTICE-WASTE-MISSED-${dueOrdinal}`,
-                next.notices,
-              ),
-              day: clock.day,
-              yearIndex: clock.yearIndex,
-              phase: clock.phase,
-              code: 'COLLECTION_MISSED',
-              message: `Waste collection missed (last pickup ${lastCollectionYearIndex}/${lastCollectionDay}, due ${dueYearIndex}/${dueDay})`,
-              enablingTool: 'collect_waste',
-            },
-          ],
-        };
-      }
+  // With no persisted pickup the published interval still schedules the first
+  // collection from the opening day: day `WASTE_COLLECTION_INTERVAL_DAYS`.
+  // `get_waste_status` reports that due date, so the Night pass must act on it
+  // once instead of staying a no-op until a first manual pickup.
+  const dueOrdinal =
+    lastCollectionDay !== undefined && lastCollectionYearIndex !== undefined
+      ? wasteDayOrdinal(lastCollectionYearIndex, lastCollectionDay) +
+        WASTE_COLLECTION_INTERVAL_DAYS
+      : WASTE_COLLECTION_INTERVAL_DAYS - 1;
+  const dueYearIndex = Math.floor(dueOrdinal / DAYS_PER_CROP_YEAR);
+  const dueDay = (dueOrdinal % DAYS_PER_CROP_YEAR) + 1;
+  // Duty charged by the missed-pickup block this tick: the inspection loop
+  // below must not charge the same duty a second time for the same missed due
+  // event (one charge per missed due event).
+  let missedPickupDutyCharged: WasteDutyKind | undefined;
+  if (collectionMissed(clock.day, dueDay, clock.yearIndex, dueYearIndex)) {
+    const marker = `waste_collection_missed:${dueOrdinal}`;
+    if (!applications.includes(marker)) {
+      applications.push(marker);
+      applicationsChanged = true;
+      // A missed pickup is not notice-only: the derived duty is charged once
+      // per missed due event through the same cost authority as a collection.
+      const missedDuty = defaultWasteDutyForState(next);
+      missedPickupDutyCharged = missedDuty;
+      const missedFineCents = wasteDutyCostCents(missedDuty);
+      next = chargeWasteDuty(
+        next,
+        clock,
+        missedDuty,
+        wasteChargeOnceKey('collection-missed', `${dueOrdinal}`),
+      );
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-WASTE-MISSED-${dueOrdinal}`,
+              next.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'COLLECTION_MISSED',
+            message: `Waste collection missed (last pickup ${
+              lastCollectionYearIndex === undefined
+                ? 'opening'
+                : `${lastCollectionYearIndex}/${lastCollectionDay}`
+            }, due ${dueYearIndex}/${dueDay}); ${missedDuty} duty ${missedFineCents}c charged`,
+            enablingTool: 'collect_waste',
+          },
+        ],
+      };
     }
   }
 
@@ -557,12 +593,46 @@ export function advanceWasteNightTick(
     const alreadyPostedCents = funds[postedKey] ?? 0;
     const stamp = wasteLiabilityStamp(spill.id, clock);
     if (applications.includes(stamp)) continue;
-    const rider = pollutionRiderFor(next);
+    const penaltyCents = spillPenaltyCents(
+      spill.quantity,
+      WASTE_SPILL_BASE_PENALTY_CENTS,
+    );
+    // Pollution-rider cover is consumed once per spill: the amount is stamped
+    // so the purchased cap absorbs only the first spills up to its limit
+    // instead of being re-subtracted on every spill.
+    const coverKey = wasteLiabilityCoverKey(spill.id);
+    let coverUsedCents = funds[coverKey];
+    if (coverUsedCents === undefined) {
+      const rider = pollutionRiderFor(next);
+      coverUsedCents = rider.riderActive
+        ? Math.min(penaltyCents, Math.max(0, rider.remainingCapCents))
+        : 0;
+      funds[coverKey] = coverUsedCents;
+      fundsChanged = true;
+      if (coverUsedCents > 0) {
+        const riderState = next.extendedSystems?.pollutionRider;
+        if (riderState !== undefined) {
+          next = {
+            ...next,
+            extendedSystems: {
+              ...next.extendedSystems,
+              pollutionRider: {
+                ...riderState,
+                remainingCapCents: Math.max(
+                  0,
+                  (riderState.remainingCapCents ?? riderState.capCents) -
+                    coverUsedCents,
+                ),
+              },
+            },
+          };
+        }
+      }
+    }
     const accrual = wasteNightLiabilityAccrualCents({
       spillSize: spill.quantity,
-      alreadyPostedCents,
-      riderActive: rider.riderActive,
-      riderCapCents: rider.riderCapCents,
+      alreadyPostedCents: alreadyPostedCents + coverUsedCents,
+      riderActive: false,
     });
     if (accrual <= 0) continue;
     const postCents = alreadyPostedCents + accrual;
@@ -627,9 +697,17 @@ export function advanceWasteNightTick(
   const notice = next.notices.find(
     (candidate) =>
       candidate.code === 'NOTICE_TO_COMPLY' &&
-      candidate.yearIndex === clock.yearIndex,
+      !applications.includes(noticeToComplyComplyKey(candidate.id)),
   );
-  if (notice !== undefined && noticeToComplyPassed(notice.day, clock.day)) {
+  const noticeOrdinal =
+    notice === undefined
+      ? 0
+      : notice.yearIndex * DAYS_PER_CROP_YEAR + notice.day;
+  const noticeNowOrdinal = clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day;
+  if (
+    notice !== undefined &&
+    noticeToComplyPassed(noticeOrdinal, noticeNowOrdinal)
+  ) {
     const marker = `waste_notice_fine:${clock.yearIndex}:${clock.day}`;
     if (!applications.includes(marker)) {
       const fineCents = NOTICE_TO_COMPLY_DAILY_FINE_CENTS;
@@ -670,7 +748,7 @@ export function advanceWasteNightTick(
               yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'NOTICE_FINE',
-              message: `Overdue notice-to-comply charged ${fineCents}c for day ${clock.day} (total ${noticeFineCents(notice.day, clock.day, NOTICE_TO_COMPLY_DAILY_FINE_CENTS)}c)`,
+              message: `Overdue notice-to-comply charged ${fineCents}c for day ${clock.day} (total ${noticeFineCents(noticeOrdinal, noticeNowOrdinal, NOTICE_TO_COMPLY_DAILY_FINE_CENTS)}c)`,
               enablingTool: 'file_report',
             },
           ],
@@ -708,6 +786,17 @@ export function advanceWasteNightTick(
       return (nowOrdinal - oldest) * 24 > deadlineHours;
     });
     if (deadStockOverdue) missedDuties.push('dead_stock');
+    // A storage facility past the published freeboard band owes the
+    // manure_storage duty; check it from persisted fill so the duty is
+    // scheduled by state instead of waiting for a caller to name it.
+    const storagePastFreeboard = (
+      next.extendedSystems?.manureStorage?.facilities ?? []
+    ).some(
+      (facility) =>
+        facility.capacityKg > 0 &&
+        facility.levelKg / facility.capacityKg >= MANURE_STORAGE_DUTY_FILL_PCT,
+    );
+    if (storagePastFreeboard) missedDuties.push('manure_storage');
     if (missedDuties.length > 0) {
       const rider = pollutionRiderFor(next);
       const outcome = wasteInspectionOutcome({
@@ -718,12 +807,19 @@ export function advanceWasteNightTick(
         sampleSize: WASTE_INSPECTION_SAMPLE_SIZE,
         spillSize: 0,
         riderActive: rider.riderActive,
-        riderCapCents: rider.riderCapCents,
+        riderCapCents: rider.remainingCapCents,
       });
       let inspected = next;
       for (const kind of outcome.missed) {
         const stamp = `waste_inspection_duty:${clock.yearIndex}:${clock.day}:${kind}`;
         if (applications.includes(stamp)) continue;
+        if (kind === missedPickupDutyCharged) {
+          // The missed-pickup block already charged this duty for the same
+          // event; stamp the inspection duty so the night cannot charge twice.
+          applications.push(stamp);
+          applicationsChanged = true;
+          continue;
+        }
         inspected = chargeWasteDuty(
           inspected,
           clock,
@@ -787,6 +883,36 @@ export function advanceWasteNightTick(
           },
         ],
       };
+      // A missed duty is a regulator notice-to-comply. Issue one dated notice
+      // per crop year so the overdue-fine sweep below has a live producer and
+      // the deadline is disclosed instead of silently accruing nothing.
+      const alreadyNoticed = next.notices.some(
+        (candidate) =>
+          candidate.code === 'NOTICE_TO_COMPLY' &&
+          candidate.yearIndex === clock.yearIndex &&
+          !applications.includes(noticeToComplyComplyKey(candidate.id)),
+      );
+      if (!alreadyNoticed) {
+        const noticeDueDay = noticeToComplyDeadline(clock.day);
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-COMPLY-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'NOTICE_TO_COMPLY',
+              message: `Notice to comply: missed waste duty ${missedDuties.join('+')} (due day ${noticeDueDay}, ${NOTICE_TO_COMPLY_DAYS} days to comply)`,
+              enablingTool: 'collect_waste',
+            },
+          ],
+        };
+      }
     }
   }
 
@@ -952,6 +1078,104 @@ export function wasteDutyRegulation(kind: WasteDutyKind): {
   return linkage;
 }
 
+/** Fill share at or above which a storage facility owes the manure_storage duty. */
+export const MANURE_STORAGE_DUTY_FILL_PCT = 0.9;
+
+/**
+ * Derives the waste duty a pickup must settle from persisted state instead of
+ * letting the caller pick it. Purpose: a full lagoon is a manure_storage duty
+ * and an uncontained spill is a spill_cleanup, so `collect_waste` with no duty
+ * argument charges the obligation the farm actually owes. Owner: waste
+ * handling; Sync: shared by get_waste_status, collect_waste and the Night
+ * missed-collection fine.
+ */
+export function defaultWasteDutyForState(state: FarmState): WasteDutyKind {
+  const spills = state.extendedSystems?.waste?.spills ?? [];
+  if (spills.some((spill) => spill.containedAt === undefined)) {
+    return 'spill_cleanup';
+  }
+  const facilities = state.extendedSystems?.manureStorage?.facilities ?? [];
+  if (
+    facilities.some(
+      (facility) =>
+        facility.capacityKg > 0 &&
+        facility.levelKg / facility.capacityKg >= MANURE_STORAGE_DUTY_FILL_PCT,
+    )
+  ) {
+    return 'manure_storage';
+  }
+  return 'container_return';
+}
+
+/**
+ * Published identity and live obligation summary for the `waste duty` entity.
+ * Purpose: every read surface (get_waste_status, manage_manure status,
+ * get_mmp_status, observation) exposes the same catalogue, due date and open
+ * spill count from persisted state. Owner: waste system; Sync: the duty table
+ * is `WASTE_DUTY_KINDS`, not a storage facility kind.
+ */
+export function wasteDutySummary(state: FarmState): {
+  readonly identity: 'waste_duty';
+  readonly dutyKinds: readonly WasteDutyKind[];
+  readonly dutyCount: number;
+  readonly baseSpillPenaltyCents: number;
+  readonly collectionIntervalDays: number;
+  readonly noticeToComplyDays: number;
+  readonly deadStockDeadlineHours: {
+    readonly min: number;
+    readonly max: number;
+  };
+  readonly defaultDuty: WasteDutyKind;
+  readonly lastCollectionDay: number | null;
+  readonly lastCollectionYearIndex: number | null;
+  readonly openSpills: number;
+  readonly totalSpills: number;
+  readonly dutyCatalogueTotalCents: number;
+  readonly due: boolean;
+  readonly nextCollectionDay: number | null;
+  readonly enablingTool: 'collect_waste';
+} {
+  const waste = state.extendedSystems?.waste;
+  const spills = waste?.spills ?? [];
+  const lastCollectionDay = waste?.lastCollectionDay ?? null;
+  const lastCollectionYearIndex = waste?.lastCollectionYearIndex ?? null;
+  const scheduledByState =
+    lastCollectionDay !== null && lastCollectionYearIndex !== null;
+  const dueOrdinal = scheduledByState
+    ? wasteDayOrdinal(lastCollectionYearIndex, lastCollectionDay) +
+      WASTE_COLLECTION_INTERVAL_DAYS
+    : WASTE_COLLECTION_INTERVAL_DAYS - 1;
+  const dueYearIndex = Math.floor(dueOrdinal / DAYS_PER_CROP_YEAR);
+  const dueDay = (dueOrdinal % DAYS_PER_CROP_YEAR) + 1;
+  return {
+    identity: 'waste_duty',
+    dutyKinds: WASTE_DUTY_KINDS,
+    dutyCount: WASTE_DUTY_KINDS.length,
+    baseSpillPenaltyCents: WASTE_SPILL_BASE_PENALTY_CENTS,
+    collectionIntervalDays: WASTE_COLLECTION_INTERVAL_DAYS,
+    noticeToComplyDays: NOTICE_TO_COMPLY_DAYS,
+    deadStockDeadlineHours: {
+      min: DEAD_STOCK_DEADLINE_MIN_HOURS,
+      max: DEAD_STOCK_DEADLINE_MAX_HOURS,
+    },
+    defaultDuty: defaultWasteDutyForState(state),
+    lastCollectionDay,
+    lastCollectionYearIndex,
+    openSpills: spills.filter((spill) => spill.containedAt === undefined)
+      .length,
+    totalSpills: spills.length,
+    dutyCatalogueTotalCents: wasteDutyTotalCents(WASTE_DUTY_KINDS),
+    due: collectionMissed(
+      state.clock.day,
+      dueDay,
+      state.clock.yearIndex,
+      dueYearIndex,
+    ),
+    nextCollectionDay: nextCollectionDay(state.clock.day, [dueDay]),
+    enablingTool: 'collect_waste',
+  };
+}
+
 /**
  * Seeded inspection sampling: orders the duty list by an `events`-stream
  * draw per duty and takes the first N. Deterministic for (seed, day, duties).
@@ -1029,7 +1253,7 @@ export function activatePollutionRider(
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
-      pollutionRider: { active: true, capCents },
+      pollutionRider: { active: true, capCents, remainingCapCents: capCents },
     },
   };
 }
@@ -1038,14 +1262,20 @@ export function activatePollutionRider(
 export function pollutionRiderFor(state: FarmState): {
   readonly riderActive: boolean;
   readonly riderCapCents: number;
+  readonly remainingCapCents: number;
 } {
   const rider = state.extendedSystems?.pollutionRider;
   return rider === undefined
     ? {
         riderActive: false,
         riderCapCents: POLLUTION_RIDER_DEFAULT_CAP_CENTS,
+        remainingCapCents: 0,
       }
-    : { riderActive: rider.active, riderCapCents: rider.capCents };
+    : {
+        riderActive: rider.active,
+        riderCapCents: rider.capCents,
+        remainingCapCents: rider.remainingCapCents ?? rider.capCents,
+      };
 }
 
 /** Forage inventory products that carry the unsafe-forage consumption gate. */

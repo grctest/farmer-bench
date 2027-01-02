@@ -284,9 +284,12 @@
       "safe_storage_moisture_pct": null,
       "safe_storage_temperature_c": { "min": 4, "max": 10 },
       "safe_storage_relative_humidity_pct": { "min": 90, "max": 95 },
+      "cure_temperature_c": { "min": 13, "max": 16 },
+      "cure_relative_humidity_pct": { "min": 90, "max": 95 },
+      "cure_days": { "min": 10, "max": 14 },
       "test_weight_lb_per_bu": null,
       "propane_gal_per_bu_per_moisture_point": null,
-      "handling_notes": "Temporary holding assumes a ventilated shed. Cure wounds at 10-15 C and 95% RH for 10-14 days before cooling; store dark with active ventilation to limit sprouting, greening, and rot."
+      "handling_notes": "Temporary holding assumes a ventilated shed. Cure wounds at 13-16 C and 90-95% RH for 10-14 days before cooling; store dark with active ventilation to limit sprouting, greening, and rot."
     },
     {
       "crop_id": "cut_flowers",

@@ -137,3 +137,29 @@ Resolved prior findings confirmed in current source: WR-01 (`eligibleCollateralF
 **Regression scenarios:**
 - Positive: a valid receipted/pledged/payoff/released state passes `assertStateInvariants`.
 - Negative: manually injecting `warehouse_receipt:NOPE` or `lien_release:L-1:` without pledge+payoff throws a named `TypeError`; a sold pledged lot no longer appears in `pledgedCollateralIds`.
+
+---
+
+## Implementation status
+
+Implemented and verified on 2026-01-02 against the current working tree (parallel entity-readiness edits included). All nine findings below are implemented and covered by tests; no finding is blocked.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| WR-05 | High | Implemented and verified | `src/farmbench/engine/lender.ts#isStoredGrainLot`, `#recordWarehouseReceipt`, `#eligibleCollateralFromState`, `#resolveCollateralValueCents`; `src/farmbench/tools/registry/finance-credit.ts#record_warehouse_receipt` | `tests/collateral-receipt.test.ts` (non-grain/zero-quantity/unstored refusals, receipt value authority), `tests/warehouse-receipt-implementation.test.ts` (INELIGIBLE_COLLATERAL on non-grain/empty/unstored) |
+| WR-06 | High | Implemented and verified | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#resolveSpotSaleLot`, `sellSpotToolEntries` (precheck now guards the selected lot id and re-checks the final `lot.id` before `sellSpotLot`) | `tests/warehouse-receipt-lifecycle.test.ts` ("checks the elevator lot that delivery enforcement will actually sell", "two unpledged corn lots still sell under delivery enforcement") |
+| WR-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/finance-credit.ts#request_credit` (UNKNOWN_COLLATERAL vs INELIGIBLE_COLLATERAL + `enablingTool: record_warehouse_receipt`); `src/farmbench/engine/finance.ts#settleDueCreditDisbursements` (re-validates the pending pledge and drops it with `COLLATERAL_PLEDGE_SKIPPED` when the asset no longer resolves) | `tests/warehouse-receipt-lifecycle.test.ts` ("request_credit collateral validation" — invented id, un-receipted grain lot, stale pending pledge at disbursement) |
+| WR-08 | Medium | Implemented and verified | `src/farmbench/engine/lender.ts#clearCollateralLienCycle`, `#recordCollateralPledge` (a release clears the old payoff/release/date markers so the lot can be re-encumbered) | `tests/warehouse-receipt-lifecycle.test.ts` ("a released lot can be re-pledged and blocks sale again") |
+| WR-09 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts#LenderObservation`, `#lenderObservation` (per-lot `enablingTool` and `payoffCents`, live-collateral filtering, pre-pledge receipted slice exists via `grainWithReceiptsCents`); `src/farmbench/tools/registry/finance.ts#get_lender_status` (`pledgedCollateral[]` mirrors `enablingTool`/`payoffCents`) | `tests/warehouse-receipt-lifecycle.test.ts` ("observation publishes per-lot enabling tool and payoff amount", "a sold pledged lot drops out of the lender readouts"); `tests/collateral-receipt.test.ts` ("lender observation slice") |
+| WR-10 | Low | Implemented and verified | `src/farmbench/engine/market-system.ts#limitOrderFillHandling` (`enablingTool: lien.enablingTool ?? 'release_lien'`) | `tests/warehouse-receipt-lifecycle.test.ts` ("night limit order lien refusal: reports pay_off_lien before the payoff and release_lien after it") |
+| WR-11 | Low | Implemented and verified | `lat.md/finance.md` (new `### Warehouse receipts` subsection citing `WAREHOUSE_RECEIPT_PREFIX`, `isStoredGrainLot`, `recordWarehouseReceipt`, `eligibleCollateralFromState`, `resolveCollateralValueCents`, `record_warehouse_receipt`, `get_lender_status`); `lat.md/tool-catalog.md` finance bullet names the four tools | `grep -n warehouse lat.md/finance.md` resolves; `bunx biome check` clean; `lat check` CLI is not installed in this environment (documented in verification.md) |
+| WR-12 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (rejects a receipt on a live non-grain lot and a `lien_release:` without pledge+payoff; a marker for a lot already sold/consumed stays valid as history); `src/farmbench/engine/observe.ts#lenderObservation` and `src/farmbench/tools/registry/finance.ts#get_lender_status` filter gone collateral out of the readouts | `tests/warehouse-receipt-lifecycle.test.ts` ("a non-grain warehouse receipt is rejected", "an unbacked lien release is rejected and a valid cycle passes", "a sold pledged lot drops out of the lender readouts") |
+| WR-13 | Low | Implemented and verified | `src/farmbench/tools/registry/finance-credit.ts#release_lien` (short-circuits `alreadyReleased: true` once a `lien_release:` exists, before the notice/sequence write) | `tests/warehouse-receipt-lifecycle.test.ts` ("a repeated release_lien is idempotent and adds no notice") |
+
+### Intentional behavior changes
+
+- `record_warehouse_receipt` now returns `INELIGIBLE_COLLATERAL` for non-grain, zero-quantity, or unstored lots instead of recording the marker.
+- `request_credit` now refuses an un-receipted stored-grain `collateralId` with `INELIGIBLE_COLLATERAL` (`enablingTool: record_warehouse_receipt`) and an unresolvable one with `UNKNOWN_COLLATERAL`.
+- `release_lien` is now idempotent: a second call returns `OK` with `alreadyReleased: true` and does not append a notice or bump `credit_request_seq`.
+- `lenderObservation` and `get_lender_status` drop collateral markers that no longer resolve to a live asset.
+- Collateral marker invariants reject a warehouse receipt on a live non-grain lot and an unbacked `lien_release:`; historical markers for sold/consumed lots are tolerated because no disposal path prunes them.

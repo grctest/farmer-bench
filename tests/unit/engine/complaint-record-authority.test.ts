@@ -39,6 +39,12 @@ function dataOf(result: ToolInvocationResult): Record<string, unknown> {
   return payload as Record<string, unknown>;
 }
 
+/** A real field id from the starting state: a state-record evidence citation. */
+function fieldEvidence(): string {
+  const state = starter();
+  return state.fields[0]?.id ?? '';
+}
+
 function hansen(state: FarmState) {
   const neighbour = state.neighbours?.find((entry) => entry.id === HANSEN);
   if (neighbour === undefined) throw new Error('missing Hansen neighbour');
@@ -119,6 +125,7 @@ describe('persisted complaint kind outranks the caller', () => {
       neighbourId: HANSEN,
       kind: 'odour',
       magnitude: 1.5,
+      evidence: fieldEvidence(),
     });
     const recordId = dataOf(filed)['recordId'] as string;
     const before = hansen(filed.state).standing;
@@ -166,6 +173,7 @@ describe('complaints append bounded, addressable records', () => {
       neighbourId: HANSEN,
       kind: 'odour',
       magnitude: 1.2,
+      evidence: fieldEvidence(),
     });
     const firstId = dataOf(first)['recordId'] as string;
     const secondId = dataOf(second)['recordId'] as string;
@@ -236,6 +244,7 @@ describe('complaints append bounded, addressable records', () => {
         neighbourId: HANSEN,
         kind: kinds[index % kinds.length],
         magnitude: 0.5 + (index % 10) / 10,
+        evidence: fieldEvidence(),
       });
       state = result.state;
     }

@@ -4,18 +4,26 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { structuresWearNight } from '../../../src/farmbench/engine/finance/structure-wear-night.ts';
 import {
   applyFloodAssetExposure,
+  applyMachineStormDamage,
+  applyStructureConstruction,
   applyStructureWeatherDamage,
   barnCapacityLossHead,
   protectAssetsFromFlood,
   SANDBAGGING_COST_CENTS,
   STRUCTURE_BUILD_SPECS,
+  STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT,
   STRUCTURE_FAILED_CONDITION_PCT,
 } from '../../../src/farmbench/engine/infrastructure-assets.ts';
+import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
   applyStructureConditionWrite,
   assetFullConditionValueCents,
 } from '../../../src/farmbench/engine/machinery.ts';
+import {
+  coveredMachineSheds,
+  layUpCoverActive,
+} from '../../../src/farmbench/engine/machinery-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -27,7 +35,10 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 import type { MachineState } from '../../../src/farmbench/engine/state/land-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import {
+  exportToolSchemas,
+  findTool,
+} from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#equipment-barn-and-machine-shed]]
@@ -825,5 +836,472 @@ describe('BMS-13 canonical structure write', () => {
       Math.round((written.fullResaleValueCents * 35) / 100),
     );
     expect(STRUCTURE_FAILED_CONDITION_PCT).toBe(20);
+  });
+});
+
+function withoutStructure(state: FarmState, id: string): FarmState {
+  return {
+    ...state,
+    structures: state.structures.filter((structure) => structure.id !== id),
+  };
+}
+
+function machineOf(state: FarmState, machineId: string) {
+  const found = state.machinery.machines.find(
+    (machine) => machine.machineId === machineId,
+  );
+  if (found === undefined) throw new Error(`missing machine ${machineId}`);
+  return found;
+}
+
+describe('F-BMS-01 a structure backing an occupied pen cannot be sold', () => {
+  test('positive: the barn sale is refused while its pen houses a herd', () => {
+    const state = withHerdHead(base(), 60);
+    const created = invoke('create_housing', state, {
+      housingId: 'HSG-BARN',
+      kind: 'confinement',
+      capacityHead: 100,
+    });
+    expect(created.code).toBe('OK');
+    expect(created.state.housings?.[0]?.structureId).toBe('barn');
+    const herd = created.state.livestock[0];
+    if (herd === undefined) throw new Error('missing herd');
+    const moved = invoke('move_herd', created.state, {
+      herdId: herd.id,
+      housingId: 'HSG-BARN',
+    });
+    expect(moved.code).toBe('OK');
+    const blocked = invoke('sell_structure', moved.state, {
+      structureId: 'barn',
+    });
+    expect(blocked.code).toBe('PRECONDITION_FAILED');
+    expect(dataOf(blocked)['enablingTool']).toBe('move_herd');
+    expect(blocked.state.finance.cashCents).toBe(moved.state.finance.cashCents);
+  });
+
+  test('negative: vacating the pen lets the barn sell and closes the pen', () => {
+    const state = withHerdHead(base(), 60);
+    const created = invoke('create_housing', state, {
+      housingId: 'HSG-BARN',
+      kind: 'confinement',
+      capacityHead: 100,
+    });
+    const herd = created.state.livestock[0];
+    if (herd === undefined) throw new Error('missing herd');
+    const moved = invoke('move_herd', created.state, {
+      herdId: herd.id,
+      housingId: 'HSG-BARN',
+    });
+    expect(moved.code).toBe('OK');
+    const cleared = clearHousingId(moved.state);
+    const sold = invoke('sell_structure', cleared, { structureId: 'barn' });
+    expect(sold.code).toBe('OK');
+    expect(() => assertStateInvariants(sold.state)).not.toThrow();
+    const moved2 = invoke('move_herd', sold.state, {
+      herdId: herd.id,
+      housingId: 'HSG-BARN',
+    });
+    expect(moved2.code).toBe('HOUSING_FULL');
+    expect(dataOf(moved2)['capacityHead']).toBe(0);
+  });
+});
+
+describe('F-BMS-02 restoration is not throttled to one construct gain a year', () => {
+  test('positive: repeated construct orders restore a failed barn in one crop year', () => {
+    const clock = base().clock;
+    let state = withStructure(base(), 'barn', {
+      condition: 0,
+      stormDamagePct: 0,
+    });
+    let total = 0;
+    for (let order = 1; order <= 4; order += 1) {
+      const result = applyStructureConstruction(state, {
+        structureId: 'barn',
+        conditionGain: 10,
+        machineId: 'M-BMS-LOADER',
+        workOrderId: `WO-CONSTRUCT-${order}`,
+        clock,
+      });
+      expect(result.applied).toBe(true);
+      total += result.conditionGainApplied;
+      state = result.state;
+    }
+    expect(total).toBe(STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT);
+    expect(structureOf(state, 'barn').condition).toBe(
+      STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT,
+    );
+  });
+
+  test('negative: a construct gain past the yearly ceiling is refused and repair still caps at 25', () => {
+    const clock = base().clock;
+    let state = withStructure(base(), 'barn', { condition: 0 });
+    for (let order = 1; order <= 4; order += 1) {
+      state = applyStructureConstruction(state, {
+        structureId: 'barn',
+        conditionGain: 10,
+        machineId: 'M-BMS-LOADER',
+        workOrderId: `WO-CAP-${order}`,
+        clock,
+      }).state;
+    }
+    const overCap = applyStructureConstruction(state, {
+      structureId: 'barn',
+      conditionGain: 10,
+      machineId: 'M-BMS-LOADER',
+      workOrderId: 'WO-CAP-OVER',
+      clock,
+    });
+    expect(overCap.applied).toBe(false);
+    expect(structureOf(overCap.state, 'barn').condition).toBe(
+      STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT,
+    );
+    const repaired = invoke('repair_structure', repairable(state, 'barn'), {
+      structureId: 'barn',
+      conditionGain: 100,
+    });
+    expect(repaired.code).toBe('OK');
+    expect(structureOf(repaired.state, 'barn').condition).toBe(
+      STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT + 25,
+    );
+  });
+});
+
+describe('F-BMS-03 an expired lay-up stamp frees its shed slot', () => {
+  test('positive: cover expired at the year boundary no longer occupies floor area', () => {
+    const machineId = base().machinery.machines[0]?.machineId ?? '';
+    const opening = base();
+    const expired = {
+      ...withMachine(opening, machineId, {
+        laidUp: true,
+        layUpStructureId: 'machine_shed',
+        layUpYearIndex: 0,
+        layUpThroughYearIndex: 1,
+      }),
+      clock: { ...opening.clock, yearIndex: 2 },
+    };
+    const coveredYear0 = coveredMachineSheds(expired, 0).find(
+      (entry) => entry.shed.id === 'machine_shed',
+    );
+    const year2 = coveredMachineSheds(expired).find(
+      (entry) => entry.shed.id === 'machine_shed',
+    );
+    expect(coveredYear0?.freeSqFt).toBe(3_000 - 200);
+    expect(year2?.freeSqFt).toBe(3_000);
+    const relaid = invoke('lay_up_machine', expired, { machineId });
+    expect(relaid.code).toBe('OK');
+    expect(machineOf(relaid.state, machineId).layUpYearIndex).toBe(2);
+  });
+
+  test('negative: a current-year lay-up still occupies its slot and blocks a full shed', () => {
+    const machineId = base().machinery.machines[0]?.machineId ?? '';
+    const current = withMachine(base(), machineId, {
+      laidUp: true,
+      layUpStructureId: 'machine_shed',
+      layUpYearIndex: base().clock.yearIndex,
+      layUpThroughYearIndex: base().clock.yearIndex + 1,
+    });
+    const shed = coveredMachineSheds(current, current.clock.yearIndex).find(
+      (entry) => entry.shed.id === 'machine_shed',
+    );
+    expect(shed?.freeSqFt).toBe(3_000 - 200);
+  });
+});
+
+describe('F-BMS-04 create_housing advertises its kind contract', () => {
+  test('positive: the exported schema declares kind with the six-value enum', () => {
+    const schema = exportToolSchemas().find(
+      (entry) => entry.name === 'create_housing',
+    );
+    const inputSchema = schema?.inputSchema as
+      | {
+          properties?: Record<string, { enum?: readonly string[] }>;
+          required?: readonly string[];
+          type?: string;
+        }
+      | undefined;
+    expect(inputSchema?.properties?.['kind']?.enum).toEqual([
+      'freerange',
+      'pasture',
+      'confinement',
+      'freestall',
+      'brooder',
+      'pen',
+    ]);
+    expect(inputSchema?.required).toContain('kind');
+  });
+
+  test('negative: an unknown kind is rejected before mutation', () => {
+    const state = base();
+    const rejected = invoke('create_housing', state, {
+      housingId: 'HSG-BAD',
+      kind: 'castle',
+    });
+    expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect(rejected.state).toBe(state);
+  });
+});
+
+describe('F-BMS-05 rebuilt and opening structures share one valuation basis', () => {
+  test('positive: a rebuilt barn at condition 100 matches the opening full-condition basis', () => {
+    const opening = base();
+    const openingBarn = structureOf(opening, 'barn');
+    const supplied = withCash(withoutStructure(opening, 'barn'), 5_000_000);
+    const built = invoke('build_structure', supplied, {
+      structureKind: 'barn',
+      sqFt: 2_000,
+    });
+    expect(built.code).toBe('OK');
+    const rebuilt = structureOf(built.state, 'barn');
+    expect(rebuilt.condition).toBe(100);
+    expect(rebuilt.fullResaleValueCents).toBe(openingBarn.fullResaleValueCents);
+    expect(rebuilt.resaleValueCents).toBe(rebuilt.fullResaleValueCents);
+    expect(
+      applyStructureConditionWrite(openingBarn, 100).resaleValueCents,
+    ).toBe(rebuilt.resaleValueCents);
+  });
+
+  test('negative: a rebuilt barn still cannot sell above its booked cost basis', () => {
+    const supplied = withCash(withoutStructure(base(), 'barn'), 5_000_000);
+    const built = invoke('build_structure', supplied, {
+      structureKind: 'barn',
+      sqFt: 2_000,
+    });
+    expect(built.code).toBe('OK');
+    const sold = invoke('sell_structure', built.state, {
+      structureId: 'barn',
+    });
+    expect(sold.code).toBe('OK');
+    expect(dataOf(sold)['grossCents']).toBe(
+      STRUCTURE_BUILD_SPECS['barn']?.costCents,
+    );
+  });
+});
+
+describe('F-BMS-06 deferred owner hours are carried and worked off', () => {
+  test('positive: the deferred remainder persists and is consumed on the next Night', () => {
+    const opening = base();
+    const wellbeing = opening.extendedSystems?.wellbeing;
+    if (wellbeing === undefined) throw new Error('missing wellbeing');
+    const busy = {
+      ...opening,
+      extendedSystems: {
+        ...opening.extendedSystems,
+        wellbeing: { ...wellbeing, workedHoursToday: 20 },
+      },
+    };
+    const built = invoke(
+      'build_structure',
+      withCash(withoutStructure(busy, 'barn'), 5_000_000),
+      { structureKind: 'barn', sqFt: 2_000 },
+    );
+    expect(built.code).toBe('OK');
+    expect(dataOf(built)['ownerHoursApplied']).toBe(4);
+    expect(dataOf(built)['ownerHoursDeferred']).toBe(36);
+    expect(built.state.extendedSystems?.wellbeing?.deferredOwnerHours).toBe(36);
+    const afterNight = createLaborSystem().run(built.state, {
+      completedClock: { ...built.state.clock, phase: 'night' },
+      seed: 'bms-06',
+    });
+    expect(afterNight.extendedSystems?.wellbeing?.deferredOwnerHours ?? 0).toBe(
+      0,
+    );
+    expect(afterNight.extendedSystems?.wellbeing?.workedHoursToday).toBe(0);
+  });
+
+  test('negative: applied hours never exceed the daily physical cap', () => {
+    const opening = base();
+    const wellbeing = opening.extendedSystems?.wellbeing;
+    if (wellbeing === undefined) throw new Error('missing wellbeing');
+    const loaded = {
+      ...opening,
+      extendedSystems: {
+        ...opening.extendedSystems,
+        wellbeing: { ...wellbeing, workedHoursToday: 22 },
+      },
+    };
+    const built = invoke(
+      'build_structure',
+      withCash(withoutStructure(loaded, 'barn'), 5_000_000),
+      { structureKind: 'barn', sqFt: 2_000 },
+    );
+    expect(built.code).toBe('OK');
+    expect(dataOf(built)['ownerHoursApplied']).toBe(2);
+    expect(built.state.extendedSystems?.wellbeing?.workedHoursToday).toBe(24);
+    expect(() => assertStateInvariants(built.state)).not.toThrow();
+  });
+});
+
+describe('F-BMS-07 selling an opening structure retires book value', () => {
+  test('positive: the sale does not inflate other_income', () => {
+    const opening = base();
+    const sold = invoke('sell_structure', opening, {
+      structureId: 'barn',
+    });
+    expect(sold.code).toBe('OK');
+    const data = dataOf(sold);
+    expect(data['bookValueCents']).toBe(2_500_000);
+    expect(data['proceedsCents']).toBe(2_410_000);
+    expect(data['gainCents']).toBe(0);
+    expect(data['lossCents']).toBe(90_000);
+    expect(() => assertStateInvariants(sold.state)).not.toThrow();
+  });
+
+  test('negative: the cash and structures postings still balance', () => {
+    const opening = base();
+    const before = accountBalanceCents(opening.ledger, 'structures');
+    const sold = invoke('sell_structure', opening, {
+      structureId: 'machine_shed',
+    });
+    expect(sold.code).toBe('OK');
+    const after = accountBalanceCents(sold.state.ledger, 'structures');
+    expect(after).toBeLessThan(before);
+    expect(sold.state.finance.cashCents).toBe(
+      opening.finance.cashCents + (dataOf(sold)['proceedsCents'] as number),
+    );
+  });
+});
+
+describe('F-BMS-08 structure status uses the service failure threshold', () => {
+  test('positive: a storm-damaged but serviceable structure reports watch', () => {
+    const state = withStructure(base(), 'barn', {
+      condition: 25,
+      stormDamagePct: 60,
+    });
+    const observed = buildObservation(state, { seed: 'bms-08-watch' });
+    const row = observed.storage?.structures.find((item) => item.id === 'barn');
+    expect(row?.status).toBe('watch');
+  });
+
+  test('negative: a structure at the failed threshold reports failed', () => {
+    const state = withStructure(base(), 'barn', {
+      condition: STRUCTURE_FAILED_CONDITION_PCT,
+      stormDamagePct: 60,
+    });
+    const observed = buildObservation(state, { seed: 'bms-08-failed' });
+    const row = observed.storage?.structures.find((item) => item.id === 'barn');
+    expect(row?.status).toBe('failed');
+  });
+});
+
+describe('F-BMS-09 storm damage is idempotent per event', () => {
+  test('positive: repeating one event id changes condition once', () => {
+    const clock = base().clock;
+    const first = applyStructureWeatherDamage(base(), {
+      eventId: 'storm-bms-09',
+      severity: 1,
+      structureIds: ['barn'],
+      clock,
+    });
+    const again = applyStructureWeatherDamage(first.state, {
+      eventId: 'storm-bms-09',
+      severity: 1,
+      structureIds: ['barn'],
+      clock,
+    });
+    expect(structureOf(again.state, 'barn').condition).toBe(
+      structureOf(first.state, 'barn').condition,
+    );
+  });
+
+  test('negative: a different event id still applies the per-event cap', () => {
+    const clock = base().clock;
+    const first = applyStructureWeatherDamage(base(), {
+      eventId: 'storm-bms-09-a',
+      severity: 1,
+      structureIds: ['barn'],
+      clock,
+    });
+    const second = applyStructureWeatherDamage(first.state, {
+      eventId: 'storm-bms-09-b',
+      severity: 1,
+      structureIds: ['barn'],
+      clock,
+    });
+    expect(structureOf(second.state, 'barn').condition).toBe(
+      Math.max(0, structureOf(first.state, 'barn').condition - 40),
+    );
+  });
+});
+
+describe('F-BMS-10 a bare lay-up stamp is not cover', () => {
+  test('positive: a laid-up machine with no shed reference is storm-damaged', () => {
+    const machineId = base().machinery.machines[0]?.machineId ?? '';
+    const bare = withMachine(base(), machineId, {
+      laidUp: true,
+      layUpStructureId: undefined,
+      layUpYearIndex: 0,
+      layUpThroughYearIndex: 1,
+    });
+    const before = machineOf(bare, machineId).condition;
+    const stormed = applyMachineStormDamage(bare, {
+      eventId: 'storm-bms-10',
+      severity: 1,
+      clock: bare.clock,
+    });
+    expect(machineOf(stormed, machineId).condition).toBeLessThan(before);
+    expect(layUpCoverActive(bare, machineOf(bare, machineId), 0)).toBe(false);
+  });
+
+  test('negative: a shed-backed lay-up is still spared', () => {
+    const machineId = base().machinery.machines[0]?.machineId ?? '';
+    const sheltered = withMachine(base(), machineId, {
+      laidUp: true,
+      layUpStructureId: 'machine_shed',
+      layUpYearIndex: 0,
+      layUpThroughYearIndex: 1,
+    });
+    const before = machineOf(sheltered, machineId).condition;
+    expect(
+      layUpCoverActive(sheltered, machineOf(sheltered, machineId), 0),
+    ).toBe(true);
+    const stormed = applyMachineStormDamage(sheltered, {
+      eventId: 'storm-bms-10-sheltered',
+      severity: 1,
+      clock: sheltered.clock,
+    });
+    expect(machineOf(stormed, machineId).condition).toBe(before);
+  });
+});
+
+describe('F-BMS-11 the documented unblock path is free and named', () => {
+  test('positive: the shed sale names draw_machine_from_layup which is free', () => {
+    const machineId = base().machinery.machines[0]?.machineId ?? '';
+    const stored = withMachine(base(), machineId, {
+      laidUp: true,
+      layUpStructureId: 'machine_shed',
+      layUpYearIndex: 0,
+      layUpThroughYearIndex: 1,
+    });
+    const blocked = invoke('sell_structure', stored, {
+      structureId: 'machine_shed',
+    });
+    expect(blocked.code).toBe('PRECONDITION_FAILED');
+    expect(dataOf(blocked)['enablingTool']).toBe('draw_machine_from_layup');
+    const cashBefore = stored.finance.cashCents;
+    const drawn = invoke('draw_machine_from_layup', stored, { machineId });
+    expect(drawn.code).toBe('OK');
+    expect(dataOf(drawn)['costCents']).toBe(0);
+    expect(drawn.state.finance.cashCents).toBe(cashBefore);
+    expect(
+      invoke('sell_structure', drawn.state, {
+        structureId: 'machine_shed',
+      }).code,
+    ).toBe('OK');
+  });
+
+  test('negative: a second draw-out on the same machine is refused', () => {
+    const machineId = base().machinery.machines[0]?.machineId ?? '';
+    const stored = withMachine(base(), machineId, {
+      laidUp: true,
+      layUpStructureId: 'machine_shed',
+      layUpYearIndex: 0,
+      layUpThroughYearIndex: 1,
+    });
+    const drawn = invoke('draw_machine_from_layup', stored, { machineId });
+    expect(drawn.code).toBe('OK');
+    const second = invoke('draw_machine_from_layup', drawn.state, {
+      machineId,
+    });
+    expect(second.code).toBe('ALREADY_DRAWN_OUT');
   });
 });

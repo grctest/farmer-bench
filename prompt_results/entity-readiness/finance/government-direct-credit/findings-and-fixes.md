@@ -231,3 +231,43 @@ Negative — the response's `disbursementDay` remains `day + lagDays`.
 - `GOV-04` lag can exceed 365: handled by the horizon guard (see OL-04) — not re-reported.
 - `GOV-05` `creditProductAvailable` off the live path: still true and reported as GDC-07.
 
+---
+
+## Implementation status (2027-01-02)
+
+All nine findings are **Implemented and verified**. The original audit section above is retained
+as dated evidence; this section records the implemented behavior, changed symbols and proof.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| GDC-01 | Critical | Implemented and verified | `src/farmbench/engine/credit.ts`: `REQUIRES_COMMERCIAL_DENIAL` adds `government_guaranteed`; new shared `commercialDenialGate` used by `creditDecision` and `creditProductAvailable`; `government_guaranteed` removed from `SCREENED_COMMERCIAL_PRODUCTS` (the failed screen is now a prerequisite, not a denial). Contract updates: `tests/unit/tools/government-guarantee-principal.test.ts`, `tests/unit/v6-finance-lease-insurance.test.ts`. | `tests/credit-authority.test.ts` GDC-01 positive (denial + failing screen + plan + projection → OK) and negative (default state → `CREDIT_DENIED`/`COMMERCIAL_DENIAL_REQUIRED`, nothing scheduled). |
+| GDC-02 | High | Implemented and verified | `src/farmbench/engine/credit.ts`: `SCREENED_COMMERCIAL_PRODUCTS` branch in `creditDecision` and `creditProductAvailable` refuses commercial products when `commercialDenialScreen != null`; the handler's existing `COMMERCIAL_CREDIT_PRODUCTS` branch records `commercial_denial:<product>`. (The branch was already present in the current tree at implementation time; the regression now pins it.) | `tests/credit-authority.test.ts` GDC-02 positive (leveraged B-rated farm denied `equipment_term` and `commercial_denial:equipment_term` recorded) and negative (default state approved with no marker). |
+| GDC-03 | Medium | Implemented and verified | `src/farmbench/engine/credit.ts`: `creditRatePct` adds the `government_guaranteed` branch returning `primePct + CALIBRATED_LENDERS.fsaGuaranteed.primeSpreadPct`. | `tests/credit-authority.test.ts` GDC-03: guaranteed `creditRateBps` = `(prime + 1.5) * 100`; `equipment_term` remains `(prime + 4.0) * 100`. |
+| GDC-04 | Medium | Implemented and verified | `src/farmbench/engine/credit.ts`: removed the `rating === 'A' ? 3` override from `creditDecision`'s final return so every product uses `creditProcessingLagDays(product, rating)`. | `tests/credit-authority.test.ts` GDC-04: rating A decision lag equals `creditProcessingLagDays` for `government_guaranteed` (21) and `equipment_term` (7). |
+| GDC-05 | Medium | Implemented and verified | `src/farmbench/engine/credit.ts`: removed `CREDIT_FALLBACK_ADVISORY_LAG_DAYS`; a `government_direct` denial now reports `lagDays = creditProcessingLagDays('government_guaranteed', rating)` (21); handler keeps `advisoryOnly: true` and `fallbackDisbursementScheduled: false` and schedules nothing. Docs updated in `lat.md/finance.md`. | `tests/credit-authority.test.ts` GDC-05 and updated fallback test. |
+| GDC-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/finance.ts`: `get_credit_status` adds `loanId` to each `pendingDisbursements` entry; `src/farmbench/engine/finance/obligations-night.ts`: `upcomingObligationItems` emits a `credit_disbursement` row keyed by the scheduled id. | `tests/credit-authority.test.ts` GDC-06: status pending entry has the request's `dueDay`/`loanId`, the obligation wall lists `credit_disbursement`, and after `settleDueCreditDisbursements` the pending list is empty and the term loan exists. |
+| GDC-07 | Medium | Implemented and verified | `src/farmbench/engine/credit.ts`: `creditProductAvailable` now calls the shared `commercialDenialGate` (adds `FILING_REQUIRED`) and `creditDecision` uses the same gate. Contract update: `tests/unit/engine/credit-insurance-specialty-contracts.test.ts`. | `tests/credit-authority.test.ts` GDC-07: denial on record without filings → `FILING_REQUIRED`; with projection + plan → `available: true`. |
+| GDC-08 | Low | Implemented and verified | `src/farmbench/tools/registry/finance-credit.ts` (`request_credit`) and `src/farmbench/tools/registry/finance.ts` (`get_credit_status`): `farmPlanFiled` now requires a `farmPlan.plans` entry whose `yearIndex === clock.yearIndex`. | `tests/credit-authority.test.ts` GDC-08: a year-0 plan reports `farmPlanFiled: false` in year 1; a year-1 plan reports `true`. |
+| GDC-09 | Low | Implemented and verified | `src/farmbench/tools/registry/finance-credit.ts`: approved `request_credit` returns `nextApplicationDay: 1` and `nextApplicationYearIndex: clock.yearIndex + 1`; `disbursementDay` stays day + lag. | `tests/credit-authority.test.ts` GDC-09. |
+
+### Intentional behavior changes
+
+- `government_guaranteed` now requires a recorded commercial denial, a non-null calibrated
+  screen, a current-year farm plan and a verified cash-flow projection before approval.
+- Guaranteed pricing moved from the unsecured rating spread to the calibrated guaranteed spread
+  (`prime + 1.5` before the guarantee rate discount).
+- Decision lags for rating `A` now use the published product lag instead of 3 days.
+- A `government_direct` denial advertises the guaranteed product's 21-day lag instead of 14.
+- `creditProductAvailable` reports `FILING_REQUIRED` for a denied-on-record government product
+  without filings, matching `creditDecision`.
+- A successful `request_credit` reports the next crop-year application window instead of the
+  disbursement day.
+
+### Golden / reference artifact note
+
+No golden/reference artifacts were regenerated (per instructions). Any golden or reference-year
+artifact that schedules a `credit_disbursement` (which now appears on the obligation wall),
+requests `government_guaranteed` from an ungated state, relies on a rating-A 3-day lag, or reads
+the old 14-day fallback lag will differ on regeneration; these changes are the intended fixes and
+the comparability impact is limited to credit-request scenarios.
+

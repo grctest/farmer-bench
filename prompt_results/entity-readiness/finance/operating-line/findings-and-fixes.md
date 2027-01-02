@@ -246,3 +246,62 @@ only where the subject is the line.
 - `TL-06` — `refinance_loan` refuses a second refinance: verified in source
   (`refinance_loan` handler; not re-audited here).
 - `OL-05` — no seed-1 entity-specific interest evidence: remains open; no probe run.
+
+## Implementation status
+
+Implemented 2026-12-29 against the current tree; all nine findings are fixed at the root
+cause and covered by `tests/unit/entity-readiness/finance-operating-line.test.ts` (17
+tests, all passing). Commands run are recorded in [verification.md](verification.md).
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| OL-11 | High | Implemented and verified | `src/farmbench/engine/finance/lending-night.ts#operatingLineRateBps` | `OL-11 …` tests: A 831 < B 850 < C 875 bps, inside `[775, 875]`; a step-up raises the rate above the band |
+| OL-12 | High | Implemented and verified | `src/farmbench/tools/registry/finance.ts` (`borrow_operating_line` invoke) | `OL-12 …`: D-rated draw returns `NO_NEW_CREDIT` with `enablingTool: get_credit_status` and the identical state; C-rated draw still succeeds |
+| OL-13 | Medium | Implemented and verified | `finance.ts#financeToolEntries` (`get_credit_status`), new `earliestUpcomingDue` | `OL-13 …`: `operatingLineAvailability` published with `enablingTool: borrow_operating_line`; D rating reports `NO_NEW_CREDIT`; `nextDue` returns `lender:line` at day 275 |
+| OL-14 | Medium | Implemented and verified | `finance.ts` (`borrow_operating_line`, `repay_operating_line`), `src/farmbench/tools/registry/finance-credit.ts` (`file_lender_package`), new `ignoredArgKeys` | `OL-14 …`: `borrow_operating_line` echoes `ignoredArgs: ['animalId']`; `file_lender_package` echoes `rating` |
+| OL-15 | Medium | Implemented and verified | `finance.ts` (`repay_operating_line`), `src/farmbench/tools/tool-codes.ts` (`NOTHING_TO_REPAY`) | `OL-15 …`: no debt → `NOTHING_TO_REPAY`; zero cash → `INSUFFICIENT_FUNDS` with `shortfallCents`, `cashCents`, `enablingTool: sell_spot`; capped payment → `partial: true` |
+| OL-16 | Low | Implemented and verified | `src/farmbench/engine/observe.ts#lenderObservation` | `OL-16 …`: a drawn borrower sees `operatingLineDueDay: 275` and `operatingLineDaysRemaining: 274`; an unfunded farm keeps the block absent |
+| OL-17 | Low | Implemented and verified | `finance.ts` (`borrow_operating_line` consent branch) | `OL-17 …`: refused consent returns `covenantBreachRecorded: true`, `covenantMarker: new_debt_without_consent:<year>`, `enablingTool: get_lender_status` |
+| OL-18 | Low | Implemented and verified | `src/farmbench/engine/lender.ts#uncountedCollateralHeadroomCents` + `operatingLineDrawCeilingCents`, `finance.ts` borrow handler, `lending-night.ts#interestAccrualNight` | `OL-18 …`: a package limit derived from a non-empty base no longer adds the same pledge again (draw of the full 600,000¢ succeeds) |
+| OL-19 | Low | Implemented and verified | `finance.ts` (`get_lender_status`, `get_credit_status`) + `operatingLineRateBps` rating override | `OL-19 …`: recorded and what-if line rates both equal `operatingLineRateBps`, and the hypothetical A rate equals `operatingLineRateBps(state, clock, 'A')` |
+
+### Intentional behaviour changes
+
+- **OL-11** — the charged rate is no longer pinned at the band ceiling. The rating and
+  package spread is now fitted across the band's headroom above prime
+  (`prime + spread × (maxRatePct − prime) / creditRateSpreadPct('C')`), then the covenant
+  step-up is added above the band up to `crisisMaxRatePct`. Ratings A/B/C pay 831/850/875
+  bps on the standard opening instead of a flat 875.
+- **OL-12** — draws are gated by `creditProductAvailable('operating_line', rating)`. Night
+  automatic negative-cash coverage is a settlement sweep, not a new loan request and keeps
+  its own covenant-default gate.
+- **OL-15** — a repayment that pays nothing is no longer `INVALID_AMOUNT`; it is
+  `NOTHING_TO_REPAY` (no debt) or `INSUFFICIENT_FUNDS` (cash shortfall).
+- **OL-16** — the `lender` observation block is published whenever the farm carries debt
+  (`finance.debtCents > 0`), not only after a pledge, breach or default. Debt-free states
+  keep the previous observation shape.
+- **OL-19** — `get_lender_status` what-if now prices the hypothetical with the charged
+  formula, and `get_credit_status` adds `productRateBps` so `rateBps` is no longer
+  ambiguous. `tests/credit-authority.test.ts` was updated to the new contract.
+
+### Artifacts not regenerated
+
+No golden/reference hash artifact was recomputed. The observation shape changes only for
+debt-carrying states (`OL-16`); `buildObservation` is not part of the state hash, so the
+golden state hashes are unaffected. If any committed observation fixture is re-diffed, it
+will show the newly published `lender` block for borrowings.
+
+### Verification
+
+- `bun test tests/unit/entity-readiness/finance-operating-line.test.ts` — 17 pass, 0 fail.
+- `bun test tests/credit-authority.test.ts` — 21 pass, 0 fail (updated line-rate contract).
+- `bun test tests/unit/backlog-agent2.test.ts` — 25 pass, 0 fail.
+- `bun test tests/collateral-receipt.test.ts tests/warehouse-receipt-implementation.test.ts` — 20 pass, 0 fail.
+- `bun test tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts` — 17 pass, 0 fail.
+- `bun test tests/unit/agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` — 22 pass, 0 fail.
+- Scoped `tsc --noEmit` over the touched files — clean.
+- `bunx biome check` on the touched files — no errors (two pre-existing warnings in
+  `observe.ts` and `lender.ts`).
+
+`OL-05` remains an evidence note only: no fixed-seed 365-day run was executed in this
+pass, so no terminal-state or annual-interest artifact is claimed.

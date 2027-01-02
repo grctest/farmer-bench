@@ -277,13 +277,25 @@ describe('irrigation window advice publishes numeric stage weights', () => {
     const advice = irrigationWindowAdvice('corn', 'flowering');
     expect(advice.weight).toBe(1.5);
     expect(advice.inPeakWindow).toBe(true);
-    expect(advice.stageWeights).toEqual({ flowering: 1.5, grain_fill: 1.25 });
+    expect(advice.stageWeights).toEqual({
+      planted: 0.7,
+      emergence: 0.7,
+      mature: 0.5,
+      failed: 0.5,
+      flowering: 1.5,
+      grain_fill: 1.25,
+    });
     expect(advice.peakStages).toEqual(['flowering', 'grain_fill']);
   });
 
-  test('an unknown crop exposes no weights and keeps the neutral weight', () => {
+  test('an unknown crop exposes only the fallback bands and keeps the neutral weight', () => {
     const advice = irrigationWindowAdvice(undefined, 'flowering');
-    expect(advice.stageWeights).toEqual({});
+    expect(advice.stageWeights).toEqual({
+      planted: 0.7,
+      emergence: 0.7,
+      mature: 0.5,
+      failed: 0.5,
+    });
     expect(advice.peakStages).toEqual([]);
     expect(advice.weight).toBe(1);
   });

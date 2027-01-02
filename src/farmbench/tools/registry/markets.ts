@@ -1,5 +1,6 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
 
+import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import {
@@ -25,10 +26,7 @@ import {
 import { STRAW_BEDDING_CENTS_PER_KG } from '../../engine/crop-operations.ts';
 import { effectiveGradeForLot } from '../../engine/drying.ts';
 import { isFlowerLot } from '../../engine/flower-contract.ts';
-import {
-  isFlowerGrade,
-  persistedFlowerSaleGrade,
-} from '../../engine/flower-quality.ts';
+import { isFlowerGrade } from '../../engine/flower-quality.ts';
 import {
   apiarySaleBlocked,
   herdWithdrawalActive,
@@ -44,6 +42,7 @@ import { forageLotSaleBlockReason } from '../../engine/forage.ts';
 import {
   commodityReferenceFor,
   commodityReferenceMovePct,
+  inputAvailabilityFactor,
 } from '../../engine/input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
@@ -67,6 +66,8 @@ import {
   processorMeatProductId,
   processorTransportSettlement,
   processorWeightBounds,
+  resolveCatalogProcessorId,
+  resolveProcessorDeliveryTerms,
   TRANSPORT_HOURS_TO_PROCESSOR,
   withProcessorSlotBooking,
 } from '../../engine/livestock-processing.ts';
@@ -99,9 +100,10 @@ import {
   lotQualityPricingInputs,
   NON_BUSHEL_LOT_CODE,
   qualityAdjustedPriceCents,
-  settledLotPriceCents,
   STRAW_INCOME_POST_KEY,
+  settledLotPriceCents,
   strawIncomeAlreadyPosted,
+  withSaleRefusalPersisted,
 } from '../../engine/market-sale-paths.ts';
 import {
   depositFuturesMargin,
@@ -129,8 +131,13 @@ import {
 } from '../../engine/markets.ts';
 import {
   COUNTERPARTY,
+  getInputSupplierReputationScore,
+  inputSupplierReputationKey,
   processorReputationKey,
   recordWelfareReputation,
+  reputationBand,
+  reputationServiceFeeMultiplier,
+  reputationTermsMultiplier,
 } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { consumeInventoryQuantity } from '../../engine/storage-logistics.ts';
@@ -142,6 +149,7 @@ import {
 import {
   finishedGoodPriceCentsPerKg,
   finishedGoodSaleGate,
+  finishedGoodSaleGrade,
   finishedGoodSaleRefusal,
   gradedLotSaleGate,
 } from '../../engine/value-added-processing.ts';
@@ -161,7 +169,7 @@ import {
 } from '../registry-types.ts';
 import { lotSettlementGuard } from '../settlement-guard.ts';
 import { contractorContext } from './machinery/hire-contractor.ts';
-import { inputMarketQuote } from './market-input-quote.ts';
+import { inputMarketQuote, varietySeedQuote } from './market-input-quote.ts';
 import {
   ignoredMarketReadArgs,
   inputMarketExtras,
@@ -328,11 +336,24 @@ export function sellFinishedGoodLot(
   if (requestedLotId !== undefined && lots.length === 0) {
     return { ok: false, code: 'NO_SUCH_LOT' };
   }
-  const saleableLots = lots.filter(
-    (candidate) =>
-      finishedGoodSaleGate(state, candidate, state.clock) === null &&
-      gradedLotSaleGate(state, candidate, state.clock) === null,
-  );
+  const batches = state.extendedSystems?.valueAdded?.batches ?? [];
+  const producedOrdinal = (lotId: string): number => {
+    const batch = batches.find((entry) => entry.outputLotId === lotId);
+    return batch === undefined
+      ? Number.POSITIVE_INFINITY
+      : batch.producedYearIndex * DAYS_PER_CROP_YEAR + batch.producedDay;
+  };
+  const saleableLots = lots
+    .filter(
+      (candidate) =>
+        finishedGoodSaleGate(state, candidate, state.clock) === null &&
+        gradedLotSaleGate(state, candidate, state.clock) === null,
+    )
+    .sort(
+      (left, right) =>
+        producedOrdinal(left.id) - producedOrdinal(right.id) ||
+        left.id.localeCompare(right.id),
+    );
   const lot =
     saleableLots.find((candidate) => candidate.quantity >= quantity - 1e-9) ??
     saleableLots[0] ??
@@ -340,17 +361,15 @@ export function sellFinishedGoodLot(
   if (lot === undefined || lot.quantity < quantity - 1e-9) {
     return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
   }
-  // A finished flower good carries the florist grade stamped at processing.
-  // `sell_direct` already prices that grade, so the product outlet must apply
-  // the same persisted-grade haircut instead of paying the flat register
-  // price to every bouquet. Other finished goods stay grade-blind: their
-  // output lot carries the line's profile grade and the register is the
-  // price authority (documented in lat.md/crop-operations.md).
+  // Finished flower goods price from their persisted florist grade; other
+  // finished goods carry the line's profile grade and stay grade-blind at
+  // both outlets (the register price plus the stamped `netPriceMultiplier`
+  // is the authority), so a downgraded label never diverges between them.
   const flowerGood =
     isFlowerLot(lot) ||
     isFlowerGrade(lot.grade) ||
     lot.storageQuality?.flowerQuality !== undefined;
-  const grade = flowerGood ? persistedFlowerSaleGrade(lot) : undefined;
+  const grade = flowerGood ? finishedGoodSaleGrade(lot) : undefined;
   let priceCentsPerKg =
     grade === undefined
       ? registerPriceCentsPerKg
@@ -378,7 +397,6 @@ export function sellFinishedGoodLot(
   if (gradedBlock !== null) {
     return { ok: false, code: gradedBlock };
   }
-  const batches = state.extendedSystems?.valueAdded?.batches ?? [];
   const isProcessed = product.startsWith('processed_');
   const originBatch = batches.find((batch) => batch.outputLotId === lot.id);
   if (isProcessed && originBatch === undefined) {
@@ -863,7 +881,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'place_limit',
       phase: 'M/A/E',
       description:
-        'Park a limit order as a dated resting order. There is no intraday price path: the order is evaluated only at the Night close and fills at the engine quote when the close crosses the limit. A scheduled market report lands later in the same Night after this sweep, so an order resting on a report day fills at that day\'s pre-report close and the report is visible on the next morning. Lots failing lien, specialty-identity, finished-good or severe-moisture gates are rejected before settlement; unfilled orders expire on their due day, which defaults to 7 days from today when expiresDay is omitted. Placing the order moves no cash or inventory.',
+        "Park a limit order as a dated resting order. There is no intraday price path: the order is evaluated only at the Night close and fills at the engine quote when the close crosses the limit. A scheduled market report lands later in the same Night after this sweep, so an order resting on a report day fills at that day's pre-report close and the report is visible on the next morning. Lots failing lien, specialty-identity, finished-good or severe-moisture gates are rejected before settlement; unfilled orders expire on their due day, which defaults to 7 days from today when expiresDay is omitted. Placing the order moves no cash or inventory.",
       inputSchema: LIMIT_ORDER_INPUT_SCHEMA,
       invoke: (state, args) => parkRestingOrder(state, args, 'limit_order'),
     },
@@ -1145,7 +1163,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         'Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (bounded basisCentsPerUnit or a delivered basis signalRef), or min_price (floor plus provisional fee). deferred_pay takes a paymentDay strictly after deliveryDay within the published deferral window; the engine charges the published storage fee per bushel per storage month at signing (a payment rolled into the next crop year carries no storage fee, per the Jan-1 rule), books the delivery proceeds as a receivable until the due day, and applies the published buyer-default haircut if the buyer fails to pay.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const cropId = stringArg(input, 'crop');
+        const cropId = stringArgAny(input, 'crop', 'cropId', 'crop_id');
         const crop = context?.catalog?.crops.crops.find(
           (candidate) => candidate.id === cropId,
         );
@@ -1429,7 +1447,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         return priceHtaContract(
           state,
           stringArgAny(input, 'contractId', 'contract'),
-          stringArgAny(input, 'signalRef'),
+          stringArgAny(input, 'signalRef', 'signal_ref'),
         );
       },
     },
@@ -1650,7 +1668,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         });
         if (settled.refusal !== undefined) {
           return {
-            state,
+            state: withSaleRefusalPersisted(state, lot.id, settled.refusal),
             code: settled.refusal.code,
             data: {
               product,
@@ -2123,7 +2141,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         'Open a futures hedge (default long; side=short locks today\u2019s price for future delivery). Posts an 8% initial margin deposit; 6% maintenance with forced Night liquidation. deliveryDay is the crop-year expiry day (1-365) and defaults to 90 days ahead so a position is not settled on the same Night it opens. Unrealized P&L is marked to market in NAV nightly; cash settles at close, expiry or forced liquidation.',
       invoke: (state, args, _context) => {
         const input = asRecord(args);
-        const crop = stringArg(input, 'crop');
+        const crop = stringArgAny(input, 'crop', 'cropId');
         // Futures deliver bushels; a flower bunch has no deliverable contract.
         const cropBlock = bushelOnlyCropBlock(crop);
         if (cropBlock !== null) {
@@ -2182,8 +2200,16 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           'qty',
           numberArg(input, 'quantityBu', 0),
         );
-        if (!Number.isFinite(quantityBu) || quantityBu <= 0) {
-          return { state, code: 'INVALID_HEDGE', data: { quantityBu } };
+        if (
+          !Number.isFinite(quantityBu) ||
+          !Number.isSafeInteger(quantityBu) ||
+          quantityBu <= 0
+        ) {
+          return {
+            state,
+            code: 'INVALID_HEDGE',
+            data: { quantityBu, field: 'qty' },
+          };
         }
         const sideValue = stringArg(input, 'side') || 'long';
         if (sideValue !== 'long' && sideValue !== 'short') {
@@ -2380,11 +2406,16 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'deposit_futures_margin',
       phase: '*',
       description:
-        'Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline.',
+        'Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline. Pass depositId to make the transfer idempotent: a retry with the same depositId posts nothing and returns the current margin.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const positionId =
           stringArg(input, 'positionId') || stringArg(input, 'position');
+        const depositId =
+          stringArg(input, 'depositId') ||
+          stringArg(input, 'deposit_id') ||
+          stringArg(input, 'onceKey') ||
+          stringArg(input, 'once_key');
         const amountRaw = input['amountCents'] ?? input['amount'];
         const amountCents =
           typeof amountRaw === 'number' && Number.isSafeInteger(amountRaw)
@@ -2395,6 +2426,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           positionId,
           amountCents,
           state.clock,
+          depositId.length > 0 ? depositId : undefined,
         );
         return result.ok
           ? {
@@ -2417,9 +2449,33 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         'Send livestock to processing. Pass headCount (or head) for the number of animals. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 7 days out, inside the 7-day forecast window). Pass herdId when multiple herds share a species; otherwise the first eligible herd is used. Pass pickupDay (with pickupYearIndex for a next-year pickup) to time delivery around a forecast; the day is validated against processor slot capacity. Reschedule or cancel a booked pickup with manage_pickup.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const processorId = context?.catalog?.markets.processors?.[0]?.id;
-        const processorStandingKey = processorReputationKey(processorId);
-        const buyerBlock = buyerStandingBlock(state, processorStandingKey);
+        // A processor id is optional: the catalog index 0 stays the default,
+        // and an unknown id returns UNKNOWN_PROCESSOR before head moves.
+        const catalogProcessorIds = (
+          context?.catalog?.markets.processors ?? []
+        ).map((processor) => processor.id);
+        const processorChoice = resolveCatalogProcessorId(
+          catalogProcessorIds,
+          stringArgAny(input, 'processorId', 'processor_id'),
+        );
+        if (!processorChoice.ok) {
+          return {
+            state,
+            code: 'UNKNOWN_PROCESSOR',
+            data: {
+              processorId: processorChoice.requested,
+              allowedProcessors: catalogProcessorIds,
+            },
+          };
+        }
+        const processorId = processorChoice.processorId;
+        const processorTerms = resolveProcessorDeliveryTerms(
+          state,
+          processorId,
+          context?.catalog?.markets.processors,
+        );
+        const processorStandingKey = processorTerms.standingKey;
+        const buyerBlock = processorTerms.block;
         if (buyerBlock !== null) {
           return {
             state,
@@ -2427,7 +2483,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { enablingTool: buyerBlock.enablingTool },
           };
         }
-        const processorStanding = getBuyerStanding(state, processorStandingKey);
+        const processorStanding = processorTerms.standing;
         const processingReview = contractReviewBlock(state);
         if (processingReview !== null) {
           return {
@@ -2439,12 +2495,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const processorSettlementLagDays = Math.max(
-          1,
-          Math.round(
-            PROCESSOR_PICKUP_DEFAULT_DAYS / processorStanding.termsMultiplier,
-          ),
-        );
+        const processorSettlementLagDays = processorTerms.settlementLagDays;
         let species = stringArg(input, 'species');
         const requestedHerdId = stringArg(input, 'herdId');
         const headCount = numberArg(
@@ -2800,8 +2851,21 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           dailyCapacityHead,
         });
         if (!deliveryAcceptance.accepted) {
+          // A refusal for a below-standard welfare delivery docks processor
+          // standing once per day (a retry on the same day is a no-op).
+          const refusedState = deliveryAcceptance.reasons.some((reason) =>
+            reason.includes('welfare below processor floor'),
+          )
+            ? recordWelfareReputation(
+                gate.state,
+                herd.id,
+                welfare.score,
+                headCount,
+                processorId,
+              )
+            : gate.state;
           return {
-            state: gate.state,
+            state: refusedState,
             code: 'DELIVERY_REJECTED',
             data: {
               species,
@@ -3018,6 +3082,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           settledState,
           herd.id,
           welfare.score,
+          headCount,
+          processorId,
         );
         // Same scale as the "before" read: the blended buyer-standing score,
         // not the raw reputation, so the published delta cannot mix scales.
@@ -3149,6 +3215,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       inputSchema: schemaWithExtraArgs('get_input_market', 'markets', {
         quantity: { type: 'number', minimum: 0 },
         qty: { type: 'number', minimum: 0 },
+        variety: { type: 'string' },
+        varietyId: { type: 'string' },
+        variety_id: { type: 'string' },
       }),
       invoke: (state, _args, context) => {
         const input = asRecord(_args);
@@ -3187,6 +3256,50 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             previewQuantity,
           ),
         );
+        // Optional variety filter publishes the same premium and availability
+        // discount `order_input` will charge for that variety, so an agent can
+        // compare variety seed cost before committing to the order.
+        const varietyFilter = stringArgAny(
+          input,
+          'variety',
+          'varietyId',
+          'variety_id',
+        );
+        let varietyQuote: Record<string, unknown> | undefined;
+        if (varietyFilter.length > 0) {
+          varietyQuote = varietySeedQuote({
+            state,
+            varietyId: varietyFilter,
+            quotes,
+            products,
+            ...(context?.catalog?.crops === undefined
+              ? {}
+              : { crops: context.catalog.crops }),
+            ...(context?.catalog?.varieties === undefined
+              ? {}
+              : { varieties: context.catalog.varieties }),
+          });
+          if (varietyQuote === undefined) {
+            return {
+              state,
+              code: 'UNKNOWN_ID',
+              data: { varietyId: varietyFilter },
+            };
+          }
+        }
+        const supplierStanding = suppliers.map((supplier) => {
+          const score = getInputSupplierReputationScore(state, supplier.id);
+          return {
+            supplierId: supplier.id,
+            supplierKey: inputSupplierReputationKey(supplier.id),
+            score,
+            band: reputationBand(score),
+            priceMultiplier: reputationServiceFeeMultiplier(score),
+            termsMultiplier: reputationTermsMultiplier(score),
+            availabilityFactor: inputAvailabilityFactor(score / 100),
+            nextEnablingTool: 'order_input',
+          };
+        });
         return {
           state,
           code: 'OK',
@@ -3200,6 +3313,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               0,
             ),
             products: quotes,
+            supplierStanding,
+            ...(varietyQuote === undefined ? {} : { varietyQuote }),
             commodityReference: commodityReferenceFor(state),
             activeShocks,
             marketStatus: {
@@ -3223,7 +3338,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.',
-      invoke: (state, args) => manageProcessorQueue(state, args),
+      invoke: (state, args, context) =>
+        manageProcessorQueue(state, args, context),
     },
   },
   {

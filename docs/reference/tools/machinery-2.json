@@ -1,5 +1,65 @@
 [
   {
+    "name": "repair_structure",
+    "description": "Repair a farm structure (barn, shed, grain bin, grain silo, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Each call restores at most 25 condition points, priced from the full-condition basis, so a structure with a decayed opening condition is repairable directly; storm-damaged structures are crew-gated (hire a worker first). Pass harden=true to add storm/hail hardening (halves future storm damage) at an extra published cost.",
+    "domain": "machinery",
+    "action": "repair_structure",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "repair_structureInput",
+      "description": "Repair a farm structure (barn, shed, grain bin, grain silo, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Each call restores at most 25 condition points, priced from the full-condition basis, so a structure with a decayed opening condition is repairable directly; storm-damaged structures are crew-gated (hire a worker first). Pass harden=true to add storm/hail hardening (halves future storm damage) at an extra published cost.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "structureId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "structure_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "conditionGain": {
+          "type": "number"
+        },
+        "harden": {
+          "type": "boolean"
+        },
+        "hardenStorm": {
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "repair_structureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "sell_structure",
     "description": "Sell a farm structure at its recorded build cost basis scaled by condition (never above that basis), net of the 3% auction commission and flat transport cost. Caller-supplied prices are ignored and reported in ignoredArgs; the structure and its linked infrastructure asset or fish pond are retired in one write, and a balanced cash/structures/other_income ledger entry reports any gain or loss.",
     "domain": "machinery",
@@ -332,6 +392,14 @@
           "type": "string",
           "maxLength": 65536
         },
+        "actualLoadT": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "actual_load_t": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "animal_id": {
           "type": "string",
           "maxLength": 65536
@@ -475,6 +543,14 @@
           "type": "string",
           "maxLength": 65536
         },
+        "misuseOverride": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "misuse_override": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "neighbouringCrop": {
           "type": "string",
           "maxLength": 65536
@@ -549,6 +625,13 @@
           "type": "number",
           "minimum": 0
         },
+        "rowSpacing": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "row_spacing_m": {
+          "type": "number"
+        },
         "seedPlateId": {
           "type": "string",
           "maxLength": 65536
@@ -564,12 +647,32 @@
         "strikeCentsPerUnit": {
           "type": "number"
         },
+        "subTask": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sub_task": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "supplier_id": {
           "type": "string",
           "maxLength": 65536
         },
         "to_day": {
           "type": "number"
+        },
+        "trailer": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "trailerConfig": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "trailer_config": {
+          "type": "string",
+          "maxLength": 65536
         },
         "tyre_pressure_kpa": {
           "type": "number"
@@ -600,6 +703,17 @@
           "maxLength": 65536
         },
         "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workingDepth": {
+          "type": "number"
+        },
+        "workingDepthM": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "working_depth_m": {
           "type": "string",
           "maxLength": 65536
         },
@@ -664,231 +778,6 @@
     },
     "outputSchema": {
       "title": "refuel_generatorOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "lease_machine",
-    "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction. Leased kit carries no purchase-cost equity and no buyout path: it cannot be sold or auctioned and is repossessed by the lessor at the stored expiry.",
-    "domain": "machinery",
-    "action": "lease",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "lease_machineInput",
-      "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction. Leased kit carries no purchase-cost equity and no buyout path: it cannot be sold or auctioned and is repossessed by the lessor at the stored expiry.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "animal_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "bidSpreadFraction": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "contract_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "crop_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cursor": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          },
-          "maxItems": 256
-        },
-        "delivery_slot": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "dueYearIndex": {
-          "type": "number"
-        },
-        "enforceDelivery": {
-          "type": "boolean"
-        },
-        "equipment_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "field_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "implement_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "inventoryLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "machine_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "monthsLate": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "option_ids": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 65536
-          },
-          "maxItems": 256
-        },
-        "options": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 65536
-          },
-          "maxItems": 256
-        },
-        "order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "payForSandbags": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "policy_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "premises_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "product_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "program_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "spray_now_override": {
-          "type": "boolean"
-        },
-        "supplier_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "weight": {
-          "type": "number"
-        },
-        "weight_kg": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "worker_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "lease_machineOutput",
       "type": "object",
       "properties": {
         "ok": {

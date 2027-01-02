@@ -114,25 +114,27 @@ describe('SC-M1 an unbound camera does not deter theft', () => {
   test('positive: a bound, powered camera cuts the theft factor to 0.25', () => {
     const state = withSecurityRule(withCamera(fundedState()));
     expect(installedSecurityCameras(state)).toBe(1);
-    expect(theftDeterrenceFactor(state)).toBe(0.25);
+    // 0.25 camera share times the 0.7 healthy perimeter-fence deterrence.
+    expect(theftDeterrenceFactor(state)).toBe(0.175);
   });
 
   test('negative: an unbound, disabled-rule or unpowered camera earns no share', () => {
+    const baseline = theftDeterrenceFactor(fundedState());
     const unbound = withCamera(fundedState());
     expect(installedSecurityCameras(unbound)).toBe(0);
-    expect(theftDeterrenceFactor(unbound)).toBe(1);
+    expect(theftDeterrenceFactor(unbound)).toBe(baseline);
 
     const disabled = withSecurityRule(withCamera(fundedState()), {
       enabled: false,
     });
     expect(installedSecurityCameras(disabled)).toBe(0);
-    expect(theftDeterrenceFactor(disabled)).toBe(1);
+    expect(theftDeterrenceFactor(disabled)).toBe(baseline);
 
     const unpowered = withSecurityRule(
       withPowerOutage(withCamera(fundedState())),
     );
     expect(installedSecurityCameras(unpowered)).toBe(0);
-    expect(theftDeterrenceFactor(unpowered)).toBe(1);
+    expect(theftDeterrenceFactor(unpowered)).toBe(baseline);
   });
 });
 
@@ -334,8 +336,9 @@ describe('SC-M7 a camera worn to 0% still deters on the Night it monitored', () 
       inspectionProbability: 0,
     });
     const loss = withEvent.finance.cashCents - settled.finance.cashCents;
-    // 2,000,000c published theft exposure × 0.5 magnitude band × 0.25 camera share.
-    expect(loss).toBe(250_000);
+    // 2,000,000c published theft exposure × 0.5 magnitude band × 0.25 camera
+    // share × 0.7 healthy perimeter-fence deterrence.
+    expect(loss).toBe(175_000);
   });
 
   test('negative: the next Night with no rule binding earns no deterrence', () => {

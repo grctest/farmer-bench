@@ -259,3 +259,43 @@ crop-scoped mismatch. **Negative regression.** The hammer never exceeds
 - C7-01 (used NAV basis): **still open** — used `combine_class7` at 4,987,500
   mints a 2,066,250 NAV asset (source arithmetic).
 
+
+---
+
+## Implementation status
+
+Re-verified 2027-01-02 against the current tree. All seven findings are now
+implemented and covered by regression tests; the original audit evidence above
+is retained as historical context. The build/test claims below are from
+targeted `bun test` runs on the touched files only.
+
+| Id | Severity | Status | Fix / evidence |
+|---|---|---|---|
+| CC7-01 | High | Implemented and verified | Opening-fleet resale is re-derived from the anchor through `realisticResaleValueCents` (`src/farmbench/engine/scenario.ts#buildStartingState`), so the opening combine's `resaleValueCents` equals its `machineSaleQuoteCents` (825,000¢) and NAV carries that same basis. `get_machinery_status` publishes the catalog anchor separately as `catalogResaleAnchorCents` alongside `resaleValueCents`/`saleQuoteCents`, so no agent can read the 5,500,000¢ anchor as the live mark. Used purchases price their full-condition basis through `usedMarketFullConditionBasisCents` so a used class-7 is no longer marked at 2,066,250¢. Evidence: `tests/unit/engine/nav-resale-basis.test.ts` (5 pass) and CC7-01 in `tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts`. |
+| CC7-02 | High | Implemented and verified | Collapsed to one combine-loss authority: `src/farmbench/engine/harvest.ts#combineLossFromSettings` consumes the published window `COMBINE_SETTING_SAFE_WINDOW` (3–20 mm, 600–1200 rpm, 2–7 kph) and the untuned baseline `COMBINE_UNTUNED_ROTOR_LOSS_PCT`, with cracked-grain dockage capped at 0.5. The old second authority (`applyCombineLoss`, `COMBINE_SETTING_WINDOWS`, `combineRotorLossPct`, `crackedGrainDockPct`) is gone from `src/`. Completion is the single writer (`hasCombineLossApplied`); in-window calibrated passes produce zero rotor loss and zero dockage, and out-of-window settings (concave 1 mm, 8–12 kph) price loss. Evidence: `tests/unit/entity-readiness/equipment-combine-class7.test.ts` (CC7-001/CC7-007) and `tests/unit/agent-readiness-v6-combine-settings.test.ts` combine-loss cases. |
+| CC7-03 | Medium | Implemented and verified | `get_machinery_status` now publishes `grainTankBu` and `grainTankCapacityBu` for every machine (`src/farmbench/tools/registry/machinery.ts`), and the observation machinery view in `src/farmbench/engine/observe-views.ts#projectInfrastructureView` mirrors them. Evidence: CC7-03 in `tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts` — fresh combine reads 0/350, a tankless machine reads null, and a patched 120 bu level is observable. |
+| CC7-04 | Low | Implemented and verified | The `unload_grain` schema already exported `structureId`/`structure_id`/`binId`/`bin_id`; the handler in `src/farmbench/tools/registry/machinery-logistics.ts` now also reads the `structure_id` alias. Evidence: CC7-04 in `tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts` (schema admits both aliases with `additionalProperties: false`; invoking with `structure_id` resolves the bin and returns `GRAIN_TANK_EMPTY` on the empty tank). |
+| CC7-05 | Low | Implemented (documented) and verified | The shipped downtime rule is the authority: `repairDowntimeDays` = 2 or 4 days by condition-gain band + parts delay (0 in stock / 2 / 5 peak), −1 express, −1 yard, floored at 1, and the breakdown notice sets `enablingTool: 'repair_machine'`. The prompt's "5 if condition <20" clause is superseded by that rule (a sub-20 machine is already grounded below `GROUNDED_CONDITION` = 40, so the branch is unreachable); `lat.md/machinery-labor.md` documents the parts/season rule. Evidence: CC7-001/CC7-004 and `tests/unit/engine/machinery-configuration-uptime.test.ts`, `tests/unit/engine/machinery-09-gaps.test.ts` downtime cases. |
+| CC7-06 | Low | Implemented (documented) and verified | The 7,500¢ fee is a failed-sale fee posted once at the failed settlement; relisting never charges it again. `lat.md/machinery-labor.md#Acquisition and auctions` states this explicitly. Evidence: auction tool tests and the `relistCostCents` once-key. |
+| CC7-07 | Low | Implemented (documented) and verified | Crop-scope compatibility is enforced at configure/activation (`headerMismatchOutcome` 18% loss and `headerCoversCrop`); the auction hammer uses `appraisalResaleCents` and caps at NAV × 1.10, not the legacy `AUCTION_AGE_DEPRECIATION_PER_YEAR` curve. `lat.md/machinery-labor.md` documents both. |
+
+### Residual / environment notes
+
+- Stale golden/reference hashes: adding `grainTankBu`/`grainTankCapacityBu` to the
+  observation machinery view changes the observation payload shape. Any golden
+  observation hash computed on the prior payload will differ; they were not
+  regenerated here (per instructions).
+- Pre-existing failures outside this report: two cases in
+  `tests/unit/agent-readiness-v6-combine-settings.test.ts` (C32-F4, C32-R2) fail
+  on `OUTSIDE_HARVEST_WINDOW` ordering, a harvest-window gate unrelated to these
+  findings.
+
+### Regression tests added / repaired
+
+- `tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts` (new):
+  CC7-01 anchor vs quote disclosure, CC7-03 grain-tank observability (status,
+  observation, tankless null), CC7-04 schema parity + `structure_id` handler.
+- `tests/unit/entity-readiness/equipment-combine-class7.test.ts` (repaired):
+  the CC7-007 dockage case no longer requires identical quantity between a
+  cracked and clean pass; quantity now differs only through the separate
+  rotor-loss channel (the out-of-window concave forfeits one tuning credit).

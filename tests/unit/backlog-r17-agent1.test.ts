@@ -35,6 +35,7 @@ describe('round-17 theft deterrence breakdown', () => {
           breakdown.controlShare *
           breakdown.patrolShare *
           breakdown.exposureShare *
+          breakdown.fenceShare *
           1000,
       ) / 1000,
     ).toBe(breakdown.rawFactor);

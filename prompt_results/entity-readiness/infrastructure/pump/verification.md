@@ -115,3 +115,43 @@ live model provider or fixed-seed dispatcher probe was run.
   `applyPumpDependentOrderExposure`) — see PUMP-02; `fieldInfrastructureServiceFactor`
   output persists but is never read — see PUMP-05.
 
+
+---
+
+## Re-verification (2027-01-02, post-remediation)
+
+No full test suite, whole-repo type check, golden regeneration or reference-year
+regeneration was run. Every change was verified with the narrowest targeted
+checks.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/pump-entity-readiness.test.ts` | 19 pass, 0 fail (50 expect() calls) |
+| `bun test tests/unit/pump-entity-readiness.test.ts tests/unit/r45-agent3-due-date.test.ts` | 21 pass, 0 fail |
+| `bun test tests/unit/asset-fixes-infrastructure.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/final-assets-infrastructure.test.ts tests/unit/water-fixes-tariff-observation.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/culvert-entity-readiness.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-14.test.ts` | 8 pass, 0 fail (after updating the stale pasture test to use a failed gate) |
+| `bun test tests/unit/agent-readiness-v6-ration-fcr-farmer.test.ts` | 13 pass, 1 fail — RF-08 water_system structure `enablingTool` is `repair_structure` (not `manage_livestock`); unrelated to pump, shared water_structure seam owned elsewhere |
+| `bunx biome check src/farmbench/engine/scheduler/index.ts src/farmbench/engine/infrastructure-service.ts src/farmbench/tools/registry/water.ts tests/unit/pump-entity-readiness.test.ts` | clean (no fixes applied) |
+| `bunx biome check tests/unit/pump-entity-readiness.test.ts` | clean |
+| `lat check` | 335 pre-existing repo-wide errors; my new `pump-entity-readiness` section was shortened to the 250-character leading-paragraph limit |
+
+### New regression test file
+
+`tests/unit/pump-entity-readiness.test.ts` (19 tests) covers PUMP-01..PUMP-12
+(positive and negative cases; see findings-and-fixes.md implementation status).
+
+### Notes
+
+- `tests/unit/engine/enh-slice-14.test.ts` previously asserted that a failed
+  `pump` blocked pasture assignment. Pasture access is gated by fence/gate, so
+  the test was updated to use a failed `gate` (the pump no longer blocks
+  pasture access).
+- No golden/reference artifacts were regenerated (per instructions); the
+  healthy-pump uplift, scheduler pump pause and `get_water_status`
+  `infrastructure` block can move fixtures that own a pump — opening-fixture
+  (no-pump) states stay bit-identical.
+| `bunx tsc --noEmit -p tsconfig.pump-check.json` (scoped to the 5 changed source files + the new test) | pass, no type errors (~4 min) |

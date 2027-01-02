@@ -3,7 +3,10 @@ import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
 };
 import { ToolInputError } from '../core/errors.ts';
-import { dryingFuelGalPerBuPerPoint } from './calibrated-livestock.ts';
+import {
+  CALIBRATED_MACHINERY,
+  dryingFuelGalPerBuPerPoint,
+} from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import {
   cropQualityRefusal,
@@ -400,6 +403,37 @@ export const MAX_DRYER_BUSHELS_PER_CALL =
  * derived alias, never an independent hardcoded rate.
  */
 export const DRYER_FUEL_GALLONS_PER_BU_PER_POINT = dryingFuelGalPerBuPerPoint();
+
+/**
+ * Published dryer fuel-rate calibration band (GD-06). Purpose: the dryer
+ * publishes the 0.018–0.022 gal/bu/point calibrated band and its midpoint
+ * provenance so an agent can see whether a quoted burn is calibrated or a
+ * provisional constant.
+ */
+export function dryingFuelRateBand(): {
+  readonly minGalPerBuPerPoint: number;
+  readonly maxGalPerBuPerPoint: number;
+  readonly midpointGalPerBuPerPoint: number;
+  readonly minLitresPerBuPerPoint: number;
+  readonly maxLitresPerBuPerPoint: number;
+  readonly source: 'calibrated_midpoint';
+  readonly calibrated: true;
+  readonly provisional: false;
+} {
+  const band = CALIBRATED_MACHINERY.dryingFuelGalPerBuPerPoint;
+  return {
+    minGalPerBuPerPoint: band.min,
+    maxGalPerBuPerPoint: band.max,
+    midpointGalPerBuPerPoint: dryingFuelGalPerBuPerPoint(),
+    minLitresPerBuPerPoint:
+      Math.round(band.min * DRYER_LITRES_PER_GALLON * 1e4) / 1e4,
+    maxLitresPerBuPerPoint:
+      Math.round(band.max * DRYER_LITRES_PER_GALLON * 1e4) / 1e4,
+    source: 'calibrated_midpoint',
+    calibrated: true,
+    provisional: false,
+  };
+}
 
 /**
  * Calculates the cost of drying grain.
@@ -1066,11 +1100,36 @@ export function dryGrainLot(
     } = stampedLot;
     reconditionedLot = rest;
   }
+  // Preserve the accumulated wet-holding mycotoxin risk across the dry (GD-07):
+  // the live clock is cleared so the dry lot stops paying wet-bin spoilage,
+  // but a snapshot keeps the pre-dry hours/moisture so `effectiveGradeForLot`
+  // still caps badly handled grain at `sample`.
+  const priorRiskSnapshot = reconditionedLot.dryingRiskSnapshot;
+  const priorWetHours = reconditionedLot.wetHoldingHours ?? 0;
+  const dryingRiskSnapshot =
+    estimate.moisturePointsRemoved > 0 &&
+    (priorWetHours > 0 || priorRiskSnapshot !== undefined)
+      ? {
+          moisturePct: Math.max(
+            moisturePct,
+            priorRiskSnapshot?.moisturePct ?? 0,
+          ),
+          grainTemperatureC: Math.max(
+            lotBinTemperatureC(reconditionedLot),
+            priorRiskSnapshot?.grainTemperatureC ?? -40,
+          ),
+          wetHoldingHours: Math.max(
+            priorWetHours,
+            priorRiskSnapshot?.wetHoldingHours ?? 0,
+          ),
+        }
+      : undefined;
   const updatedLot: InventoryLotState & { dryingFeePaidCents?: number } = {
     ...clearWetClockIfDry(reconditionedLot, estimate.targetMoisturePct),
     quantity: quantityBu,
     moisturePct: estimate.targetMoisturePct,
     valueCents: Math.round(pricePerBu * quantityBu),
+    ...(dryingRiskSnapshot === undefined ? {} : { dryingRiskSnapshot }),
     grade: grainGradeAfterReconditioning(
       lot.grade,
       estimate.targetMoisturePct,
@@ -1610,6 +1669,7 @@ export function effectiveGradeForLot(
     | 'wetHoldingHours'
     | 'grainTemperatureC'
     | 'donRiskPct'
+    | 'dryingRiskSnapshot'
   > &
     Partial<Parameters<typeof lotBinTemperatureC>[0]> & {
       readonly unit?: string | null;
@@ -1914,12 +1974,23 @@ export function ownMycotoxinRiskIndexForCoStorage(
     (candidate) => candidate.crop_id === grainHandlingCropIdFor(lot.productId),
   );
   if (profile?.handling_class === 'produce') return null;
-  return mycotoxinRiskIndex(
+  const liveRisk = mycotoxinRiskIndex(
     lot.moisturePct,
     lotBinTemperatureC(lot),
     lot.wetHoldingHours ?? 0,
     mycotoxinRiskContextForLot(lot),
   );
+  const snapshot = lot.dryingRiskSnapshot;
+  if (snapshot === undefined) return liveRisk;
+  // Risk accumulated before drying still caps the grade (GD-07): take the
+  // larger of the live post-dry index and the pre-dry snapshot.
+  const snapshotRisk = mycotoxinRiskIndex(
+    snapshot.moisturePct,
+    snapshot.grainTemperatureC,
+    snapshot.wetHoldingHours,
+    mycotoxinRiskContextForLot(lot),
+  );
+  return Math.max(liveRisk, snapshotRisk);
 }
 
 /** Cap on mate indexes stamped per lot, bounding canonical state size. */

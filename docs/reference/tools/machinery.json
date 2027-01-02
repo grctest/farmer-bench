@@ -115,14 +115,14 @@
   },
   {
     "name": "buy_machine",
-    "description": "Buy catalog-listed equipment, optionally with term financing underwritten through the shared dealer_financing credit product. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit, calibration_kit) add to the purchase price, stamp weight for planting compaction and calibrate at purchase; the queue position shows delivery depth. Owner time is charged and repeated identical orders on the same day are idempotent.",
+    "description": "Buy catalog-listed equipment, optionally with term financing underwritten through the shared dealer_financing credit product. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Headers may be stocked in multiples (a second 8-row header for capacity); other duplicate catalog equipment is refused until the existing unit is sold. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit, calibration_kit) add to the purchase price, stamp weight for planting compaction and calibrate at purchase; the queue position shows delivery depth. Owner time is charged and repeated identical orders on the same day are idempotent.",
     "domain": "machinery",
     "action": "buy",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "buy_machineInput",
-      "description": "Buy catalog-listed equipment, optionally with term financing underwritten through the shared dealer_financing credit product. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit, calibration_kit) add to the purchase price, stamp weight for planting compaction and calibrate at purchase; the queue position shows delivery depth. Owner time is charged and repeated identical orders on the same day are idempotent.",
+      "description": "Buy catalog-listed equipment, optionally with term financing underwritten through the shared dealer_financing credit product. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Headers may be stocked in multiples (a second 8-row header for capacity); other duplicate catalog equipment is refused until the existing unit is sold. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit, calibration_kit) add to the purchase price, stamp weight for planting compaction and calibrate at purchase; the queue position shows delivery depth. Owner time is charged and repeated identical orders on the same day are idempotent.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -133,14 +133,23 @@
         "age_days": {
           "type": "number"
         },
+        "allowCapacityRegression": {
+          "type": "boolean"
+        },
         "animal_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "animal_unit_capacity": {
+          "type": "number"
         },
         "appealDay": {
           "type": "number"
         },
         "applicationDay": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
           "type": "number"
         },
         "colony_id": {
@@ -214,6 +223,9 @@
         "equipment_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
         },
         "field_id": {
           "type": "string",
@@ -336,6 +348,10 @@
           "type": "string",
           "maxLength": 65536
         },
+        "recommendationId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "reportedDay": {
           "type": "number"
         },
@@ -352,6 +368,9 @@
         "startDay": {
           "type": "number"
         },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
         "supplier_id": {
           "type": "string",
           "maxLength": 65536
@@ -363,6 +382,17 @@
           "type": "number"
         },
         "transition_days": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "unitStructure": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "units": {
           "type": "number"
         },
         "used": {
@@ -837,14 +867,14 @@
   },
   {
     "name": "repair_machine",
-    "description": "Repair a machine at its engine-calculated cost. Repairs take calendar time: the machine is down until its ready tick (dealer queue + parts lead time); express service costs +50% and saves a day. Yard repairs (vendor yard) run a day shorter on stocked parts plus crew labour with a skill gate, at half the cash cost; dealer repairs are cash + longer wait.",
+    "description": "Repair a machine at its engine-calculated cost. Repairs take calendar time: the machine is down until its ready tick (dealer queue + parts lead time); express service costs +50% and saves a day. Yard repairs (vendor yard) run a day shorter on stocked parts plus crew labour with a skill gate (worker skill must be >= 0.5), at half the cash cost; dealer repairs are cash + longer wait. On an owner-only farm with no worker record the yard path is gated by the owner fatigue seam and the owner is exempt from the skill floor.",
     "domain": "machinery",
     "action": "repair",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "repair_machineInput",
-      "description": "Repair a machine at its engine-calculated cost. Repairs take calendar time: the machine is down until its ready tick (dealer queue + parts lead time); express service costs +50% and saves a day. Yard repairs (vendor yard) run a day shorter on stocked parts plus crew labour with a skill gate, at half the cash cost; dealer repairs are cash + longer wait.",
+      "description": "Repair a machine at its engine-calculated cost. Repairs take calendar time: the machine is down until its ready tick (dealer queue + parts lead time); express service costs +50% and saves a day. Yard repairs (vendor yard) run a day shorter on stocked parts plus crew labour with a skill gate (worker skill must be >= 0.5), at half the cash cost; dealer repairs are cash + longer wait. On an owner-only farm with no worker record the yard path is gated by the owner fatigue seam and the owner is exempt from the skill floor.",
       "additionalProperties": false,
       "type": "object",
       "required": [
@@ -895,66 +925,6 @@
     },
     "outputSchema": {
       "title": "repair_machineOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "repair_structure",
-    "description": "Repair a farm structure (barn, shed, bin, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Normal repairs require a completed loader construct work order on that structure; storm-damaged structures and installed protected-cultivation covers can be repaired directly (storm damage is crew-gated). Pass harden=true to add storm/hail hardening (halves future storm damage) at an extra published cost.",
-    "domain": "machinery",
-    "action": "repair_structure",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "repair_structureInput",
-      "description": "Repair a farm structure (barn, shed, bin, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Normal repairs require a completed loader construct work order on that structure; storm-damaged structures and installed protected-cultivation covers can be repaired directly (storm damage is crew-gated). Pass harden=true to add storm/hail hardening (halves future storm damage) at an extra published cost.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "structureId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "structure_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "conditionGain": {
-          "type": "number"
-        },
-        "harden": {
-          "type": "boolean"
-        },
-        "hardenStorm": {
-          "type": "boolean"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "repair_structureOutput",
       "type": "object",
       "properties": {
         "ok": {

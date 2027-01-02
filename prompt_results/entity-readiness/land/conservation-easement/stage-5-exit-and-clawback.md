@@ -56,3 +56,5 @@
 - **CE-01 (Critical)** — enroll→terminate mints 80% of the prorated annual payment per field-year.
 - **CE-09 (Low)** — day-365 duty can escape breach at year rollover.
 - **CE-10 (Low)** — duty-breach clawback and early-exit clawback stack to 40% with no cumulative cap.
+
+**Post-implementation note (2027-01-01):** Stage verdict is now **Pass**. Early exit claws back the unearned share of the prorated payment (floored at `EARLY_EXIT_CLAWBACK_SHARE`), duty breaches are consequential, a day-365 duty still breaches (duties are evaluated before the expiry sweep), and a duty-breach debit is netted out of the exit clawback so one enrollment is never debited past `max(published share, unearned rent)` (CE-01, CE-09, CE-10 closed). Evidence: `tests/unit/engine/v6-conservation-lease-fixes.test.ts` (CF-02, CF-04, CF-09) and the probe's terminate/re-enroll stages.

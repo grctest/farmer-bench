@@ -27,3 +27,34 @@ Method: static source verification. Evidence class `source-verified` only — ru
 - `HEAT_STRESS_TEMP_C = 32` and `heatInjuryFactor` feed the Night injury roll and the strain-exposure advisory.
 - `pay_payroll` is the single cash debit for wages; the Night pass accrues `wagesPayableCents` and a same-day payment draws down `payAccruedCents` so wages cannot be settled twice.
 - No runtime probe was run, so every finding ships with source evidence only; each needs a fixed-seed dispatcher test before being closed.
+
+## Implementation status (2026-01-02)
+
+Implemented and verified against the current tree. Each regression lives in
+`tests/unit/entity-readiness/workers-spray-hand-findings.test.ts` (19 tests).
+Command: `bun test tests/unit/entity-readiness/workers-spray-hand-findings.test.ts` → 19 pass / 0 fail.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| SPRAY-01 | Medium | Implemented and verified (pre-existing in tree, locked by test) | `tools/work-order-planning.ts#sprayLegalContextWithBuffer` (bufferM no longer feeds `distanceToSensitiveM`; state distance is the only distance, caller value is a tightening buffer) | SPRAY-01 suite: stripped field + `bufferM: 999` yields no `distanceToSensitiveM`; a real 5 m water distance still refuses `BUFFER` under a 20 m buffer |
+| SPRAY-02 | Medium | Implemented and verified (pre-existing, locked by test) | `engine/application-constraints.ts#downwindBearingDeg` / `windTowardSensitiveFromBearing`; `engine/crop-interventions.ts#sprayDriftGeometryForField`; `engine/community.ts#driftComplaintRisk` | SPRAY-02 suite: downwind = wind-from + 180; complaint risk rises when wind blows toward a north neighbour; label geometry `windTowardSensitive` equals the shared helper on the same bearing |
+| SPRAY-03 | High | Implemented and verified (pre-existing, locked by test) | `tools/work-order-label-checks.ts` now calls `applicationConditionsFromGeometry` (both create and zone/activation paths); helper occurrences 1 → 4 in `src/farmbench` | SPRAY-03 suite: 60° default (50° off downwind → true, 70° → false); a live label check flags `high_wind` whenever geometry says downwind |
+| SPRAY-04 | High | Implemented and verified | `engine/workforce.ts#workerCommittedToSprayDuty` (field-scoped: a duty reserves its field's pass for the assignee instead of blocking every spray), `advanceSprayStandingDuties` (records `completions`, adds `SPRAY_DUTY_HOURS`), `dutyHoursForWorkerOnDay` (counts spray rounds), `SprayStandingDutiesState.completions`; `engine/scheduler/index.ts#operatorQualifiedForOperation` and `tools/registry-work-order-activation.ts` pass `order.fieldId`; `tools/registry/workforce.ts` `gaps` publishes `sprayDuties`/`sprayCompletions`; `engine/state/invariants-extra.ts` validates spray completion ids | SPRAY-04 suite (4 tests): rostered hand binds its duty field order; a duty on another field still blocks; Night round records completions + hours; `manage_workforce gaps` surfaces the spray roster |
+| SPRAY-05 | Medium | Implemented and verified | `tools/work-order-label-checks.ts#applicatorCertifiedFor` now requires `sprayer_applicator` alone (a `wps_handler` ticket no longer satisfies the RUP gate); activation/scheduler already demand both certs | SPRAY-05 suite: wps-only worker is not an applicator; a restricted-use label denies the wps-only operator with `RUP_UNCERTIFIED` under strict policy |
+| SPRAY-06 | Medium | Implemented and verified (pre-existing, locked by test) | `engine/crop-operations.ts#applySprayWorkOrderCore` composes `workerSkillFactor(state, order.operatorId, 'spray')` into `setupFactor` | SPRAY-06 suite: 1.5-skill operator yields higher `efficacyFactor` than 0.6; same input replays identically |
+| SPRAY-07 | Low | Implemented and verified (pre-existing, locked by test) | `engine/crop-operations.ts` settlement reads `label.reiHours` (labels: `insecticide-generic` is 24 h) | SPRAY-07 suite: a 24-hour label stamps a 24-hour REI stamp (4 ticks) |
+| SPRAY-08 | High | Implemented and verified | `tools/registry-work-orders.ts#createSprayWorkOrder` resolves the applying sprayer from the named power unit's `attachmentId`/`configure.attachmentId`; activation already re-resolves the sprayer and refuses `SPRAYER_REQUIRED` | SPRAY-08 suite: second pass on a residue-laden sprayer refuses `UNCLEANED_CHANGEOVER` even without `machineId`; naming only the tractor with the attached sprayer is caught at booking |
+| SPRAY-09 | Medium | Implemented and verified | `engine/crop-operations.ts#boundSprayerMachine` resolves the attached sprayer for calibration, applies it to `applyingMachineId` and `applySprayHygiene` | SPRAY-09 suite: calibrated sprayer attached to a tractor does not over-apply (2 L/ac); an overdue one applies 2 × 1.15 L/ac |
+| SPRAY-10 | Low | Implemented and verified (pre-existing) | `engine/labor-system.ts#runNightDomainPasses` is exported | SPRAY-10 suite: import + `typeof === 'function'` |
+| SPRAY-11 | Low | Verified (docs only) | `prompts/plan-prompt/workers-09-spray-hand.md` already records the British-spelling `labour-management.ts` as the single hiring authority; no duplicate module added | source-verified |
+
+Intentional behaviour changes:
+- `applicatorCertifiedFor` no longer accepts `wps_handler` as a restricted-use applicator licence; a worker with only WPS handling is now refused a restricted-use label (booking priced, strict hard-block) until they earn `sprayer_applicator`.
+- A spray standing duty scoped to a field no longer starves its assignee: the rostered hand can bind that field's spray pass while another field's pass stays blocked. `workerCommittedToSprayDuty(state, workerId)` without a field still reports the bare reservation.
+- Spray roster rounds now record completions that count toward the worker's day duty hours; `manage_workforce action=gaps` publishes the spray roster (`sprayDuties`, `sprayCompletions`).
+- Spray settlement reads the sprayer implement's calibration and `sprayerMachineId` even when the caller named only the power unit (and when the order bypassed activation).
+
+Verification notes:
+- `bun test tests/unit/entity-readiness/workers-spray-hand-findings.test.ts` → 19 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/workers-spray-hand.test.ts` → 30 pass / 1 fail (SH-04 `enablingTool` assertion, pre-existing in the shared tree: `operatorQualifiedForOperation` now returns `false` for a worker with no spend-limit seam, so activation refuses at the generic qualification gate without `enablingTool`; unrelated to this pass and left for the owner of that shared edit).
+- `bun test tests/unit/engine/workforce.test.ts` → 16 pass; `tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` → 40 pass; `tests/unit/workerfixes-fatigue-specialty.test.ts` → 10 pass; `tests/unit/engine/enh-slice-11.test.ts` → 11 pass.

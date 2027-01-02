@@ -120,11 +120,14 @@
             "plant",
             "drill",
             "combine_harvest",
+            "potato_harvest",
             "spraying",
             "hauling",
             "trucking",
             "tiling",
-            "baling"
+            "baling",
+            "irrigation",
+            "construct"
           ],
           "description": "Contractor service for the detailed nine-week block (default plant).",
           "maxLength": 65536
@@ -136,11 +139,14 @@
             "plant",
             "drill",
             "combine_harvest",
+            "potato_harvest",
             "spraying",
             "hauling",
             "trucking",
             "tiling",
-            "baling"
+            "baling",
+            "irrigation",
+            "construct"
           ],
           "description": "Alias for service.",
           "maxLength": 65536
@@ -152,11 +158,14 @@
             "plant",
             "drill",
             "combine_harvest",
+            "potato_harvest",
             "spraying",
             "hauling",
             "trucking",
             "tiling",
-            "baling"
+            "baling",
+            "irrigation",
+            "construct"
           ],
           "description": "Alias for service.",
           "maxLength": 65536

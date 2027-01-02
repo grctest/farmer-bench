@@ -74,3 +74,23 @@ All arithmetic is `source-arithmetic`; it proves possibility/impossibility only,
 ## Runtime probe
 
 Not performed. Committed artifacts and tests are dated evidence and do not prove today's dispatcher behaviour. The recorded lane (seed `waterhemp-audit-2026`, ruleset `standard`, catalog starting state, 730-day horizon) is a planned probe configuration only.
+
+## Post-implementation verification (2026-01-02)
+
+Commands actually run and their results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/pests-waterhemp.test.ts` | **13 pass, 0 fail** (new waterhemp regressions F-01..F-07) |
+| `bunx biome check src/farmbench/engine/pests.ts src/farmbench/tools/registry-work-orders.ts src/farmbench/tools/registry/field-work.ts src/farmbench/engine/beneficials.ts tests/unit/entity-readiness/pests-waterhemp.test.ts` | pass (warnings only) |
+| `bun test tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/final-pest-pressure.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-row-hoe.test.ts` | 18 pass, 4 fail (pre-existing shared-tree failures in RH-002/RH-011/RH-014, unrelated to this report's edits) |
+| `bun test tests/pest-weed-gates.test.ts` | environment/shared-tree blocker: `Cannot access 'observeToolEntries' before initialization` (module cycle in shared registry.ts) |
+
+Src delta for this report:
+- `src/farmbench/engine/pests.ts` — threshold alert `data` + message disclose threshold/stage window.
+- `src/farmbench/tools/registry-work-orders.ts` — booking-time `weedToolDecision` gate.
+- `src/farmbench/tools/registry/field-work.ts` — `weedLadder` eligibility + `weedLadderStage`.
+- `src/farmbench/engine/beneficials.ts` — doc: targets are insect/disease only.
+- `tests/unit/entity-readiness/pests-waterhemp.test.ts` — new regression suite.

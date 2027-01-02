@@ -34,7 +34,10 @@ import {
   flowerDecayProfile,
   persistedFlowerSaleGrade,
 } from './flower-quality.ts';
-import { LOT_DISPOSAL_COST_CENTS } from './food-safety.ts';
+import {
+  LOT_DISPOSAL_COST_CENTS,
+  livestockProductSpeciesIds,
+} from './food-safety.ts';
 import { flowerLotCoolingGate } from './infrastructure-assets.ts';
 import { recordOperatorHoursWorked } from './labor.ts';
 import {
@@ -60,7 +63,10 @@ export const POSTHARVEST_LINES = {
     label: 'Wash and pack line',
     capitalCents: 1_200_000,
     capacityKgPerDay: 4000,
-    labourMinutesPerKg: 0.8,
+    // Calibrated to the published crop-value bands: on a 55 c/kg sunflower lot
+    // the 18% packhouse premium (≈9 c/kg) clears 0.1 min/kg of labour (3 c/kg)
+    // plus 1 c/kg of energy, while cheap pumpkin/sugar-beet lots stay negative.
+    labourMinutesPerKg: 0.1,
     energyCentsPerKg: 1,
     valuePremiumPct: 18,
     trimLossPct: 0.03,
@@ -71,7 +77,7 @@ export const POSTHARVEST_LINES = {
     label: 'Hydro-cooler',
     capitalCents: 900_000,
     capacityKgPerDay: 6000,
-    labourMinutesPerKg: 0.3,
+    labourMinutesPerKg: 0.1,
     energyCentsPerKg: 2,
     valuePremiumPct: 12,
     trimLossPct: 0.01,
@@ -82,7 +88,7 @@ export const POSTHARVEST_LINES = {
     label: 'Forced-air cooler',
     capitalCents: 700_000,
     capacityKgPerDay: 5000,
-    labourMinutesPerKg: 0.25,
+    labourMinutesPerKg: 0.05,
     energyCentsPerKg: 3,
     valuePremiumPct: 10,
     trimLossPct: 0.01,
@@ -93,7 +99,7 @@ export const POSTHARVEST_LINES = {
     label: 'Grader/sizer',
     capitalCents: 500_000,
     capacityKgPerDay: 8000,
-    labourMinutesPerKg: 0.4,
+    labourMinutesPerKg: 0.1,
     energyCentsPerKg: 1,
     valuePremiumPct: 22,
     trimLossPct: 0.04,
@@ -108,7 +114,12 @@ export const POSTHARVEST_LINES = {
     energyCentsPerKg: 1,
     valuePremiumPct: 15,
     trimLossPct: 0,
+    // The bench never upgrades a bunch to a static grade: it reads the
+    // persisted flower-quality snapshot (one-step promotion, cull never).
     grade: 'florist_a',
+    gradeFromPersistedQuality: true,
+    packagingCentsPerBunch: 2,
+    packedShelfLifeBonusDays: 4,
   },
 } as const;
 
@@ -182,6 +193,23 @@ export interface GradedLotState extends InventoryLotState {
   readonly gradedShelfLifeDays?: number;
   readonly gradedSpoiled?: boolean;
   readonly sourceLotId?: string;
+  /** Durable replay key so a retried grading call returns this graded lot. */
+  readonly idempotencyKey?: string;
+  /** True when the bench packed the bunch into a protective sleeve/bundle. */
+  readonly packed?: boolean;
+  /** Harvest-day provenance carried from the consumed raw bunch lot. */
+  readonly sourceCutAtYearIndex?: number;
+  readonly sourceCutAtDay?: number;
+  /** Stem-quality snapshot at the time the bunch entered the bench. */
+  readonly sourceStemQuality?: {
+    readonly grade?: string;
+    readonly turgorPct?: number;
+    readonly stemLengthCm?: number;
+    readonly bloomCount?: number;
+    readonly damagePct?: number;
+    readonly initialVaseLifeDays?: number;
+    readonly remainingVaseLifeDays?: number;
+  };
 }
 
 /** Upper bound on installed lines and processed kg per day. */
@@ -270,9 +298,12 @@ export function flowerGradingMarginPerBunch(
 function gradedFlowerShelfLifeDays(
   state: FarmState,
   lot: InventoryLotState,
+  packedShelfLifeBonusDays = 0,
 ): number {
   const flower = lot.storageQuality?.flowerQuality;
-  if (flower === undefined) return POSTHARVEST_GRADED_SHELF_LIFE_DAYS;
+  if (flower === undefined) {
+    return POSTHARVEST_GRADED_SHELF_LIFE_DAYS + packedShelfLifeBonusDays;
+  }
   const gate = flowerLotCoolingGate(state, lot);
   const mode = gate.ok ? gate.mode : 'no_cooler';
   const decay = flowerDecayProfile({
@@ -286,9 +317,9 @@ function gradedFlowerShelfLifeDays(
         }
       : {}),
   });
-  return Math.max(
-    1,
-    Math.ceil(flower.remainingVaseLifeDays / decay.decayPerDay),
+  return (
+    Math.max(1, Math.ceil(flower.remainingVaseLifeDays / decay.decayPerDay)) +
+    packedShelfLifeBonusDays
   );
 }
 
@@ -429,6 +460,52 @@ export function isPostharvestLineId(value: string): value is PostharvestLineId {
   return Object.hasOwn(POSTHARVEST_LINES, value);
 }
 
+/**
+ * Live condition of an installed line. Purpose: wear is written to the shared
+ * structure row, so every reader (processing, status, observation, alerts)
+ * resolves the same condition instead of trusting the line's stale copy.
+ * Owner: post-harvest; Sync: falls back to the line copy only when the
+ * structure row is missing.
+ */
+export function postharvestLineCondition(
+  line: PostharvestLineState,
+  structure: { readonly condition?: number } | undefined,
+): number {
+  const condition = structure?.condition ?? line.conditionPct;
+  return Number.isFinite(condition) ? condition : 100;
+}
+
+/**
+ * Effective daily throughput of one line after structure wear. Purpose: the
+ * capacity alert and status readouts must agree with the kg
+ * `processHarvestLot` will actually accept today. Owner: post-harvest; Sync:
+ * `processHarvestLot` and every readout call this one helper.
+ */
+export function postharvestLineCapacityKg(
+  line: PostharvestLineState,
+  structure: { readonly condition?: number } | undefined,
+): number {
+  const profile = POSTHARVEST_LINES[line.kind];
+  if (profile === undefined) return 0;
+  const factor = Math.max(
+    0,
+    Math.min(1, postharvestLineCondition(line, structure) / 100),
+  );
+  return profile.capacityKgPerDay * factor;
+}
+
+/** Remaining daily capacity for one line given today's processed kilograms. */
+export function postharvestLineRemainingKg(
+  line: PostharvestLineState,
+  structure: { readonly condition?: number } | undefined,
+  processedTodayKg: number,
+): number {
+  return Math.max(
+    0,
+    postharvestLineCapacityKg(line, structure) - processedTodayKg,
+  );
+}
+
 /** Result of a post-harvest action. */
 export type PostharvestResult =
   | {
@@ -446,9 +523,9 @@ export type PostharvestResult =
 
 /**
  * Buys a line and adds it to structures so NAV already includes it. Purpose:
- * one owned line per kind is the capacity authority; Owner: post-harvest;
- * Sync: the per-kind `ALREADY_INSTALLED` guard must precede the ledger posting
- * and stay distinct from the eight-line record cap.
+ * each installed line is its own capacity authority (duplicated kinds are
+ * allowed), and `MAX_POSTHARVEST_LINES` is the reachable record cap; Owner:
+ * post-harvest; Sync: the record-cap guard must precede the ledger posting.
  */
 export function buildPostharvestLine(
   state: FarmState,
@@ -458,9 +535,6 @@ export function buildPostharvestLine(
   const profile = POSTHARVEST_LINES[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const lines = state.extendedSystems?.postharvest?.lines ?? [];
-  if (lines.some((line) => line.kind === kind)) {
-    return { ok: false, code: 'ALREADY_INSTALLED' };
-  }
   if (lines.length >= MAX_POSTHARVEST_LINES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -610,7 +684,33 @@ export function processHarvestLot(
   lotId: string,
   lineId: string,
   clock: SimClock,
+  idempotencyKey?: string,
+  packed = false,
 ): PostharvestResult {
+  // Durable replay: a retried call carrying the same key returns the graded
+  // lot it already minted instead of grading the remaining raw lot again and
+  // re-charging labour/energy. A key bound to a different lot is a conflict.
+  const replayKey =
+    typeof idempotencyKey === 'string' && idempotencyKey.trim().length > 0
+      ? idempotencyKey.trim()
+      : undefined;
+  if (replayKey !== undefined) {
+    const replayed = state.inventory.find(
+      (candidate) => (candidate as GradedLotState).idempotencyKey === replayKey,
+    ) as GradedLotState | undefined;
+    if (replayed !== undefined) {
+      if (replayed.sourceLotId !== lotId) {
+        return { ok: false, code: 'CALL_ID_CONFLICT' };
+      }
+      return {
+        ok: true,
+        revenueCents: 0,
+        costCents: 0,
+        lotId: replayed.id,
+        state,
+      };
+    }
+  }
   const handGrading = lineId.toLowerCase() === 'hand';
   const line = (state.extendedSystems?.postharvest?.lines ?? []).find(
     (entry) => entry.id === lineId,
@@ -623,7 +723,10 @@ export function processHarvestLot(
     line === undefined
       ? undefined
       : state.structures.find((structure) => structure.id === lineId);
-  const conditionPct = lineStructure?.condition ?? line?.conditionPct ?? 100;
+  const conditionPct =
+    line === undefined
+      ? (lineStructure?.condition ?? 100)
+      : postharvestLineCondition(line, lineStructure);
   if (!handGrading && conditionPct <= 0) {
     // A broken line is a real structure, not a missing id: name the failure
     // so the agent repairs it instead of hunting for a nonexistent line.
@@ -639,6 +742,21 @@ export function processHarvestLot(
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) {
     return { ok: false, code: 'INVALID_QUANTITY' };
+  }
+  // Post-harvest lines handle produce and ornamental bunches only. A dairy or
+  // livestock lot (milk, meat, eggs, wool, honey) cannot be washed/cooled into
+  // a graded lot: that would mint a value premium and a -GRADED id for a
+  // product the line does not process.
+  if (
+    livestockProductSpeciesIds(lot.productId).length > 0 ||
+    lot.productId === 'honey_extracted' ||
+    lot.productId.startsWith('processed_')
+  ) {
+    return {
+      ok: false,
+      code: 'UNKNOWN_PRODUCT',
+      data: { lotId, productId: lot.productId },
+    };
   }
   // A pledged lot cannot be consumed into an unpledged graded lot: that would
   // silently erase the lender's lien. Same authority as every sale outlet.
@@ -690,6 +808,16 @@ export function processHarvestLot(
   if (flowerLot && line !== undefined && line.kind !== 'flower_grading') {
     return { ok: false, code: 'NON_ORNAMENTAL_LOT' };
   }
+  // Condemned (cull) bunches cannot earn a grading premium: the bench would
+  // otherwise stamp its value premium on unsellable stock. Refuse
+  // non-destructively and name the disposal outlet.
+  if (flowerLot && persistedFlowerSaleGrade(lot) === 'cull') {
+    return {
+      ok: false,
+      code: 'UNSOUND_LOT',
+      data: { lotId, enablingTool: 'dispose_flower_lot' },
+    };
+  }
   if (handGrading) {
     if (!flowerLot) return { ok: false, code: 'NON_ORNAMENTAL_LOT' };
     const handGrade = persistedFlowerSaleGrade(lot);
@@ -736,6 +864,19 @@ export function processHarvestLot(
       gradedShelfLifeDays: gradedFlowerShelfLifeDays(state, lot),
       gradedSpoiled: false,
       sourceLotId: lot.id,
+      ...(lot.storageStructureId === undefined
+        ? {}
+        : { storageStructureId: lot.storageStructureId }),
+      ...(lot.storageQuality?.storedYearIndex === undefined
+        ? {}
+        : { sourceCutAtYearIndex: lot.storageQuality.storedYearIndex }),
+      ...(lot.storageQuality?.storedDay === undefined
+        ? {}
+        : { sourceCutAtDay: lot.storageQuality.storedDay }),
+      ...(lot.storageQuality?.flowerQuality === undefined
+        ? {}
+        : { sourceStemQuality: { ...lot.storageQuality.flowerQuality } }),
+      ...(replayKey === undefined ? {} : { idempotencyKey: replayKey }),
     };
     const handHours = Math.max(0.01, (lot.quantity * 0.25) / 60);
     const workingState = recordOperatorHoursWorked(
@@ -775,9 +916,8 @@ export function processHarvestLot(
   const processed: Readonly<Record<string, number>> = Object.fromEntries(
     Object.entries(today).filter((entry) => typeof entry[1] === 'number'),
   );
-  const conditionFactor = Math.max(0, Math.min(1, conditionPct / 100));
   const rawRemaining =
-    profile.capacityKgPerDay * conditionFactor - (processed[lineId] ?? 0);
+    postharvestLineCapacityKg(line, lineStructure) - (processed[lineId] ?? 0);
   // Float residue from an earlier near-capacity pass must read as no capacity,
   // not as a 1e-12 kg pass that would post a zero-cost ledger entry.
   const remaining = rawRemaining <= 1e-9 ? 0 : rawRemaining;
@@ -816,7 +956,11 @@ export function processHarvestLot(
       POSTHARVEST_LABOUR_CENTS_PER_MINUTE,
   );
   const energyCents = Math.round(profile.energyCentsPerKg * consumedKg);
-  const costCents = labourCents + energyCents;
+  const packagingCentsPerBunch =
+    'packagingCentsPerBunch' in profile ? profile.packagingCentsPerBunch : 0;
+  const packagingCents =
+    packed && flowerLot ? consumedUnits * packagingCentsPerBunch : 0;
+  const costCents = labourCents + energyCents + packagingCents;
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -894,10 +1038,30 @@ export function processHarvestLot(
     gradedAtYearIndex: clock.yearIndex,
     gradedAtDay: clock.day,
     gradedShelfLifeDays: flowerLot
-      ? gradedFlowerShelfLifeDays(state, lot)
+      ? gradedFlowerShelfLifeDays(
+          state,
+          lot,
+          packed && 'packedShelfLifeBonusDays' in profile
+            ? profile.packedShelfLifeBonusDays
+            : 0,
+        )
       : POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
     gradedSpoiled: false,
     sourceLotId: lot.id,
+    ...(lot.storageStructureId === undefined
+      ? {}
+      : { storageStructureId: lot.storageStructureId }),
+    ...(packed && flowerLot ? { packed: true } : {}),
+    ...(replayKey === undefined ? {} : { idempotencyKey: replayKey }),
+    ...(flowerLot && lot.storageQuality?.storedYearIndex !== undefined
+      ? { sourceCutAtYearIndex: lot.storageQuality.storedYearIndex }
+      : {}),
+    ...(flowerLot && lot.storageQuality?.storedDay !== undefined
+      ? { sourceCutAtDay: lot.storageQuality.storedDay }
+      : {}),
+    ...(flowerLot && lot.storageQuality?.flowerQuality !== undefined
+      ? { sourceStemQuality: { ...lot.storageQuality.flowerQuality } }
+      : {}),
   };
   const fullyConsumed = consumedUnits >= lot.quantity - 1e-9;
   const rawLot: InventoryLotState | null = fullyConsumed
@@ -933,6 +1097,15 @@ export function processHarvestLot(
                     direction: 'debit',
                     amountCents: energyCents,
                   },
+                  ...(packagingCents > 0
+                    ? ([
+                        {
+                          accountId: 'storage',
+                          direction: 'debit',
+                          amountCents: packagingCents,
+                        },
+                      ] as const)
+                    : []),
                   {
                     accountId: 'cash',
                     direction: 'credit',
@@ -955,6 +1128,9 @@ export function processHarvestLot(
                 ] as const)
               : []),
           ],
+          undefined,
+          lot.fieldId,
+          isFlowerCropId(lot.productId) ? lot.productId : undefined,
         );
   return {
     ok: true,

@@ -130,7 +130,34 @@ Static re-verification on 2026-12-30 against the current `src/` and `lat.md/` tr
 - Anchors checked: 40
 - Missing anchors: 0
 - Zero-caller anchors: 0
-- Unexported anchors: 2 (`rollInjury`, `runNightDomainPasses`)
+- Unexported anchors: 2 (`rollInjury`, `runNightDomainPasses`) — now exported in the current tree
 - lat.md references unresolved: 0
 - Findings recorded: 11 (1 High, 4 Medium, 6 Low)
-- Runtime probes: none
+- Runtime probes: none at audit time
+
+## Implementation verification (2026-01-02)
+
+Commands run against the fixed tree (targeted only; no whole-repo checks):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-foreman-findings.test.ts` | 22 pass, 0 fail (new regressions for FOR-01..FOR-03, FOR-05..FOR-11) |
+| `bun test tests/unit/engine/enh-slice-27.test.ts tests/unit/engine/foreman-autonomy-policy.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/tools/machinery-labour-configuration.test.ts -t "one-off chores across the full set"` | 2 pass, 0 fail (updated to seed a certification application for `records_filing`) |
+| `bun test tests/unit/engine/delegation-policy-projection.test.ts tests/unit/entity-readiness/workers-foreman.test.ts` | 23 pass, 6 fail — all 6 failures pre-exist in the dirty parallel working tree (e.g. `FW-02` reviewer default, `FW-04` irrigate_run specialty, `FW-09` settlement) and are outside this report's changed symbols |
+| `bunx biome check` on touched files | clean on changed code; remaining warnings are pre-existing in shared files |
+
+Per-finding verification (replacing the audit-time "No" checks):
+
+| Check | Result |
+|---|---|
+| `advanceDelegationNight`/`nightAutoVerify` exclude `status: 'refused'` | **Yes** — FOR-06 suite |
+| `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` reachable at default 0.85 hand score | **Yes** — floor lowered to 0.85; FOR-01 suite |
+| `verifyTask` failed-critical failure codes distinguish manager/policy/rest/score | **Yes** — FOR-05 suite |
+| `taskReviewScore` reads the reviewer's own performance | **Yes** — FOR-07 suite |
+| `FOREMAN_NOT_AUTHORISED` carries the owner delegation hint | **Yes** — FOR-09 suite |
+| `promote_worker` re-bands to `ROLE_WAGE_BAND['foreman']` | **Yes** — FOR-08 suite |
+| `records_filing` validates a resolvable application target | **Yes** — FOR-10 suite |
+| Crew observation publishes `timeOffDays`/`available` | **Yes** — FOR-11 suite |
+| `rollInjury` / `runNightDomainPasses` exported | **Yes** — FOR-03 suite |
+| Foreman operation allowlist published | **Yes** — FOR-02 suite |

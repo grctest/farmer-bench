@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import {
+  EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
   EMERGENCY_MICRO_LOAN_PREFIX,
   emergencyMicroLoanInterestCents,
 } from '../../../src/farmbench/engine/credit.ts';
@@ -84,7 +85,7 @@ function invokeFinance(state: FarmState, name: string, args: unknown) {
 
 // @lat: [[unit-engine#Engine unit tests#emergency micro-loan tool and Night accrual]]
 describe('emergency micro-loan tool and Night accrual', () => {
-  test('caps the draw at $5k and issues a zero-rate term loan', async () => {
+  test('caps the draw at $5k and issues a term loan carrying the annual equivalent', async () => {
     const run = await createRun({ seed: 'emergency-micro-tool' });
     const distressed: FarmState = {
       ...run.state,
@@ -101,7 +102,10 @@ describe('emergency micro-loan tool and Night accrual', () => {
       candidate.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX),
     );
     expect(loan?.balanceCents).toBe(500_000);
-    expect(loan?.annualInterestBps).toBe(0);
+    // The disclosed annual equivalent replaces the old zero-rate row, but the
+    // daily annual-rate accrual skips micro loans so the flat period charge is
+    // the only interest path.
+    expect(loan?.annualInterestBps).toBe(EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS);
     expect(accountBalanceCents(result.state.ledger, 'term_loan')).toBe(500_000);
   });
 

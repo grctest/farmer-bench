@@ -1,14 +1,239 @@
 [
   {
+    "name": "lease_machine",
+    "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction. Leased kit carries no purchase-cost equity and no buyout path: it cannot be sold or auctioned and is repossessed by the lessor at the stored expiry.",
+    "domain": "machinery",
+    "action": "lease",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "lease_machineInput",
+      "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction. Leased kit carries no purchase-cost equity and no buyout path: it cannot be sold or auctioned and is repossessed by the lessor at the stored expiry.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "bidSpreadFraction": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
+        },
+        "delivery_slot": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "type": "number"
+        },
+        "enforceDelivery": {
+          "type": "boolean"
+        },
+        "equipment_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "monthsLate": {
+          "type": "number"
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "option_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "spray_now_override": {
+          "type": "boolean"
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "weight": {
+          "type": "number"
+        },
+        "weight_kg": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "lease_machineOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "calibrate_equipment",
-    "description": "Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). The published worker-hour cost is accrued as pay through the labour path; no separate cash or repairs line is posted. A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality. Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits. This is machine maintenance calibration and is unrelated to the calibration bands and registry that validity evidence uses.",
+    "description": "Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). The published worker-hour cost is accrued as pay through the labour path; no separate cash or repairs line is posted. A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality. Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits. For kind mower, cuttingHeightMm, conditionerEngaged and windrowWidthM persist the mower setup that drives the bounded forage-quality debit (target cutting height 70 mm ± 20 mm). This is machine maintenance calibration and is unrelated to the calibration bands and registry that validity evidence uses.",
     "domain": "machinery",
     "action": "calibrate",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "calibrate_equipmentInput",
-      "description": "Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). The published worker-hour cost is accrued as pay through the labour path; no separate cash or repairs line is posted. A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality. Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits. This is machine maintenance calibration and is unrelated to the calibration bands and registry that validity evidence uses.",
+      "description": "Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). The published worker-hour cost is accrued as pay through the labour path; no separate cash or repairs line is posted. A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality. Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits. For kind mower, cuttingHeightMm, conditionerEngaged and windrowWidthM persist the mower setup that drives the bounded forage-quality debit (target cutting height 70 mm ± 20 mm). This is machine maintenance calibration and is unrelated to the calibration bands and registry that validity evidence uses.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -59,6 +284,14 @@
           },
           "maxItems": 256
         },
+        "conditionerEngaged": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "conditioner_engaged": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "contract_id": {
           "type": "string",
           "maxLength": 65536
@@ -74,6 +307,12 @@
         "cursor": {
           "type": "string",
           "maxLength": 65536
+        },
+        "cuttingHeightMm": {
+          "type": "number"
+        },
+        "cutting_height_mm": {
+          "type": "number"
         },
         "dairyStatus": {
           "type": "string",
@@ -153,7 +392,14 @@
           "type": "string",
           "maxLength": 65536
         },
+        "forageTarget": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
+          "type": "number"
+        },
+        "gddTarget": {
           "type": "number"
         },
         "guardianHerdId": {
@@ -307,6 +553,20 @@
         "tankTempC": {
           "type": "number"
         },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "targetPh": {
+          "type": "number"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
         "to_day": {
           "type": "number"
         },
@@ -328,6 +588,14 @@
         },
         "windowDays": {
           "type": "number"
+        },
+        "windrowWidthM": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "windrow_width_m": {
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
           "type": "string",
@@ -455,14 +723,14 @@
   },
   {
     "name": "unload_grain",
-    "description": "Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the bin stay in balance.",
+    "description": "Move grain from a combine tank into a bushel bin or onto an owned haul truck: binds the graded harvest lots still onboard to the named destination, subject to its free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the destination stay in balance. Repeat until the onboard lots are gone.",
     "domain": "machinery",
     "action": "unload_grain",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "unload_grainInput",
-      "description": "Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the bin stay in balance.",
+      "description": "Move grain from a combine tank into a bushel bin or onto an owned haul truck: binds the graded harvest lots still onboard to the named destination, subject to its free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the destination stay in balance. Repeat until the onboard lots are gone.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -610,347 +878,6 @@
     },
     "outputSchema": {
       "title": "get_contractor_marketOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "hire_contractor",
-    "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; rates are cents per acre (rateCentsPerAcre quotes and charges the same cents/acre unit). Capacity is checked against the contractor market and work is recorded as a completed contractor hire with real field effect for harvest/spray/till/tiling (tiling installs the tile system; the recorded order is a completed hire, not a tillage pass) and baling (a ready windrow is baled into a provenance lot and hay inventory with no owned baler; a curing or wet windrow is refused); an immediate spraying pass needs productId and a positive rateLPerAcre (the shared spray settlement consumes that product from inventory), otherwise it is rejected with enablingTool spray_field. Booked (startDay/bookOnly) spraying locks crew capacity only and writes no crop effect until spray_field is called. plant/drill immediate use is rejected — book a future window and call plant_field with the returned booking id and seed. `hauling` and `trucking` are recorded-only: they book crew-days, debit one locked cost (one distance basis per booking, never one per truck) and move no grain; call the gated schedule_delivery/haul_load tools to do the work. A service is required; a bare acres/rate call is rejected. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.",
-    "domain": "machinery",
-    "action": "hire_contractor",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "hire_contractorInput",
-      "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; rates are cents per acre (rateCentsPerAcre quotes and charges the same cents/acre unit). Capacity is checked against the contractor market and work is recorded as a completed contractor hire with real field effect for harvest/spray/till/tiling (tiling installs the tile system; the recorded order is a completed hire, not a tillage pass) and baling (a ready windrow is baled into a provenance lot and hay inventory with no owned baler; a curing or wet windrow is refused); an immediate spraying pass needs productId and a positive rateLPerAcre (the shared spray settlement consumes that product from inventory), otherwise it is rejected with enablingTool spray_field. Booked (startDay/bookOnly) spraying locks crew capacity only and writes no crop effect until spray_field is called. plant/drill immediate use is rejected — book a future window and call plant_field with the returned booking id and seed. `hauling` and `trucking` are recorded-only: they book crew-days, debit one locked cost (one distance basis per booking, never one per truck) and move no grain; call the gated schedule_delivery/haul_load tools to do the work. A service is required; a bare acres/rate call is rejected. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "service": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "operation": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "fieldId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "field_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "acres": {
-          "type": "number"
-        },
-        "bookOnly": {
-          "type": "boolean"
-        },
-        "book_only": {
-          "type": "boolean"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "start_day": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "end_day": {
-          "type": "number"
-        },
-        "cancellationPct": {
-          "type": "number"
-        },
-        "cancellation_pct": {
-          "type": "number"
-        },
-        "rateCentsPerAcre": {
-          "type": "number"
-        },
-        "rate": {
-          "type": "number"
-        },
-        "rateLPerAcre": {
-          "type": "number"
-        },
-        "rateLPerAc": {
-          "type": "number"
-        },
-        "rate_l_ac": {
-          "type": "number"
-        },
-        "boundaryId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "boundary_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "grade": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cropId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "crop_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "seedUnits": {
-          "type": "number"
-        },
-        "seed_units": {
-          "type": "number"
-        },
-        "seedUnit": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "seed_unit": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "seedLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "seed_lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "productId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "product_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "expiredStockOverride": {
-          "type": "boolean"
-        },
-        "expired_stock_override": {
-          "type": "boolean"
-        },
-        "trafficOverride": {
-          "type": "boolean"
-        },
-        "traffic_override": {
-          "type": "boolean"
-        },
-        "depthCm": {
-          "type": "number"
-        },
-        "depth_cm": {
-          "type": "number"
-        },
-        "workingDepthCm": {
-          "type": "number"
-        },
-        "passes": {
-          "type": "number"
-        },
-        "passCount": {
-          "type": "number"
-        },
-        "pass_count": {
-          "type": "number"
-        },
-        "frostOverride": {
-          "type": "boolean"
-        },
-        "frost_override": {
-          "type": "boolean"
-        },
-        "headerId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "header_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "header": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cylinderConcaveMm": {
-          "type": "number"
-        },
-        "cylinder_concave_mm": {
-          "type": "number"
-        },
-        "cylinderConcave": {
-          "type": "number"
-        },
-        "fanRpm": {
-          "type": "number"
-        },
-        "fan_rpm": {
-          "type": "number"
-        },
-        "fanSpeed": {
-          "type": "number"
-        },
-        "groundSpeedKph": {
-          "type": "number"
-        },
-        "ground_speed_kph": {
-          "type": "number"
-        },
-        "groundSpeed": {
-          "type": "number"
-        },
-        "rotorSpeedRpm": {
-          "type": "number"
-        },
-        "rotor_speed_rpm": {
-          "type": "number"
-        },
-        "rotorSpeed": {
-          "type": "number"
-        },
-        "sieveOpeningMm": {
-          "type": "number"
-        },
-        "sieve_opening_mm": {
-          "type": "number"
-        },
-        "dest": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "destination": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "bushels": {
-          "type": "number"
-        },
-        "qty": {
-          "type": "number"
-        },
-        "quantity": {
-          "type": "number"
-        },
-        "strict": {
-          "type": "boolean"
-        },
-        "strictLabelMode": {
-          "type": "boolean"
-        },
-        "strict_label_mode": {
-          "type": "boolean"
-        },
-        "labelPolicy": {
-          "type": "string",
-          "enum": [
-            "standard",
-            "strict"
-          ],
-          "maxLength": 65536
-        },
-        "label_policy": {
-          "type": "string",
-          "enum": [
-            "standard",
-            "strict"
-          ],
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "service"
-              ],
-              "properties": {
-                "service": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "operation"
-              ],
-              "properties": {
-                "operation": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "anyOf": [
-            {
-              "required": [
-                "fieldId"
-              ],
-              "properties": {
-                "fieldId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "field_id"
-              ],
-              "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "outputSchema": {
-      "title": "hire_contractorOutput",
       "type": "object",
       "properties": {
         "ok": {

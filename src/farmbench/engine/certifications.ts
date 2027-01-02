@@ -576,7 +576,12 @@ export function certificationLowDriftTicketRecorded(
   });
 }
 
-export function certificationHabitatWorkRecorded(
+/**
+ * True when a covered field already carries an active ecosystem-market habitat
+ * claim. Purpose: the same habitat acre may not earn a biodiversity credit and
+ * back a pollinator-friendly certification premium (double-dipping).
+ */
+export function certificationEcosystemHabitatConflict(
   state: import('./state/types.ts').FarmState,
   coveredCrops: readonly string[],
 ): boolean {
@@ -595,6 +600,41 @@ export function certificationHabitatWorkRecorded(
     );
     const cropId = field?.cropStand?.cropId;
     return cropId !== undefined && coveredCrops.includes(marketCrop(cropId));
+  });
+}
+
+/**
+ * Independently recorded habitat work on a covered field: an agent-filed
+ * operations-log entry naming habitat work, backed by completed field work in
+ * the same crop year. An active ecosystem-market habitat record is a paid
+ * credit claim, never certification evidence.
+ */
+export function certificationHabitatWorkRecorded(
+  state: import('./state/types.ts').FarmState,
+  coveredCrops: readonly string[],
+): boolean {
+  const habitatFieldIds = new Set<string>();
+  for (const entry of state.extendedSystems?.operationsLog ?? []) {
+    if (entry.filedByAgent !== true) continue;
+    if (!entry.action.toLowerCase().includes('habitat')) continue;
+    if (entry.targetId === undefined) continue;
+    habitatFieldIds.add(entry.targetId);
+  }
+  if (habitatFieldIds.size === 0) return false;
+  return [...habitatFieldIds].some((fieldId) => {
+    const field = state.fields.find((candidate) => candidate.id === fieldId);
+    const cropId = field?.cropStand?.cropId;
+    if (cropId === undefined || !coveredCrops.includes(marketCrop(cropId))) {
+      return false;
+    }
+    return state.workOrders.some((order) => {
+      if (order.fieldId !== fieldId || order.status !== 'complete')
+        return false;
+      const completed = clockAtTick(
+        order.lastProgressTick ?? order.startedTick ?? order.createdTick,
+      );
+      return completed.yearIndex === state.clock.yearIndex;
+    });
   });
 }
 
@@ -673,6 +713,15 @@ export function certificationPracticeReady(
         ready: false,
         reason:
           'pollinator_friendly requires recorded habitat or pollinator crop work',
+      };
+    }
+    // The same habitat acre may not earn an ecosystem biodiversity credit and
+    // also back a pollinator-friendly certification premium.
+    if (certificationEcosystemHabitatConflict(state, coveredCrops)) {
+      return {
+        ready: false,
+        reason:
+          'pollinator_friendly cannot stack on an active ecosystem habitat credit claim for the same acres',
       };
     }
     if (

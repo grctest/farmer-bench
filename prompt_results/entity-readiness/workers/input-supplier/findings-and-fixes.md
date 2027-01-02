@@ -270,3 +270,74 @@ Include `supplierStandingScore`, `supplierStandingBand` and
 - Historical item SSH-07 (per-supplier delta mirrored into the shared key) is the same
   defect as INS-02 and remains open.
 - No runtime probes were performed from this pass.
+
+---
+
+## Implementation status
+
+Implemented on 2027-01-02. Every finding below was fixed in the engine/tool layer and
+covered by a regression test in `tests/unit/entity-readiness/input-supplier.test.ts`,
+except where noted. The audit's source-verified evidence above is retained unchanged.
+
+| ID | Severity | Status | Files / symbols changed |
+|---|---|---|---|
+| NEW-01 | High | Implemented and verified | `src/farmbench/engine/input-market.ts`: `placeInputOrder` (no placement credit, `supplierStandingDelta: 0`), `deliverDueInputOrders` (credits via `withSupplierSettlementStanding` after the lot is minted), `cancelInputOrder` (docks −1 only when `input_supplier_settled:<orderId>` exists) |
+| SSH-02 | High | Implemented and verified | `src/farmbench/engine/input-supplier-standing.ts#withSupplierSettlementStanding`: value-scaled delta (`<100_000c → 0`, `<1_000_000c → 1`, else `2`), marker still written on zero |
+| INS-02 | Medium | Implemented and verified | `src/farmbench/engine/reputation.ts`: `recordInputSupplierStanding` writes only the per-id key; `getInputSupplierReputationScore` falls back to `DEFAULT_REPUTATION_SCORE` (not the shared key) for a fresh supplier |
+| INS-01 | Medium | Implemented and verified | `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` (`supplierStandingScore`, `supplierStandingBand`, `supplierStandingKey`, `supplierStandingTermsMultiplier`, `nextEnablingTool`), `src/farmbench/tools/registry/markets.ts` `get_input_market` (`supplierStanding` block), `src/farmbench/engine/observe-views.ts` reputation slice (`nextEnablingTool` for `input_supplier*`) |
+| NEG-01 | Medium | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts` new `settle_negotiated_input` (`settleNegotiatedInputTool`, registered in `advancedSystemsToolEntries`), `src/farmbench/validity/tool-allowlist.json` entry, `observe-views.ts` + `observe-alerts.ts` + `observe.ts` point accepted input sessions at it |
+| INS-03 | Low | Implemented and verified | `src/farmbench/engine/input-market.ts#supplierRequiresCashOnDelivery` now takes the supplier score and requires COD from B-rated farms below `SUPPLIER_COD_STANDING_FLOOR` (35); `src/farmbench/tools/registry/inputs.ts` `order_input` passes `getInputSupplierReputationScore`; quote publishes `supplierStandingTermsMultiplier` |
+| INS-04 | Low | Implemented and verified | `src/farmbench/engine/input-market.ts#placeInputOrder` `STOCK_OUT` payload for a standing-driven zero fill: `reason: 'low_supplier_standing'`, `supplierStandingScore`, `supplierStandingBand`, `supplierStandingAvailabilityFactor`, `enablingTool: 'get_input_market'` |
+
+### Regression tests
+
+`tests/unit/entity-readiness/input-supplier.test.ts` — 13 tests, all pass:
+
+- `NEW-01 … place-then-cancel leaves the supplier score unchanged`
+- `NEW-01 … delivering a large order credits standing exactly once`
+- `NEW-01 … a one-cent seed order settles with no standing change`
+- `INS-02 … a fresh supplier reads neutral even after another supplier was credited`
+- `INS-01 … get_input_market names score, band and the next enabling tool`
+- `INS-01 … the quote standing view follows a recorded standing change`
+- `INS-03 … a low-standing supplier requires COD one rating band earlier`
+- `INS-03 … a low-standing feed supplier refuses a B-rated credit order`
+- `INS-04 … a zero-standing supplier returns the standing band and enabling tool`
+- `NEG-01 … settlement places the order at the agreed price and records the receipt`
+- `NEG-01 … an out-of-band agreed price is refused before any order posts`
+- `NEG-01 … a buyer session cannot settle as an input order`
+- `cancelInputOrder refuses an unknown order`
+
+Existing suites re-run green: `tests/unit/agent-readiness-v6-supplier-standing-shock-hedger-farmer.test.ts`
+(9 pass), `tests/unit/engine/input-macro-stockout.test.ts` (12 pass),
+`tests/unit/engine/specialty-input-depth.test.ts` (10 pass),
+`tests/unit/validity/v9-tool-boundary.test.ts` + `tests/unit/tools/tool-name-surface.test.ts` (21 pass).
+
+### Intentional behavior changes
+
+- `supplierStandingDelta` on `order_input` is now always `0` at placement; standing moves
+  at the morning delivery tick (`deliverDueInputOrders`). `cancel_input_order` no longer
+  docks an undelivered order.
+- `supplierRequiresCashOnDelivery` accepts a third `supplierStandingScore` argument
+  (defaults to `DEFAULT_REPUTATION_SCORE`) and tightens the COD threshold for a supplier
+  standing below 35.
+- `getInputSupplierReputationScore` for a supplier with no per-id record now returns the
+  neutral default rather than the legacy shared `input_supplier` score (the shared record
+  is still seeded at 50 for observation).
+- Negotiation observation now names `settle_negotiated_input` for accepted input
+  sessions (`enablingTool` union widened in `observe.ts`); supplier negotiation is no
+  longer a dead end.
+
+### Observation on the audit's own arithmetic
+
+The stage-3 text quoted availability factor `0.90` at neutral 50. The current published
+formula is `0.8 + 0.4 × (score/100)`, so neutral (50) fills 100% and the low-standing
+floor is 0.80 (score 0). The finding (INS-04) stands: a zero-standing supplier with a
+one-unit order rounds the fill to zero and now returns the standing-named `STOCK_OUT`.
+
+### Unrelated in-tree note
+
+While fixing NEW-01, a one-seed `order_input` (`seed-corn`, quantity 1) returned
+`VALIDATION_ERROR` because the per-acre `seedPriceBasis` path rounded a sub-acre order
+total to zero. `placeInputOrder` now falls back to the listed per-seed price when the
+per-acre basis would round to zero (`effectiveSeedPriceBasis`). This kept the SSH-02
+regression scenario (a 1-cent seed order) working.

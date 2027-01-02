@@ -98,3 +98,37 @@ Re-derived from current source on 2026-12-29. All findings are **source-verified
 - `zonedRotationPenaltyFactor` reads `zoneHistories` and is live via `plantingRotationQuality`.
 - `get_field_status` / `get_land_auctions` publish soil class; current code matches the "resolved in audit" notes except F5/F7.
 
+---
+
+## Implementation status (2027-01-01)
+
+Re-verified against the current shared working tree. All eight findings are implemented and covered by the regression file `tests/unit/entity-readiness/land-hill-quarter-160.test.ts` (9 tests, 48 assertions).
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `engine/lender.ts#syncLandMortgageBalances` (present from tree), `engine/finance.ts` (`accrueTermLoanInterest`, `repayTermLoan`, `serviceDueTermLoans`), `engine/scoring.ts#settleInsolvency`; this worker added `tools/registry/finance.ts#refinance_loan` sync (import `syncLandMortgageBalances`) so a refinanced replacement balance also stamps the parcel | `land-hill-quarter-160.test.ts` F1: financed `buy_land`, a 10,000,000¢ principal repayment drops `NAV.obligations` by exactly 10,000,000¢ and the parcel `mortgageBalanceCents` equals the live loan; `refinance_loan` mirrors the fee-capitalized replacement balance on the parcel |
+| F2 | High | Implemented and verified | `engine/lease-engine.ts#releaseLeaseGround` (new), `engine/lease-engine.ts#releaseRefusedLeaseGrounds` (new), `engine/finance/obligations-night.ts#leaseRentNight` calls the sweep; `tools/registry/leases.ts#terminate_lease` already released on immediate termination | `land-hill-quarter-160.test.ts` F2: give notice day 60 → day-185 refusal keeps possession; year-1 day-1 Night marks the lease terminated, removes the parcel and field, stops rent, and `create_lease` re-leases the ground. F2b: a missed notice still renews and keeps the parcel |
+| F3 | Medium | Implemented and verified | `tools/registry/leases.ts#catalogLeaseReservePerAcreCents` (new) used by `create_lease`; `tools/registry/land-auctions.ts#rentAuctionReserveCentsPerAcre` already gates on the raw engine quote (no band clamp) | `land-hill-quarter-160.test.ts` F3: `get_land_auctions` hill reserve = 8,922¢/ac (strictly below irrigated 24,371¢/ac), `create_lease` charges the same 8,922¢/ac, and a 0.6 cycle lowers the quote. Stale band-floor fixtures updated: `tests/unit/engine/v3-owned-fixes.test.ts` (hill rent now the reserve) and `tests/unit/entity-readiness/workers-landlord.test.ts` LAND-05 (reserve, not clamped) |
+| F4 | Medium | Implemented and verified | `engine/lender.ts#resolveCollateralValueCents` already values an owned parcel at `max(0, marketValue − mortgage)`; `tools/registry/finance-credit.ts#pledge_collateral` description/error now name owned land; `tools/registry/leases.ts#sell_land` guard reaches `pay_off_lien`/`release_lien` | `land-hill-quarter-160.test.ts` F4: buy, `pledge_collateral` on the parcel returns a positive equity value; `sell_land` returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'pay_off_lien'` |
+| F5 | Medium | Implemented and verified | `tools/registry/observability.ts#fieldErosionExposureKgHa` (new) uses the persisted Night rate when present and otherwise the same slope/cover/rain estimate the tick writes; both `get_field_status` and `get_erosion_status` publish it plus `erosionBasis` (`estimated`/`persisted`), and `erosionLossKgHa` is no longer listed in `notPublished` | `land-hill-quarter-160.test.ts` F5: a freshly bought hill field reports `slopePct: 6`, a non-zero `erosionLossKgHa` with `erosionBasis: 'estimated'`, the field row publishes the same non-zero rate, and a 20 mm rain event produces non-zero P/K runoff |
+| F6 | Low | Implemented and verified | `engine/state/invariants-advanced-systems.ts#assertRealismContracts` now calls `assertFieldZones` (import from `engine/field-zones.ts`), so the hub owns the same write-seam zone validator | `land-hill-quarter-160.test.ts` F6: valid opening state passes `assertStateInvariants`; inflating one zone's acres to `field.acres + 1` now throws |
+| F7 | Low | Implemented and verified | `catalog/parcels.ts#ParcelFeatureSchema` adds `erodible`; `catalog/data/parcels.json` tags `hill_quarter_160`; `observability.ts#get_field_status` and `land-auctions.ts#get_land_auctions` publish `parcelFeatures`, `erodible` and `erosionRiskNote` | `land-hill-quarter-160.test.ts` F7: the hill auction lot and the bought field row both contain `parcelFeatures: ['erodible']` and a string `erosionRiskNote`; parcels without the feature keep no new labels |
+| F8 | Low | Implemented and verified | `tools/registry/leases.ts#acquiredFieldStoneLoad` (present from tree) applied in `create_lease`, settled negotiated lease, `buy_land`, `lease_pasture`; `land-auctions.ts#fieldForParcel` uses the same `stone-load:<fieldId>` seed | `land-hill-quarter-160.test.ts` F8: bought field and rent-auction-won field share the same seeded `stoneLoad` |
+
+### Intentional behaviour changes
+
+- `create_lease` for a purchase-priced catalog parcel now charges the soil/cycle reserve (8,922¢/ac for `hill_quarter_160` at cycle 1) instead of the band floor (24,500¢/ac). The cash-rent band still caps overbids on the auction path and still bounds negotiated `settle_negotiated_lease` rent.
+- A timely day-185 notice keeps possession through the refused term (so the day-215 installment still bills) and releases the parcel and field on the first Night of the next term, emitting a `LEASE_TERMINATED` notice.
+- `get_field_status`/`get_erosion_status` report an estimated annual erosion rate for fields not yet ticked rather than `null`/`0`; the persisted Night rate still wins once written.
+
+### Affected golden/reference artifacts
+
+- `tests/golden/canary-hashes.ts` catalog-related hashes are already stale from parallel catalog edits (e.g. `home_place_40` `program_eligible`, the hill `erodible` tag, the dads rent auction). Goldens were not regenerated per the task constraint; any noop-run golden comparison must be re-baselined after the shared catalog settles.
+- Tool descriptions changed for `create_lease` and `pledge_collateral`; if a generated tool-catalog snapshot exists it is stale for those descriptions.
+
+### Shared-tree failures observed (not caused by this report)
+
+- `tests/unit/engine/v3-owned-fixes.test.ts` "trigger-flex" fails at `settle_crop_share` because the runner now rejects `revenueCents` as an unsupported argument (`unsupportedArgs: ['revenueCents']`) — a shared boundary-policy change outside this report.
+- `tests/unit/entity-readiness/workers-landlord.test.ts` LAND-06 (relationship-score 50 vs 80/20) fails in the shared tree for the same reason class of in-flight edits.
+- `tests/unit/land-fixes-auctions-observation.test.ts` get_field_status tests fail because the state-invariant hub rejects the cloned field `F-901` whose `gridRef.fieldId` is `F-001`; pre-existing shared-tree invariant.
+

@@ -11,10 +11,12 @@ Static, source-first audit of the single water source `domestic_well` (well, 150
 
 ## Verdict
 
-**Partially functional** — source-verified.
+**Fully functional (post-implementation, 2027-01-02)** — all findings DW-01..DW-09 are implemented and verified by tests.
 
-- **Technical support:** **partially functional**. The end-to-end loop exists and is consequential: catalog identity → `buy_water_right` → `WR-/WELL-<fieldId>` right and well → feasibility gates → drought cut → volume/energy/stage weighting → soil water → live yield stress → frost/winterisation/burst → drainage → observation → ledger/NAV. Four defects break advertised gates: a free implicit `home_yard` well bypasses the entity (DW-01), the annual allocation reset is defeated by a labour water round (DW-03), `home_yard` setbacks can never breach (DW-04), and several feasibility refusals lack an actionable next tool (DW-05).
-- **Economic result:** **not probed**. Source-derived: purchasing the 40-acre right costs 117,500¢/yr and adds 40,000¢ of `waterRights` NAV; energy is ~33.2¢/ML at 65% pump efficiency; the same 25 ML/yr entitlement is currently obtainable for free on `home_yard`. No profitability claim is made from a single seed.
+- **Technical support:** **fully functional**. The end-to-end loop exists and is consequential: catalog identity → `buy_water_right` → `WR-/WELL-<fieldId>` right and well → feasibility gates → drought cut → volume/energy/stage weighting → soil water → live yield stress → frost/winterisation/burst → drainage → observation → ledger/NAV. The four defects that broke advertised gates are fixed: the implicit `home_yard` well is flagged `implicit` and excluded from `waterRights` NAV (DW-01), the annual reset stamp is no longer stolen by a labour water round (DW-03), `set_field_setbacks` accepts bounded caller distances so the `home_yard` breach band is reachable (DW-04), and every feasibility refusal names an actionable next tool or remedy (DW-05). Capacity downgrade is refused by default (DW-02), the engine drought curve resolves by the purchased `sourceId` (DW-06), and the observation `remainingMl` honours curtailment (DW-07).
+- **Economic result:** **not probed**. Source-derived: purchasing the 40-acre right costs 117,500¢/yr and adds 40,000¢ of `waterRights` NAV; energy is ~33.2¢/ML at 65% pump efficiency. No profitability claim is made from a single seed.
+
+> The original source-only audit verdict was "Partially functional". Its evidence is preserved below, followed by the post-implementation status in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-post-remediation-2027-01-02).
 
 ## Evidence classes used
 

@@ -228,7 +228,9 @@ describe('lease tool honesty', () => {
         ...run,
         state: {
           ...run.state,
-          clock: clockAtTick(1460),
+          // Year 1, day 200: the day-185 notice deadline has passed, so an
+          // unfiled notice reads as missed for that term.
+          clock: clockAtTick(2256),
           leases: { agreements: [lease] },
           programsState: {
             applications: [`lease_notice:LEASE-NOTICE:100:${year}`],

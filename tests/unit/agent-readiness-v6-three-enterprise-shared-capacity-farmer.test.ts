@@ -381,6 +381,29 @@ describe('TESC-05 enterprise fairness key is publicly addressable', () => {
   });
 });
 
+function withLoadedCooler(state: FarmState): FarmState {
+  const cooled = buildFlowerCoolerStructure(state, { clock: state.clock });
+  const structure = cooled.structures.find(
+    (candidate) => candidate.id === 'flower_cooler',
+  );
+  if (structure === undefined) throw new Error('missing cooler');
+  return {
+    ...cooled,
+    inventory: [
+      ...cooled.inventory,
+      {
+        id: 'FL-TESC-LOAD',
+        productId: 'cut_flowers',
+        quantity: 10,
+        unit: 'bunch',
+        valueCents: 1_000,
+        grade: 'florist_a',
+        storageStructureId: structure.id,
+      } as (typeof cooled.inventory)[number],
+    ],
+  };
+}
+
 describe('TESC-06 greenhouse and cooler energy obey the shared power budget', () => {
   test('positive: outage with an undersized generator holds degree-hours and skips cooler cost', () => {
     const base = withFieldProtected(buildStartingState(catalog));
@@ -415,9 +438,7 @@ describe('TESC-06 greenhouse and cooler energy obey the shared power budget', ()
       ),
     ).toBe(true);
 
-    const withCooler = buildFlowerCoolerStructure(outage, {
-      clock: outage.clock,
-    });
+    const withCooler = withLoadedCooler(outage);
     const skip = postFlowerCoolerOperatingCost(withCooler, withCooler.clock);
     expect(skip.ledger.postings.length).toBe(withCooler.ledger.postings.length);
     expect(
@@ -456,9 +477,7 @@ describe('TESC-06 greenhouse and cooler energy obey the shared power budget', ()
     expect(
       night.fields[0]?.greenhouseClimate?.degreeHours ?? 0,
     ).toBeGreaterThan(0);
-    const withCooler = buildFlowerCoolerStructure(powered, {
-      clock: powered.clock,
-    });
+    const withCooler = withLoadedCooler(powered);
     const charged = postFlowerCoolerOperatingCost(withCooler, withCooler.clock);
     expect(charged.ledger.postings.length).toBeGreaterThan(
       withCooler.ledger.postings.length,

@@ -58,7 +58,26 @@ function specialised(state: FarmState, workerId: string): FarmState {
     specialty: 'stockperson',
   });
   expect(result.code).toBe('OK');
-  return result.state;
+  // Night stock chores are gated on installed working lights.
+  return {
+    ...result.state,
+    extendedSystems: {
+      ...result.state.extendedSystems,
+      security: {
+        controls: [
+          {
+            id: 'SEC-yard-lighting',
+            siteId: 'yard',
+            controlId: 'lighting',
+            installedYearIndex: result.state.clock.yearIndex,
+            installedDay: result.state.clock.day,
+            conditionPct: 100,
+          },
+        ],
+        alarms: [],
+      },
+    },
+  };
 }
 
 function nightChore(workerId: string): Record<string, unknown> {

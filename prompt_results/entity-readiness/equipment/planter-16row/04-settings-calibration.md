@@ -43,3 +43,7 @@ population. The 1 h calibration cost accrues once per call.
 The 365-day/1 h calibration, its overdue state and its population/emergence
 consumers are all wired. A leased planter's day-0 overdue state is a concrete
 defect, so the stage is "partially functional" rather than fully.
+
+## Implementation update (2026-12-30)
+
+All findings tied to this stage are implemented and verified; see the "Implementation status" table in findings-and-fixes.md.

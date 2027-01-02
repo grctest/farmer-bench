@@ -6,16 +6,29 @@ dispatcher probe or live model run was performed.
 
 ## Verdict
 
-**Partially functional**
+**Fully functional** (technical support: all thirteen findings implemented and verified; economic
+result still not runtime-verified).
 
-- **Technical support:** the end-to-end loop is exposed and reachable — registration, inspection,
-  seeded Night failure, failure notices, repair, construction recovery, the `generatorUsable` /
-  `powerAvailable` seam, NAV write-down and observation all exist. However the 100-day inspection
-  clock is wrong (F-GEN-01), generator health mutations can violate the opt-in power-availability
-  invariant (F-GEN-02), and several recovery/observation seams are incomplete (F-GEN-03..F-GEN-13).
+- **Technical support:** the full generator loop is enforced. Registration, inspection, seeded
+  Night failure, failure notices, repair, construction recovery, the `generatorUsable` /
+  `powerAvailable` seam, NAV write-down and observation are all live, and the original defects
+  F-GEN-01..F-GEN-13 are now resolved (see "Implementation status" in
+  [findings-and-fixes.md](findings-and-fixes.md) and the refreshed
+  [verification.md](verification.md)).
 - **Economic result:** not verified. No fixed-seed 365-day run was executed or committed, so no
   runtime profitability claim is made. Source-derived arithmetic is recorded in
   [11-profit-repeatability.md](11-profit-repeatability.md).
+
+### Implementation status (2027-01-02)
+
+All F-GEN-01..F-GEN-13 are **Implemented and verified** by the regression suite in
+`tests/unit/generator-entity-readiness.test.ts` (plus the existing
+`tests/unit/r45-agent3-due-date.test.ts` and `tests/unit/final-assets-infrastructure.test.ts`).
+Resolved highlights: the year-aware overdue clock, post-mutation power-bucket refresh, 30-day
+generator wear, dispose power-seam rebuild, failed-generator recovery hint, condition-proportional
+generator capacity, bounded asset dates, transfer-switch prerequisite disclosure, refuel capacity
+basis, flood-protection expiry, pasture gating scoped to fence/gate, and storm-damage asset ids in
+the notice.
 
 ## Fixed persona
 

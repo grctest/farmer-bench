@@ -235,6 +235,10 @@ describe('final assets: security, stock water and power consumers', () => {
           generatorKw: 10,
           generatorFuelL: 50,
           autoTransfer: true,
+          // The synthetic seam must carry the same source marker that
+          // `installGenerator(..., { grantAutoTransfer: true })` persists, so
+          // `generatorUsable` can resolve the installed transfer capability.
+          autoTransferSource: 'installed_generator',
           outageDaysRemaining: 2,
         },
       },

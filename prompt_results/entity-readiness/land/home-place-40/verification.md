@@ -71,3 +71,67 @@ Docs: `lat.md/land-water.md`, `crops.md`, `engine-support.md`, `scoring.md`, `fi
 
 - No fixed-seed public-dispatcher run, no live model provider, no `bun test`, and no full check chain were executed.
 - Runtime success of any tool path, terminal-state invariants across a 365/730-day run, and economic viability remain **not runtime-probed**.
+
+## Post-implementation verification (2027-01-01)
+
+All commands were run from `/workspace/farmer-bench`. Scope was kept to the
+narrowest relevant check for the touched files.
+
+### Regression tests added
+
+- `tests/unit/entity-readiness/land-home-place-40.test.ts` (new; HP-01, HP-02,
+  HP-03, HP-04, HP-05, HP-06, HP-07/HP-17, HP-09, HP-10).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/land-home-place-40.test.ts` | PASS — 11 tests, 48 expect calls (1 prior failure fixed: timely-notice test clock advanced to day 185) |
+| `bun test tests/unit/land-fixes-tenure.test.ts tests/unit/catalog/parcels.test.ts` | PASS — 10 tests |
+| `bun test tests/unit/land-fixes-auctions-observation.test.ts tests/unit/land-auction-fixes.test.ts` | 21 pass / 2 fail; both failures are the pre-existing shared-tree gridRef-invariant fixture issue (`field F-901/F-902 gridRef is invalid`), unrelated to this work; all auction tests pass |
+| `bun test tests/unit/agent-sales-readiness-v2-structure-land-sale-farmer.test.ts` | 7 pass / 1 fail; the failure is the pre-existing opening-structures ledger assertion from a parallel worker's change, unrelated to this work; buyout/finance/sale tests pass |
+| `bunx biome check <touched files>` | clean for the touched regions; only pre-existing `observability.ts` format line and pre-existing unused-import warnings outside the touched region |
+| `bun run types` | KILLED at 240 s (environment-limited, full-repo type graph) |
+
+### Fixed-seed runtime probes (public dispatcher)
+
+- Seed `home-place-audit-01`; ruleset/default opening (`realism_v1` canonical
+  standard); probes through `createSession`/`invokeTool`:
+  - opening `buy_land(parcelId: home_place_40)` → `OK`, price 8,800,000,
+    closing 176,000, total 8,976,000, `quoteSource:
+    catalog_parcel_buyout_quote`;
+  - `renewLeasesOnNoticeDay` at day 185 → `LEASE_RENEWAL` notice, pending rent
+    113,400, `noticeYearIndex: 1`;
+  - `terminate_lease` → parcel/field released; day-250
+    `auction_home_place_rent` bid → `OK` (lease created, parcel/field restored);
+  - day-182 observation publishes `lease:home_place_40:notice` with
+    `enablingTool: give_lease_notice`; clears after filing;
+  - `get_lease_status` publishes 2,700¢/ac effective rent, 22,500¢/ac catalog
+    rate, `rentDiscountFactor: 0.12`.
+- 1-day fixed-seed run through the public dispatcher (`end_phase`, 4 ticks):
+  PASS — clock `{yearIndex: 0, day: 2, phase: 'morning', ticks: 4}`,
+  `navCents: 22060614`, `stateHash: 21ef082e9f6dc766e100e7f674140d9bcd7686c4c2c79f5e2ec42078be9e7fb1`.
+- 30-day fixed-seed `end_phase wake_in_days=30` probe: KILLED at 120 s
+  (timeout exit 124). 365-day probe: KILLED at 240 s (timeout exit 124).
+  HP-18 is therefore **Blocked (environment-limited)**; exact commands:
+  `timeout 120 bun /tmp/probe-30.ts` and `timeout 240 bun /tmp/probe-365.ts`.
+
+### Artifacts deliberately not regenerated
+
+- `tests/golden/canary-hashes.ts` (`NOOP_GOLDEN_CATALOG_HASH`) is stale after
+  adding `buyout_price_cents_per_acre` to `catalog/data/parcels.json`; no
+  `golden:update`, `reference:year` or `api:manifest` regeneration was run.
+  The opening-state golden hash is independently shifted by parallel workers'
+  uncommitted scenario/finance changes.
+
+### Additional shared-tree noise observed (unrelated to HP-01..HP-18)
+
+- `bun test tests/unit/engine/scenario.test.ts` — 4 failures from parallel
+  workers' uncommitted scenario changes (opening structures capitalisation:
+  `owner_equity` 16,808,000 vs legacy 10,308,000; small NAV delta from the same
+  shared tree).
+- `bun test tests/unit/land-fixes-zones-advisories.test.ts` — 1 failure
+  (`run.state.fields[0].zones` now present in the opening), also from a
+  parallel worker's zone change.
+- `bun run farmbench catalog check` — PASS (`catalogHash
+  8fa90931cbe956c910b99c507c67d9b067aab8a707119de6d2d0a6507111f373`).

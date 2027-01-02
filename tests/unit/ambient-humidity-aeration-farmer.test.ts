@@ -10,6 +10,16 @@ import {
 const seed = '1';
 const run = await createRun({ seed });
 
+/** Acquires the on-farm dryer (GD-01: set_drying_temp/refuel need a built asset). */
+async function acquireDryer(
+  session: ReturnType<typeof createSession>,
+): Promise<void> {
+  const built = await invokeTool(session, 'manage_storage', {
+    action: 'build_dryer',
+  });
+  expect(built.code).toBe('OK');
+}
+
 function withLot(
   state: FarmState,
   lot: {
@@ -73,6 +83,7 @@ describe('over-ceiling drying is reachable through set_drying_temp', () => {
       ...run,
       state: withLot(run.state, { id: 'LOT-HOT', moisturePct: 22, day: 250 }),
     });
+    await acquireDryer(session);
 
     const capped = await invokeTool(session, 'manage_storage', {
       action: 'set_drying_temp',
@@ -131,6 +142,7 @@ describe('over-ceiling drying is reachable through set_drying_temp', () => {
         day: 250,
       }),
     });
+    await acquireDryer(session);
     const capped = await invokeTool(session, 'manage_storage', {
       action: 'set_drying_temp',
       cropId: 'dry_bean',
@@ -184,6 +196,7 @@ describe('drying metadata reports honest state', () => {
       ...run,
       state: withLot(run.state, { id: 'LOT-MET', moisturePct: 22, day: 250 }),
     });
+    await acquireDryer(session);
     await invokeTool(session, 'manage_storage', {
       action: 'set_drying_temp',
       cropId: 'corn',
@@ -211,6 +224,7 @@ describe('drying metadata reports honest state', () => {
       ...run,
       state: withLot(run.state, { id: 'LOT-EST', moisturePct: 22, day: 250 }),
     });
+    await acquireDryer(session);
     await invokeTool(session, 'manage_storage', {
       action: 'set_drying_temp',
       cropId: 'corn',
@@ -237,9 +251,18 @@ describe('drying metadata reports honest state', () => {
 });
 
 describe('refuel_dryer is reachable on an opening farm', () => {
-  test('refuel provisions the provisional dryer and fills the tank', async () => {
+  test('refuel requires the acquired dryer then fills the tank', async () => {
     const session = createSession({ ...run });
     expect(session.run.state.dryer).toBeUndefined();
+    const refused = await invokeTool(session, 'manage_storage', {
+      action: 'refuel_dryer',
+      amountCents: 100_000,
+    });
+    expect(refused.code).toBe('PRECONDITION_FAILED');
+    expect(
+      (refused.data as Record<string, unknown>)['enablingAction'],
+    ).toBe('build_dryer');
+    await acquireDryer(session);
     const refuel = await invokeTool(session, 'manage_storage', {
       action: 'refuel_dryer',
       amountCents: 100_000,
@@ -247,7 +270,6 @@ describe('refuel_dryer is reachable on an opening farm', () => {
     expect(refuel.code).toBe('OK');
     expect(session.run.state.dryer?.id).toBe('dryer-on-farm');
     expect(session.run.state.dryer?.fuelGallonsAvailable).toBeGreaterThan(0);
-    expect((refuel.data as Record<string, unknown>)['created']).toBe(true);
   });
 });
 

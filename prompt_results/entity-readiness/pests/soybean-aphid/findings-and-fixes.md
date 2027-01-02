@@ -308,3 +308,103 @@ Extract one `settledPestValueFactorForLot(...)` (and `settledPestEconomicsForLot
 - Positive: the same seeded stand harvested whole-field and by zone produces the same
   `pestEconomics` and `pestValueFactor`.
 - Negative: changing one caller cannot change the other's result.
+
+---
+
+## Implementation status (2027-01-02)
+
+All nine findings are enforced in the current tree. The shared harvest-settlement, scouting-guild,
+stage-window, forecast and degree-day-band fixes had already landed from parallel pest entity
+work before this pass; they are re-verified here end-to-end for soybean aphid, and the three
+remaining defects (F-03, F-05, F-07) were implemented in this pass.
+
+New regression suite: `tests/unit/entity-readiness/pests-soybean-aphid.test.ts` (15 tests, all
+pass).
+
+### F-01 — High — Insect loss band gated on the disease channel — **Implemented and verified**
+- **Files/symbols** (shared-tree fix, re-verified here): `src/farmbench/engine/agronomy.ts`
+  stamps `cropQuality.settledPestPressure` at Night beside `settledPestProfileId`;
+  `src/farmbench/engine/crop-completion-harvest.ts` and `src/farmbench/engine/crop-zone-commit.ts`
+  compute `settledPestPressure` from the settled guild's own channel and call
+  `pestSettledValueFactor` (`src/farmbench/engine/pests.ts`) for non-disease profiles only.
+- **Tests**: `F-01 harvest prices the settled aphid pressure on its own band` — a dry soybean
+  stand with `settledPestProfileId='soybean_aphid'`, `settledPestPressure=0.5`,
+  `infectionPressure=0` books `pestEconomics.profileId==='soybean_aphid'` with
+  `valueFactor≈0.9` (0.5 × 0.2 max loss) and a value haircut; a `white_mould` stamp with zero
+  infection books no pest economics.
+- **Intentional behaviour change**: the aphid profile band now prices the harvested lot (value
+  haircut up to 20 % at pressure 1) instead of falling back to the disease channel.
+
+### F-02 — Medium — Scalar scouting pressure attributes every soybean alert to aphids — **Implemented and verified**
+- **Files/symbols** (shared-tree fix, re-verified here): `src/farmbench/engine/pests.ts`
+  `pestScoutingPressureComponents` splits the scouting history by guild
+  (`focus`/`treatment.profileId`), used by `pestObservationAlerts`, `fieldDecisionProjection`
+  and `pestObservationAlerts`'s provisional filter.
+- **Tests**: `F-02 per-guild scouting raises the guild profile, not insertion order` — a
+  weed-only soybean read raises `waterhemp` (and not `soybean_aphid`); an insect read raises
+  `soybean_aphid`.
+
+### F-03 — Medium — Rain-washed spray is not applied to pest suppression efficacy — **Implemented and verified**
+- **Files/symbols**: `src/farmbench/engine/agronomy-spray-efficacy.ts#sprayEfficacyForField`
+  now multiplies by `1 - effectData.washoffFactor` from the completion stamp, so the
+  `fieldPestQuality` recently-sprayed reset (which consumes `sprayEfficacy`) is weakened by a
+  washed-off pass. `sprayRainWashoffFactorOverWindow` remains the single washoff authority
+  (`src/farmbench/engine/crop-operations.ts#stampSprayCompletion`).
+- **Tests**: `F-03 weather-washed spray lowers pest suppression efficacy` — a 0.35 washoff stamp
+  gives `sprayEfficacyForField === 0.65`; a washed pass leaves a lower `fieldPestQuality` reset
+  than a dry one.
+
+### F-04 — Medium — Susceptible-stage window is not disclosed — **Implemented and verified**
+- **Files/symbols** (shared-tree fix, re-verified here):
+  `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice` returns
+  `susceptibleStages`, `stageSusceptible`, `stageWindowOpen`;
+  `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection.pestPressure` publishes the
+  same keys.
+- **Tests**: `F-04 the susceptible-stage window is disclosed` — flowering is susceptible and
+  lists `flowering`; `grain_fill` is out of window.
+
+### F-05 — Medium — Profile treatment charge duplicates the catalog product purchase — **Implemented and verified**
+- **Files/symbols**: `src/farmbench/engine/agronomy.ts#weedCompletionCharges` (spray branch).
+  The applied product is already expensed to `crop_protection` when the pass consumes the
+  inventory lot, so the completion charge now bills only the application share
+  (`profile.treatmentCostCentsPerAcre - sprayUnitValueCentsPerL × rateLPerAcre`, floored at 0).
+  Total ledger cost per sprayed acre now equals the published 2,200 ¢/acre once:
+  product 3,400 ¢/L × 0.5 L/ac = 1,700 ¢ + application 500 ¢.
+- **Tests**: `F-05 the completion charge sums to the published treatment cost once` — a booked
+  spray with `sprayUnitValueCentsPerL=3400`, rate 0.5 charges `(2200 − 1700) × acres`; an
+  unstamped booking (contractor/legacy) still charges the full profile cost.
+
+### F-06 — Low — `pestForecastAlerts` cannot fire for soybean aphid — **Implemented and verified**
+- **Files/symbols** (shared-tree fix, re-verified here): `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts`
+  uses `stand.gddAccrued + dailyDegreeDays` through `pestAdvisoryPressure`.
+- **Tests**: `F-06 the next-day forecast alert fires at the accumulated degree-day scale` — a
+  400-GDD soybean stand emits `pest:forecast:<field>:soybean_aphid`; a 0-GDD stand emits none.
+
+### F-07 — Low — Threshold alert omits the numeric threshold — **Implemented and verified**
+- **Files/symbols**: `src/farmbench/engine/pests.ts#pestObservationAlerts` publishes a `data`
+  object on both the spray alert and the beneficial alert:
+  `profileId`, `pressure`, `economicThreshold`, `actionThreshold`, `susceptibleStages`, `stage`,
+  `cropId`, `cropValueCentsPerAcre`, `cropValueBasis`.
+- **Tests**: `F-07 the threshold alert carries its numeric decision` — the alert's
+  `data.economicThreshold` equals `pestTreatmentDecision(...).economicThreshold`,
+  `data.cropValueCentsPerAcre === 70 × 1150`, `cropValueBasis === 'catalog'`, `stage === 'flowering'`;
+  a below-threshold read returns no alert.
+
+### F-08 — Low — Degree-day advisory band list omits `soybean_aphid` — **Implemented and verified**
+- **Files/symbols** (shared-tree fix, re-verified here): `src/farmbench/engine/observe-views.ts`
+  `harvestExplainView` iterates every crop-matched `PEST_PROFILES` entry for the advisory band.
+- **Tests**: `F-08 the degree-day advisory band lists soybean_aphid` — a mature 420-GDD soybean
+  stand lists `soybean_aphid-degree-day-band` with `advisoryOnly: true`.
+
+### F-09 — Low — `pestValueFactor` duplicated across two harvest paths — **Implemented and verified**
+- **Files/symbols** (shared-tree fix, re-verified here): both
+  `src/farmbench/engine/crop-completion-harvest.ts` and `src/farmbench/engine/crop-zone-commit.ts`
+  call the single `pestSettledValueFactor` / `pestSettlementEconomics` authority in
+  `src/farmbench/engine/pests.ts`.
+- **Tests**: `F-09 whole-field and zoned settlement share one pest-value authority` — a Night
+  agronomy tick stamps `settledPestProfileId` and a positive `settledPestPressure` beside it.
+
+### Shared-tree note
+- `tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts` has 6 pre-existing
+  failures (resale anchor, short-tank queue, winter exposure, strict-mode weather, prompt link)
+  that are unrelated to this work and were already failing in the shared tree.

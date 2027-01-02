@@ -195,7 +195,7 @@ describe('DRYER-006 heat damage is state-derived and idempotent', () => {
         id: 'DRYER-HOT',
         capacityBuPerHour: 500,
         fuelLitresPerBu: 0.02,
-        airTemperatureC: 40,
+        airTemperatureC: 70,
       },
     });
     const first = manageStorage(state, {
@@ -250,7 +250,7 @@ describe('DRYER-006 heat damage is state-derived and idempotent', () => {
           id: 'DRYER-HOT2',
           capacityBuPerHour: 500,
           fuelLitresPerBu: 0.02,
-          airTemperatureC: 40,
+          airTemperatureC: 70,
         },
       },
       { quantity: 8_000, valueCents: 8_000 * 500 },
@@ -514,7 +514,7 @@ describe('DRYER-011 every wet grain lot leaves harvest with a holding clock', ()
   test('the harvest completion path passes moisture for every crop', () => {
     const source = readFileSync(
       new URL(
-        '../../../src/farmbench/engine/crop-completion.ts',
+        '../../../src/farmbench/engine/crop-completion-harvest.ts',
         import.meta.url,
       ),
       'utf8',

@@ -380,3 +380,55 @@ scenario.
   flood damage; a replay of the same flood event id is a no-op.
 
 
+
+---
+
+## Implementation status (2027-01-02)
+
+Re-derived against the current tree and closed every finding. Every item is
+**Implemented and verified** by the targeted regression suite
+`tests/unit/gate-entity-readiness.test.ts` (20 tests, passing) and by the
+shared suites re-run in this pass (`tests/unit/fence-entity-readiness.test.ts`
+and `tests/unit/ditch-entity-readiness.test.ts`, 45 tests, passing). Nothing is
+blocked.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| GATE-01 | High | Implemented and verified (already in tree; confirmed) | `infrastructure-service.ts#infrastructureDueOrigin` / `#infrastructureOverdueDays` / `#infrastructureDaysUntilDue` | GATE-01 tests: on-time day-140 inspection → year1 day1 `overdueDays 0` / `daysUntilDue 139`; year1 day141 `overdueDays 1`; never-inspected day141 `overdueDays 1` |
+| GATE-02 | High | Implemented and verified | `farm-security.ts#THEFT_DETERRENCE_BY_ASSET` adds `gate: 0.2`; `lat.md/land-water.md` | GATE-02 tests: healthy gate lowers theft factor, failed gate raises it, gate-only expected avoided loss ≥ 10,000c/yr |
+| GATE-03 | Medium | Implemented and verified (already in tree; confirmed) | `infrastructure-assets.ts#advanceInfrastructureNight` monthly wear (`INFRASTRUCTURE_MONTHLY_WEAR_PCT`) | GATE-03 tests: day-30 Night tick lowers condition < 100; day-1 fresh gate still 100 |
+| GATE-04 | Medium | Implemented and verified (already in tree; confirmed) | `registry/infrastructure.ts#get_infrastructure_status` and `observe-views.ts#projectInfrastructureView` use `infrastructureDaysUntilDue` | GATE-04 test: status, `assets` and `gates` agree on signed `daysUntilDue` / `overdueDays` at year1 day10 |
+| GATE-05 | Medium | Implemented and verified (already in tree; confirmed) | `crop-operations.ts#applyFieldOperationCompletion` → `applyInfrastructureConstruction` | GATE-05 test: construct completion +10 once, emits `INFRASTRUCTURE_CONSTRUCTED`, replay is a no-op |
+| GATE-06 | Medium | Implemented and verified | `registry/infrastructure.ts#get_infrastructure_status` `constructAvailable`/`constructEnablingTool` (`buy_machine`); `start_work_order` refuses `NO_CAPABLE_EQUIPMENT` with an enabling tool | GATE-06 test: opening fleet reports `constructAvailable:false`, `constructEnablingTool:'buy_machine'` |
+| GATE-07 | Medium | Implemented and verified (already in tree; confirmed) | `agronomy.ts` reads `field.infrastructureServiceFactor`; `infrastructure-service.ts#applyInfrastructureServiceDerates` persists it | GATE-07 test: a failed field-scoped gate persists the field factor < 1 |
+| GATE-08 | Medium | Implemented and verified | `infrastructure-service.ts#infrastructureFieldGate` + `infrastructure-assets.ts#infrastructureBlocksField` include a failed field-scoped `gate` (unscoped gate stays pasture-only); `lat.md/land-water.md` | GATE-08 tests: `FIELD_BLOCKED_BY_GATE` + scheduler pause, construct order exempt, repair clears; unscoped gate does not block crop work |
+| GATE-09 | Medium | Implemented and verified (already in tree; confirmed) | `infrastructure-assets.ts#inspectInfrastructureAsset` returns `failed: asset.failed === true` | GATE-09 test: re-inspection of a failed gate returns `failed:true` and no second −15 |
+| GATE-10 | Medium | Implemented and verified (already in tree; confirmed) | `housing.ts#validatePastureAssignment` returns `failedAssetIds`/`failedKinds` | GATE-10 test: `PASTURE_ASSET_FAILED` carries the gate id, kind and `repair_infrastructure_asset` |
+| GATE-11 | Low | Implemented and verified (already in tree; confirmed) | `registry/infrastructure.ts#dispose_infrastructure_asset` calls `applyInfrastructureServiceDerates` | GATE-11 test: disposing a failed gate restores the field service factor to 1 |
+| GATE-12 | Low | Implemented and verified | `observe-alerts.ts` `NOTICE_TOOL_BY_CODE` adds `INFRASTRUCTURE_CONSTRUCTED`; `MEDIUM_SEVERITY_NOTICE_CODES` adds `INFRASTRUCTURE_INSPECTION_DUE`; `noticeSeverity`/`mappedNoticeTool` are prefix-aware for `INFRASTRUCTURE_FAILED_` | GATE-12 test: inspection-due medium, constructed maps to `get_infrastructure_status`, failed-gate high |
+| GATE-13 | Low | Implemented and verified | `observe-views.ts#projectInfrastructureView` assets row adds `serviceFactor`, `lastInspectedDay`, `lastInspectedYearIndex` (`overdueDays`/`repairCostCents`/`enablingTool` already present) | GATE-13 test: assets row mirrors the status projection fields |
+| GATE-14 | Low | Implemented and verified (already in tree; confirmed) | `infrastructure-assets.ts#inspectInfrastructureAsset` draw phase `infrastructure:${yearIndex}:${assetId}` | GATE-14 test exercises the year-scoped stamp; the draw coordinate is covered by the fence/ditch suites |
+| GATE-15 | Low | Implemented and verified | `lat.md/land-water.md` reworded to the condition-scaled realized uplift (0.06 gate, 0.14 fence) | GATE-15 test: `theftUpliftForKind` failed gate ≈ 0.06, healthy 0 |
+| GATE-16 | Low | Implemented and verified (already in tree; confirmed) | `infrastructure-assets.ts#applyFloodAssetExposure` `exposurePctFor` capped at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` (15) | GATE-16 test: runoff stamps still cap gate flood loss at 15% |
+
+### Intentional behavior changes
+
+- A healthy `gate` now earns a 0.2 theft deterrence share
+  (`THEFT_DETERRENCE_BY_ASSET`), so a registered gate is no longer a pure
+  liability and absence leaves the factor at 1.
+- A failed field-scoped `gate` now blocks crop/field work on its field
+  (work-order creation, scheduler pause and `get_infrastructure_status.blockingCode`
+  all use `FIELD_BLOCKED_BY_GATE`); an unscoped gate still blocks pasture only.
+  A `construct_infrastructure` order bound to the failed gate stays bookable.
+- `lat.md/land-water.md` now documents the condition-scaled realized uplift and
+  the gate's positive deterrence share.
+
+### Artifacts affected
+
+`THEFT_DETERRENCE_BY_ASSET` now includes `gate`, so any golden/reference state
+containing a healthy gate asset has a lower `theftDeterrenceFactor`.
+`infrastructureBlocksField`/`infrastructureFieldGate` now include field-scoped
+gates, so a field with a failed field-scoped gate is blocked. Observation
+`infrastructure.assets` rows gained `serviceFactor`, `lastInspectedDay` and
+`lastInspectedYearIndex`. Golden/reference artifacts were not recomputed in
+this pass per the task constraints.

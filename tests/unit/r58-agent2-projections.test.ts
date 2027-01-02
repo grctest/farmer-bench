@@ -37,6 +37,11 @@ describe('plant-back refusal', () => {
           status: 'complete',
           progressPct: 100,
           lastProgressTick: run.state.clock.ticks,
+          effectData: {
+            kind: 'spray_field',
+            productId: 'herbicide-broadleaf',
+            rateLPerAcre: 2.5,
+          },
         },
       ],
     };

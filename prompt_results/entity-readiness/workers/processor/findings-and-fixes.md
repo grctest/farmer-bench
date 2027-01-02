@@ -198,3 +198,27 @@ None found on the `send_to_processing` path.
 - `recordWelfareReputation` does move the processor score, and a later `send_to_processing` reads
   the updated base score on the normal path.
 
+
+## Implementation status (2026-01-02)
+
+All findings above were implemented and verified with targeted tests. Regression test file:
+`tests/unit/entity-readiness/processor-counterparty.test.ts`.
+
+| Finding | Status | Files changed (src, in shared tree) | Evidence |
+|---|---|---|---|
+| PR-H1 | IMPLEMENTED | `engine/livestock-processing.ts` (shared `resolveProcessorDeliveryTerms`, `resolveCatalogProcessorId`, `catalogProcessorStandingKey`), `tools/registry/markets.ts`, `tools/livestock/registry-livestock-sales.ts`, `tools/livestock/registry-livestock-depth.ts` | `processor-counterparty.test.ts`: blacklisted send_to_processing → `BUYER_SUSPENDED`; county_lockup moves only its key; unknown id → `UNKNOWN_PROCESSOR`; `processor_delivery` refuses blacklisted processor; `processor_delivery` honours `processorId`; non-processor `sell_product` leaves processor standing at 50. `partial-delivery-blacklist.test.ts`: 9 pass (`sell_product` refuses blacklisted processor). |
+| PR-M1 | IMPLEMENTED | `engine/scenario.ts` (seeds `processor:<id>`), `tools/registry/community.ts` (`get_reputation` buyer-standing fields by resolved key), `tools/registry/markets.ts` (passes `processorId` to `recordWelfareReputation`) | `processor-counterparty.test.ts`: every catalog processor key seeded at 50 and `get_reputation('processor:prairie_processing')` → `OK` score 50; unknown processor key not created. |
+| PR-M2 | IMPLEMENTED | `engine/observe-views.ts` (`processorStanding` with `nextEnablingTool: 'get_reputation'`, `blacklistCause`), `engine/observe-alerts.ts` (watch-band alert), `tools/livestock/registry-livestock-depth.ts` (`get_processor_queue` standing block) | `processor-counterparty.test.ts`: watch-band (score < 30) raises `contract:watch:processor:prairie_processing`; neutral emits none; `get_processor_queue` reports score 50 + `nextEnablingTool: 'get_reputation'`; sales slice `processorStanding.nextEnablingTool === 'get_reputation'`. |
+| PR-M3 | IMPLEMENTED | `engine/reputation.ts` (`WELFARE_REPUTATION_HEAD_BASIS = 10`, `MAX_WELFARE_REPUTATION_GAIN_PER_DAY = 3`, `welfareGainUnits` persisted) | `processor-counterparty.test.ts`: ten 1-head deliveries == one 10-head delivery; zero-head and same-day retry are no-ops. |
+| PR-L1 | IMPLEMENTED | `engine/reputation.ts` (negative branch once/day), `tools/registry/markets.ts` (`DELIVERY_REJECTED` welfare refusal calls `recordWelfareReputation`) | `processor-counterparty.test.ts`: welfare-40 docks once and retry is a no-op; welfare-50 gains (not a dock). |
+| PR-L2 | IMPLEMENTED | `engine/negotiation.ts` (`counterpartyKind` accepts catalog `processor:<id>`), `engine/livestock-processing.ts` (`catalogProcessorStandingKey` consumes `reputation_key`) | `processor-counterparty.test.ts`: `counterpartyKind('processor:prairie_processing') === 'buyer'`; `processor:unknown` stays `unknown`. |
+| PR-L3 | IMPLEMENTED | `tools/registry/markets.ts`, `tools/livestock/registry-livestock-depth.ts` (optional `processorId`, validated against catalog) | `processor-counterparty.test.ts`: `send_to_processing` + `processor_delivery` with `processorId: 'county_lockup'` price/slot/move the county key; unknown id → `UNKNOWN_PROCESSOR` with no head removed. |
+
+### Commands run (2026-01-02)
+
+- `bun test tests/unit/entity-readiness/processor-counterparty.test.ts` → **18 pass, 0 fail** (38 expects).
+- `bun test tests/unit/partial-delivery-blacklist.test.ts --timeout 30000` → **9 pass, 0 fail** (the default 5000 ms timeout is too tight for this file on the shared box; no logic failure).
+- `bun prompt_results/entity-readiness/workers/processor/probe-processor.ts` → seeded keys `[processor, processor:prairie_processing, processor:county_lockup]`; county delivery → `OK`, `processor:county_lockup`, score 52; unknown → `UNKNOWN_PROCESSOR`; blacklisted prairie → `BUYER_SUSPENDED` while county stays `OK`.
+- Ad-hoc probe: `manage_livestock action=processor_delivery` → blacklisted `BUYER_SUSPENDED`; county `OK`; observation at score 8 emits `contract:band_blacklist:processor:prairie_processing` with `processing.processorStanding.{score:8, band:'blacklisted', nextEnablingTool:'get_reputation'}`.
+
+No finding remains open. No guards, thresholds or tests were weakened.

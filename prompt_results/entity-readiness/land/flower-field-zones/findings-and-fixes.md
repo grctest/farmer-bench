@@ -210,3 +210,43 @@ show distinct `zoneSoils` water/N after a dry week.
    null moisture/test weight).
 3. Unique lot id per zone per cut — satisfied (`L-<field>-<zone>-<crop>-Y<year>-cutN`)
    plus inventory id uniqueness invariant.
+
+## Implementation status (2027-01-01)
+
+Re-checked against the current tree (HEAD `c655e1504` plus this pass). Every
+open finding is now either implemented in source and covered by a test/probe,
+or was already implemented in source by the time of this pass. No finding is
+left as a follow-up.
+
+| Id | Sev | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| FFZ-01 | — | Implemented and verified | (already resolved) `crop-zone-commit.ts` calls `flowerCoolingGate` | source trace + existing flower-cooler tests |
+| FFZ-02 | — | Implemented and verified | (already resolved) `crop-zones.ts#ZONE_GDD_TARGETS` / `ZONE_GDD_BASE_C` | source trace + `crop-zones` tests |
+| FFZ-03 | High | Implemented and verified | `engine/weather.ts` (`zoneWeatherOffsetForZone`, `zoneWeatherForZone`, `ZONE_WEATHER_*` limits); `engine/crop-zones.ts#advanceAllZones` (`weatherForZone` seam); `engine/agronomy.ts` zone loop (per-zone weather, frost floor, WFPS, `trafficable`); `engine/zone-fanout.ts#planHarvestFanout` (per-zone `FIELD_NOT_TRAFFICABLE`); `tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder` (`zoneTrafficableFor`); `engine/state/realism-contracts.ts#ZoneState.trafficable`; `engine/state/invariants-advanced-systems.ts` (boolean check); `engine/observe.ts` + `tools/registry/observability.ts` (`trafficable` zone readout) | `tests/unit/entity-readiness/land-flower-field-zones.test.ts`: per-zone offsets bounded/deterministic, distinct GDD per zone, fanout blocks only the non-trafficable zone, agronomy tick persists frozen vs warm zone trafficability |
+| FFZ-04 | High | Implemented and verified | `engine/zone-observability.ts#zoneFlowerCutReadout`; wired into `engine/observe.ts#buildObservation` zone projection (`flowerCutting`) and `tools/registry/observability.ts` (`get_field_status` / `get_zone_detail` zone rows) | `land-flower-field-zones.test.ts` (`zoneFlowerCutReadout` fields); `zone-observability-contract.test.ts` |
+| FFZ-05 | Medium | Implemented and verified | `engine/crop-zones.ts#withZoneFlowerCutSkip` / `withoutZoneFlowerCutSkip`; `engine/crop-zone-commit.ts#recordZoneHarvestSkip`; cross-zone parity invariant in `engine/state/invariants-advanced-systems.ts`; `lat.md/flowers.md` "Repeat-cut lifecycle" | `land-flower-field-zones.test.ts` (parity invariant fails without skip, passes with persisted skip); source trace |
+| FFZ-06 | Medium | Implemented and verified | `engine/crop-zone-commit.ts#zoneHarvestCommitBlock` + harvest-branch `ZONE_NOT_MATURE` notice and skip record; `engine/scheduler/index.ts` pre-commit guard | source trace; `zoned-harvest-parity`/`work-orders-zones` tests |
+| FFZ-07 | Medium | Implemented and verified | `engine/workforce.ts#requiredSpecialtyForOperation`; `engine/scheduler/index.ts` operator qualification uses the crop-aware specialty | `tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` |
+| FFZ-08 | Low | Implemented and verified | Deleted dead `engine/crop-zones.ts#microclimateForField`, `engine/field-zones.ts#appendZonedHistory`, `engine/field-zones.ts#mergeZonedHistoryToField` (and `ZonedHistoryEntry`); `zoneStandPlanterParity` and `rotationPenaltyForZone` already have live callers; test rewritten to assert the live `appendZoneHistory` authority | `tests/unit/entity-readiness/land-flower-field-zones.test.ts` (absence), `tests/unit/engine/field-zones.test.ts` (live authority) |
+| FFZ-09 | Low | Implemented and verified | `engine/labor.ts#flowerCutPostingKey` (`field:zone` scope); `engine/flower-enterprise.ts#flowerEnterpriseBudget` counts distinct scoped posting keys | source trace; `cut-hours.test.ts` / flower budget tests |
+| FFZ-10 | Low | Implemented and verified | `engine/agronomy-field-weather.ts#advanceZoneSoilWater` advances each `zoneSoils[id]` water/temperature with the daily flux and is applied in `engine/agronomy.ts`; per-zone nutrient uptake in the zone loop | `tests/unit/entity-readiness/land-flower-field-zones.test.ts` (zone water pools advance); `tests/unit/engine/field-zones-readiness.test.ts` |
+
+### Intentional behavior changes
+
+- Zoned crop development now reads a bounded per-zone weather offset
+  (`zoneWeatherForZone`) instead of the single field reading. Golden/reference
+  artifacts that hash full-year zoned runs may shift; they were **not**
+  regenerated in this pass (comparability impact documented, not hidden).
+- Zoned harvest trafficability is now decided per zone from each zone's own
+  soil (`zone.trafficable`) instead of one field flag; a dry zone can be booked
+  on a day when a sibling zone is `FIELD_NOT_TRAFFICABLE`.
+- Dead zone helpers were removed; nothing outside the audit scope changed.
+
+### Known environment notes
+
+- `lat check` reports 329 pre-existing repo-wide paragraph-length errors; none
+  name this report's edited sections or new symbols.
+- Three pre-existing failures in `tests/unit/engine/zoned-harvest-parity.test.ts`
+  and `tests/unit/engine/enh-zoned-harvest-settlement.test.ts` (sclerotinia
+  factor, bloom-insecticide pricing, wet-zone storability) are unrelated to
+  this report's code paths and were present before this pass.

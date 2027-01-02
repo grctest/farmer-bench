@@ -7,6 +7,26 @@ enterprise, not the crew's home life.
 
 ## Verdict
 
+### Post-implementation verdict (2027-01-02)
+
+**Fully functional (source-verified and test-verified).** Every open finding
+FCC-01..FCC-13 in this report is now implemented and covered by a regression
+test; no finding remains partially implemented or deferred. The qualification
+is reachable (a `flower_cutter` binds an ornamental `harvest`, a
+`machine_operator` is refused), the per-cut posting enforces specialty, skill
+and availability and scales the bunch value by cutter skill, per-cut hours book
+exactly once across the crew, heat exposure is recorded at the cut, overtime
+and fatigue are charged once, `flower_cut` is an assignable task kind, the
+owner path settles, and a refused posting always blocks the cut.
+
+- **Technical support: Fully functional** on the source and targeted test
+  evidence listed in [verification.md](verification.md).
+- **Economic result: Not runtime-verified.** No fixed-seed 365-day dispatcher
+  probe was executed (outside this remediation's compute budget); the technical
+  loop is complete and the per-cut hours/wage ledger reconciles.
+
+### Original audit verdict (2026-12-30, superseded)
+
 **Partially functional** — source-verified only; no fixed-seed dispatcher probe
 was run.
 

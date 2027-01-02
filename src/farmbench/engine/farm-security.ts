@@ -133,6 +133,40 @@ export const THEFT_UPLIFT_BY_ASSET: Readonly<
 > = { fence: 0.35, gate: 0.2 };
 
 /**
+ * Published theft deterrence from a healthy perimeter asset. Purpose: a
+ * maintained fence or gate must be worth its registration rather than being a
+ * pure liability; owner: farm-security. Sync: the share scales with the
+ * condition-derived `infrastructureKindFactor`, so a failed asset loses it and
+ * the failed-asset exposure uplift (`THEFT_UPLIFT_BY_ASSET`) applies instead.
+ */
+export const THEFT_DETERRENCE_BY_ASSET: Readonly<
+  Partial<Record<InfrastructureAssetKind, number>>
+> = { fence: 0.3, gate: 0.2 };
+
+/**
+ * Realized-loss share from healthy perimeter assets. Purpose: one published
+ * deterrence term for `theftDeterrenceBreakdown` so a fence or gate's theft
+ * benefit is observable and priced (a healthy fence earns 0.3 and a healthy
+ * gate 0.2, so a gate's registration is no longer a pure liability). Owner:
+ * farm-security. Sync: 1 with no asset; bounded in [0.05, 1];
+ * `theftExposureFactor` still multiplies on top for failures.
+ */
+export function theftDeterrenceFromAssets(state: FarmState): number {
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  const factor = (
+    Object.keys(THEFT_DETERRENCE_BY_ASSET) as InfrastructureAssetKind[]
+  ).reduce((total, kind) => {
+    const deterrence = THEFT_DETERRENCE_BY_ASSET[kind] ?? 0;
+    if (deterrence === 0) return total;
+    // No asset of that kind means no deterrence: only a present, healthy
+    // perimeter asset earns the share.
+    if (!assets.some((asset) => asset.kind === kind)) return total;
+    return total * (1 - deterrence * infrastructureKindFactor(state, kind));
+  }, 1);
+  return Math.round(Math.max(0.05, Math.min(1, factor)) * 1000) / 1000;
+}
+
+/**
  * Realized theft uplift from one perimeter asset kind. Purpose: the gate card
  * must show the same contribution the exposure factor applies instead of
  * re-deriving it from condition. Owner: farm-security. Sync:
@@ -624,6 +658,8 @@ export interface TheftDeterrenceBreakdown {
   readonly alarmShare: number;
   /** Perimeter exposure multiplier from failed or missing assets. */
   readonly exposureShare: number;
+  /** Realized-loss share from healthy perimeter assets (fence deterrence). */
+  readonly fenceShare: number;
   /** Product of every share before the 0.05..1 clamp. */
   readonly rawFactor: number;
   /** Published factor after clamping and the 3-decimal rounding. */
@@ -689,6 +725,7 @@ export function theftDeterrenceBreakdown(
           };
   const patrolShare = patrolFresh(patrolStamp) ? 0.9 : 1;
   const exposureShare = theftExposureFactor(state);
+  const fenceShare = theftDeterrenceFromAssets(state);
   const rawFactor =
     Math.round(
       cameraShare *
@@ -696,6 +733,7 @@ export function theftDeterrenceBreakdown(
         patrolShare *
         alarmShare *
         exposureShare *
+        fenceShare *
         1000,
     ) / 1000;
   const clamped = Math.max(0.05, Math.min(1, rawFactor));
@@ -705,6 +743,7 @@ export function theftDeterrenceBreakdown(
     patrolShare,
     alarmShare,
     exposureShare,
+    fenceShare,
     rawFactor,
     factor: clamped,
     floorApplied: rawFactor < 0.05,

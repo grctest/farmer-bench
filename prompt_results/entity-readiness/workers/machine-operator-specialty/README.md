@@ -6,20 +6,25 @@ No source, test, catalog, config or `lat.md/` file was modified.
 
 ## Overall verdict
 
-**Partially functional** (source-verified; runtime not probed).
+**Functional — all findings implemented and verified** (2027-01-02 update).
 
-- **Technical support: partially functional.** The machine-operator role is a real
-  production specialty with a live qualification gate, machine binding verdict,
-  engine-hour service clock, grounding, fuel reserve, cold-start/lay-up gates,
-  combine setting-window loss and payroll settlement. Several advertised seams are
-  incomplete: operator skill does not modulate machine breakdown or work-order
-  no-show, the contractor fallback is advisory-only (no scheduler routing), the
-  standing-duty roster accepts care tasks only (no machinery duty), hire-market
-  candidates carry no specialty/role and their published wage ask is re-clamped to
-  the role band, and specialty is stored only on the worker seam.
-- **Economic result: not re-probed.** No fixed-seed 365-day dispatcher run was
-  executed in this pass, so neither role profitability nor terminal-state
-  durability is claimed from runtime evidence.
+- **Technical support: functional.** Every seam the original audit flagged as incomplete is
+  now closed: operator skill scales the machine breakdown hazard (F-01), a capacity
+  shortfall publishes an executable `hire_contractor` `fallbackAction` (F-02), a
+  `machine_operator` can be rostered through `manage_workforce action=field_duty` (F-03),
+  the hire-market candidate carries a role/specialty/banded ask and the published ask
+  equals the hired wage (F-04), the specialty carries a description and a worker-record
+  mirror (F-05), the hire-market sits on the British-spelling module path in `lat.md`
+  (F-06, already resolved), a work-order no-show feeds the reliability EWMA (F-07),
+  `runNightDomainPasses` is exported (F-08, already resolved), and the `equipment_training`
+  gate is documented (F-09). Regression coverage: MOS-14..MOS-19 in
+  `tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` (40 pass / 0 fail).
+- **Economic result: not re-probed.** No fixed-seed 365-day dispatcher run was executed, so
+  role profitability and terminal-state durability are not claimed from runtime evidence.
+
+> Original audit verdict (2026-12-30, superseded): "Partially functional (source-verified;
+> runtime not probed)" — see `findings-and-fixes.md` "Implementation status (2027-01-02)".
+
 
 ## Evidence classes used
 
@@ -32,19 +37,19 @@ No source, test, catalog, config or `lat.md/` file was modified.
 
 | # | Stage | Result |
 |---|---|---|
-| 1 | Identity, role and reachability | Functional (source-verified) |
+| 1 | Identity, role and reachability | Functional (implemented and verified) |
 | 2 | Best and worst working conditions / assignment | Functional (source-verified) |
-| 3 | Skill, qualification and training | Partial |
-| 4 | Scheduling, capacity and fatigue | Partial |
+| 3 | Skill, qualification and training | Functional (implemented and verified) |
+| 4 | Scheduling, capacity and fatigue | Functional (implemented and verified) |
 | 5 | Task assignment, review and delegation | Functional (source-verified) |
-| 6 | Payroll, morale and retention | Partial |
-| 7 | Safety, PPE and health | Partial |
-| 8 | Performance, coaching and autonomy | Partial |
+| 6 | Payroll, morale and retention | Functional (implemented and verified) |
+| 7 | Safety, PPE and health | Functional (implemented and verified) |
+| 8 | Performance, coaching and autonomy | Functional (implemented and verified) |
 | 9 | Engine hours, service intervals and condition | Functional (source-verified) |
 | 10 | Cold start, winter lay-up, fuel reserve, trafficability | Functional (source-verified) |
 | 11 | Combine setup, header scope and harvest losses | Functional (source-verified) |
-| 12 | Contractor fallback when capacity is short | Partial |
-| 13 | Failure modes, economics, invariants and repeatability | Partial (source-only) |
+| 12 | Contractor fallback when capacity is short | Functional (implemented and verified) |
+| 13 | Failure modes, economics, invariants and repeatability | Functional (source-verified; economics not probed) |
 
 ## Findings summary
 
@@ -52,6 +57,10 @@ Critical: none.
 High: none proven source-only.
 Medium: F-01, F-02, F-03, F-04, F-06, F-07.
 Low: F-05, F-08, F-09.
+
+All nine findings are **Implemented and verified** (F-06 and F-08 were already resolved
+in the current tree and confirmed). See the "Implementation status (2027-01-02)" section
+of [findings-and-fixes.md](findings-and-fixes.md) for files, symbols and test evidence.
 
 See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list, exact
 symbol-level fixes and positive/negative regression scenarios.

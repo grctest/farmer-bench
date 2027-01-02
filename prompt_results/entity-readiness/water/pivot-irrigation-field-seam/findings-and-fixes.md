@@ -293,3 +293,54 @@ is discoverable.
 - `IEW-02` (energy is economically negligible) is consistent with the source arithmetic used in
   the README.
 
+
+---
+
+## Implementation status (2026-01-02)
+
+All sixteen findings are **Implemented and verified**. Several seams had already been repaired
+in the shared working tree by concurrent workers when this pass started (SEAM-01, SEAM-04
+scheduler half, SEAM-05, SEAM-07, SEAM-08, SEAM-10, SEAM-13, SEAM-15); this pass re-verified
+them and implemented the remaining gaps (SEAM-02, SEAM-03, SEAM-06, SEAM-09, SEAM-11, SEAM-12,
+SEAM-16, plus the SEAM-04 zone-soil invariant). No item is Blocked.
+
+| ID | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| SEAM-04 | Critical | Implemented and verified | `engine/crop-zone-commit.ts` (`ZONE_DE_OPS` excludes `irrigate_run`; defensive no-op branch), `engine/water-rights.ts` (`applyIrrigateCompletion` writes clamped `zoneSoils[].waterMm`), `engine/state/invariants.ts` (`assertSoils` zone-soil field-capacity bound) | `tests/unit/entity-readiness/water-pivot-irrigation-field-seam.test.ts` ("irrigate_run is not a zone DE op", "a zoned pass consumes the right, posts one event and one ledger entry", "a zoned field without a right is refused by the gate"); `tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts` IRR-07 updated to the per-zone water contract |
+| SEAM-05 | High | Implemented and verified | `tools/registry/field-work.ts` (`inspect_pivot` advisory only; `service: true` delegates to `servicePivot`) | `water-pivot-irrigation-field-seam.test.ts` SEAM-05 tests (caller `uniformityPct` echoed in `ignoredArgs`; `service: true` charges 6,000 c and gains 8) |
+| SEAM-01 | Medium | Implemented and verified | `engine/scoring.ts` (`waterRightCapitalCents` skips `implicit: true`), `engine/water-rights.ts` (`defaultRight` stamped `implicit: true`) | `water-pivot-irrigation-field-seam.test.ts` "an implicit right contributes nothing to the water-right residual" |
+| SEAM-06 | Medium | Implemented and verified | `engine/agronomy-field-weather.ts` (`advanceZoneSoilWaterWithFlux`), `engine/agronomy.ts` (`zoneEtActualByField` feeds `qualityForZone`'s water channel), `engine/crop-zones.ts` (orphan `settledIrrigationMmForZone` deleted), `scripts/unused-exports-baseline.json` | `water-pivot-irrigation-field-seam.test.ts` SEAM-06 ("a wet zone retains a higher water channel than a dry zone"), IRR-07 |
+| SEAM-12 | Medium | Implemented and verified | `engine/water-rights.ts` (`applyIrrigateCompletion` re-checks `SOIL_SATURATED`/`BELOW_WILTING_POINT` before debiting, fails the order and emits a coded notice) | `water-pivot-irrigation-field-seam.test.ts` SEAM-12 ("a pass completed on a saturated field fails without charging") |
+| SEAM-07 | Low | Implemented and verified | `tools/registry/water-operations.ts` (`manage_water_ops` action `replant` → `replantFieldWorkOrderAlias`), `engine/water-operations.ts` | `water-pivot-irrigation-field-seam.test.ts` SEAM-07 ("manage_water_ops action:replant replants a failed stand once") |
+| SEAM-02 | Low | Implemented and verified | `engine/water-rights.ts` (`applyIrrigateCompletion` acreage re-check with `WATER_RIGHT_ACREAGE_EXCEEDED` notice), `engine/state/invariants-sensing-marketing-water.ts` (`assertWater` `right.acres <= field.acres`) | `water-pivot-irrigation-field-seam.test.ts` SEAM-02 tests (narrower legacy right refused; invariant rejects a wider right) |
+| SEAM-03 | Low | Implemented and verified | `lat.md/land-water.md` (pivot is a field fixture with no separate book value) | `water-pivot-irrigation-field-seam.test.ts` SEAM-03 ("servicing a pivot leaves the water-right NAV bucket unchanged") |
+| SEAM-09 | Low | Implemented and verified | `engine/water-rights.ts` (replay guard on `IRR-<orderId>`) | `water-pivot-irrigation-field-seam.test.ts` SEAM-09 ("replaying the same order does not append a second event or debit") |
+| SEAM-10 | Low | Implemented and verified | `engine/observe-alerts.ts` (`wellCapacityMm` receives the right's `sourceType`/`sourceId`) | `water-pivot-irrigation-field-seam.test.ts` SEAM-10 (observation `flowPerHour` matches the feasibility capacity) |
+| SEAM-11 | Low | Implemented and verified | `engine/water-operations.ts` (`servicePivot` returns `PIVOT_ALREADY_UNIFORM`, still 6,000 c at 8 points below the band), `tools/tool-codes.ts` | `water-pivot-irrigation-field-seam.test.ts` SEAM-11 tests |
+| SEAM-13 | Low | Implemented and verified | `tools/registry/water.ts` (schema omits `acres`; a direct call refuses a mismatched `acres`) | `water-pivot-irrigation-field-seam.test.ts` SEAM-13 ("the provider schema omits acres") |
+| SEAM-15 | Low | Implemented and verified | `engine/water-rights.ts` (`checkIrrigationFeasibility` emits `WATER_RIGHT_EXPIRED` with `enablingTool: buy_water_right`) | `water-pivot-irrigation-field-seam.test.ts` SEAM-15 |
+| SEAM-16 | Low | Implemented and verified | `engine/water-rights.ts` (`enablingTool` on burst, capacity-clamp, PIVOT_UNIFORMITY, over-application, delivery-reduced, caller-input notices), `engine/observe-alerts.ts` (`NOTICE_TOOL_BY_CODE` entries for the water codes) | `water-pivot-irrigation-field-seam.test.ts` SEAM-16 ("the burst notice resolves repair_burst_pipe") |
+| SEAM-08 | Low | Implemented and verified | `engine/water-rights.ts` (`pipeBurstIrrigationGate` called by `checkIrrigationFeasibility` and `applyIrrigateCompletion`), `tools/registry/machinery/hire-contractor.ts` | `water-pivot-irrigation-field-seam.test.ts` SEAM-08 |
+
+### Intentional behaviour changes
+
+- Zone soil water is now written by VRI settlement and consumed by the zone water channel, so a
+  VRI split changes per-zone `etDeficitFactor` (the old IRR-07 "leave dead zone water alone"
+  expectation was stale and was updated).
+- `servicePivot` refuses a pivot already at the 85% maintained band with `PIVOT_ALREADY_UNIFORM`
+  instead of the unrelated `ALREADY_CONTAINED` code.
+- A settlement completed on saturated or below-wilting soil now fails the order without charging
+  the right or the meter.
+- Replaying `applyIrrigateCompletion` for an already-settled order is an idempotent no-op.
+
+### Shared-tree notes (environment, not findings)
+
+- `tests/unit/engine/enh-slice-10.test.ts` (5 pivot-service cases) was already failing on the
+  shared tree because concurrent automation work changed the pivot maintained band to 85%
+  (tests still assert the older "+8 up to 100" contract). Not modified by this report.
+- `tests/unit/engine/water-operations.test.ts` "pivot service ... at a price" fails on the
+  shared tree because `hasIrrigationSystem` now treats a `home_yard` parcel as a system (a
+  concurrent change); not modified by this report.
+- `tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts` IRR-01 fails in the
+  dispatcher path with order status `paused_operator` (a concurrent scheduler/operator change);
+  not modified by this report.

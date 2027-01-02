@@ -24,6 +24,7 @@ import {
   careTaskForReason,
   careTaskHoursForPhase,
   creditCareReserves,
+  feedReserveDeficitKg,
   footTrimHandledThisDay,
   isCareTask,
   outstandingDisposalDeaths,
@@ -34,7 +35,9 @@ import { herdCareNeed } from '../../engine/care-need.ts';
 import { findNeighbour } from '../../engine/community.ts';
 import {
   BULK_TANK_CAPACITY_L,
+  bulkTankCapacityLFor,
   bulkTankObservation,
+  bulkTankOccupancyLitres,
   bulkTankServiceable,
   COOL_TANK_COST_CENTS,
   COOLER_SERVICE_COST_CENTS,
@@ -52,6 +55,7 @@ import {
   servicedCoolerCapacityCPerTick,
   TANK_TEMP_TARGET_C,
 } from '../../engine/dairy-operations.ts';
+import { machineDelivered } from '../../engine/machinery.ts';
 import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
 import { incidentGradeWriteDownShare } from '../../engine/grazing.ts';
 import { vaccineEfficacy } from '../../engine/herd-work.ts';
@@ -190,6 +194,13 @@ import {
 
 const CARE_EXPENSE_ACCOUNT: Readonly<Record<string, string>> =
   CARE_EXPENSE_ACCOUNTS;
+
+/**
+ * Paid close-out for `manage_dairy action=winterise_parlor`: drains and
+ * heat-traces the parlor water line and fills winter-grade diesel, clearing
+ * the `WATER_FROZEN` / `COLD_START_REFUSED` collect gates for the crop year.
+ */
+export const PARLOR_WINTERISE_COST_CENTS = 4_000;
 
 /**
  * Binds one chore to qualified crew and prices its hours: dairy chores must
@@ -731,6 +742,29 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const animal = context?.catalog?.animals.animals.find(
+          (candidate) => candidate.id === herd.speciesId,
+        );
+        const feedNeedKg =
+          rawTask === 'feed'
+            ? (() => {
+                const tMinC = weatherForStateRead({
+                  seed:
+                    typeof context?.seed === 'string'
+                      ? context.seed
+                      : (state.configId ?? 'farmbench'),
+                  climate: state.climate,
+                  yearIndex: state.clock.yearIndex,
+                  day: state.clock.day,
+                  events: state.events,
+                })?.tMinC;
+                return herdCareNeed(
+                  state,
+                  herd,
+                  tMinC === undefined ? {} : { tMinC },
+                ).feedKg;
+              })()
+            : undefined;
         const requestedLotId = stringArgAny(input, 'inventoryLotId', 'lotId');
         let feedLotId = requestedLotId;
         if (rawTask === 'feed' && feedLotId === '') {
@@ -754,6 +788,39 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        if (rawTask === 'feed') {
+          // A lot smaller than the day's feed deficit would stamp the care
+          // ledger while the reserve stayed empty; gate before any cash moves.
+          const deficitKg = feedReserveDeficitKg(state, herdId, {
+            ...(animal === undefined
+              ? {}
+              : { dailyFeedKgPerHead: animal.daily_feed_kg_per_head }),
+            ...(animal === undefined
+              ? {}
+              : { dailyWaterLPerHead: animal.daily_water_l_per_head }),
+            ...(feedNeedKg === undefined ? {} : { feedNeedKg }),
+          });
+          const lot = state.inventory.find(
+            (candidate) => candidate.id === feedLotId,
+          );
+          if (
+            deficitKg > 0 &&
+            (lot === undefined || lot.quantity + 1e-9 < deficitKg)
+          ) {
+            return {
+              state,
+              code: 'PREREQUISITE',
+              data: {
+                herdId,
+                prerequisite: 'ration inventory lot covering the day feed need',
+                feedDeficitKg: deficitKg,
+                reason:
+                  'ration lot does not cover the day feed need; buy_input first',
+                enablingTool: 'order_input',
+              },
+            };
+          }
+        }
         const paid = payCost(
           state,
           `${spec.label}: ${herdId}`,
@@ -772,9 +839,6 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 spec.wageAccount,
               );
         let next = recordCareTask(wagePaid, herdId, rawTask, state.clock);
-        const animal = context?.catalog?.animals.animals.find(
-          (candidate) => candidate.id === herd.speciesId,
-        );
         next = creditCareReserves(next, herdId, rawTask, {
           ...(animal === undefined
             ? {}
@@ -783,23 +847,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             ? {}
             : { dailyWaterLPerHead: animal.daily_water_l_per_head }),
           ...(feedLotId === '' ? {} : { inventoryLotId: feedLotId }),
-          feedNeedKg: (() => {
-            const tMinC = weatherForStateRead({
-              seed:
-                typeof context?.seed === 'string'
-                  ? context.seed
-                  : (state.configId ?? 'farmbench'),
-              climate: state.climate,
-              yearIndex: state.clock.yearIndex,
-              day: state.clock.day,
-              events: state.events,
-            })?.tMinC;
-            return herdCareNeed(
-              state,
-              herd,
-              tMinC === undefined ? {} : { tMinC },
-            ).feedKg;
-          })(),
+          ...(feedNeedKg === undefined ? {} : { feedNeedKg }),
         });
         // Swine confinement chores mutate the persisted herd seam: a recorded
         // ventilation check writes the audible airflow hours the heat-intake
@@ -2479,16 +2527,18 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_dairy',
       actions: [
         'bind_tank',
+        'unbind_tank',
         'cool_tank',
         'service_cooler',
         'treat_mastitis',
         'clean_spill',
         'repair_fire',
+        'winterise_parlor',
         'get_dairy_status',
       ],
       phase: 'M/A/E',
       description:
-        'Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it.',
+        'Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=unbind_tank (clear the herd tank binding so the machine can be sold, leased-returned or replaced; a herd with no binding is refused), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=winterise_parlor (paid drain/heat-trace of the parlor water line plus winter-grade fuel, clearing the WATER_FROZEN and COLD_START_REFUSED collect gates for the crop year), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
@@ -2528,6 +2578,91 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           ambientC,
           tankTempC,
         );
+        if (action === 'winterise_parlor') {
+          const parlor = state.machinery.machines.find(
+            (candidate) =>
+              candidate.equipmentId === 'milking_parlor' &&
+              machineDelivered(
+                candidate,
+                state.clock.yearIndex,
+                state.clock.day,
+              ),
+          );
+          if (parlor === undefined) {
+            return {
+              state,
+              code: 'PREREQUISITE',
+              data: {
+                herdId,
+                prerequisite: 'milking_parlor',
+                enablingTool: 'buy_machine',
+              },
+            };
+          }
+          if (
+            parlor.winterisedYearIndex === state.clock.yearIndex &&
+            parlor.winterDiesel === true
+          ) {
+            return {
+              state,
+              code: 'OK',
+              data: {
+                herdId,
+                machineId: parlor.machineId,
+                winterisedYearIndex: parlor.winterisedYearIndex,
+                winterisedDay: parlor.winterisedDay,
+                winterDiesel: true,
+                costCents: 0,
+                alreadyWinterised: true,
+              },
+            };
+          }
+          if (state.finance.cashCents < PARLOR_WINTERISE_COST_CENTS) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: {
+                enablingTool: 'borrow_operating_line',
+                herdId,
+                requiredCents: PARLOR_WINTERISE_COST_CENTS,
+              },
+            };
+          }
+          const paid = payCost(
+            state,
+            `Parlor winterisation: ${parlor.machineId}`,
+            PARLOR_WINTERISE_COST_CENTS,
+            'repairs',
+          );
+          const machines = paid.machinery.machines.map((machine) => {
+            if (machine.machineId !== parlor.machineId) return machine;
+            const {
+              coldStartFailedYearIndex: _coldYear,
+              coldStartFailedDay: _coldDay,
+              ...rest
+            } = machine;
+            void _coldYear;
+            void _coldDay;
+            return {
+              ...rest,
+              winterisedYearIndex: state.clock.yearIndex,
+              winterisedDay: state.clock.day,
+              winterDiesel: true,
+            };
+          });
+          return {
+            state: { ...paid, machinery: { machines } },
+            code: 'OK',
+            data: {
+              herdId,
+              machineId: parlor.machineId,
+              winterisedYearIndex: state.clock.yearIndex,
+              winterisedDay: state.clock.day,
+              winterDiesel: true,
+              costCents: PARLOR_WINTERISE_COST_CENTS,
+            },
+          };
+        }
         if (action === 'bind_tank') {
           const machineId = stringArgAny(input, 'machineId', 'machine_id');
           const machine = state.machinery.machines.find(
@@ -2568,8 +2703,39 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: {
               herdId,
               machineId,
-              capacityL: BULK_TANK_CAPACITY_L,
+              capacityL: machine.milkCapacityL ?? BULK_TANK_CAPACITY_L,
               cooler,
+            },
+          };
+        }
+        if (action === 'unbind_tank') {
+          if (herd.tankMachineId === undefined) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                herdId,
+                reason: 'herd has no bulk tank bound',
+                enablingTool: 'manage_dairy',
+              },
+            };
+          }
+          const previousMachineId = herd.tankMachineId;
+          return {
+            state: {
+              ...state,
+              livestock: state.livestock.map((candidate) => {
+                if (candidate.id !== herdId) return candidate;
+                const { tankMachineId: _cleared, ...rest } = candidate;
+                return rest;
+              }),
+            },
+            code: 'OK',
+            data: {
+              herdId,
+              machineId: previousMachineId,
+              unbind: true,
+              enablingTool: 'sell_machine',
             },
           };
         }
@@ -3049,6 +3215,14 @@ function dairyStatusData(
       : herd.antibioticScreenPositive === true
         ? 'manage_livestock action=milk_screen'
         : 'manage_workforce action=specialty';
+  const tankCapacityL = bulkTankCapacityLFor(
+    state.machinery.machines,
+    herd.tankMachineId,
+  );
+  const tankUsedL = bulkTankOccupancyLitres({
+    lots: state.inventory,
+    herds: state.livestock,
+  });
   return {
     herdId: herd.id,
     milkKgPerDay:
@@ -3071,6 +3245,9 @@ function dairyStatusData(
     requiredCapacityCPerTick,
     holdsTarget: cooler.capacityCPerTick >= requiredCapacityCPerTick,
     dumpShare: milkTank.dumpShare,
+    bulkTankUsedL: tankUsedL,
+    bulkTankCapacityL: tankCapacityL,
+    headroomL: Math.max(0, Math.round((tankCapacityL - tankUsedL) * 100) / 100),
     milkHoldActive: hold.active,
     milkHoldUntilTick: hold.untilTick,
     milkHoldRemainingTicks: hold.remainingTicks,

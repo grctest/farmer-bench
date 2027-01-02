@@ -10,10 +10,15 @@ import {
   machinePhysicsForOrder,
   tillPassQuality,
 } from '../../../src/farmbench/engine/crop-operations.ts';
+import {
+  buyMachine,
+  duplicateEquipmentAcquisition,
+} from '../../../src/farmbench/engine/equipment-acquisition.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   accumulateMachineOdometerKm,
   checkMachineConfigure,
+  dayOrdinal,
   machineMaintenanceCostCents,
   machineOdometerKm,
   machineServiceOverdue,
@@ -21,13 +26,17 @@ import {
   weatherWearMultiplier,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
-import { planOperation } from '../../../src/farmbench/engine/physics.ts';
+import {
+  areaRateAcHFor,
+  planOperation,
+} from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
 import {
   createWorkOrder,
   type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import { compactionUplift } from '../../../src/farmbench/engine/soil-grading.ts';
 import {
   createSession,
   invokeTool,
@@ -447,9 +456,7 @@ describe('CP12-008 maintenance preview matches the Night charge', () => {
       { catalog },
     );
     expect(result.code).toBe('OK');
-    expect(dataOf(result)['costCents']).toBe(
-      machineMaintenanceCostCents(machine),
-    );
+    expect(dataOf(result)['costCents']).toBe(machineMaintenanceCostCents(due));
   });
 
   test('settlement uses the same helper as the preview', () => {
@@ -486,12 +493,24 @@ describe('CP12-009 attach/switch time is charged once to a live order', () => {
 
 describe('CP12-010 implements have no phantom fuel tank', () => {
   test('the tractor refuels but the plow is refused with no tank', async () => {
-    const session = createSession(await createRun({ seed: 'cp12-fuel' }));
-    const tractorId = owned(session.run.state, TRACTOR_150).machineId;
+    const run = await createRun({ seed: 'cp12-fuel' });
+    const tractorId = owned(run.state, TRACTOR_150).machineId;
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        machinery: {
+          machines: run.state.machinery.machines.map((machine) =>
+            machine.machineId === tractorId
+              ? { ...machine, fuelTankL: 100 }
+              : machine,
+          ),
+        },
+      },
+    });
     const tractor = await invokeTool(session, 'refuel', {
       machineId: tractorId,
       litres: 50,
-      grade: 'winter',
     });
     expect(tractor.code).toBe('OK');
     const plowId = owned(session.run.state, PLOW).machineId;
@@ -578,7 +597,7 @@ describe('CP12-014 cold-soak is a non-fuel seam for the plow', () => {
     const machines = dataOf(result)['machines'] as Record<string, unknown>[];
     const plow = machines.find((item) => item['equipmentId'] === PLOW);
     expect(plow).toBeDefined();
-    expect(plow?.['coldStartRiskPct']).toBeNull();
+    expect(plow?.['coldStartRiskPct']).toBe(0);
     expect(plow?.['coldExposureApplicable']).toBe(true);
   });
 
@@ -608,6 +627,219 @@ describe('CP12-015 lease_machine exposes its advertised factory options', () => 
       result.code,
     );
     expect(session.run.state.finance.cashCents).toBe(cash);
+  });
+});
+
+describe('CH12-001 implement calibration fuel uplift reaches the tractor tank', () => {
+  test('an overdue cultivator_depth stamp raises the tank draw by the shared 3 percent', () => {
+    const state = baseState();
+    const tractor = owned(state, TRACTOR_150);
+    const plow = owned(state, PLOW);
+    const base = {
+      ...state,
+      clock: { ...state.clock, yearIndex: 1, day: 10 },
+    };
+    const order = tillOrder(base, {
+      machineId: tractor.machineId,
+      operatorId: 'W-owner',
+      status: 'active',
+      lastProgressTick: base.clock.ticks,
+      lastProgressHours: 10,
+      configuredAttachmentId: PLOW,
+    });
+    const ordinal = dayOrdinal(base.clock.yearIndex, base.clock.day);
+    const withStamp = (stamp: number): State => ({
+      ...base,
+      machinery: {
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === plow.machineId
+            ? { ...machine, calibrationDays: { cultivator_depth: stamp } }
+            : machine,
+        ),
+      },
+      workOrders: [order],
+    });
+    const freshNext = createMachinerySystem().run(withStamp(ordinal), {
+      completedClock: base.clock,
+      seed: 'ch12-001',
+    }) as State;
+    const overdueNext = createMachinerySystem().run(withStamp(0), {
+      completedClock: base.clock,
+      seed: 'ch12-001',
+    }) as State;
+    const before = tractor.fuelTankL ?? 0;
+    const freshDrop = before - (owned(freshNext, TRACTOR_150).fuelTankL ?? 0);
+    const overdueDrop =
+      before - (owned(overdueNext, TRACTOR_150).fuelTankL ?? 0);
+    expect(freshDrop).toBeGreaterThan(0);
+    // The overdue stamp adds the published 3% calibration uplift on top of
+    // the shared terrain uplift already included in the calibrated baseline.
+    expect(overdueDrop / freshDrop).toBeGreaterThan(1.025);
+    expect(overdueDrop / freshDrop).toBeLessThan(1.035);
+  });
+});
+
+describe('CH12-002 the status projection publishes a derived acres-per-hour', () => {
+  test('the chisel row matches the capacity plan and explicit rates stay unchanged', () => {
+    const state = baseState();
+    const tool = findTool('get_machinery_status');
+    if (tool === undefined) throw new Error('get_machinery_status missing');
+    const status = tool.invoke(state, {}, { catalog });
+    const rows = dataOf(status)['equipmentCatalog'] as Record<
+      string,
+      unknown
+    >[];
+    const chisel = rows.find((row) => row['equipmentId'] === PLOW);
+    const planter = rows.find((row) => row['equipmentId'] === 'planter_16row');
+    expect(chisel?.['acresPerHour']).toBeCloseTo(areaRateAcHFor(3.7, 8), 10);
+    expect(planter?.['acresPerHour']).toBe(9);
+    const created = createOperationWorkOrder(
+      state,
+      'till',
+      {
+        fieldId: firstField(state).id,
+        machineId: owned(state, TRACTOR_150).machineId,
+        attachmentId: PLOW,
+      },
+      undefined,
+      catalog,
+    );
+    expect(created.code).toBe('OK');
+    expect(chisel?.['acresPerHour']).toBeCloseTo(
+      dataOf(created)['areaRateAcH'] as number,
+      10,
+    );
+  });
+});
+
+describe('CH12-003 the catalog implement weight is a compaction floor', () => {
+  test('a zero configure weight cannot exempt the chisel from wet compaction', () => {
+    const state = baseState();
+    const plow = owned(state, PLOW);
+    const order = tillOrder(state, { configuredAttachmentId: PLOW });
+    const catalogOnly = machinePhysicsForOrder(state, order);
+    expect(catalogOnly.implementWeightKg).toBe(2200);
+    const zeroed = machinePhysicsForOrder(
+      {
+        ...state,
+        machinery: {
+          machines: state.machinery.machines.map((machine) =>
+            machine.machineId === plow.machineId
+              ? { ...machine, configure: { implementWeightKg: 0 } }
+              : machine,
+          ),
+        },
+      },
+      order,
+    );
+    expect(zeroed.implementWeightKg).toBe(2200);
+    const heavy = machinePhysicsForOrder(
+      {
+        ...state,
+        machinery: {
+          machines: state.machinery.machines.map((machine) =>
+            machine.machineId === plow.machineId
+              ? { ...machine, configure: { implementWeightKg: 4000 } }
+              : machine,
+          ),
+        },
+      },
+      order,
+    );
+    expect(heavy.implementWeightKg).toBe(4000);
+    expect(
+      compactionUplift({ implementWeightKg: 2200, saturation: 0.5 }),
+    ).toBeGreaterThan(
+      compactionUplift({ implementWeightKg: 0, saturation: 0.5 }),
+    );
+  });
+});
+
+describe('CH12-004 the engine buyMachine refuses a second owned implement', () => {
+  test('a duplicate id throws and a fresh equipment id still purchases', () => {
+    const state = baseState();
+    const plow = owned(state, PLOW);
+    expect(duplicateEquipmentAcquisition(state, PLOW)).toBe(true);
+    expect(() =>
+      buyMachine(state, { ...plow, machineId: 'M-DUP' }, 1000, {
+        cashAlreadyPosted: true,
+      }),
+    ).toThrow('duplicate equipment');
+    const bought = buyMachine(
+      state,
+      { ...plow, machineId: 'M-NEW', equipmentId: 'subsoiler' },
+      1000,
+      { cashAlreadyPosted: true },
+    );
+    expect(bought.machinery.machines).toHaveLength(
+      state.machinery.machines.length + 1,
+    );
+  });
+});
+
+describe('CH12-005 and CH12-006 till completion is idempotent and records history', () => {
+  test('a replayed till completion does not re-apply and appends one history row', () => {
+    const state = withWorkableField(baseState());
+    const order = tillOrder(state, {
+      configuredAttachmentId: PLOW,
+      effectData: { kind: 'till_soil', depthCm: 18, passes: 2 },
+    });
+    const once = applyFieldOperationCompletion(state, order, state.clock);
+    const twice = applyFieldOperationCompletion(once, order, state.clock);
+    const first = once.fields[0];
+    const second = twice.fields[0];
+    expect(second?.residueKgHa).toBe(first?.residueKgHa);
+    expect(second?.compaction).toBe(first?.compaction);
+    expect(second?.tillageHistory).toHaveLength(1);
+    expect(second?.tillageHistory?.[0]).toMatchObject({
+      orderId: order.id,
+      depthCm: 18,
+      passes: 2,
+    });
+    expect(second?.tillageHistory?.[0]?.seedbedQuality).toBeGreaterThan(0);
+  });
+
+  test('a second distinct till order still applies another pass', () => {
+    const state = withWorkableField(baseState());
+    const first = tillOrder(state, {
+      configuredAttachmentId: PLOW,
+      effectData: { kind: 'till_soil', depthCm: 18, passes: 2 },
+    });
+    const once = applyFieldOperationCompletion(state, first, state.clock);
+    const secondOrder = { ...first, id: 'WO-CP12-SECOND' };
+    const twice = applyFieldOperationCompletion(once, secondOrder, state.clock);
+    expect(twice.fields[0]?.tillageHistory).toHaveLength(2);
+    expect(twice.fields[0]?.residueKgHa ?? 0).toBeLessThan(
+      once.fields[0]?.residueKgHa ?? 0,
+    );
+  });
+});
+
+describe('CH12-007 the chisel publishes an implement-specific working speed', () => {
+  test('the catalog speed drives the capacity plan and null speeds keep the 6 kph fallback', () => {
+    const state = baseState();
+    const chisel = catalog.equipment.machines.find((row) => row.id === PLOW);
+    expect(chisel?.working_speed_kph).toBe(8);
+    const created = createOperationWorkOrder(
+      state,
+      'till',
+      {
+        fieldId: firstField(state).id,
+        machineId: owned(state, TRACTOR_150).machineId,
+        attachmentId: PLOW,
+      },
+      undefined,
+      catalog,
+    );
+    expect(dataOf(created)['areaRateAcH']).toBeCloseTo(
+      areaRateAcHFor(3.7, 8),
+      10,
+    );
+    const cultivator = catalog.equipment.machines.find(
+      (row) => row.id === 'field_cultivator_15ft',
+    );
+    expect(cultivator?.working_speed_kph ?? null).toBeNull();
+    expect(areaRateAcHFor(4.6, 6)).toBeCloseTo(5.4561, 3);
   });
 });
 

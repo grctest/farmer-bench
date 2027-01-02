@@ -95,3 +95,36 @@ Ranking: Critical = core-loop blocker / state corruption / money mint; High = ad
 ## Method note
 
 No Critical issues were found. All findings are static/source-derived. The two High findings (FA-01, FA-02) mean the entity is not economically airtight even though the mechanics are wired.
+
+## Implementation status (2026-01-02)
+
+Implementation pass over the working tree. Every finding below is implemented and
+verified by the named test/probe; none is blocked.
+
+| ID | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| FA-01 | High | Implemented and verified (see note) | `engine/programs.ts` (`ARC_BENCHMARK_PRICE_TOLERANCE_PCT`, `arcPriceWithinTolerance`, `arcBenchmarkYieldIssue`, `recordArcBenchmark`, `validateArcBenchmarkAgainstState`), `tools/registry/finance-filings.ts` (`record_arc_benchmark`) | Already fixed in the working tree by an earlier pass (25% price band around the calibrated reference; settlement withholds `ARC_BENCHMARK_INVALID`). This pass added the missing "no APH/field-history evidence" rejection: `arcBenchmarkYieldIssue` now fails when `referenceYieldBuPerAcre <= 0`. Tests: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-01: benchmark recording rejects a crop with no reference yield"); `tests/unit/engine/v6-acreage-report-spot-check.test.ts` ("v6 F-01 ARC benchmark price authority"). |
+| FA-02 | High | Implemented and verified | `engine/programs.ts` (`postFsaArcPlc`: `remainingPaymentLimitCents` threaded through the crop loop, `FSA_PAYMENT_LIMIT_REACHED` notice); `tools/tool-codes.ts` (new code) | One shared per-person cap: the first crop consumes the headroom (`Math.min(uncapped, remaining)`) and the second crop is clipped; `remaining -= grossCents` before sequestration. Test: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-02: one per-person payment cap is shared across elected crops" — combined gross 12,500,000¢, net 11,787,500¢, notice emitted). |
+| FA-03 | Medium | Implemented and verified | `tools/registry/observe.ts` (`get_programs` now publishes an `arc_plc` draft per base-acre crop with `enrolled:false`, `paid`, `terms`, deadlines), `engine/observe-views.ts` (`programHints` includes `fsa:arc_plc:election → apply_grant` before enrolment), `engine/observe-alerts.ts` (`fsa:election` deadline now unconditional) | Test: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-03: get_programs publishes an arc_plc draft per base crop before enrolment") asserts three crop entries, `enrolled:false`, `deadlines[0].enablingTool === 'apply_grant'`, observation hint, and unconditional deadline. |
+| FA-04 | Medium | Implemented and verified | `engine/programs.ts` (`fsaIneligibilityCode`), `tools/registry/programs.ts` (`apply_grant`, arc_plc ineligibility branch), `tools/tool-codes.ts` (`AGI_CEILING_EXCEEDED`, `ENROLMENT_DEADLINE_PASSED`, `NO_BASE_ACRES`) | Each `FsaIneligibilityReason` maps to its own result code; stacking conflicts still use `PROGRAM_CONFLICT`. Test: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-04: eligibility failure names the reason instead of PROGRAM_CONFLICT"). |
+| FA-05 | Medium | Implemented and verified (already in tree) | `engine/programs.ts` (`programDocsClosedKey(programId, yearIndex)`, `fsaDocumentClosureReady(applications, crop, yearIndex)`), `tools/registry/programs.ts` (`close_program_documents` passes `state.clock.yearIndex`) | Fixed by an earlier pass; re-verified here. Test: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-05: a year-0 closure does not satisfy the year-1 document gate") and `tests/unit/engine/v6-acreage-report-spot-check.test.ts` ("v6 F-04 FSA document closure scope"). |
+| FA-06 | Low | Implemented and verified (already in tree) | `engine/fsa.ts#fsaPaymentReadout` uses `FSA_ACREAGE_SPOT_TOLERANCE_PCT` | Fixed by an earlier pass; covered by `tests/unit/engine/v6-acreage-report-spot-check.test.ts` ("readout uses the tolerance constant"). |
+| FA-07 | Low | Implemented and verified | `engine/programs.ts` (`FSA_AGI_CEILING_CENTS`, `FSA_PAYMENT_LIMIT_CENTS`, `FSA_BASE_ACRE_FACTOR_PCT`, `ARC_REVENUE_GUARANTEE_PCT`, `ARC_MAX_PAYMENT_PCT` now read `FSA_CALIBRATED_RULES`) | Single source of truth; test: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-07: program constants are the calibrated rule values"). |
+| FA-08 | Low | Implemented and verified | `engine/programs.ts#fsaProgramTerms`, `tools/registry/observe.ts` (`get_programs` per-crop `terms`), `tools/registry/finance.ts` (`get_fsa_payment` `terms`) | Test: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-08: get_programs and get_fsa_payment publish the numeric terms"); both tools use closed schemas, so no caller-supplied terms are accepted. |
+| FA-09 | Low | Implemented and verified | `engine/programs.ts#postFsaArcPlc` now uses `postOnceKeyedLedgerEntry` and suppresses `FSA_PAYMENT`/`fsa_paid` when the ledger skipped | Test: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-09: a ledger once-key replay does not emit a phantom FSA_PAYMENT"). |
+| FA-10 | Medium | Implemented and verified | `engine/finance/compliance-night.ts#statusNoticesNight` (elections pending only while the current-year closure marker is absent; one notice per application per crop year with `enablingTool: 'get_programs'`) | Test: `tests/unit/entity-readiness/fsa-arc-plc.test.ts` ("FA-10: pending-application notice clears after closure and dedupes per year"); existing EQIP/CRP pending-notice regressions still pass. |
+
+### Notes
+
+- The working tree already carried the fixes for FA-01 (price band), FA-05 and FA-06 from
+  an earlier worker; this pass added the missing no-reference-yield rejection for FA-01 and
+  re-verified the other two with the new regression file.
+- `tests/unit/engine/fsa-arc-plc-night.test.ts` had two stale assertions left over from the
+  earlier signup-window and document-closure changes; they were repaired in place (day 300
+  → day 220 inside the published sign-up window; `close_program_documents` now closes the
+  `acreage_report` required set by `programId: 'arc_plc'`).
+- Two failures observed while running unrelated suites are pre-existing at HEAD and outside
+  this report's scope: `tests/unit/engine/enh-programs-crp-spotcheck.test.ts` (module-cycle
+  `observeToolEntries` TDZ) and `tests/unit/w3-observation.test.ts` (stale expectation
+  `ACREAGE_SPOT_CHECK_FAILED → get_fsa_payment` and a bounded-opportunity count). Neither
+  was touched.

@@ -1,5 +1,6 @@
 /** Shared machine capability and harvest-header gates for work-order binding. */
 import {
+  type ConstructSubTask,
   constructAttachmentGate,
   flowerHarvestHeaderAllowed,
   headerCompatibilityForCrop,
@@ -37,8 +38,12 @@ export interface MachineCapabilityCatalog {
     readonly crop_scope?: readonly string[];
     /** Published payload in short tons; consumed by the haul compliance gate. */
     readonly payload_tons?: number | null;
+    /** Unladen truck + trailer tare weight in pounds; counted in the GVW gate. */
+    readonly tare_lb?: number | null;
     /** Rated loader lift in short tons; never a caller-supplied rating. */
     readonly ratedLoadT?: number | null;
+    /** Published loader construct sub-tasks; prices the suitability gate. */
+    readonly suitableConstructTasks?: readonly string[];
   }[];
   readonly crops?: {
     readonly crops: readonly {
@@ -140,7 +145,10 @@ export function machineCapabilityVerdict(
    * Implement resolved at activation time, before the state stamps are
    * written. Dispatch/auto-resume leave it out and read the persisted stamps.
    */
-  binding?: { readonly attachmentId?: string },
+  binding?: {
+    readonly attachmentId?: string;
+    readonly headerId?: string;
+  },
 ): MachineCapabilityVerdict {
   if (machine.condition <= 0 || machine.outOfService === true) {
     return {
@@ -224,6 +232,7 @@ export function machineCapabilityVerdict(
     order.operation === 'harvest' && order.effectData?.kind === 'harvest_crop'
       ? (order.effectData.headerId ??
         order.configuredHeaderId ??
+        binding?.headerId ??
         machine.headerId ??
         machine.configure?.headerId)
       : undefined;
@@ -235,6 +244,22 @@ export function machineCapabilityVerdict(
             candidate.machineId === harvestHeaderId ||
             candidate.equipmentId === harvestHeaderId,
         );
+  // Fail closed when a header id is named but no owned fleet record backs it:
+  // the catalog row has no condition and must never stand in for a real header
+  // (CH-01).
+  if (harvestHeaderId !== undefined && harvestHeaderMachine === undefined) {
+    return {
+      ok: false,
+      code: 'UNKNOWN_MACHINE',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        headerId: harvestHeaderId,
+        reason: 'header is not owned',
+        enablingTool: 'buy_machine',
+      },
+    };
+  }
   if (
     harvestHeaderMachine !== undefined &&
     (harvestHeaderMachine.condition <= 0 ||
@@ -328,9 +353,21 @@ export function machineCapabilityVerdict(
       },
     };
   }
+  // A tractor-mounted implement (the mulcher) has no tank of its own: the power
+  // unit carries the fuel decision, so a caller who binds the implement alone
+  // must fall through to the implement gate and name configure_machine instead
+  // of a refuel dead end it can never clear (MULCHER-L-02).
+  const boundCatalogEntry = catalog?.machines.find(
+    (entry) => entry.id === machine.equipmentId,
+  );
+  const tanklessImplement =
+    boundCatalogEntry?.mount === 'tractor' &&
+    boundCatalogEntry.required_power_hp !== undefined &&
+    boundCatalogEntry.required_power_hp !== null;
   if (
     (order.operation === 'mulch' || order.operation === 'terminate_cover') &&
-    machine.fuelTankL === undefined
+    machine.fuelTankL === undefined &&
+    !tanklessImplement
   ) {
     return {
       ok: false,
@@ -359,6 +396,34 @@ export function machineCapabilityVerdict(
         enablingTool: 'unload_grain',
       },
     };
+  }
+  // An irrigation pivot is installed per field: it must be bound to a real
+  // field with configure_machine before it can run an irrigation pass. A
+  // missing install stamp is refused rather than treated as "matches any
+  // field" (F-02). Non-irrigation kit falls through to its capability gate.
+  if (
+    (order.operation === 'irrigate_run' ||
+      order.operation === 'winterise_irrigation') &&
+    machine.installedFieldId === undefined
+  ) {
+    const irrigationKit =
+      machine.equipmentId === 'irrigation_pivot' ||
+      catalog === undefined ||
+      catalog.machines.find((entry) => entry.id === machine.equipmentId)
+        ?.kind === 'irrigation';
+    if (irrigationKit) {
+      return {
+        ok: false,
+        code: 'IRRIGATION_NOT_INSTALLED',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          fieldId: order.fieldId,
+          reason: 'irrigation kit must be installed on its field first',
+          enablingTool: 'configure_machine',
+        },
+      };
+    }
   }
   // A pivot installed on one field cannot work another field's order without
   // an explicit reinstall; the stamp is state-derived from configure_machine.
@@ -404,6 +469,21 @@ export function machineCapabilityVerdict(
   const attachment = attachmentId
     ? machines.find((entry) => entry.id === attachmentId)
     : undefined;
+  // A loader bucket/blade/forks is an implement, not a power unit: it must be
+  // mounted on a loader machine, never bound directly as the working machine.
+  if (boundEquip?.mount === 'loader') {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        attachmentId: boundEquip.id,
+        reason: 'loader attachment requires a loader power unit',
+        enablingTool: 'configure_machine',
+      },
+    };
+  }
   // A loader bucket/blade/forks is a loader implement, not a generic tractor
   // attachment: without a loader power unit the pairing has no mount and must
   // fail closed instead of granting a construct capability.
@@ -436,6 +516,13 @@ export function machineCapabilityVerdict(
       requiredAttachmentId !== undefined &&
       effectiveId !== requiredAttachmentId
     ) {
+      // Point the caller at the live remedy: buy the named attachment when the
+      // farm does not own it yet, otherwise bind it with configure_machine.
+      const requiredAttachmentOwned = state.machinery.machines.some(
+        (candidate) =>
+          candidate.machineId === requiredAttachmentId ||
+          candidate.equipmentId === requiredAttachmentId,
+      );
       return {
         ok: false,
         code: 'IMPLEMENT_INCOMPATIBLE',
@@ -445,7 +532,9 @@ export function machineCapabilityVerdict(
           ...(effectiveId === undefined ? {} : { attachmentId: effectiveId }),
           requiredAttachmentId,
           reason: `construct job requires attachment ${requiredAttachmentId}`,
-          enablingTool: 'configure_machine',
+          enablingTool: requiredAttachmentOwned
+            ? 'configure_machine'
+            : 'buy_machine',
         },
       };
     }
@@ -478,10 +567,27 @@ export function machineCapabilityVerdict(
       : undefined;
   const isLoader =
     attachment?.kind === 'loader' || boundEquip?.kind === 'loader';
+  // A loader construct order without a stamped sub-task still carries the
+  // loader gate: unless the caller scoped the job to a sub-task, derive the
+  // first task the bound attachment publishes so overload/training stay live.
+  const constructSubTask =
+    constructEffect?.subTask ??
+    (isLoader
+      ? (() => {
+          const published = (attachment ?? boundEquip)?.suitableConstructTasks;
+          const first = published?.[0];
+          return first === 'grade' ||
+            first === 'dig' ||
+            first === 'lift' ||
+            first === 'carry'
+            ? first
+            : undefined;
+        })()
+      : undefined);
   if (
     order.operation === 'construct' &&
     isLoader &&
-    constructEffect?.subTask !== undefined
+    constructSubTask !== undefined
   ) {
     const loaderAttachmentId = attachment?.id ?? boundEquip?.id;
     const ratedLoadT = attachment?.ratedLoadT ?? boundEquip?.ratedLoadT;
@@ -492,7 +598,13 @@ export function machineCapabilityVerdict(
       worker?.certifications?.includes('loader_operation') === true;
     const gate = constructAttachmentGate({
       attachmentId: loaderAttachmentId ?? machine.machineId,
-      subTask: constructEffect.subTask,
+      subTask: constructSubTask,
+      ...(attachment?.suitableConstructTasks === undefined
+        ? {}
+        : {
+            suitableConstructTasks:
+              attachment.suitableConstructTasks as readonly ConstructSubTask[],
+          }),
       ...(order.actualLoadT === undefined
         ? {}
         : { actualLoadT: order.actualLoadT }),
@@ -617,7 +729,9 @@ export function machineCapabilityVerdict(
     (order.operation === 'till' ||
       order.operation === 'roll' ||
       order.operation === 'weed' ||
-      order.operation === 'stone_pick') &&
+      order.operation === 'stone_pick' ||
+      order.operation === 'mulch' ||
+      order.operation === 'terminate_cover') &&
     machines.some(
       (entry) =>
         entry.mount === 'tractor' &&
@@ -848,6 +962,7 @@ export function machineCapabilityVerdict(
               `${powerHp ?? 'unknown'} hp`,
             requiredPowerHp: requiredHp,
             offeredPowerHp: powerHp,
+            enablingTool: 'configure_machine',
           },
         };
       }
@@ -883,6 +998,7 @@ export function machineCapabilityVerdict(
     }
   }
 
+  let harvestHeaderCapable = false;
   if (
     order.operation === 'harvest' &&
     order.effectData?.kind === 'harvest_crop'
@@ -925,6 +1041,7 @@ export function machineCapabilityVerdict(
     const headerId =
       order.effectData.headerId ??
       order.configuredHeaderId ??
+      binding?.headerId ??
       machine.headerId ??
       machine.configure?.headerId;
     const headerRecord =
@@ -944,6 +1061,13 @@ export function machineCapabilityVerdict(
         },
       };
     }
+    // A scoped forage mower bound as the harvest header carries the `harvest`
+    // capability on the tractor's behalf; the gate below must not refuse it for
+    // lacking it on the power unit (F-04). Grain headers still require a combine.
+    harvestHeaderCapable =
+      headerRecord !== undefined &&
+      headerRecord.kind === 'mower' &&
+      harvestImplementCoversCrop(headerRecord, cropId);
     // Ornamental cuts are a flower-cutter job: a grain combine header cannot cover them,
     // even under an acknowledged mismatch override, so `flower_cutter` scope stays authoritative.
     if (isFlowerCropId(cropId)) {
@@ -1017,6 +1141,33 @@ export function machineCapabilityVerdict(
         };
       }
     }
+    // A combine cannot harvest grain without a matched header: the header is
+    // the scoped cutting implement, and omitting it must not bypass the
+    // crop-scope and 18% mismatch gates. The header may arrive through the
+    // explicit order stamp, the machine binding or the activation attachment.
+    const effectiveHeaderRecord =
+      headerRecord ?? (attachment?.kind === 'header' ? attachment : undefined);
+    const cropHasScopedHeader = machines.some(
+      (entry) =>
+        entry.kind === 'header' && harvestImplementCoversCrop(entry, cropId),
+    );
+    if (
+      boundEquip?.kind === 'combine' &&
+      effectiveHeaderRecord === undefined &&
+      cropHasScopedHeader
+    ) {
+      return {
+        ok: false,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          cropId,
+          reason: 'combine harvest requires a matched header',
+          enablingTool: 'configure_machine',
+        },
+      };
+    }
     // BDL-001: the effective harvest implement — an explicit/configured header,
     // the bound attachment, or the machine's own catalog row — must itself cover
     // this crop and carry the `harvest` capability. A scoped lifter owned
@@ -1026,7 +1177,8 @@ export function machineCapabilityVerdict(
       !mismatchAcknowledged &&
       effectiveImplement !== undefined &&
       (effectiveImplement.kind === 'header' ||
-        effectiveImplement.kind === 'specialist') &&
+        effectiveImplement.kind === 'specialist' ||
+        effectiveImplement.kind === 'mower') &&
       !(
         effectiveImplement.capabilities.includes('harvest') &&
         headerCoversCrop(effectiveImplement.crop_scope ?? [], cropId)
@@ -1087,7 +1239,8 @@ export function machineCapabilityVerdict(
       order.operation === 'transport_machine') &&
     boundEquip !== undefined &&
     !boundEquip.capabilities.includes(order.operation) &&
-    attachment?.capabilities.includes(order.operation) !== true
+    attachment?.capabilities.includes(order.operation) !== true &&
+    !(order.operation === 'harvest' && harvestHeaderCapable)
   ) {
     return {
       ok: false,

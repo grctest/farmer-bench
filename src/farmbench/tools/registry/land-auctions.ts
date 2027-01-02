@@ -1,6 +1,7 @@
 /** Land auctions, neighbour bidding and rent renegotiation. */
 import { nextFieldId, uniqueId } from '../../core/ids.ts';
 import { uniform } from '../../core/rng.ts';
+import { recordLandAcquisitionPrice } from '../../engine/land-sale.ts';
 import {
   commodityCycleIndex,
   createLeaseAgreement,
@@ -36,6 +37,11 @@ import type {
   LandAuctionLotState,
   RentRenegotiationState,
 } from '../../engine/state/types.ts';
+import { landBasisKey, recordPurchaseBasis } from '../../engine/tax.ts';
+import {
+  fieldSetbackDistancesFromFeatures,
+  withFieldSetbacks,
+} from '../../engine/water-rights.ts';
 import {
   fieldLocationFromId,
   microclimateForIdentity,
@@ -63,32 +69,45 @@ function fieldForParcel(input: {
   readonly soilClass: string;
   readonly soilTexture?: SoilTexture;
   readonly fieldId: string;
+  readonly parcelFeatures?: readonly string[];
 }) {
   const sideM = Math.max(10, Math.round(Math.sqrt(input.acres * 4046.8564224)));
   const texture = input.soilTexture ?? soilTextureForClass(input.soilClass);
-  return attachRealismZonesForAcquiredField({
-    id: input.fieldId,
-    parcelId: input.parcelId,
-    acres: input.acres,
-    widthM: sideM,
-    lengthM: sideM,
-    soilClass: input.soilClass,
-    trafficable: true,
-    gddAccrued: 0,
-    soil: createSoil(texture),
-    gridRef: buildFieldGridRef({
-      fieldId: input.fieldId,
-      widthM: sideM,
-      lengthM: sideM,
-    }),
-    stoneLoad: initialStoneLoadForTexture(
-      texture,
-      uniform(input.parcelId, 'land', 0, `stone-load:${input.fieldId}`, 0),
+  return attachRealismZonesForAcquiredField(
+    withFieldSetbacks(
+      {
+        id: input.fieldId,
+        parcelId: input.parcelId,
+        acres: input.acres,
+        widthM: sideM,
+        lengthM: sideM,
+        soilClass: input.soilClass,
+        ...(input.parcelFeatures === undefined ||
+        input.parcelFeatures.length === 0
+          ? {}
+          : { parcelFeatures: [...input.parcelFeatures] }),
+        trafficable: true,
+        gddAccrued: 0,
+        soil: createSoil(texture),
+        gridRef: buildFieldGridRef({
+          fieldId: input.fieldId,
+          widthM: sideM,
+          lengthM: sideM,
+        }),
+        stoneLoad: initialStoneLoadForTexture(
+          texture,
+          uniform(input.parcelId, 'land', 0, `stone-load:${input.fieldId}`, 0),
+        ),
+        // An acquired field joins the same seeded per-field microclimate world as
+        // the opening lease, so two fields can differ under identical regional sky.
+        microclimate: microclimateForIdentity(input.fieldId, input.parcelId),
+      },
+      // Catalog features carry the water/house/well setbacks they imply, so an
+      // auction-acquired field has the same flood-risk enforcement as an
+      // opening parcel instead of reading `setback_unknown`.
+      fieldSetbackDistancesFromFeatures(input.parcelFeatures),
     ),
-    // An acquired field joins the same seeded per-field microclimate world as
-    // the opening lease, so two fields can differ under identical regional sky.
-    microclimate: microclimateForIdentity(input.fieldId, input.parcelId),
-  });
+  );
 }
 
 /** Auction window code. */
@@ -106,6 +125,13 @@ function auctionWindowCode(
   if (nowOrdinal > closesOrdinal) return 'AUCTION_CLOSED';
   return 'OK';
 }
+
+/**
+ * Day of year the calibrated spring planting window opens (`corn`, the
+ * earliest row crop). A rent auction that closes before this can still award
+ * the current crop year's tenancy; one that closes after it awards next year's.
+ */
+const SPRING_PLANTING_OPENS_DAY = 115;
 
 /** Catalog lot status: `open` only inside the bidding window. */
 function catalogLotStatus(
@@ -265,9 +291,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                 : Math.round(
                     (catalogReserveTotal ?? 0) / Math.max(1, parcel.acres),
                   );
-          const previewReserveCents = isRent
-            ? reserveCentsPerAcre
-            : catalogReserveTotal;
+          const previewReserveCents = reserveCentsPerAcre;
           const saleBookCents =
             !isRent && parcel !== undefined
               ? parcelSaleQuoteCents({
@@ -276,6 +300,16 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                   acres: parcel.acres,
                 })
               : undefined;
+          const acresForPricing = Math.max(1, parcel?.acres ?? lot.acres);
+          // `neighbourAuctionBids` is a per-acre model: a sale lot's total
+          // book value caps competing bids only after it is rebased onto the
+          // same per-acre scale.
+          const neighbourBidCapPerAcre =
+            isRent ||
+            saleBookCents === undefined ||
+            !Number.isFinite(saleBookCents)
+              ? undefined
+              : Math.floor(saleBookCents / acresForPricing);
           const neighbourBids =
             definition === undefined || previewReserveCents === undefined
               ? []
@@ -290,11 +324,9 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                   })),
                   neighbourBidIncrementPct:
                     definition.neighbour_bid_increment_pct,
-                  ...(isRent ||
-                  saleBookCents === undefined ||
-                  !Number.isFinite(saleBookCents)
+                  ...(neighbourBidCapPerAcre === undefined
                     ? {}
-                    : { neighbourBidCapCents: saleBookCents }),
+                    : { neighbourBidCapCents: neighbourBidCapPerAcre }),
                 });
           const topNeighbour = neighbourBids[0];
           const windowCode = auctionWindowCode(
@@ -308,18 +340,10 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
           const opensOrdinal = lot.opensYearIndex * 365 + lot.opensDay;
           const closesOrdinal = lot.closesYearIndex * 365 + lot.closesDay;
-          const acresForPricing = Math.max(1, parcel?.acres ?? lot.acres);
-          const topNeighbourTotalCents =
-            topNeighbour === undefined ? 0 : topNeighbour.bidCentsPerAcre;
-          const winAtCentsPerAcre = isRent
-            ? Math.max(
-                reserveCentsPerAcre ?? 0,
-                topNeighbour?.bidCentsPerAcre ?? 0,
-              )
-            : Math.ceil(
-                Math.max(catalogReserveTotal ?? 0, topNeighbourTotalCents) /
-                  acresForPricing,
-              );
+          const winAtCentsPerAcre = Math.max(
+            reserveCentsPerAcre ?? 0,
+            topNeighbour?.bidCentsPerAcre ?? 0,
+          );
           const prospectiveFieldId = nextFieldId(state);
           return {
             ...lot,
@@ -339,6 +363,13 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                         ...(parcel.features.includes('program_eligible')
                           ? { programEligible: true }
                           : {}),
+                        ...(parcel.features.includes('erodible')
+                          ? {
+                              erodible: true,
+                              erosionRiskNote:
+                                'catalog erodible parcel: steep, low-cover ground loses soil; keep residue or cover and read get_erosion_status',
+                            }
+                          : {}),
                       }),
                 }),
             ...(engineQuote === undefined
@@ -347,6 +378,15 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             ...(reserveCentsPerAcre === undefined
               ? {}
               : { reserveCentsPerAcre }),
+            // A rent lot publishes the same gate value as its bid reserve:
+            // the catalog rent is an input to the engine quote, never a
+            // second, unenforced rent shown beside the gate.
+            ...(isRent && reserveCentsPerAcre !== undefined
+              ? {
+                  rentCentsPerAcre: reserveCentsPerAcre,
+                  reservePriceCents: reserveCentsPerAcre,
+                }
+              : {}),
             reserveSource: isRent ? 'engine_soil_cycle' : 'catalog_land_value',
             ...(saleBookCents === undefined || !Number.isFinite(saleBookCents)
               ? {}
@@ -356,11 +396,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : {
                   topNeighbourId: topNeighbour.neighbourId,
-                  topNeighbourBidCentsPerAcre: isRent
-                    ? topNeighbour.bidCentsPerAcre
-                    : Math.round(
-                        topNeighbour.bidCentsPerAcre / acresForPricing,
-                      ),
+                  topNeighbourBidCentsPerAcre: topNeighbour.bidCentsPerAcre,
                 }),
             neighbourBidCount: neighbourBids.length,
             windowCode,
@@ -585,17 +621,36 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           distanceKm: neighbour.distanceKm,
           kind: neighbour.kind,
         }));
+        const acresForBid = Math.max(1, parcel.acres);
+        // `settleLeaseAuction` is a per-acre model. A sale lot is bid as one
+        // total price, so the total is rebased onto the per-acre scale for the
+        // comparison and the clearing numbers are converted back once, which
+        // keeps the gate and the displayed totals in the same unit.
+        const engineBidCentsPerAcre = isRent
+          ? bidCents
+          : Math.floor(bidCents / acresForBid);
+        const engineCapCentsPerAcre =
+          isRent ||
+          saleBookCapCents === undefined ||
+          !Number.isFinite(saleBookCapCents)
+            ? undefined
+            : Math.floor(saleBookCapCents / acresForBid);
         const auction = settleLeaseAuction({
-          reserveCentsPerAcre: reserveCents,
+          reserveCentsPerAcre,
           commodityCycleIndex: cycle,
-          agentBidCentsPerAcre: bidCents,
+          agentBidCentsPerAcre: engineBidCentsPerAcre,
           neighbours: neighbourBids,
           neighbourBidIncrementPct: definition.neighbour_bid_increment_pct,
-          ...(saleBookCapCents === undefined ||
-          !Number.isFinite(saleBookCapCents)
+          ...(engineCapCentsPerAcre === undefined
             ? {}
-            : { neighbourBidCapCents: saleBookCapCents }),
+            : { neighbourBidCapCents: engineCapCentsPerAcre }),
         });
+        const lotUnitCents = (perAcreCents: number | null): number | null =>
+          perAcreCents === null
+            ? null
+            : isRent
+              ? perAcreCents
+              : Math.round(perAcreCents * acresForBid);
         // A dry-run preview must not leak the sealed clearing outcome: return
         // the preview flag instead of win/clearing fields.
         const dryRun = input['dry_run'] === true;
@@ -606,14 +661,16 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             : {
                 won: auction.won,
                 reason: auction.reason,
-                reserveCents: auction.reserveCentsPerAcre,
-                agentBidCents: auction.agentBidCentsPerAcre,
-                clearingBidCents: auction.clearingBidCentsPerAcre,
+                reserveCents,
+                agentBidCents: bidCents,
+                clearingBidCents: lotUnitCents(auction.clearingBidCentsPerAcre),
                 topNeighbourId: auction.topNeighbourId,
-                topNeighbourBidCents: auction.topNeighbourBidCentsPerAcre,
+                topNeighbourBidCents: lotUnitCents(
+                  auction.topNeighbourBidCentsPerAcre,
+                ),
                 bids: auction.bids.map((bid) => ({
                   neighbourId: bid.neighbourId,
-                  bidCents: bid.bidCentsPerAcre,
+                  bidCents: lotUnitCents(bid.bidCentsPerAcre),
                 })),
               };
         const lotBase = {
@@ -622,13 +679,15 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           kind: definition.kind,
           acres: parcel.acres,
           openingBidCents: definition.opening_bid_cents,
-          currentBidCents: auction.clearingBidCentsPerAcre,
+          currentBidCents: lotUnitCents(auction.clearingBidCentsPerAcre),
           currentBidder: auction.won
             ? 'farmer'
             : (auction.topNeighbourId ?? 'none'),
-          ...(definition.reserve_price_cents === null
-            ? {}
-            : { reservePriceCents: definition.reserve_price_cents }),
+          ...(isRent
+            ? { reservePriceCents: reserveCents }
+            : definition.reserve_price_cents === null
+              ? {}
+              : { reservePriceCents: definition.reserve_price_cents }),
           ...(definition.rent_cents_per_acre === null
             ? {}
             : { rentCentsPerAcre: definition.rent_cents_per_acre }),
@@ -658,7 +717,8 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                   ? reserveCents
                   : Math.max(
                       reserveCents,
-                      auction.topNeighbourBidCentsPerAcre ?? reserveCents,
+                      lotUnitCents(auction.topNeighbourBidCentsPerAcre) ??
+                        reserveCents,
                     ),
               ignoredArgs,
               ...auctionOutcome,
@@ -673,6 +733,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           parcelId: parcel.id,
           acres: parcel.acres,
           soilClass: parcel.soil_class,
+          parcelFeatures: parcel.features,
           ...(parcel.soil_texture === undefined
             ? {}
             : { soilTexture: parcel.soil_texture }),
@@ -698,7 +759,13 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const termStartYearIndex = state.clock.yearIndex + 1;
+          // A window that closes before the spring planting deadline is a
+          // pre-season award for the current crop year; a late-season window
+          // sells the following crop year instead.
+          const termStartYearIndex =
+            definition.closes_day < SPRING_PLANTING_OPENS_DAY
+              ? state.clock.yearIndex
+              : state.clock.yearIndex + 1;
           const lease = createLeaseAgreement({
             leaseId,
             acres: parcel.acres,
@@ -709,13 +776,14 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             source: 'auction',
             commodityCycleIndex: cycle,
             termStartYearIndex,
+            noticeYearIndex: termStartYearIndex,
+            renewalYearIndex: termStartYearIndex,
             createdDay: 1,
           });
-          // The rent auction is for the following crop year: the auction
-          // window (days 250-265) is after both current-year installments.
-          // Book next year's first installment at settlement under the same
-          // once key `leaseRentNight` uses, so the following day 1 cannot
-          // charge it a second time.
+          // Both windows settle after their term's day-1 installment day, so
+          // the first installment is booked at settlement under the same once
+          // key `leaseRentNight` uses and the next day 1 cannot charge it a
+          // second time.
           const firstInstallmentCents = lease.installments[0] ?? 0;
           const installmentOnceKey = `settlement:lease-rent:${lease.leaseId}:${termStartYearIndex}:1`;
           const cashPortionCents = Math.min(
@@ -877,12 +945,20 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             { accountId: 'cash', direction: 'credit', amountCents: totalCents },
           ],
         );
+        // The auction price is the real acquisition cost: record it as the
+        // parcel's tax basis so a later sale computes gain/loss against what
+        // was actually paid (bid plus closing), not the catalog list price.
+        const withBasis = recordLandAcquisitionPrice(
+          recordPurchaseBasis(state, landBasisKey(parcel.id), totalCents),
+          parcel.id,
+          priceCents,
+        );
         return {
           state: {
-            ...state,
+            ...withBasis,
             ledger,
             finance: {
-              ...state.finance,
+              ...withBasis.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
             land: {

@@ -58,12 +58,26 @@ describe('lime advice on the field observation', () => {
     expect(advice.totalTons).toBe(
       Math.round(advice.tonsPerAcre * source.acres * 1000) / 1000,
     );
-    const expectedPh = applyLime(source.soil, advice.tonsPerAcre).ph;
-    expect(advice.expectedPh).toBe(Math.round(expectedPh * 100) / 100);
+    // A default apply_lime is a surface pass: it credits 30% of the rate, so
+    // the published expected step is the surface one, with the incorporated
+    // step published alongside it.
+    const surfaceExpectedPh = applyLime(
+      source.soil,
+      advice.tonsPerAcre * 0.3,
+    ).ph;
+    expect(advice.expectedPh).toBe(Math.round(surfaceExpectedPh * 100) / 100);
     expect(advice.expectedPhDelta).toBe(
-      Math.round((expectedPh - 5.6) * 1000) / 1000,
+      Math.round((surfaceExpectedPh - 5.6) * 1000) / 1000,
     );
     expect(advice.expectedPhDelta).toBeGreaterThan(0);
+    const incorporatedPh = applyLime(source.soil, advice.tonsPerAcre).ph;
+    expect(advice.incorporatedExpectedPh).toBe(
+      Math.round(incorporatedPh * 100) / 100,
+    );
+    expect(advice.incorporatedExpectedPhDelta).toBe(
+      Math.round((incorporatedPh - 5.6) * 1000) / 1000,
+    );
+    expect(advice.incorporationRequired).toBe(true);
     expect(advice.settlementInput).toBe(false);
   });
 

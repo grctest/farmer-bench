@@ -108,7 +108,11 @@ describe('value-added capital and provenance', () => {
 
   test('N-1: produce and meat raw ids map to line inputs and cwt/lb lots process', () => {
     expect(rawInputProductId('potato')).toBe('produce');
-    expect(rawInputProductId('beef-calf')).toBe('meat');
+    expect(rawInputProductId('pork')).toBe('meat');
+    // Head-priced livestock products cannot be booked as a kg curing input,
+    // so they are not raw-input ids.
+    expect(rawInputProductId('beef-calf')).toBeUndefined();
+    expect(rawInputProductId('spent-hens')).toBeUndefined();
     expect(rawLotQuantityKg('cwt', 1)).toBeCloseTo(45.3592, 3);
 
     const canning = buildProcessingLine(wealthy(), 'canning', wealthy().clock);
@@ -134,17 +138,17 @@ describe('value-added capital and provenance', () => {
     );
     expect(canned.ok).toBe(true);
     if (!canned.ok) throw new TypeError('canning failed');
-    expect(canned.data.processedKg).toBe(91);
+    expect(canned.data.processedKg).toBeCloseTo(2 * (100 / 2.2046226218), 3);
 
     const curing = buildProcessingLine(wealthy(), 'curing', wealthy().clock);
     if (!curing.ok) throw new TypeError('build failed');
-    const beefLot: FarmState = {
+    const porkLot: FarmState = {
       ...curing.state,
       inventory: [
         ...curing.state.inventory,
         {
-          id: 'LOT-BEEF-REG',
-          productId: 'beef-calf',
+          id: 'LOT-PORK-REG',
+          productId: 'pork',
           quantity: 50,
           unit: 'lb',
           valueCents: 50_000,
@@ -152,10 +156,10 @@ describe('value-added capital and provenance', () => {
       ],
     };
     const cured = processValueAddedBatch(
-      beefLot,
+      porkLot,
       curing.data.id,
-      'LOT-BEEF-REG',
-      beefLot.clock,
+      'LOT-PORK-REG',
+      porkLot.clock,
     );
     expect(cured.ok).toBe(true);
   });

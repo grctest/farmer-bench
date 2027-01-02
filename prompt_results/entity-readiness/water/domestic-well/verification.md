@@ -115,3 +115,27 @@ Each name is registered exactly once; no duplicate/placeholder/shadow entry foun
 | Unreachable-by-construction gates | 1 (`home_yard` setback breach, DW-04) |
 | Runtime probes | none — runtime behaviour **not re-probed** |
 | Model providers / `bun test` / check chain | none run |
+
+---
+
+## Post-implementation verification (2027-01-02)
+
+After implementing the DW-01..DW-09 fixes and adding `tests/unit/entity-readiness/water-domestic-well.test.ts`, the following targeted checks were run (no full suite, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/water-domestic-well.test.ts` | 10 pass, 0 fail (DW-01..DW-07 regression suite) |
+| `bun test tests/unit/engine/v3-water-irrigation-fixes.test.ts -t "reliable well flow"` | 1 pass, 0 fail (DW-02 updated contract) |
+| `bun test tests/unit/water-fixes-drought-acquisition.test.ts tests/unit/engine/water-rights.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/r45-agent3-field-setback.test.ts tests/unit/entity-readiness/neighbour-creek-readiness.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/enh-water-service-status.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/workers-foreman.test.ts` | updated water-round test passes; 6 unrelated worker/delegation tests fail in the shared tree (pre-existing / other workers' work) |
+| `bun test tests/unit/final-assets-water.test.ts` | 7 pass, 3 fail: 2 prompt-path ENOENT (`plan-prompt/...`), 1 pre-existing trafficability gate before feasibility (not caused by these changes) |
+| `bun test tests/unit/engine/crop-identity-water-depth.test.ts -t "irrigation needs a right"` | 1 fail: pre-existing `WELL_CAPACITY_EXCEEDED` for a 25 mm implicit-well pass (implicit well is 47.57 LPM / 0.42 mm/day); not introduced by these changes |
+| `bun test tests/unit/engine/dryland-water-stress-readiness.test.ts` | blocked by shared-tree module cycle (`Cannot access 'COUNTERFACTUAL_LENSES'` TDZ in `validity/reference-artifact.ts`) |
+| `bunx biome check <9 touched files>` | 0 errors, 14 pre-existing warnings |
+| `bun run lat check` | timed out (>180 s) in this shared environment; `lat.md/land-water.md` prose edits only touch existing links |
+
+Notes:
+- `bun run types`, golden/reference regeneration and the full suite were intentionally not run per the task's compute-limited verification rules.
+- The DW-08 fix was already present in the working tree and is covered by `tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts` ("IRR-02 VRI and stage weight never mint soil water").

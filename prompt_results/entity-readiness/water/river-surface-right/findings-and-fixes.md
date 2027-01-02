@@ -15,17 +15,17 @@ compliance gap) · **Medium** (partial mechanic, hidden state, material agent fr
 | ID | Severity | Title | Status |
 |---|---|---|---|
 | RS-01 | — | Surface drought cutoff on an already-held right | **resolved** (re-verified) |
-| RS-02 | High | Free implicit `well` right on every pivot/home parcel bypasses the surface right | open (re-verified) |
-| RS-03 | High | Observation `waterService.flowPerHour` applies the well drought curve to a surface right | open (new) |
-| RS-04 | High | A one-year purchase stays usable for two crop years | open (new) |
-| RS-05 | Medium | `buy_water_right` never checks `parcelSupportsIrrigation` | open (new) |
-| RS-06 | Medium | Observation `remainingMl` ignores drought cut and `curtailmentPct`; `status: 'curtailed'` is unreachable | open (new) |
-| RS-07 | Low | `get_water_status` reads `plannedMm`/`plannedAcres` that its closed read schema drops | open (new) |
-| RS-08 | Low | Observation tariff quotes the ideal-energy tariff (10 ¢/ML), not the settled 15.23 ¢/ML | open (new) |
-| RS-09 | Low | Engine drought curve resolves by `source_type`, not the purchased source id | open (new) |
-| RS-10 | Low | Sanctioned setback distances can never breach on the irrigable parcels | open (new) |
-| RS-11 | Low | `selectWaterSource` filters on drought-adjusted limit, docs say raw limit | open (new) |
-| RS-12 | Low | `usedMl`/`volumeMl` are floats, not integer litres | open (new) |
+| RS-02 | High | Free implicit `well` right on every pivot/home parcel bypasses the surface right | implemented (implicit flag, no NAV, capped capacity) |
+| RS-03 | High | Observation `waterService.flowPerHour` applies the well drought curve to a surface right | implemented and verified |
+| RS-04 | High | A one-year purchase stays usable for two crop years | implemented and verified |
+| RS-05 | Medium | `buy_water_right` never checks `parcelSupportsIrrigation` | implemented and verified |
+| RS-06 | Medium | Observation `remainingMl` ignores drought cut and `curtailmentPct`; `status: 'curtailed'` is unreachable | implemented and verified |
+| RS-07 | Low | `get_water_status` reads `plannedMm`/`plannedAcres` that its closed read schema drops | implemented and verified |
+| RS-08 | Low | Observation tariff quotes the ideal-energy tariff (10 ¢/ML), not the settled 15.23 ¢/ML | implemented and verified |
+| RS-09 | Low | Engine drought curve resolves by `source_type`, not the purchased source id | implemented and verified |
+| RS-10 | Low | Sanctioned setback distances can never breach on the irrigable parcels | implemented and verified |
+| RS-11 | Low | `selectWaterSource` filters on drought-adjusted limit, docs say raw limit | implemented and verified |
+| RS-12 | Low | `usedMl`/`volumeMl` are floats, not integer litres | implemented and verified |
 
 ---
 
@@ -280,3 +280,58 @@ requires `nonNegativeFinite`, so a rounding boundary can leave `usedMl` a fracti
 Every finding was derived by reading the current source and grepping callers. No runtime probe, no
 `bun test`, no full check chain, no live provider. Committed artifacts were not used to establish
 status.
+
+## Implementation status (post-remediation, 2027-01-02)
+
+All findings are implemented and verified by targeted tests in
+`tests/unit/entity-readiness/water-river-surface-right.test.ts` (16 tests, all passing). The
+implementation shares the water-rights seam with the concurrent domestic-well and
+irrigation-window-and-energy remediations, so several fixes are exercised by both reports'
+regression suites.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| RS-01 | — | Resolved (re-verified) | `engine/water-rights.ts#checkIrrigationFeasibility`, `#applyIrrigateCompletion` (source-graded availability) | `tests/unit/engine/water-rights.test.ts` surface-cut case; RS-03 tests |
+| RS-02 | High | Implemented and verified (alternative fix) | `engine/water-rights.ts#defaultRight` (`implicit: true`), `engine/scoring.ts#waterRightCapitalCents` (excludes `implicit`), `engine/water-rights.ts#defaultWellCapacityLpm` (caps flow) | `water-river-surface-right.test.ts` RS-02: implicit pivot well → `waterRights` NAV 0 and capacity ≤ catalog reliable flow; purchased right → 40,000 ¢ NAV and flag cleared |
+| RS-03 | High | Implemented and verified | `engine/observe-alerts.ts#fieldDecisionProjection` passes `serviceRight?.sourceType` + `serviceRight?.sourceId` to `wellCapacityMm` | RS-03: surface right at severity 1 → `flowPerHour === 0`, `dailyCapacityMm === 0`; no drought → `18,900` L/h |
+| RS-04 | High | Implemented and verified | `engine/water-rights.ts#ensureFieldWater`, `#checkIrrigationFeasibility`, `#applyIrrigateCompletion` use `expiresYearIndex <= yearIndex`; `engine/scoring.ts#waterRightCapitalCents` and `engine/observe-alerts.ts#fieldDecisionProjection` match the same predicate | RS-04: `years: 1` bought in year 0 is `WATER_RIGHT_EXPIRED` at year 1, `ensureFieldWater` returns undefined, NAV 0 |
+| RS-05 | Medium | Implemented and verified | `tools/registry/water.ts#waterToolEntries` (`buy_water_right`) calls `parcelSupportsIrrigation(features)` and refuses `NO_IRRIGATION_SYSTEM` | RS-05: `hill_quarter_160` refused with no cash/ledger change; `irrigated_120` succeeds |
+| RS-06 | Medium | Implemented and verified | `engine/observe-alerts.ts#fieldDecisionProjection`: `remainingMl` and `waterBudget.remainingLitres` use `remainingMlForRight(right, droughtSeverity)`; `status: 'curtailed'` when persisted curtailment or drought availability < 1 | RS-06: drought-cut surface right → `status: 'curtailed'` and scaled `remainingMl`; no drought → `'ok'` and 80 ML |
+| RS-07 | Low | Implemented and verified | `tools/registry/water.ts#waterToolEntries` (`get_water_status`) schema admits `plannedMm`/`plannedAcres` | RS-07 + IEW-04: schema validation passes, unknown key fails closed, projection returns a positive cost |
+| RS-08 | Low | Implemented and verified | `engine/observe-alerts.ts#fieldDecisionProjection` `tariffCentsPerUnit` divides by `DEFAULT_PUMP_EFFICIENCY` and applies `droughtEnergyUpliftFactor` | RS-08 + IEW-05: observation tariff equals `get_water_status.sources[].settledCostCentsPerMl` |
+| RS-09 | Low | Implemented and verified | `engine/water-rights.ts#acquireWaterRight` persists `sourceId`; `#droughtAvailabilityForSource` resolves by `sourceId` before source type; `wellCapacityMm`/`remainingMlForRight` pass it | RS-09: a surface-typed right with `sourceId: 'domestic_well'` resolves the well curve (`18.75` ML at severity 1); `river_surface_right` resolves 0 |
+| RS-10 | Low | Implemented and verified | `tools/registry/water.ts#set_field_setbacks` accepts bounded caller distances (shared DW-04); `fieldSetbackDistancesFromFeatures` keeps the `flood_risk` 8 m water band | RS-10: `set_field_setbacks(distanceToWellM: 20)` on the home-yard parcel yields a 0.7 settlement depth; `flood_risk` 30 mm breach routes `runoff_routing:irrigation_water_to_ditch`, 20 mm does not |
+| RS-11 | Low | Implemented and verified | `lat.md/catalog-domains.md` prose now states the drought-adjusted limit (`annual_limit_ml × availability`) is the filter | RS-11: `selectWaterSource` with severity 0.4 / 20 ML rejects the river; severity 0 / 80 ML selects it; `lat check` reports no new error for `catalog-domains.md` |
+| RS-12 | Low | Implemented and verified | `engine/water-rights.ts#applyIrrigateCompletion` rounds `volumeMl` to whole litres (`Math.round(ml × 1e6) / 1e6`) and clamps `usedMl` at the annual limit | RS-12: 20 mm pass records integer-litre `volumeMl`; `usedMl <= annualLimitMl` |
+
+### Intentional behaviour changes
+
+- **Expiry boundary (RS-04):** a right is now expired when `expiresYearIndex <= yearIndex`. A
+  purchase made with `years: 1` is usable only in the purchase crop year. `acquireWaterRight` still
+  writes `expiresYearIndex = yearIndex + max(1, years)` (matching the prompt contract); only the
+  validity comparison is exclusive, and it is now shared by the order gate, settlement, observation,
+  and NAV.
+- **Observation drought curtailment (RS-06):** `waterService.status` now reports `'curtailed'` for a
+  held right whose source availability is below 1 (the transient drought cut) as well as for
+  persisted `curtailmentPct > 0`. The observation `waterBudget.remainingLitres` now honours the same
+  drought cut and curtailment.
+- **Metered volume precision (RS-12):** `volumeMl` and `usedMl` are persisted to whole-litre
+  precision (6 decimal ML).
+
+### Notes on RS-02
+
+The report offered two acceptable fixes. The shared tree's domestic-well remediation (DW-01) and a
+conserved pure-tenant-farmer contract (PTF-08, leased `irrigated_120` must expose a water service)
+require the lazily created implicit allowance to remain for irrigable parcels. The implemented
+alternative is therefore: flag the implicit right `implicit: true` so it never mints `waterRights`
+NAV, and cap its implied flow below the catalog `domestic_well` reliable flow. A purchased
+`river_surface_right` continues to outclass it on capacity (315 LPM vs 47.57 LPM) and does not
+require the implicit well at all. Removing the lazy grant outright was rejected because it would
+break the domestic-well and pure-tenant-farmer contracts already encoded in the shared tests.
+
+### Golden / reference artifacts
+
+No golden or reference artifacts were regenerated (prohibited for this pass). The RS-04 expiry
+predicate, RS-06 observation status/remaining changes, and RS-12 rounding can change any artifact
+that snapshots water-right NAV, water-service observations, or irrigation event volumes; those
+artifacts should be re-baselined by the standard golden workflow when reached.

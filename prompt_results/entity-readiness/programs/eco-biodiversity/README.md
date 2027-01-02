@@ -5,7 +5,20 @@ the current `src/` and `lat.md/` tree on 2026-12-29. No source, test, catalog,
 config or `lat.md/` file was modified. No runtime dispatcher probe and no live
 model provider were run in this pass (no operator authorization to probe).
 
-## Overall verdict
+## Implementation verdict (updated 2027-01-01)
+
+**Fully functional (implemented and verified).** Every finding raised in the
+original audit (EB-01…EB-17, including Critical EB-13) is now fixed at the root
+cause in the live source and verified by targeted regression tests. The
+`eco-biodiversity` loop is reachable end-to-end: completed field work enrolls,
+the state-bound verifier issues credits after the remote-sensing and
+third-party evidence gates, settlement pays once per field-year, and the
+habitat acre is held out of crop production for the term. The original audit
+verdict below is preserved verbatim as the pre-fix record; see
+[Implementation status](findings-and-fixes.md#implementation-status) and
+[verification.md](verification.md) for the post-fix commands and evidence.
+
+## Original audit verdict (2026-12-29, pre-fix)
 
 **Not functional** — the `eco-biodiversity` loop cannot be completed by an agent
 through the public tool surface. Catalog identity, enrollment guards, settlement
@@ -49,6 +62,10 @@ booked to NAV.
 | `historical` | Prior finding lineage (`EB-01`…`EB-12` caveats in the prompt), re-verified before reuse |
 
 ## Section-3 stage verdicts
+
+Post-fix (2027-01-01): all five stages are implemented and verified — see the
+Implementation status in [findings-and-fixes.md](findings-and-fixes.md). The
+table below records the original audit verdicts.
 
 | # | Stage | Verdict | Anchor |
 |---|---|---|---|

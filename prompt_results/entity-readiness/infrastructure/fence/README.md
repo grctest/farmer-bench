@@ -17,6 +17,22 @@ run.
 
 ## Verdict
 
+**Fully functional (after remediation, 2027-01-01).**
+
+The original audit below found `fence` partially functional with 12 open
+findings (FENCE-01..12). All 12 are now **implemented and verified** (see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01)):
+the annual overdue clock resets after an on-time inspection, the opening
+perimeter fence is a single linked book, condition wears passively, construct
+completion applies, the construct path is surfaced, the field service factor
+has a live reader, status and observation agree on the countdown, pasture
+refusal names the failed asset, the flood cap is the published 15%, the storm
+scope is field-aware and the localized drift is closed. A healthy fence now
+earns a 0.3 theft deterrence share, so it is no longer a pure liability; the
+remaining economics are a design outcome, not a defect.
+
+Original audit verdict (2026-12-29), preserved for evidence:
+
 **Partially functional.**
 
 - **Technical support: partial.** `fence` is a bound, uniquely identified,

@@ -22,3 +22,43 @@ not exported". That was wrong: `advancePestPressure` is exported from
 `src/farmbench/engine/pests.ts:79` and is called by
 `agronomy.ts#pestPressureComponents`; `agronomy.ts` merely imports it. That
 finding is withdrawn.
+
+## Implementation status (2027-01-02)
+
+Re-checked every finding against the current shared tree, then implemented and
+verified the remaining fixes. New regression coverage:
+`tests/unit/entity-readiness/pests-potato-late-blight.test.ts` (12 tests) plus
+the existing `tests/unit/engine/potato-late-blight-zoned.test.ts` (5 tests).
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified (already in shared tree) | `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest` potato branch (`potatoBlightProtectantWindow` + `potatoBlightTimingAdjustment`) | `tests/unit/engine/potato-late-blight-zoned.test.ts`: zoned potato harvest with an in-window `fungicide-blight` pass sets `sprayedProtectant:true` and a higher `valueFactor` than an unsprayed zone at pressure 0.8 |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts` (blight pressure now reads `stand.infectionPressure` first); `src/farmbench/engine/crop-zone-commit.ts#zonedBlightPressure`; `src/farmbench/engine/observe-alerts.ts` (spray-window pressure now reads `stand.infectionPressure` first); `lat.md/precision-agronomy.md` | `pests-potato-late-blight.test.ts`: dry 400-GDD / 4 wet hours gives `diseaseInfectionPressure` < 0.05; wet 400-GDD / 14 wet hours gives > 0.3; a mature potato harvest with `stand.infectionPressure:0.8` and legacy `cropQuality.blightPressure:0.05` settles `potato_late_blight` at > 0.5 |
+| F-03 | Medium | Implemented and verified (already in shared tree `scout_field`) | `src/farmbench/tools/registry/field-work.ts#scout_field` (merges `stand.infectionPressure`; `walkPressure` uses `pestEpidemiologyAdvice` current pressure for disease) | `pests-potato-late-blight.test.ts`: a dry potato field (`infectionPressure:0`) records a scouting pressure < 0.15 and raises no late-blight alert |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` (`bacillus_subtilis`, target `potato_late_blight`), `#beneficialTargetKind`; `src/farmbench/catalog/provisional.ts`; `src/farmbench/catalog/source-register.ts`; `src/farmbench/catalog/data/products/bee_supply.json`; `lat.md/precision-agronomy.md`; stale insect-only assertions relaxed in `tests/unit/biofixes-beneficials.test.ts` and `tests/unit/engine/beneficial-window.test.ts` | `pests-potato-late-blight.test.ts`: `bacillus_subtilis` has `targetKind === 'disease'`, `releaseBeneficials` on potato succeeds, posts cost and lowers `cropRelevantBeneficialSuppression` below 1; `lady_beetle` refuses `INCOMPATIBLE_BENEFICIAL` with no ledger posting |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` (stage-aware refusal before any order; unknown stage tokens skipped); `lat.md/crops.md` | `pests-potato-late-blight.test.ts`: `sprayThresholdBlock` on a mature potato `fungicide-blight` returns `BELOW_ACTION_THRESHOLD` with `reason:'pest not susceptible at this stage'`; flowering with an above-threshold scouting decision returns null |
+| F-06 | Low | Implemented and verified (advisory wiring already in shared tree) | `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice` publishes `advisoryDailyGrowth` from `pestDailyGrowth`; `lat.md/precision-agronomy.md` still labels it advisory | `pestEpidemiologyAdvice` now has a live caller for `pestDailyGrowth`; `lat.md` keeps it advisory-only (correct) |
+| F-07 | Low | Implemented and verified (documented) | `lat.md/precision-agronomy.md` now states disease profiles bypass `pestSettledValueFactor` (value factor stays 1) and settle through the disease timing/grade path | Documentation-only |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/pests.ts#cropSprayWindowAlert` message now says `spray-window action pressure`; `CROP_SPRAY_WINDOWS.potato` comment documents it is the window floor (0.3), distinct from the ~0.018 economic threshold | `pests-potato-late-blight.test.ts`: alert message contains `spray-window action pressure`; pressure 0.2 stays silent; `pestTreatmentDecision` economic threshold for potato is < 0.05 |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/crop-quality.ts#fieldDiseasePressureFromState` (blight record candidates scoped to `cropId === 'potato'`) | `pests-potato-late-blight.test.ts`: corn following a stale potato `blightPressure:0.8` reads < 0.3; potato still reads ~0.8 |
+
+### Intentional behaviour changes
+
+- Potato harvest grading (whole-field and zoned) and the crop spray-window
+  alert prefer the profile-driven `stand.infectionPressure` (320 GDD / 10 h
+  leaf wetness) over the legacy `potatoBlightPressure` weather record, falling
+  back to the legacy record only when the stand carries no infection pressure.
+- A beneficial release can now target a disease (`bacillus_subtilis` on
+  `potato_late_blight`); `beneficialTargetKind` returns `disease` for it.
+- A spray booking against a crop with a published pest profile is refused with
+  `BELOW_ACTION_THRESHOLD` (`reason: 'pest not susceptible at this stage'`) when
+  no profile is susceptible at the stand's current stage.
+- The potato spray-window alert message now calls its 0.3 floor "spray-window
+  action pressure" instead of "action".
+
+### Reference/golden comparability note
+
+The potato infection-pressure preference and the new `bacillus_subtilis`
+beneficial profile change seeded in-season blight grading and observation
+lists; committed reference-year/golden artifacts that record potato blight
+pressure or the beneficial catalog were not regenerated (outside scope).

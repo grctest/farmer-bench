@@ -22,6 +22,7 @@ import {
 import {
   NEIGHBOUR_BEARING_DEG,
   nearestSensitiveNeighbour,
+  sensitiveNeighbourForSpray,
   waterSetbackGate,
 } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
@@ -90,9 +91,11 @@ function sprayWarningForLabelReason(
  * Applicator certification is a persisted fact, never a caller attestation.
  * Purpose: an empty id is never certified, and `W-owner` counts only when state
  * actually carries a certified owner record — a caller cannot claim owner
- * status to apply a restricted-use product. Owner: tools work-order label
- * checks. Sync: reads the same `worker.certifications` seam the activation and
- * scheduler gates use.
+ * status to apply a restricted-use product. The restricted-use credential is
+ * `sprayer_applicator` alone; `wps_handler` is a handling ticket, not an
+ * applicator licence, so it never unlocks a restricted-use label. Owner: tools
+ * work-order label checks. Sync: reads the same `worker.certifications` seam
+ * the activation and scheduler gates use (both require the applicator cert).
  */
 export function applicatorCertifiedFor(
   state: FarmState,
@@ -103,10 +106,7 @@ export function applicatorCertifiedFor(
     (worker) => worker.id === operatorId,
   )?.certifications;
   if (certifications === undefined) return false;
-  return (
-    certifications.includes('sprayer_applicator') ||
-    certifications.includes('wps_handler')
-  );
+  return certifications.includes('sprayer_applicator');
 }
 
 // @lat: [[tool-domains#Tool domains#Work-order tools]]
@@ -217,7 +217,11 @@ export function applySprayLabelChecks(input: {
   // The official checker decides the first refusal; the full scan lists every
   // additional label cut so the tool can record each one. Geometry supplies
   // the downwind-toward-sensitive verdict from the shared bearing kernel.
-  const nearestSensitive = nearestSensitiveNeighbour(input.state);
+  const nearestSensitive = sensitiveNeighbourForSpray(input.state, {
+    windDirectionDeg: driftGeometry.windDirectionDeg,
+    maxOffsetDeg: 45,
+    sprayedCropId: input.field.cropStand?.cropId,
+  });
   const checkedConditions =
     nearestSensitive === undefined
       ? conditions

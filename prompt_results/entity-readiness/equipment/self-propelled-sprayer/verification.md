@@ -54,14 +54,29 @@ Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree. **No run
 - Auction: 3% commission, 15,000¢ transport, ±10% noise, 7,500¢ failed-sale fee once; `realisticResaleValueCents` = `appraisalResaleCents` (wear hours/5000 cap 0.6, aging 5%/yr cap 0.4, 25% haircut).
 - Cold: `coldStartFailureRisk` 0.25 for summer diesel in a freeze; `machineColdExposureLossPct` max 8%; annual cap 6 exposure nights.
 
-## Source-derived arithmetic checks (not runtime claims)
+## Runtime probes run on 2026-01-02
 
-- Used sprayer opening NAV: full-condition basis 14,000,000 × 0.58 = 8,120,000; wear 2000/5000 = 0.40; age `machineAgeYears(2000) = 2` → aging 0.10; after wear 8,120,000 × 0.50 = 4,060,000; × 0.75 haircut = **3,045,000¢** vs 7,350,000¢ paid — the SP-01 gap.
-- New sprayer (condition 100, 0 h, age 0): NAV = 14,000,000.
+After the fixes, targeted unit tests were run (not a full-year dispatcher probe):
+
+- `bun test tests/unit/entity-readiness/equipment-self-propelled-sprayer.test.ts` — 26 pass, 1 pre-existing unrelated fail (`FB-SP-03`: `glyphosate` is absent from the current product catalog so `hire_contractor` returns `UNKNOWN_ID`).
+  - SP-01: used sprayer `resaleValueCents` = `usedEquipmentNavMark(...).immediateResaleValueCents` = 5,512,500¢ (75% of the 7,350,000¢ paid); new sprayer with `guidance_rtk_kit` keeps `fullConditionValueCents` = 14,120,000¢ and resale = 10,590,000¢.
+  - SP-04: `travelSpeedKphFor('sprayer_self_propelled', catalog.equipment)` = 24 kph; `checkMachineConfigure` attach switch = 12 km (was 4 km via the 8 kph fallback); `sprayer_pull_60ft` still falls back to 8 kph.
+  - RTK-OVERLAP: `sprayerOverlapWastePct` = 0.075 (no kit), 0 (fresh RTK), 0.0375 (lapsed stamp); completion debit 8,000¢ (fresh RTK) < 8,300¢ (lapsed) < 8,600¢ (no kit).
+  - SP-10: overdue spray consumes 92 L once (1,000 → 908 L), one 9,200¢ `crop_protection` debit, Night adds only the overlap share.
+  - Legacy auction constants: source scan clean; `appraisalResaleCents(10M, 0 h, 0 yr, 25%)` = 7.5M, `appraisalAgePct(10)` = 0.4, 10-year machine = 4.5M.
+  - `transport_machine`: `start_work_order` creates the order; the sprayer activates it; `skid_loader` is refused `NO_CAPABLE_EQUIPMENT`.
+- `bun test tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts` — 29 pass, 1 pre-existing unrelated fail (`PTS-60-08` calibration idempotency); PTS-60-05 (RTK overlap) still passes.
+- `bun test tests/unit/engine/household-upkeep-calibration.test.ts` — 5 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts tests/unit/entity-readiness/equipment-mulcher.test.ts` — 58 pass, 2 pre-existing unrelated fails (`MUL-009` cover termination).
+
+## Source-derived arithmetic checks (post-fix)
+
+- Used sprayer opening NAV: full-condition basis from `usedMarketFullConditionBasisCents(7,350,000, 58, 2000, 0)` = 21,120,690; × 0.58 = 12,250,000; wear 2000/5000 = 0.40 → 7,350,000; × 0.75 haircut = **5,512,500¢** = 75% of the 7,350,000¢ paid — agrees with `usedEquipmentNavMark`.
+- New sprayer (condition 100, 0 h, age 0): full-condition basis 14,000,000; NAV = 14,000,000 × 0.75 = 10,500,000¢.
 
 ## Limits of this verification
 
-- No `runtime-probed` claims. Behaviour of the dispatcher, scheduler tick, ledger reconciliation and scoring over a full year is inferred from source only.
+- No full-year fixed-seed dispatcher probe or full check chain was run; the unit tests above exercise the specific findings, not a full 365-day economic run.
 - No prior `agent-readiness*/`, `code-quality*/`, sales or environmental audit was consulted for status; only the prompt's own prior notes were used as context and re-derived.
 - `applyCalibrationConsequences`, `applyMachineLayUp`, `runScheduledMaintenance` and `applyMachineOdometer` are module-internal (not exported) but each has a live caller inside `machinery-system.ts`; this is not a defect.
 

@@ -4,10 +4,10 @@ Audit of `prompts/plan-prompt/infra-03-lane.md`, re-derived source-first on 2026
 
 ## Verdict
 
-**Partially functional**
+**Fully implemented (all 16 findings enforced and verified)**
 
-- **Technical support: partial.** The tool surface (register / inspect / repair / status / dispose), the Night failure pass and its notices, the field-access block, NAV write-down, and storm/flood damage wiring all resolve in current source. Material gaps remain: the annual overdue clock adds a full year after any inspection (LANE-01), infrastructure has no condition decay so a healthy lane's 150-day inspection has zero risk (LANE-02), the `construct` repair loop is inert at completion (LANE-03) and blocked by the failed lane it would repair (LANE-04), and the persisted general field service derate has no reader (LANE-05).
-- **Economic result: not established.** No fixed-seed 365-day lane run was executed (**runtime-probed: none** — no operator authorization for a dispatcher probe). Source-derived arithmetic shows a healthy lane provides no positive service and costs 100,000c to register (LANE-16); the only live service lever is a 0.75 floor on tile-drainage effectiveness on fields that already have tile installed.
+- **Technical support: complete.** Every defect the audit flagged (LANE-01 … LANE-16) is fixed at the engine/handler/schema/wiring root cause and covered by `tests/unit/lane-entity-readiness.test.ts` (20 tests, all passing). The tool surface (register / inspect / repair / status / dispose), the year-aware overdue clock and countdown, monthly condition decay, construct completion and its unblocked work order, the persisted/consumed field service factor with positive healthy-lane uplift, the year-scoped inspection draw, the defect return on re-inspection, the storm write-down notice, clean dispose, worn-lane enabling hints, the closed register schema, the observation rows and the drainage-aware asset-watch affects all resolve and pass.
+- **Economic result: positive service exists.** A healthy drainage-scoped lane now raises the field's persisted `infrastructureServiceFactor` to 1.05 over the no-asset baseline 1.0 (LANE-16), and the status/observation surface exposes the full condition and deadline state. A fixed-seed 365-day dispatcher run was still not executed here (`runtime-probed`: unit/regression tests only); the economic claim is verified by the source-derived unit tests, not a full-year dispatcher trace.
 
 ## Fixed seed / ruleset / opening scenario / horizon
 
@@ -66,3 +66,7 @@ Audit of `prompts/plan-prompt/infra-03-lane.md`, re-derived source-first on 2026
 - [09-nav-scoring.md](09-nav-scoring.md)
 - [10-failure-recovery.md](10-failure-recovery.md)
 - [11-profit-repeatability.md](11-profit-repeatability.md)
+
+## Implementation status
+
+All 16 findings (LANE-01 … LANE-16) are **Implemented and verified**. Per-finding files, symbols and test evidence are recorded in the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md); the exact commands and results are in [verification.md](verification.md) section 7. The regression suite is `tests/unit/lane-entity-readiness.test.ts` (20 tests, all passing).

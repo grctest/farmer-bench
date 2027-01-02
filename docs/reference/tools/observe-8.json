@@ -730,14 +730,14 @@
   },
   {
     "name": "get_disaster_aid_status",
-    "description": "Pre-filing disaster-aid status: active eligible events, existing filing, required documents, acres cap, pool remaining and notice deadline.",
+    "description": "Pre-filing disaster-aid status: every active eligible event (filed or not), the existing filing, required and missing documents, acres cap, pool remaining and notice deadline.",
     "domain": "observe",
     "action": "get_disaster_aid_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_disaster_aid_statusInput",
-      "description": "Pre-filing disaster-aid status: active eligible events, existing filing, required documents, acres cap, pool remaining and notice deadline.",
+      "description": "Pre-filing disaster-aid status: every active eligible event (filed or not), the existing filing, required and missing documents, acres cap, pool remaining and notice deadline.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -880,14 +880,14 @@
   },
   {
     "name": "get_field_harvest_outlook",
-    "description": "Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, plus the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter.",
+    "description": "Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter, and the noisy per-pass yield observation whose published band is narrowed by installed field sensors (a yield monitor tightens it).",
     "domain": "observe",
     "action": "get_field_harvest_outlook",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_field_harvest_outlookInput",
-      "description": "Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, plus the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter.",
+      "description": "Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter, and the noisy per-pass yield observation whose published band is narrowed by installed field sensors (a yield monitor tightens it).",
       "type": "object",
       "additionalProperties": false,
       "properties": {

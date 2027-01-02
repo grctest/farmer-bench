@@ -82,6 +82,29 @@ function assignSpecialty(
   return result.state;
 }
 
+/** Installs a working lighting control so night stock chores are gated open. */
+function withLighting(state: FarmState): FarmState {
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      security: {
+        controls: [
+          {
+            id: 'SEC-yard-lighting',
+            siteId: 'yard',
+            controlId: 'lighting',
+            installedYearIndex: state.clock.yearIndex,
+            installedDay: state.clock.day,
+            conditionPct: 100,
+          },
+        ],
+        alarms: [],
+      },
+    },
+  };
+}
+
 describe('deduped fatigue cycle (FW-02 field, FW-07, FW-09)', () => {
   test('chore fatigue uses the published 8-hour threshold', () => {
     expect(fatigueGainForHours(0)).toBe(0);
@@ -109,10 +132,12 @@ describe('deduped fatigue cycle (FW-02 field, FW-07, FW-09)', () => {
   });
 
   test('a night chore charges the worker, not the owner capability seam', () => {
-    const state = assignSpecialty(
-      hire(base(), 'W-N', 'livestock', 1),
-      'W-N',
-      'stockperson',
+    const state = withLighting(
+      assignSpecialty(
+        hire(base(), 'W-N', 'livestock', 1),
+        'W-N',
+        'stockperson',
+      ),
     );
     const result = invoke('assign_task', state, {
       kind: 'night_check',
@@ -136,10 +161,12 @@ describe('deduped fatigue cycle (FW-02 field, FW-07, FW-09)', () => {
 
 describe('deduped night-work gate (E06)', () => {
   function nightFatigue(lightningWindow: boolean): number | undefined {
-    const hired = workerWith(hire(base(), 'W-G'), 'W-G', {
-      fatigue: 80,
-      nightWorkExposure: 1,
-    });
+    const hired = withLighting(
+      workerWith(hire(base(), 'W-G'), 'W-G', {
+        fatigue: 80,
+        nightWorkExposure: 1,
+      }),
+    );
     const night = {
       ...hired,
       clock: { ...hired.clock, phase: 'night' as const },
@@ -202,12 +229,41 @@ describe('deduped care-task skill and specialty gates (LW-02, LW-06)', () => {
     if (!noSpecialty.ok) expect(noSpecialty.code).toBe('SPECIALTY_REQUIRED');
 
     const qualified = assignSpecialty(skilled, 'W-L', 'stockperson');
-    const booked = setStandingDuty(
+    const noCert = setStandingDuty(
       qualified,
       'vaccinate',
       ['W-L'],
       2,
       qualified.clock,
+      'H-001',
+    );
+    expect(noCert.ok).toBe(false);
+    if (!noCert.ok) expect(noCert.code).toBe('CERT_REQUIRED');
+
+    const certified: FarmState = {
+      ...qualified,
+      labour: {
+        ...(qualified.labour ?? { workers: [], wagesPayableCents: 0 }),
+        workers: (qualified.labour?.workers ?? []).map((worker) =>
+          worker.id === 'W-L'
+            ? { ...worker, certifications: ['vet_assistant'] }
+            : worker,
+        ),
+      },
+      extendedSystems: {
+        ...qualified.extendedSystems,
+        labourCompliance: {
+          filings: [],
+          ppe: [{ ppeId: 'gloves', quantity: 1 }],
+        },
+      },
+    };
+    const booked = setStandingDuty(
+      certified,
+      'vaccinate',
+      ['W-L'],
+      2,
+      certified.clock,
       'H-001',
     );
     expect(booked.ok).toBe(true);

@@ -7,6 +7,7 @@ import {
   SOURCE_REGISTER,
 } from '../../../src/farmbench/catalog/source-register.ts';
 import { hasOpenContractForCrop } from '../../../src/farmbench/engine/crop-completion.ts';
+import { applyHarvestCompletion } from '../../../src/farmbench/engine/crop-completion-harvest.ts';
 import {
   advanceStoredCropQuality,
   harvestQualityOverlay,
@@ -16,9 +17,16 @@ import {
   produceHoldingWindowStatus,
 } from '../../../src/farmbench/engine/crop-quality.ts';
 import { floweringHeatGroup } from '../../../src/farmbench/engine/crop-zones.ts';
+import { disposeRefusedLot } from '../../../src/farmbench/engine/food-safety.ts';
+import { harvestWindowBlock } from '../../../src/farmbench/engine/harvest-gate-rules.ts';
 import { bookCustomCrew } from '../../../src/farmbench/engine/harvest-logistics.ts';
-import { settledLotPriceCents } from '../../../src/farmbench/engine/market-sale-paths.ts';
+import {
+  settledLotPriceCents,
+  withSaleRefusalPersisted,
+} from '../../../src/farmbench/engine/market-sale-paths.ts';
+import { buildSalesObservationSlices } from '../../../src/farmbench/engine/observe-views.ts';
 import { grainStorageView } from '../../../src/farmbench/engine/observe-views-slices.ts';
+import { profileForCropState } from '../../../src/farmbench/engine/pests.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -32,6 +40,7 @@ import {
   specialtyIdentityGates,
   specialtyProgrammeTerms,
 } from '../../../src/farmbench/engine/specialty-contracts.ts';
+import { deriveIdentityRecord } from '../../../src/farmbench/engine/specialty-identity.ts';
 import type { InventoryLotState } from '../../../src/farmbench/engine/state/storage-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -39,12 +48,14 @@ import {
   CONTRACT_DISCOUNTED_CROPS,
   CONTRACT_FALLBACK_FACTOR,
   CONTRACT_GATED_CROPS,
+  contractSettlementMode,
   floweringHeatYieldFactor,
   hasReplantTriggerForCrop,
   replantTargetForCrop,
   replantTriggered,
   soilTemperatureGate,
 } from '../../../src/farmbench/engine/timing-curves.ts';
+import { sprayThresholdBlock } from '../../../src/farmbench/tools/registry/field-work-resistance.ts';
 import { predictedHarvestMoistureFor } from '../../../src/farmbench/tools/registry/w3-read-tools.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { plantingWindowsForCrop } from '../../../src/farmbench/tools/work-order-planning.ts';
@@ -284,24 +295,26 @@ describe('PF-PUMPKIN-01 produce holding profile reaches persisted quality and pr
   });
 });
 
-describe('PF-PUMPKIN-02 contract fallback is published, not a hard gate', () => {
+describe('PF-PUMPKIN-02 strict contract gate is disclosed and enforced', () => {
   test('the fallback factor is derived from contract state only', () => {
     expect(CONTRACT_DISCOUNTED_CROPS.has('pumpkin')).toBe(true);
     expect(CONTRACT_GATED_CROPS).toBe(CONTRACT_DISCOUNTED_CROPS);
     expect(CONTRACT_GATED_CROPS).toBe(ALIAS);
-    expect(contractMode(false)).toBe('spot_fallback');
-    expect(contractMode(true)).toBe('contract');
+    expect(contractSettlementMode('pumpkin', false)).toBe('spot_fallback');
+    expect(contractSettlementMode('pumpkin', true)).toBe('contract');
     expect(CONTRACT_FALLBACK_FACTOR).toBe(0.8);
   });
 
-  test('crop guide and field status publish the prerequisite/fallback', () => {
+  test('crop guide and field status publish the strict-contract prerequisite', () => {
     const guide = tool('get_crop_guide').invoke(
       baseState(),
       { crop: 'pumpkin' },
       { catalog: requireCatalog() },
     );
     const guideData = guide.data as Record<string, unknown>;
-    expect(String(guideData['contractSettlementNote'])).toContain('0.8');
+    expect(String(guideData['contractSettlementNote'])).toContain(
+      'Strict contract crop',
+    );
 
     const field = fieldWithStand(pumpkinStand());
     const state = { ...baseState(), fields: [field] };
@@ -315,27 +328,14 @@ describe('PF-PUMPKIN-02 contract fallback is published, not a hard gate', () => 
     const settlement = row?.['contractSettlement'] as Record<string, unknown>;
     expect(settlement?.['mode']).toBe('spot_fallback');
     expect(settlement?.['fallbackFactor']).toBe(0.8);
-    expect(String(settlement?.['note'])).toContain('not a hard gate');
+    expect(String(settlement?.['note'])).toContain('open buyer contract');
+    expect(String(settlement?.['note'])).toContain('required');
   });
 });
 
-function contractMode(hasContract: boolean): string {
-  const { contractSettlementMode } = requireTiming();
-  return contractSettlementMode('pumpkin', hasContract);
-}
-
-function requireTiming() {
-  return {
-    contractSettlementMode: (cropId: string, hasContract: boolean): string => {
-      if (!CONTRACT_DISCOUNTED_CROPS.has(cropId)) return 'contract';
-      return hasContract ? 'contract' : 'spot_fallback';
-    },
-  };
-}
-
 // @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
 describe('PF-PUMPKIN-03 fresh-pumpkin specialty programme', () => {
-  test('pumpkin programme carries its own documents and passes its gates', () => {
+  test('pumpkin programme requires state-backed cool-hold, crew and sound grade', () => {
     const terms = specialtyProgrammeTerms('fresh_pumpkin');
     expect(terms.documents).toEqual([
       'cool_holding_log',
@@ -343,11 +343,19 @@ describe('PF-PUMPKIN-03 fresh-pumpkin specialty programme', () => {
       'grade_certificate',
     ]);
     expect(terms.premiumText).toContain('pound');
-    expect(specialtyIdentityGates('fresh_pumpkin', {}).allMet).toBe(true);
+    // A raw document-name claim no longer passes the state-backed gates.
+    const empty = specialtyIdentityGates('fresh_pumpkin', {});
+    expect(empty.allMet).toBe(false);
+    expect(empty.coolHolding).toBe(false);
+    expect(empty.handHarvestLabour).toBe(false);
+    expect(empty.gradeCertificate).toBe(false);
+    // State-derived evidence passes the gates.
     expect(
       specialtyIdentityGates('fresh_pumpkin', {
-        cool_holding_log: true,
-      } as never).allMet,
+        coolHoldingLogged: true,
+        handHarvestLabourLogged: true,
+        gradeCertificate: 'US No. 1',
+      }).allMet,
     ).toBe(true);
   });
 
@@ -507,7 +515,15 @@ describe('PF-PUMPKIN-07 hand-pick labour is crop-bound and priced', () => {
     const stand = {
       ...pumpkinStand({ stage: 'mature', gddAccrued: 1100 }),
     };
-    const state = { ...base, fields: [{ ...field, cropStand: stand }] };
+    const state = {
+      ...base,
+      clock: { ...base.clock, day: 225, phase: 'morning' as const },
+      fields: [{ ...field, cropStand: stand, zones: undefined }],
+      market: {
+        ...base.market,
+        contracts: [{ id: 'FW-PUMPKIN', cropId: 'pumpkin', status: 'open' }],
+      },
+    } as unknown as FarmState;
     const result = tool('harvest_field').invoke(
       state,
       { field_id: field.id, frostOverride: true },
@@ -606,8 +622,23 @@ describe('PF-PUMPKIN-11 unit-correct market quote and produce moisture gate', ()
 
   test('sell_spot publishes a per-lb quote for a pumpkin sale', () => {
     const base = baseState();
-    const lot = pumpkinLot({ id: 'L-PUMPKIN-SALE', quantity: 1_000 });
-    const state = { ...base, inventory: [...base.inventory, lot] };
+    // The standard run enforces physical delivery: a delivered lot (at the
+    // elevator/destination) reaches the spot quote path directly.
+    const lot = pumpkinLot({
+      id: 'L-PUMPKIN-SALE',
+      quantity: 1_000,
+      storageStructureId: 'elevator',
+    });
+    const state = {
+      ...base,
+      inventory: [...base.inventory, lot],
+      market: {
+        ...base.market,
+        contracts: [
+          { id: 'FWD-PUMPKIN-SALE', cropId: 'pumpkin', status: 'open' },
+        ],
+      },
+    } as unknown as FarmState;
     const result = tool('sell_spot').invoke(
       state,
       { crop: 'pumpkin', quantity: 100, lotId: lot.id },
@@ -650,5 +681,235 @@ describe('PF-PUMPKIN-11 unit-correct market quote and produce moisture gate', ()
       },
     } as unknown as FarmState;
     expect(hasOpenContractForCrop(cancelled, 'pumpkin')).toBe(false);
+  });
+});
+
+// @lat: [[crops#Crops and soil#Yield and harvest]]
+describe('CROPS-PUMPKIN impl: H-01, M-01..M-05 regressions', () => {
+  test('H-01: a pumpkin lift without an open contract is refused NO_CONTRACT', () => {
+    const base = baseState();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('no starting field');
+    const stand = pumpkinStand({ stage: 'mature', gddAccrued: 1100 });
+    const state = {
+      ...base,
+      clock: { ...base.clock, day: 225, phase: 'morning' as const },
+      fields: [{ ...field, cropStand: stand }],
+    } as unknown as FarmState;
+    const result = tool('harvest_field').invoke(
+      state,
+      { field_id: field.id, frostOverride: true },
+      { catalog: requireCatalog(), seed: 'pumpkin-seed' },
+    );
+    expect(result.code).toBe('NO_CONTRACT');
+    const data = result.data as Record<string, unknown>;
+    expect(data['enablingTool']).toBe('sign_marketing_contract');
+  });
+
+  test('H-01: a NO_CONTRACT refusal persists and the lot becomes disposable', () => {
+    const base = baseState();
+    const lot = pumpkinLot({ id: 'L-NOCONTRACT' });
+    const refused = settledLotPriceCents({
+      quantity: lot.quantity,
+      cropId: 'pumpkin',
+      marketPriceCentsPerUnit: 4,
+      grade: 'US No. 1',
+      hasStateSignedBuyer: false,
+    });
+    expect(refused.refusal?.code).toBe('NO_CONTRACT');
+    const persisted = withSaleRefusalPersisted(
+      { ...base, inventory: [lot] },
+      lot.id,
+      refused.refusal,
+    );
+    const stored = persisted.inventory.find((entry) => entry.id === lot.id);
+    expect(stored?.refusalReason).toBe(refused.refusal?.reason);
+    const disposed = disposeRefusedLot(persisted, lot.id, base.clock);
+    expect(disposed.ok).toBe(true);
+  });
+
+  test('M-01: the Oct 1-20 harvest window is enforced for pumpkin', () => {
+    const crop = findCropDefinition(requireCatalog().crops, 'pumpkin');
+    if (crop === undefined) throw new Error('missing pumpkin crop');
+    const base = baseState();
+    const inside = harvestWindowBlock(
+      { ...base, clock: { ...base.clock, day: 225 } },
+      'F-1',
+      crop,
+    );
+    expect(inside).toBeNull();
+    const outside = harvestWindowBlock(
+      { ...base, clock: { ...base.clock, day: 260 } },
+      'F-1',
+      crop,
+    );
+    expect(outside?.code).toBe('OUTSIDE_HARVEST_WINDOW');
+  });
+
+  test('M-02: pumpkin carries a disease profile and the spray scout gate is live', () => {
+    const profile = profileForCropState(
+      'pumpkin',
+      { weeds: 0, insects: 0, disease: 1 },
+      { stage: 'flowering' },
+    );
+    expect(profile?.id).toBe('pumpkin_powdery_mildew');
+    expect(profile?.kind).toBe('disease');
+    expect(profile?.leafWetnessThresholdHours).toBeGreaterThan(0);
+
+    const base = baseState();
+    const field = fieldWithStand(pumpkinStand({ stage: 'flowering' }));
+    const state = { ...base, fields: [field] };
+    const block = sprayThresholdBlock(state, field.id, 'fungicide-generic');
+    expect(block?.code).toBe('ENABLING_TOOL_REQUIRED');
+    if (block === null) throw new Error('missing spray block');
+    expect((block.data as Record<string, unknown>)['code']).toBe(
+      'SCOUT_REQUIRED',
+    );
+  });
+
+  test('M-03: a produce pumpkin lot skips the grain moisture preview', () => {
+    const base = baseState();
+    const pumpkin = pumpkinLot({ id: 'L-MOIST', moisturePct: 87 });
+    const corn = pumpkinLot({
+      id: 'L-CORN-MOIST',
+      productId: 'corn',
+      unit: 'bu',
+      grade: 'US No. 2',
+      moisturePct: 18,
+      quantity: 1_000,
+      valueCents: 500_000,
+    });
+    const pumpkinView = buildSalesObservationSlices(
+      { ...base, inventory: [pumpkin] },
+      false,
+    );
+    const pRow = (pumpkinView?.saleableLots ?? []).find(
+      (entry) => entry.lotId === 'L-MOIST',
+    );
+    expect(pRow).toBeDefined();
+    expect(pRow?.moistureDiscountCents).toBeNull();
+    const cornView = buildSalesObservationSlices(
+      { ...base, inventory: [corn] },
+      false,
+    );
+    const cRow = (cornView?.saleableLots ?? []).find(
+      (entry) => entry.lotId === 'L-CORN-MOIST',
+    );
+    expect(cRow).toBeDefined();
+    expect(cRow?.moistureDiscountCents).not.toBeNull();
+  });
+
+  test('M-04: pollination stored on the stand reaches harvested pounds', () => {
+    const catalog = requireCatalog();
+    const base = baseState();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('no starting field');
+    const crop = catalog.crops.crops.find((entry) => entry.id === 'pumpkin');
+    if (crop === undefined) throw new Error('missing pumpkin crop');
+    const clock = { ...base.clock, day: 225, phase: 'afternoon' as const };
+    const order = {
+      id: 'WO-PUMPKIN-HARVEST',
+      operation: 'harvest' as const,
+      fieldId: field.id,
+      acres: field.acres,
+      machineId: null,
+      operatorId: null,
+      priority: 0,
+      createdTick: base.clock.ticks,
+      dueDay: null,
+      status: 'complete' as const,
+      progressPct: 100,
+      totalDistanceKm: 0,
+      remainingDistanceKm: 0,
+      areaRateAcH: 0,
+      startedTick: base.clock.ticks,
+      lastProgressTick: base.clock.ticks,
+      pausedReason: null,
+      pausedDay: null,
+      pausedYearIndex: null,
+      effectData: { kind: 'harvest_crop' as const, cropId: 'pumpkin' },
+    };
+    const harvest = (biologicalYieldPerAcre: number) => {
+      const stand = {
+        ...pumpkinStand({
+          stage: 'mature',
+          gddAccrued: 1100,
+          yieldPotentialPerAcre: 25_000,
+        }),
+        biologicalYieldPerAcre,
+      };
+      const withField = { ...field, cropStand: stand };
+      const state = { ...base, fields: [withField], clock };
+      const completed = applyHarvestCompletion(
+        state,
+        order,
+        { kind: 'harvest_crop', cropId: 'pumpkin' },
+        withField,
+        0,
+        crop,
+        clock,
+        catalog.grainHandling,
+        'pumpkin-seed',
+      );
+      return completed.inventory.find((lot) => lot.productId === 'pumpkin');
+    };
+    const full = harvest(25_000);
+    const short = harvest(21_250);
+    expect(full?.quantity ?? 0).toBeGreaterThan(0);
+    expect(short?.quantity ?? 0).toBeLessThan(full?.quantity ?? 0);
+    expect((short?.quantity ?? 0) / (full?.quantity ?? 1)).toBeCloseTo(0.85, 2);
+  });
+
+  test('M-05: fresh_pumpkin gates read state-derived cool hold, crew and grade', () => {
+    const base = baseState();
+    const requirement = handHarvestLabourRequirementForCrop('pumpkin', 10);
+    if (requirement === null) throw new Error('missing pumpkin requirement');
+    const booked = bookCustomCrew(
+      base,
+      'crew-pumpkin',
+      base.clock.day,
+      1,
+      base.clock,
+      requirement,
+      10,
+    );
+    expect(booked.ok).toBe(true);
+    const state = booked.ok ? booked.state : base;
+    const held = pumpkinLot({
+      id: 'L-STATE-OK',
+      grade: 'US No. 1',
+      harvestReport: { harvestYearIndex: base.clock.yearIndex } as never,
+      storageQuality: {
+        cropId: 'pumpkin',
+        handlingClass: 'produce',
+        storability: 1,
+        storageLossPct: 0,
+        storedYearIndex: 0,
+        storedDay: 280,
+        holdingTempC: 11.5,
+        holdingRhPct: 72,
+      },
+    });
+    const okGates = specialtyIdentityGates(
+      'fresh_pumpkin',
+      deriveIdentityRecord(state, held, 'fresh_pumpkin'),
+    );
+    expect(okGates.coolHolding).toBe(true);
+    expect(okGates.handHarvestLabour).toBe(true);
+    expect(okGates.gradeCertificate).toBe(true);
+    expect(okGates.allMet).toBe(true);
+
+    const skipped = pumpkinLot({
+      id: 'L-STATE-BAD',
+      grade: 'immature',
+      harvestReport: { harvestYearIndex: base.clock.yearIndex } as never,
+    });
+    const badGates = specialtyIdentityGates(
+      'fresh_pumpkin',
+      deriveIdentityRecord(state, skipped, 'fresh_pumpkin'),
+    );
+    expect(badGates.coolHolding).toBe(false);
+    expect(badGates.gradeCertificate).toBe(false);
+    expect(badGates.allMet).toBe(false);
   });
 });

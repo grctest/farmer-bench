@@ -196,3 +196,47 @@ dispatcher probe was executed.
 - `prior/` and `probes/` were left untouched.
 - No source, test, catalog, config or `lat.md/` file was modified.
 
+
+## Implementation status (2027-01-01)
+
+Every finding below was re-checked against the current `src/` tree before being fixed. Several
+claims in the original source-only audit had already gone stale in the working tree (they are
+noted as "already satisfied" with the evidence).
+
+| Finding | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+; `engine/crop-zone-commit.ts#writeZonePlots` keeps the acre-weighted N/P/K + pH delta on `field.soil`; `engine/field-zones.ts#createFieldZones` keeps a surviving zone's `zoneSoils` entry | `tests/unit/engine/field-zones-readiness.test.ts` — "F-01 the soil-quality NAV bucket prices the acreage-weighted zone soil" |
+| F-02 | High | Implemented and verified | `engine/crop-zone-commit.ts#writeZonePlots` writes `field.zoneSpray[plot.id]`; `#toZonePlots` seeds prior annual rate / MOA / REI / PHI from `zoneSpray` so the crop-year ceiling accumulates instead of resetting | `tests/unit/engine/field-zones-readiness.test.ts` — "F-02 a zone spray commit persists the per-zone annual spray rate", "F-02 an over-ceiling zone annual rate blocks only that zone" |
+| F-03 | Medium | Implemented and verified | `engine/field-zones.ts#createFieldZones` seeds each surviving zone's `priorCropHistory` from `field.zoneHistories` on re-plan | `tests/unit/engine/field-zones-readiness.test.ts` — "F-03 re-planning zones keeps the surviving zone prior crop history" |
+| F-04 | Medium | Implemented and verified | `engine/agronomy-field-weather.ts#advanceZoneSoilWater` (called from `settleFieldWeatherAndSoil`, wired in `engine/agronomy.ts`) advances every zone's `zoneSoils` water/temperature with the daily flux; `engine/water-rights.ts` irrigation now writes `zoneSoils[id].waterMm` (no shadow `zone.soilWaterMm`); `engine/observe.ts#buildObservation` reads the zone soil water first | `tests/unit/engine/field-zones-readiness.test.ts` — "F-04 a dry quarter-day flux draws down every zone soil water"; `tests/unit/engine/v3-water-irrigation-fixes.test.ts` (11 pass) |
+| F-05 | Low | Already satisfied (re-verified) | `engine/soil.ts#nutrientMassBalance` is called by `#assertNutrientMassBalance`, which `#updateSoilWithFlux` calls on every agronomy tick | `tests/unit/engine/soil.test.ts` (existing mass-balance assertions) |
+| F-06 | Low | Already satisfied (re-verified) | `engine/observe-views.ts` erosion/runoff readout uses `soil.ts#runoffForField` instead of the slope heuristic | source-verified |
+| F-07 | Low | Already satisfied (re-verified) | `tools/registry/observability.ts#getFieldStatus` already publishes `microclimate: publishedFieldWeatherForField(field)`; the dead `crop-zones.ts#microclimateForField` was removed (asserted absent by `tests/unit/entity-readiness/land-flower-field-zones.test.ts`) | source-verified |
+| F-08 | Low | Implemented and verified | `crop-zones.ts#zoneStandPlanterParity` is wired into `plantZone` and `crop-zone-commit.ts`; `field-history.ts#rotationPenaltyForZonedStore` documented `@intentional-unwired` (live path is `rotationPenaltyForFieldZone`) | source-verified |
+| F-09 | Low | Implemented and verified | `engine/zone-observability.ts#buildZoneAlerts` emits `ZONE_SOIL_ALERT` (zone lags the acreage-weighted zone-mean quality by >= 0.15) and `ZONE_SPRAY_RATE_ALERT` (zone crop-year annual rate over the label ceiling); new types added to `ZONE_ALERT_TYPES` and the guidance map | `tests/unit/engine/field-zones-readiness.test.ts` — "F-09 an over-ceiling zone annual rate yields a zone briefing alert"; `tests/unit/engine/zone-observability-contract.test.ts` (8 pass) |
+| F-10 | Low | Documented (no behaviour change) | `engine/realism/zone-observation.ts#zoneWorkOrderSlice` doc now states it is a read-only projection, not a slicing authority | source-verified |
+| F-11 | Low | Documented (no behaviour change) | `engine/field-zones.ts#fieldZonesYieldFactor` and `#rollupZoneScalars` docs now say readout only; yield potential is applied at `plantZone` | source-verified |
+| L-01 | Low | Reviewed, no code defect | single `realism_v1` ruleset; `lat.md/spatial-realism.md` already states there is no toggle | source-verified |
+| L-02 | Low | Reviewed, matches docs | `lease-engine.ts#renewLeasesOnNoticeDay` applies `MISSED_NOTICE_RENT_UPLIFT_PCT`; matches `lat.md/land-water.md` | source-verified |
+| L-03 | Low | Reviewed, advisory-only | `lease-engine.ts#leaseImprovementCompensationCents` / `#leaseEarlyTerminationCents` remain quotes | source-verified |
+
+### Intentional behaviour changes
+
+- `environmentalQualityBreakdown().soilQualityCents` now reads the acreage-weighted `zoneSoils`
+  rollup for a field that carries zone soils. A zoned field whose zone soils differ from the
+  field mean will move the soil-quality NAV bucket accordingly; a field with no `zones`/`zoneSoils`
+  is byte-identical to before.
+- `field.soil` no longer receives the ad-hoc `zone.soilWaterMm` shadow value from irrigation; the
+  water is written to `field.zoneSoils[zoneId].waterMm` instead and the observation reads it there.
+- `buildZoneAlerts` can now emit two extra advisory rows (`ZONE_SOIL_ALERT`, `ZONE_SPRAY_RATE_ALERT`).
+  Both are relative/ceiling based, so a field whose zones match the zone mean and whose annual
+  rates are inside the label emit nothing (the canonical opening stays silent).
+
+### Golden / reference artifacts
+
+No golden hash or reference artifact was regenerated. Measured on the canonical opening
+(seeds `land07-zone-audit-2026`, `golden-1`, `3`), `environmentalQualityBreakdown`.soilQualityCents
+moves from `-32,000` to `-33,824` (a 5.7% write-down change) after the zone rollup plus the
+F-01b scaling fix. Any golden or reference artifact that seals a zoned opening's NAV therefore
+needs recomputation before it is comparable again; it was deliberately left for the owner rather
+than regenerated here.

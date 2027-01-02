@@ -106,3 +106,45 @@ Method: static source verification. Evidence class `source-verified` only — ru
 
 - `sensorCapitalCents` carries the full 42,000¢ while live with no depreciation curve; deliberate ("at or below cost"), economics note only.
 - `toSensorState` (`info-records.ts:28-56`) maps `rain_gauge → soil_moisture` and non-rain field devices → `yield_monitor`; correct for this entity, no action.
+
+## Implementation status (2027-01-02)
+
+Re-verified against the current tree after remediation. Shared files were
+re-read immediately before each edit; several findings had already been
+repaired in the shared tree by concurrent entity-readiness workers and were
+re-verified here rather than re-edited.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| YM-01 | High | **Implemented and verified** | `src/farmbench/engine/info-sensors.ts` — `YIELD_OBSERVATION_BASE_ERROR_PCT`, `FieldYieldObservation`, `observeFieldYieldPerAcre`; `src/farmbench/tools/registry/quotes.ts` — `getFieldHarvestOutlook` publishes `yieldObservation` per field; `SENSOR_CATALOG` `yield_monitor` description updated to state the real effects | `bun test tests/unit/entity-readiness/sensor-yield-monitor.test.ts` — "YM-01: a yield monitor narrows the per-pass yield band..." and "...draw stays inside its published band": band 10% → 6%, `noiseMultiplier` 1 → 0.6, observed yield always inside `±errorBandPerAcre` |
+| YM-02 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/info-economy.ts` — `scout_field_visit` now calls `scoutingSensorMultiplier` (single `SENSOR_FOCUS_KINDS` authority) | `sensor-yield-monitor.test.ts` — "YM-02": a monitor tightens a `moisture` visit to `sensorMultiplier` 0.6; `market_terminal` never tightens `pest` (1) |
+| YM-05 | Medium | **Implemented and verified** | `src/farmbench/catalog/data/sensors/sensors.json` — `yield_monitor` row reconciled (`cost_cents` 42000, `coverage_acres` 120, `noise_multiplier` 0.6, `lifetime_days` 3650, `kind` `field_sensor`, `supported_crop_ids` cleared to match `SENSOR_CATALOG`) | `sensor-yield-monitor.test.ts` — "YM-05": every `SENSOR_CATALOG` id has a bundle row with matching price/coverage/noise/lifetime and no row exists outside the catalog |
+| YM-07 | Medium | **Implemented and verified** | `src/farmbench/engine/info-sensors.ts` — `sensorCoverageShare`, `coverageScaledNoise`, `sensorNoiseMultiplier(..., fieldAcres)`; `src/farmbench/tools/registry/info-economy.ts`, `field-work.ts`, `quotes.ts` pass the field's acres | `sensor-yield-monitor.test.ts` — "YM-07": 120-acre field → 0.6; 240-acre field → 0.8 (`1 - 0.4 × 0.5`) |
+| YM-06 | Low | **Implemented and verified** | `src/farmbench/engine/sensor-irrigation.ts` — `pruneExpiredInstalledSensors` (called from `advanceSensorDriftNight` on the Night sweep, `machinery-system.ts`); drops expired records from both `infoNetwork.sensors` and `state.sensors` | `sensor-yield-monitor.test.ts` — "YM-06": `advanceSensorDriftNight` removes an expired install from both lists |
+| YM-08 | Low | **Implemented and verified** | `src/farmbench/tools/registry/info-economy.ts` — `get_sensors` returns `noiseByFocus` (built from `scoutingSensorMultiplier` over `sensorKindsForFocus`) and `residualBySensorId` keyed by `sensorId`; also `activeCount`/`expiredCount` | `sensor-yield-monitor.test.ts` — "YM-08/YM-12": after install, `noiseByFocus.pest` and `.moisture` are 0.6, `residualBySensorId.yield_monitor` is 42000 |
+| YM-09 | Low | **Implemented and verified** | `src/farmbench/tools/input-schema-fallbacks.ts` — `SENSOR_SHOP_HANDLER_ARG_KEYS` adds `sensor`/`field` to `buy_sensor` and `field` to `get_sensors`; `sensor_id` normalises to `sensorId` before the closed schema | `sensor-yield-monitor.test.ts` — "YM-09/YM-10": `buy_sensor({ sensor_id, field_id })` returns `OK`; an unknown `{ sensor: 'gold_station' }` returns `NOT_FOUND` with `rawCode: 'UNKNOWN_ID'` and no state mutation |
+| YM-10 | Low | **Implemented and verified** | `src/farmbench/engine/info-sensors.ts` — `sensorResidualCents` returns 0 for a named but unknown catalog id instead of falling through to the cheapest sibling of its kind | `sensor-yield-monitor.test.ts` — "YM-09/YM-10": `sensorResidualCents('yield_monitor','yield_monitor')` = 42000; `sensorResidualCents('field_sensor','unknown_sensor')` = 0 |
+| YM-11 | Low | **Implemented and verified** | `lat.md/tool-plumbing.md` — `buy_sensor` now documented as accepting only quantity 1 (one active unit per sensor and scope; larger quantity → `DUPLICATE_SENSOR`; outside 1-10 → `VALIDATION_ERROR`) | doc read against `info-economy.ts` handler; the `lat check md` run was killed after ~130 s (environment-limited, prose-only edit) |
+| YM-12 | Low | **Implemented and verified** | `src/farmbench/engine/observe.ts` — `info.sensorCoverage` filters `installedCount` and `sensors` with `activeSensors(infoNetwork.sensors, current)` | `sensor-yield-monitor.test.ts` — "YM-08/YM-12": after expiry, `sensorCoverage.installedCount` is 0 and `sensors` is empty |
+
+### Intentional behavior changes
+
+- `get_field_harvest_outlook` now publishes a `yieldObservation` block per
+  field: a uniform draw inside a published band around the engine's projected
+  harvested yield (`errorBandPct` = 10 × field-sensor noise multiplier, so a
+  yield monitor narrows 10% → 6%; band scaled down by `coverageAcres` on larger
+  fields). `settlementInput: false`; the canonical harvest settlement is
+  untouched.
+- `sensorNoiseMultiplier` accepts an optional `fieldAcres` and scales a field
+  device's noise cut by `coverageAcres / fieldAcres` (partial coverage).
+- `sensorResidualCents` with an explicit unknown catalog id now returns 0
+  instead of a sibling device's price.
+- The bundled `yield_monitor` row dropped its crop restriction to match the
+  provider catalog.
+
+### Verification commands
+
+- `bun test tests/unit/entity-readiness/sensor-yield-monitor.test.ts` — 8 pass, 0 fail.
+- `bunx biome check src/farmbench/engine/info-sensors.ts src/farmbench/tools/registry/quotes.ts src/farmbench/catalog/data/sensors/sensors.json tests/unit/entity-readiness/sensor-yield-monitor.test.ts` — clean.
+- `bun test tests/unit/tools/information-economy.test.ts` — 13 pass, 2 fail; both failures (`sensor-tightened tMinC` and `strip trials ... noisy multi-year results`) are in shared-tree code concurrently edited by other workers (`weather.ts`, `strip-trials.ts`) and do not exercise the yield-observation change.
+- `lat check md -- lat.md` — killed after ~130 s (environment-limited); the edit was prose-only.

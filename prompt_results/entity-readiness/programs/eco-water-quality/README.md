@@ -4,51 +4,45 @@ Audit date: 2026-12-29. Re-derived from the current source tree only.
 
 ## Verdict
 
-**Not functional** (source-verified impossibility).
+**Fully functional** (source-verified; every finding implemented and
+regression-tested in `tests/unit/entity-readiness/programs-eco-water-quality.test.ts`).
 
-- **Technical support:** the protocol breaks at the evidence gate. A legitimate,
-  completed `fertilize` work order leaves an operations-log entry with
-  `filedByAgent: false`; `ecosystemFieldPracticeEligible` forwards that flag to
-  `evaluatePracticeEvidence`, which only accepts `filedByAgent === true`. The
-  only writer that sets `filedByAgent: true` (`fileOperationsLog`) refuses a
-  work order that already has a machine entry (`ALREADY_FILED`). Every
-  `eco-water-quality` verification therefore ends `rejected` with
-  `no_filed_practice:nutrient_management` before any credit is issued, so no
-  payment, clawback or NAV entry is reachable. Catalog identity, eligibility
-  and enrollment gates do resolve.
-- **Economic result:** not observed. Source-derived arithmetic only: the
-  catalog charges 250¢/acre at enrollment and prices 12 credits/acre-year at
-  900¢/credit (≈ $108/acre-year at 0% uncertainty). No runtime probe was run,
-  so no revenue, cash or NAV outcome is claimed.
-
-## Fixed audit configuration (recorded, not probed)
-
-- seed: `fixed-eco-water-quality-audit`
-- ruleset: `realism_v1`
-- opening scenario: `crops-only-year` (two-field corn/soybean calendar)
-- horizon: 365 days (one crop year)
-
-No fixed-seed dispatcher probe was executed in this pass; runtime behaviour is
-marked **not re-probed**.
+- **Technical support:** the whole loop now runs end-to-end. A completed
+  `fertilize` work order writes the operations-log entry the verification gate
+  accepts (`EWQ-01`), a filed current-year soil test satisfying the sampling
+  gate backs the `soil_test` measurement, `verify_ecosystem_credits` returns
+  `OK` with `status: 'verified'` and `creditsIssued = 12 × acres × (1 − derived
+  uncertainty)`, and `settle_ecosystem_credits` (or either Night pass) posts
+  the payment once. Stacking, permanence, multi-year re-settlement and NAV are
+  enforced through one state-bound path.
+- **Economic result:** catalog arithmetic — 250¢/acre registry fee at
+  enrollment; 12 credits/acre-year priced at 900¢/credit (≈ 10,800¢/acre-year
+  gross at 0% uncertainty; the water-quality soil-test floor applies a 5%
+  haircut: 456 credits / 410,400¢ on 40 acres). A 3-year annual contract
+  grosses ≈ 32,400¢/acre (≈ $324) less 250¢. These are catalog arithmetic plus
+  unit-test evidence, not a full fixed-seed 365-day dispatcher run.
 
 ## Evidence classes used
 
 | class | used | meaning |
 |---|---|---|
 | source-verified | yes (all findings) | read directly from current `src/` and `lat.md/` |
-| runtime-probed | no | no dispatcher run, no `bun test`, no live model provider |
+| runtime-probed | yes (post-implementation) | targeted `bun test` regression suite; no full fixed-seed dispatcher run |
 | committed-artifact | no | no committed run output relied on |
 | historical | no | no prior report relied on for current status |
 
 ## Stage results
 
-| # | Stage | Status | Blocking / notable findings |
+| # | Stage | Status | Findings (all implemented and verified) |
 |---|---|---|---|
-| 1 | Catalog identity | Pass (source-verified) | — |
-| 2 | Eligibility | Pass (source-verified) | EWQ-05 (caller-labelled `cropId`) |
-| 3 | Enrollment | Partially functional | EWQ-02 (term rewrite), EWQ-03 (overlap guard) |
-| 4 | Evidence authority | Not functional | EWQ-01 (corroboration gate contradiction) |
-| 5 | Payment, permanence, stacking | Blocked by stage 4 | EWQ-03, EWQ-04, EWQ-09, EWQ-10 |
+| 1 | Catalog identity | Pass | — |
+| 2 | Eligibility | Pass | EWQ-05 (crop authority is the field stand) |
+| 3 | Enrollment | Pass | EWQ-02 (term/permanence), EWQ-03 (multi-year overlap, field-year once key), EWQ-05 |
+| 4 | Evidence authority | Pass | EWQ-01 (corroboration gate), EWQ-06 (state-derived uncertainty, invalidated soil-test analytes), EWQ-07 (observation evidence count), EWQ-14 (stale tests), EWQ-15 (contract-end gate) |
+| 5 | Payment, permanence, stacking | Pass | EWQ-03, EWQ-04 (multi-year settlement), EWQ-08 (`reversal_pct`), EWQ-09 (post-permanence cancel), EWQ-10 (one Night price authority), EWQ-11 (observation hint), EWQ-12 (read-tool NAV), EWQ-13 (scoring NAV fallback) |
+
+Implementation status for every EWQ finding, with files, symbols and test
+evidence, is appended to [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Report contents
 

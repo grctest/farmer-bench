@@ -133,3 +133,36 @@ All non-test Markdown directly under `lat.md/` were read, including:
 - Runtime probes: 0 (not authorized; runtime not re-probed)
 - Overall verdict: **Partially functional** (source-verified)
 
+
+---
+
+## Post-remediation verification (2027-01-02)
+
+Commands run against the current tree after implementing the findings. All are
+targeted checks on the touched files only (no full suite, no golden rebuild).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts` | PASS — 6 tests, 18 expects |
+| `bun test tests/unit/entity-readiness/equipment-combine-class7.test.ts` | PASS — 9 tests, 24 expects |
+| `bun test tests/unit/engine/nav-resale-basis.test.ts` | PASS — 5 tests, 32 expects |
+| `bunx biome check src/farmbench/tools/registry/machinery-logistics.ts src/farmbench/tools/registry/machinery.ts src/farmbench/engine/observe-views.ts tests/unit/entity-readiness/equipment-combine-class7.test.ts tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts` | PASS after fixing one import-format error in the new test file; only non-null-assertion warnings remain |
+| `bun run /tmp/cc7_probe.ts` (combine-loss probe) | clean 0.5 / cracked 1.0 (dockage 18) / speed 6 → 0 / 8 → 1.4 / 12 → 7.4 |
+| `bun run /tmp/cc7_probe2.ts` (opening combine probe) | resale 825000 = quote 825000, full 9166667, tank 350/0 |
+| `bun test tests/unit/agent-readiness-v6-combine-settings.test.ts` | 6 pass, 2 pre-existing failures (C32-F4, C32-R2 on `OUTSIDE_HARVEST_WINDOW` ordering; unrelated harvest-window gate) |
+
+Changed files:
+
+- `src/farmbench/tools/registry/machinery.ts` — added `grainTankBu` and
+  `grainTankCapacityBu` to `get_machinery_status` machine records.
+- `src/farmbench/engine/observe-views.ts` — mirrored the grain-tank fields in
+  `projectInfrastructureView` machinery rows.
+- `src/farmbench/tools/registry/machinery-logistics.ts` — `unload_grain`
+  handler reads the `structure_id` alias.
+- `tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts` — new
+  regression tests for CC7-01, CC7-03, CC7-04.
+- `tests/unit/entity-readiness/equipment-combine-class7.test.ts` — repaired the
+  CC7-007 dockage expectation to match the tuning-credit loss model.
+
+Golden note: the observation payload gained two fields; any golden hash over
+the prior observation shape is stale and was intentionally not regenerated.

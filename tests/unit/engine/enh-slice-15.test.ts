@@ -151,7 +151,7 @@ describe('land-enterprise status acres', () => {
   });
 });
 
-async function verifiedSession(seed: string) {
+async function verifiedSession(seed: string, yearIndex = 2) {
   const program = catalog.ecosystemMarkets?.programs.find(
     (candidate) => candidate.id === 'eco-carbon-cover',
   );
@@ -177,8 +177,8 @@ async function verifiedSession(seed: string) {
   const settled = { ...record, settledYearIndex: 0, settledDay: 200 };
   const state: FarmState = {
     ...run.state,
-    clock: clockAtTick(2 * 1460),
-    // The scenario is advanced two years; keep the active regime valid for it.
+    clock: clockAtTick(yearIndex * 1460),
+    // The scenario is advanced to the requested year; keep the active regime valid.
     ...(run.state.climate?.regime === undefined
       ? {}
       : {
@@ -186,7 +186,7 @@ async function verifiedSession(seed: string) {
             ...run.state.climate,
             regime: {
               ...run.state.climate.regime,
-              endsYearIndex: 2,
+              endsYearIndex: yearIndex,
               endsDay: 365,
             },
           },
@@ -198,7 +198,8 @@ async function verifiedSession(seed: string) {
 
 describe('ecosystem cancellation reporting', () => {
   test('a cancellation with no breach or reversal reports the persisted status', async () => {
-    const { record, session } = await verifiedSession('slice-15-eco-none');
+    // Hold past the catalog 10-year permanence obligation so no breach applies.
+    const { record, session } = await verifiedSession('slice-15-eco-none', 10);
     const result = await invokeTool(session, 'cancel_ecosystem_enrollment', {
       recordId: record.id,
     });

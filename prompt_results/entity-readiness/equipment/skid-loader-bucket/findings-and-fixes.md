@@ -43,3 +43,37 @@ No runtime probe was performed.
 Every fix above should land with the paired positive/negative test in the
 existing `tests/unit/entity-readiness/equipment-skid-loader.test.ts` and
 `tests/unit/final-equip-skidloader.test.ts`. No tests were run in this audit.
+
+## Implementation status (2026-12-29 re-run)
+
+All findings below were implemented and verified with targeted `bun test`
+runs (no whole-repo checks, no 365-day dispatcher probe).
+
+| Id | Status | Files changed | Test evidence |
+|---|---|---|---|
+| SLB-C1 (EQ-C1) | **IMPLEMENTED** | `src/farmbench/engine/infrastructure-assets.ts` (`applyStructureConstruction` prices gain from worked acres via `structureConstructConditionGainPct`, caps at `STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT`/year, and now posts a `repairs`/`cash` ledger debit equal to the restored condition share); `src/farmbench/tools/registry-work-orders.ts` (`conditionGain` stamped from worked acres) | `bun test tests/unit/entity-readiness/equipment-skid-loader-bucket.test.ts` — SLB-C1 positive/negative describe pass; `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — EQ-C1 describes pass |
+| SLB-H1 | **IMPLEMENTED** | `src/farmbench/tools/registry-work-orders.ts` (reads and stamps `subTask`/`actualLoadT`/`attachmentId`, derives a missing sub-task from `suitableConstructTasks`), `src/farmbench/tools/input-schema-fallbacks.ts` (all three keys admitted), `src/farmbench/engine/scheduler/machine-capability.ts` (loader suitability/overload/training gate live) | `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — BLF-H1 describes pass (`WRONG_ATTACHMENT`, `LOADER_OVERLOAD`, wear uplift) |
+| SLB-H2 | **IMPLEMENTED** | `src/farmbench/catalog/data/equipment.json` (`skid_loader_bucket`/`skid_loader_blade`/`skid_loader_forks` now `mount: "loader"`), `src/farmbench/catalog/equipment.ts` (`MountSchema` admits `loader`), `src/farmbench/engine/scheduler/machine-capability.ts` (a bound row with `mount: "loader"` is refused `IMPLEMENT_INCOMPATIBLE` naming a loader power unit and `configure_machine`), `tests/unit/final-equip-skidloader.test.ts` updated to expect a bare bucket refused and a loader-mounted bucket accepted | `bun test tests/unit/final-equip-skidloader.test.ts` — attachment-scope describes pass; `bun test tests/unit/entity-readiness/equipment-skid-loader-bucket.test.ts` — SLB-H2 describes pass |
+| SLB-M1 | **IMPLEMENTED** | `src/farmbench/engine/scheduler/index.ts` (`orderFieldWorkable` exported; construct orders are trafficable regardless of field soil/frost in every scheduler gate and `workWindowGateForDispatch`), `src/farmbench/engine/machinery-system.ts` (`frozenPaused` skips `construct`) | `bun test tests/unit/entity-readiness/equipment-skid-loader-bucket.test.ts` — frozen-field construct workable and Night pass does not pause the construct order |
+| SLB-M2 | **IMPLEMENTED** | `src/farmbench/engine/infrastructure-assets.ts` (once-per-year block replaced by the bounded `STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT` cap; replay on `lastConstructWorkOrderId` still applies 0) | `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — F-05/EQ-C1 pass; `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` — 49 pass |
+| SLB-M3 | **IMPLEMENTED** | `tests/unit/final-equip-skidloader.test.ts` now documents the intended pre-bind behaviour (omitting `operation` stamps the pairing with no order) and passes against current `configure_machine` | `bun test tests/unit/final-equip-skidloader.test.ts` — 5 pass |
+| SLB-L1 | **IMPLEMENTED** | `src/farmbench/tools/input-schema-fallbacks.ts` (`configure_machine` and `start_work_order` admit `subTask`/`sub_task`, `actualLoadT`/`actual_load_t`, `misuseOverride`) | `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — BLF-02 describes pass |
+| SLB-L2 | **IMPLEMENTED** | `src/farmbench/tools/registry/machinery.ts` (`buy_machine` charges the delivered loader tank at `dieselQuoteCentsPerL`, posting a `fuel_expense`/`cash` ledger line and syncing `finance.cashCents`) | `bun test tests/unit/entity-readiness/equipment-skid-loader-bucket.test.ts` — SLB-L2 describes pass; `bun test tests/unit/asset-fixes-machinery.test.ts` — 4 pass |
+| SLB-L3 | **IMPLEMENTED** | `src/farmbench/engine/machinery-system.ts` (`applyMachineOdometer` is now `export`ed) | source-verified (`rg "export function applyMachineOdometer"`), `applyMachineOdometer` reachable from probes |
+| SLB-L4 | **IMPLEMENTED** | `src/farmbench/engine/scheduler/machine-capability.ts` (attachment-capability refusal carries `enablingTool: 'configure_machine'`) | source-verified + `bun test tests/unit/final-equip-skidloader.test.ts` |
+| SLB-L5 | **IMPLEMENTED** | `src/farmbench/engine/scheduler/machine-capability.ts` (`COLD_START_REFUSED` gate for summer diesel in a freeze with `enablingTool: 'refuel'`) | `bun test tests/unit/entity-readiness/equipment-skid-loader.test.ts` — SL-009 describes pass |
+
+### Commands and outcomes
+
+- `bun test tests/unit/entity-readiness/equipment-skid-loader-bucket.test.ts` — 8 pass, 0 fail
+- `bun test tests/unit/final-equip-skidloader.test.ts` — 5 pass, 0 fail
+- `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — 23 pass, 0 fail
+- `bun test tests/unit/asset-fixes-machinery.test.ts` — 4 pass, 0 fail
+- `bun test tests/unit/catalog/equipment.test.ts` — 5 pass, 0 fail
+- `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` — 49 pass, 0 fail
+- `bun test tests/unit/entity-readiness/equipment-skid-loader.test.ts` — 18 pass, 3 fail (SL-002 positive/negative and SL-007). These failures are in another report's in-progress `repair_structure`/used-mint work (uncommitted changes to `src/farmbench/tools/registry/machinery-repair.ts` and resale minting), not from the SLB findings; re-verified identical failure set before and after the SLB changes.
+
+### Environment-limited / not run
+
+- No fixed-seed 365-day public-dispatcher probe (not authorised).
+- No whole-repo `tsc`, full `bun test`, or `lat check`.

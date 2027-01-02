@@ -1,13 +1,20 @@
 # FarmBench entity audit — manure pit (`pit`)
 
-Audit of the single manure-storage facility/duty **`pit` (Slurry pit)** against `prompts/plan-prompt/manure-01-manure-pit.md`. Re-derived from current source on **2026-12-29**. No runtime probe was run.
+Audit of the single manure-storage facility/duty **`pit` (Slurry pit)** against `prompts/plan-prompt/manure-01-manure-pit.md`. Re-derived from current source on **2026-12-29**; implementation completed and verified on **2027-01-02**.
 
 ## Verdict
+
+**Implemented and verified** — all eleven findings (PIT-01 … PIT-11) are enforced in the current source and covered by regression tests (`tests/unit/entity-readiness/manure-pit.test.ts`, 16 pass).
+
+- **Technical support: fully supported.** Registration, nightly fill, overflow, haul/export, composting, land return, setback/winter gates, spreader-gated application with a priced spread pass, alerting, MMP initial-filing deadline + penalty, prior-year MMP annual cadence, storage-facility MMP rows, waste-duty disclosure and cost, missed-collection fine, facility repair, and NAV settlement are all wired and verified.
+- **Economic result: not runtime-probed.** Source-derived arithmetic shows the pit is a net cost unless the agent monetises manure or values the nutrient return. The MMP threshold is a **design-capacity** threshold. Correction to the original audit arithmetic: the current conversion is `capacityKg × 1/(25 kg/day × MANURE_STORAGE_DESIGN_DAYS=180)`, so a 13,000 kg pit is ≈2.89 AU; crossing 500 AU through pit capacity alone needs ≈2,250,000 kg of design capacity. Crossing via a large herd (>500 AU live) still triggers the MMP.
+
+### Original audit verdict (2026-12-29, source-only, superseded)
 
 **Partially functional** — source-only verdict.
 
 - **Technical support: partially supported.** Registration, nightly fill, overflow, haul/export, composting, land return, setback/winter gates, alerting and NAV settlement are source-wired. Three material gaps remain: an unfiled required MMP has no deadline or penalty, the annual MMP fee/penalty cannot become due inside a single 365-day season, and land application is not a spreader/work-order-gated operation.
-- **Economic result: not runtime-probed.** Source-derived arithmetic shows the pit is a net cost unless the agent monetises manure or values the nutrient return. The MMP threshold is a **design-capacity** threshold (≈12,501 kg pit capacity at 25 kg/AU), not a herd-size threshold, so pit sizing alone triggers the $250 initial filing.
+- **Economic result: not runtime-probed.** Source-derived arithmetic shows the pit is a net cost unless the agent monetises manure or values the nutrient return. The MMP threshold is a **design-capacity** threshold (≈12,501 kg pit capacity at 25 kg/AU in the original arithmetic), not a herd-size threshold, so pit sizing alone triggers the $250 initial filing.
 
 ## Audit scenario record
 
@@ -21,17 +28,19 @@ Audit of the single manure-storage facility/duty **`pit` (Slurry pit)** against 
 
 ## Stage verdicts
 
-| Stage | Result | Evidence |
+| Stage | Result (post-implementation) | Evidence |
 |---|---|---|
-| 1. Identity and registration | Partially functional | [stage-01](stage-01-identity-registration.md) |
-| 2. Daily generation and storage | Fully functional (source) | [stage-02](stage-02-daily-generation-storage.md) |
-| 3. Hauling, composting, land return | Partially functional | [stage-03](stage-03-hauling-composting-land-return.md) |
-| 4. Compliance and deadlines | Partially functional | [stage-04](stage-04-compliance-deadlines.md) |
-| 5. Application gates and setbacks | Partially functional | [stage-05](stage-05-application-gates-setbacks.md) |
-| 6. Live path versus advisory | Fully functional (source) | [stage-06](stage-06-live-path-vs-advisory.md) |
-| 7. Observation and alerts | Partially functional | [stage-07](stage-07-observation-alerts.md) |
-| 8. Failure modes and recovery | Partially functional | [stage-08](stage-08-failure-modes-recovery.md) |
-| 9. Profit, invariants, repeatability | Not runtime-verified | [stage-09](stage-09-profit-invariants-repeatability.md) |
+| 1. Identity and registration | Fully functional | [stage-01](stage-01-identity-registration.md) — PIT-03/08/09 closed |
+| 2. Daily generation and storage | Fully functional | [stage-02](stage-02-daily-generation-storage.md) |
+| 3. Hauling, composting, land return | Fully functional | [stage-03](stage-03-hauling-composting-land-return.md) — PIT-04/05 closed |
+| 4. Compliance and deadlines | Fully functional | [stage-04](stage-04-compliance-deadlines.md) — PIT-01/02/11 closed |
+| 5. Application gates and setbacks | Fully functional | [stage-05](stage-05-application-gates-setbacks.md) — PIT-04/10 closed |
+| 6. Live path versus advisory | Fully functional | [stage-06](stage-06-live-path-vs-advisory.md) |
+| 7. Observation and alerts | Fully functional | [stage-07](stage-07-observation-alerts.md) — PIT-03/06/09 closed |
+| 8. Failure modes and recovery | Fully functional | [stage-08](stage-08-failure-modes-recovery.md) — PIT-04/05 closed |
+| 9. Profit, invariants, repeatability | Implemented; not runtime-swept | [stage-09](stage-09-profit-invariants-repeatability.md) |
+
+Stage verdicts above were refreshed after the PIT-01…PIT-11 implementation pass; detailed evidence remains in each stage file and in [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 
 ## Deliverables
 

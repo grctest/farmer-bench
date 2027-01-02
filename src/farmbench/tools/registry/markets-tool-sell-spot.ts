@@ -59,6 +59,7 @@ import {
   settledLotPaymentCents,
   settledLotPriceCents,
   wetLotSettlementAdjustment,
+  withSaleRefusalPersisted,
 } from '../../engine/market-sale-paths.ts';
 import {
   cachedPriceResolver,
@@ -79,7 +80,9 @@ import type { FarmState } from '../../engine/state/types.ts';
 import { storagePestBuyerGate } from '../../engine/storage-logistics.ts';
 import { spotSaleFrictionCents } from '../../engine/transaction-friction.ts';
 import {
-  gradedLotPriceCentsPerKg,
+  finishedGoodSaleGate,
+  finishedGoodSaleRefusal,
+  gradedLotPriceCentsPerUnit,
   isGradedLotId,
 } from '../../engine/value-added-processing.ts';
 import { resolveDroughtOutlets } from '../../engine/water-rights.ts';
@@ -344,10 +347,15 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         // Lien lock: pledged collateral without a recorded release cannot settle.
+        // The guard checks the exact lot the settlement will consume; a bare
+        // crop key is not a collateral id and is only a legacy fallback when no
+        // lot exists at all.
         {
           const resolvedLotId =
             saleLot?.id ?? (requestedLotId.length > 0 ? requestedLotId : crop);
-          const checks = [...new Set([resolvedLotId, crop])].map((id) =>
+          const guardIds =
+            saleLot !== undefined ? [saleLot.id] : [resolvedLotId];
+          const checks = guardIds.map((id) =>
             lienSaleGuard(state.programsState?.applications ?? [], id),
           );
           const lien = checks.find((check) => !check.allowed);
@@ -625,6 +633,26 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 data: { crop, lotId: lot.id, ...settlementBlock },
               };
             }
+            // Outlet parity: a processed_* finished lot must clear the same
+            // spoilage/withdrawal/lineage hold at spot that sell_product and
+            // sell_direct enforce, even though no crop quote currently lets
+            // one reach this exit.
+            const finishedBlock = finishedGoodSaleGate(state, lot, state.clock);
+            if (finishedBlock !== null) {
+              const refusal = finishedGoodSaleRefusal(finishedBlock, lot.id);
+              if (refusal !== null) {
+                return {
+                  state: preAuditState,
+                  code: refusal.code,
+                  data: {
+                    crop,
+                    lotId: lot.id,
+                    reason: refusal.reason,
+                    enablingTool: refusal.enablingTool,
+                  },
+                };
+              }
+            }
           }
           // Unit integrity: the spot quote is published per the crop's catalog
           // base unit. A lot carried in a different unit cannot be priced off
@@ -854,7 +882,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           // fallback for ungraded lots; no caller mark enters this price.
           const graded = lot !== undefined && isGradedLotId(lot.id);
           const gradedRegisterPrice =
-            lot === undefined ? undefined : gradedLotPriceCentsPerKg(lot);
+            lot === undefined ? undefined : gradedLotPriceCentsPerUnit(lot);
           const settledPricing = settledLotPriceCents({
             quantity: lot?.quantity ?? quantity,
             ...(lot === undefined
@@ -915,7 +943,11 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           });
           if (settledPricing.refusal !== undefined) {
             return {
-              state: preAuditState,
+              state: withSaleRefusalPersisted(
+                preAuditState,
+                lot?.id,
+                settledPricing.refusal,
+              ),
               code: settledPricing.refusal.code,
               data: {
                 crop,
@@ -1087,6 +1119,28 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   queuedBu,
                   deferredBu: deliveryQueue.throughput.deferredOfferedBu,
                   queueWaitHours: deliveryQueueWaitHours,
+                },
+              };
+            }
+          }
+          // Defense in depth: the settlement consumes `lot` (or falls back to
+          // the crop), so re-check the lien on that exact id right before the
+          // money moves. A lot selected differently than the precheck can
+          // never settle while pledged.
+          if (lot !== undefined) {
+            const finalLien = lienSaleGuard(
+              state.programsState?.applications ?? [],
+              lot.id,
+            );
+            if (!finalLien.allowed) {
+              return {
+                state: preAuditState,
+                code: 'SALE_REQUIRES_LIEN_RELEASE',
+                data: {
+                  crop,
+                  lotId: lot.id,
+                  reason: finalLien.reason,
+                  enablingTool: finalLien.enablingTool,
                 },
               };
             }

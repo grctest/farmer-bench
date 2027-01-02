@@ -6,10 +6,20 @@ Audit date: 2026-12-29. Evidence is re-derived from current `src/` and `lat.md/`
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (implemented and verified; 2027-01-02 re-verification).**
 
-- **Technical support — partially supported (source-verified).** The three public tools (`scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`), the seeded seasonal draw, the control cost/decay/cap surface, the `wildlifeFieldFactor` → `fieldPestQuality` damage path into biological yield, the observation/alerts and the invariants all exist in current source. Two gates fail: (a) the status/payback surface falls back to hidden seeded pressure when a sighting is stale or absent and publishes an exact `fieldDamageFactor` (WLD-GOOSE-02); (b) the economic threshold/payback arithmetic is detached from the per-day damage path (WLD-GOOSE-01). Runtime execution was not probed.
-- **Economic result — not viable (source-derived arithmetic).** At goose pressure 1.0 the maximum seasonal yield loss the live damage model can produce is 3% of crop value (≈ 3,000¢/acre at the 100,000¢/acre provisional crop value). The only goose-targeting controls cost 900¢/acre (repellent, 38% efficacy, 30-day persistence) and 3,400¢/acre (bird netting, 70% efficacy, 120 days), so neither can repay under the live damage math; yet the payback guard accepts repellent at pressure ≥ 0.132. See [findings-and-fixes.md](findings-and-fixes.md) and [stage-08-profit-invariants.md](stage-08-profit-invariants.md).
+- **Technical support — fully supported.** Every gate originally flagged is now enforced:
+  - (WLD-GOOSE-01) The economic threshold/payback is derived from the same integrated season loss the damage path applies (`wildlifeMeanDailyDeficit` / `wildlifeProtectedSeasonShare`); the goose threshold is unattainable (`> 1`) and `netBenefitCentsPerAcre < 0` at pressure 1.0.
+  - (WLD-GOOSE-02) The status and payback surfaces no longer publish or consume hidden seeded pressure: a stale or missing sighting yields `fieldDamageFactor: null`, no recommendations, and `enablingTool: scout_wildlife`; a payback-gated install returns `SCOUT_REQUIRED`.
+  - (WLD-GOOSE-03) The threshold floor no longer erases sub-threshold damage; `wildlifeFieldFactor` settles proportional damage continuously.
+  - (WLD-GOOSE-04) `enforcePayback`/`enforce_payback` is honoured, `advisoryOnly` takes precedence, and the effective flag is echoed.
+  - (WLD-GOOSE-05) `fieldId` and `controlId` are required by the provider schema; unknown controls return `allowedControlIds`.
+  - (WLD-GOOSE-06) The install `INSUFFICIENT_FUNDS` rejection names `borrow_operating_line` and the shortfall.
+  - (WLD-GOOSE-07) A stale in-season sighting raises a low-severity `wildlife:<field>:rescout` alert naming `scout_wildlife` without publishing pressure.
+  All seven findings are covered by `tests/unit/entity-readiness/wildlife-goose.test.ts` (8 passing tests).
+- **Economic result — not viable (by model design).** At goose pressure 1.0 the maximum seasonal yield loss the live damage model can produce is 3% of crop value (≈ 3,000¢/acre at the 100,000¢/acre provisional crop value). The only goose-targeting controls cost 900¢/acre (repellent, 38% efficacy, 30-day persistence) and 3,400¢/acre (bird netting, 70% efficacy, 120 days), so neither can repay under the live damage math. The payback guard now correctly refuses both at every attainable pressure; this is an intentional economic outcome, not an open defect. See [findings-and-fixes.md](findings-and-fixes.md) and [stage-08-profit-invariants.md](stage-08-profit-invariants.md).
+
+Original audit verdict (2026-12-29, before implementation): **Partially functional** — two High findings (WLD-GOOSE-01, WLD-GOOSE-02), one Medium (WLD-GOOSE-03) and four Low (WLD-GOOSE-04..07) were open; all are now implemented and verified.
 
 ## Evidence summary
 

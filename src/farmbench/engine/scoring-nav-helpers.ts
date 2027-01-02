@@ -79,17 +79,28 @@ export function manureFacilityNavValueCents(state: FarmState): number {
 }
 
 /**
- * Compliance filing-fee exposure retained for the published record window; once the
- * retention stamp passes, the exposure is no longer carried.
+ * Outstanding filing-fee exposure still carried inside the published record
+ * window. A filing fee is paid in cash at filing time (`fileManureManagementPlan`
+ * debits `professional_fees`), so only an unpaid filing is a remaining NAV
+ * liability: counting the already-paid fee again would double-charge equity for
+ * five retention years and stack one paid year on the next.
  */
 export function complianceLiabilityNavValueCents(state: FarmState): number {
-  const filings =
-    state.extendedSystems?.compliance?.manureManagementPlan?.filings ?? [];
-  return filings.reduce(
-    (total, filing) =>
-      filing.recordsRetainedThroughYearIndex >= state.clock.yearIndex
-        ? total + Math.max(0, filing.feeCents)
-        : total,
-    0,
-  );
+  const plan = state.extendedSystems?.compliance?.manureManagementPlan;
+  const filings = plan?.filings ?? [];
+  if (plan === undefined) return 0;
+  const paidThrough = plan.lastAnnualFeePaidYearIndex;
+  return filings.reduce((total, filing) => {
+    if (filing.recordsRetainedThroughYearIndex < state.clock.yearIndex) {
+      return total;
+    }
+    const paid =
+      filing.kind === 'initial'
+        ? plan.initialFeePaid
+        : paidThrough !== undefined &&
+          filing.coveredCropYearIndices.every(
+            (yearIndex) => yearIndex <= paidThrough,
+          );
+    return paid ? total : total + Math.max(0, filing.feeCents);
+  }, 0);
 }

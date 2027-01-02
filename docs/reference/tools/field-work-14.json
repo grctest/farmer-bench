@@ -485,31 +485,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "amendment_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "animal_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "colony_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "contract_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "crop_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cursor": {
+        "fieldId": {
           "type": "string",
           "maxLength": 65536
         },
@@ -517,14 +493,11 @@
           "type": "string",
           "maxLength": 65536
         },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
+        "amendmentId": {
           "type": "string",
           "maxLength": 65536
         },
-        "implement_id": {
+        "amendment_id": {
           "type": "string",
           "maxLength": 65536
         },
@@ -532,88 +505,71 @@
           "type": "string",
           "maxLength": 65536
         },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
+        "inventory_lot_id": {
           "type": "string",
           "maxLength": 65536
         },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "machine_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "operator_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "policy_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "premises_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "product_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "program_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "soilMoistureMm": {
-          "type": "number"
-        },
-        "soilNSupplyLbAc": {
-          "type": "number"
-        },
-        "soilTempC": {
-          "type": "number"
-        },
-        "supplier_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "weatherRecord": {
+        "requireInventory": {
           "type": "boolean"
         },
-        "work_order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "worker_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string",
-          "maxLength": 65536
+        "require_inventory": {
+          "type": "boolean"
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "amendmentId"
+              ],
+              "properties": {
+                "amendmentId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "amendment_id"
+              ],
+              "properties": {
+                "amendment_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "outputSchema": {
       "title": "apply_soil_amendmentOutput",
@@ -641,25 +597,18 @@
   },
   {
     "name": "get_amendment_status",
-    "description": "Report active soil amendments and their bounded uptake, water-holding and nitrogen-credit effects for a field. Read-only.",
+    "description": "Report active soil amendments, their bounded uptake, crop water-quality and nitrogen-credit effects, the application window and the next enabling tool for a field. Read-only.",
     "domain": "field_work",
     "action": "get_amendment_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_amendment_statusInput",
-      "description": "Report active soil amendments and their bounded uptake, water-holding and nitrogen-credit effects for a field. Read-only.",
+      "description": "Report active soil amendments, their bounded uptake, crop water-quality and nitrogen-credit effects, the application window and the next enabling tool for a field. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "crop": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "days": {
-          "type": "number"
-        },
-        "eventId": {
+        "fieldId": {
           "type": "string",
           "maxLength": 65536
         },
@@ -667,59 +616,37 @@
           "type": "string",
           "maxLength": 65536
         },
-        "fromDay": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "stop_rule": {
-          "anyOf": [
-            {
-              "type": "string",
-              "maxLength": 65536
-            },
-            {
-              "type": "object",
-              "properties": {
-                "windKphMax": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "rainRisk": {
-                  "type": "number",
-                  "minimum": 0
-                }
-              },
-              "additionalProperties": true
-            }
-          ]
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "outputSchema": {
       "title": "get_amendment_statusOutput",

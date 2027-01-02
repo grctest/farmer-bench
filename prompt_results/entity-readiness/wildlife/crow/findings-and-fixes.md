@@ -153,3 +153,31 @@ No critical findings. The loop is exposed, reachable, executed, effective, obser
 
 - The prior report's "all anchors resolve, no findings" pass was replaced: this run re-derived behaviour from the current source and found the defects above.
 - Runtime probes (fixed-seed dispatcher runs) were not performed in this pass.
+
+---
+
+## Implementation status (2026-01-02)
+
+All eleven findings are implemented and verified. No finding is blocked.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| WLD-CROW-01 | High | Implemented and verified | `engine/wildlife.ts`: `wildlifeSeasonLossShare`, `wildlifeProtectedSeasonShare`, `wildlifeMeanDailyDeficit`, `wildlifeBandDaySum`, `economicThresholdForSpecies(speciesId, control, cropValue, cropId)`, `wildlifeTreatmentDecision(..., cropId)` now price the season-averaged daily pest-quality deficit through the crop pest exponent; threshold can exceed 1 when no attainable pressure repays. `engine/observe-alerts.ts` passes the field crop. | `tests/unit/entity-readiness/wildlife-crow.test.ts` › WLD-CROW-01 (threshold solves cost exactly; 0.9 crow treats false; netBenefit ≤ 0). Updated stale expectations in `biofixes-wildlife.test.ts`, `agent-readiness-v6-vertebrate-pest-farmer.test.ts`, `engine/wildlife.test.ts`. |
+| WLD-CROW-02 | Medium | Implemented and verified | `engine/wildlife.ts`: new `wildlifeObservedDamageBreakdown` (derived from the fresh noisy sighting, never `wildlifePressure`); `tools/registry/wildlife.ts` status + `engine/observe-alerts.ts` projection use it and omit the factor when stale. | `wildlife-crow.test.ts` › WLD-CROW-02 and WLD-CROW-02 negative; `wildlife.test.ts` stale-status test updated to `fieldDamageFactor: null`. |
+| WLD-CROW-03 | Medium | Implemented and verified | `engine/wildlife.ts#installWildlifeControl`: fresh-sighting-only payback gate returning `SCOUT_REQUIRED`; no hidden-pressure fallback. | `wildlife-crow.test.ts` › WLD-CROW-03 (state cash unchanged); existing `wildlife.test.ts` install-gate test. |
+| WLD-CROW-04 | Medium | Implemented and verified | `engine/wildlife.ts#WILDLIFE_PROFILES.crow`: `vulnerableFromDay` 100 (band support 100–260); `wildlifeExposureDaysForSpecies` counts band days instead of a 120-day cap (crow = 160). | `wildlife-crow.test.ts` › WLD-CROW-04 (days 39/40/80/99 → 0, flockPhase absent; day 150 in window; exposureDays = 160). |
+| WLD-CROW-05 | Medium | Implemented and verified | `engine/wildlife.ts`: `sunflower` removed from `WILDLIFE_PROFILES.crow.crops`; `birdDamagePctForExposure` documented as the separate mature-stand bird-exposure channel. | `wildlife-crow.test.ts` › WLD-CROW-05 (crow pressure 0 on sunflower at 150/200/330; netting still reduces the exposure share); existing `enh-wildlife-lot-damage.test.ts`. |
+| WLD-CROW-06 | Low | Implemented and verified | `engine/wildlife.ts`: added `scare_cannon` control product (five products, cap = 4) and restored the `RECORD_CAP_EXCEEDED` branch in `installWildlifeControl` with `enablingTool`/cap payload. | `wildlife-crow.test.ts` › WLD-CROW-06; `agent-readiness-v6-vertebrate-pest-farmer.test.ts` VP-62-7 now drives the real cap. |
+| WLD-CROW-07 | Low | Implemented and verified | `engine/wildlife.ts#wildlifeDamageBreakdown`: no threshold floor in settlement; damage is proportional to pressure. | `wildlife-crow.test.ts` › WLD-CROW-01 continuity assertions (`0.26`/`0.28` season loss strictly increasing, no cliff). |
+| WLD-CROW-08 | Low | Implemented and verified | `engine/wildlife.ts#installWildlifeControl`: `INSUFFICIENT_FUNDS` carries `enablingTool: borrow_operating_line`, `requiredCents`, `cashCents`; `DUPLICATE_CONTROL` carries `enablingTool: get_wildlife_status`; `RECORD_CAP_EXCEEDED` carries the cap payload. | `wildlife-crow.test.ts` › WLD-CROW-08; updated `biofixes-wildlife.test.ts` duplicate assertion. |
+| WLD-CROW-09 | Low | Implemented and verified | `tools/registry/wildlife.ts`: `NO_WILDLIFE_OBSERVATION` `enablingTool` is `plant_field` for fallow and `scout_wildlife` for a planted field. | `wildlife-crow.test.ts` › WLD-CROW-09 (planted day 365 → scout_wildlife; fallow → plant_field; no fee). |
+| WLD-CROW-10 | Low | Implemented and verified | `tools/registry/wildlife.ts`: `enforcePayback`/`enforce_payback` read into the effective flag. | `wildlife-crow.test.ts` › WLD-CROW-10 (bypass installs and charges); existing `agent-readiness-v6-vertebrate-pest-farmer.test.ts` VP-62-1. |
+| WLD-CROW-11 | Low | Implemented and verified | `engine/wildlife.ts#wildlifeAlerts`: coverage computed per driving species (target ids + active efficacy). | `wildlife-crow.test.ts` › WLD-CROW-11 (rodent-only → install hint; bird netting → scout hint). |
+
+### Intentional behaviour changes
+
+- Wildlife payback is now priced with the season yield loss the settlement channel actually applies. On corn/soybean at catalog values no published control repays, so `install_wildlife_control` refuses payback-gated purchases with `BELOW_ECONOMIC_THRESHOLD` and `get_wildlife_status` recommendations report `treat: false`. `advisoryOnly`/`enforcePayback: false` still install and charge.
+- `economicThresholdForSpecies` may publish a threshold above 1 (unattainable pressure) rather than clamping to 1, so the figure stays proportional to control cost and crop value.
+- Crow's published seasonal window is now 100–260 (the band's real support for `peakDay 200, spreadDays 100`).
+- Sunflower no longer carries seeded crow pressure; its post-maturity bird loss is the separate exposure channel reduced by bird netting.
+- A fifth control (`scare_cannon`) was added so the advertised four-control cap actually binds.

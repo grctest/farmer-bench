@@ -4,6 +4,7 @@ import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
 } from '../../engine/covenant-markers.ts';
+import { housingOccupancy } from '../../engine/housing.ts';
 import {
   buildFixedStructure,
   buildFlowerCoolerStructure,
@@ -21,6 +22,7 @@ import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   AUCTION_TRANSPORT_CENTS,
   auctionSettlement,
+  structureResaleValueAtCondition,
 } from '../../engine/machinery.ts';
 import { blockStructureId } from '../../engine/perennial-blocks.ts';
 import { postharvestLineForStructure } from '../../engine/postharvest.ts';
@@ -159,6 +161,29 @@ function structureInUse(
       enablingTool: 'move_herd',
     };
   }
+  // A housing entry whose floor area came from this structure is a live use of
+  // the building even though the herd names the pen (`HSG-*`), not the
+  // structure. Selling the barn out from under an occupied pen would keep the
+  // head cap alive with no building behind it.
+  const backedHousings = (state.housings ?? []).filter(
+    (housing) => housing.structureId === structureId,
+  );
+  if (backedHousings.length > 0) {
+    const penOccupancy = housingOccupancy(
+      state.housings ?? [],
+      state.livestock,
+    );
+    const live = backedHousings.find(
+      (housing) => (penOccupancy.get(housing.id) ?? 0) > 0,
+    );
+    if (live !== undefined) {
+      return {
+        inUse: true,
+        reason: `structure houses a herd in housing ${live.id}`,
+        enablingTool: 'move_herd',
+      };
+    }
+  }
   const sheltered = state.machinery.machines.some(
     (machine) => machine.layUpStructureId === structureId,
   );
@@ -274,6 +299,10 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           ...IGNORED_STRUCTURE_PRICE_ARGS,
           ...IGNORED_STRUCTURE_TRANSPORT_ARGS,
         ].filter((key) => input[key] !== undefined);
+        // Structures price from the canonical direct-sale quote
+        // (`structureSaleGrossCents` = condition-scaled resale capped at the
+        // recorded cost basis); machine auctions are the authority for
+        // machines (`machinery.ts#auctionRealisedGrossCents`), not structures.
         const grossCents = structureSaleGrossCents(structure);
         const bookedCostCents = structureRecordedCostBasisCents(structure);
         // Fail-closed sale-boundary invariant: no spec may be sold above the
@@ -295,12 +324,14 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           AUCTION_TRANSPORT_CENTS,
         );
         const proceedsCents = settlement.netCents;
-        // Carrying basis is the capital actually booked when the structure was
-        // built, never the pricing basis: an opening or legacy structure booked
-        // no capital, so its proceeds are income instead of a credit against a
-        // zero-balance asset account. Capping at the live account balance keeps
-        // a sale from driving `structures` negative.
-        const bookedBasisCents = structure.costBasisCents ?? 0;
+        // Carrying basis is the capital actually booked: the recorded build
+        // cost when the structure was built, otherwise the condition-scaled
+        // value the opening balance booked for a gifted structure. Capping at
+        // the live account balance keeps a sale from driving `structures`
+        // negative.
+        const bookedBasisCents =
+          structure.costBasisCents ??
+          structureResaleValueAtCondition(structure);
         const bookValueCents = Math.min(
           Math.max(0, Math.round(bookedBasisCents)),
           Math.max(0, accountBalanceCents(state.ledger, 'structures')),
@@ -455,14 +486,20 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
       action: 'build_structure',
       phase: 'M/A/E',
       description:
-        'Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; fixed structures refuse duplicates while grain bins and flower coolers allocate the next free id so additional capacity can always be built.',
+        'Build a barn, machine shed, hopper grain bin, grain silo, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; fixed structures refuse duplicates while grain bins, silos and flower coolers allocate the next free id so additional capacity can always be built.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
         properties: {
           structureKind: {
             type: 'string',
-            enum: ['barn', 'machine_shed', 'grain_bin_hopper', 'flower_cooler'],
+            enum: [
+              'barn',
+              'machine_shed',
+              'grain_bin_hopper',
+              'silo',
+              'flower_cooler',
+            ],
           },
           sqFt: { type: 'number' },
           capacityBu: { type: 'number' },
@@ -552,6 +589,13 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
                     wellbeing: {
                       ...wellbeing,
                       workedHoursToday: workedHoursToday + ownerHoursApplied,
+                      ...(ownerHoursDeferred > 0
+                        ? {
+                            deferredOwnerHours:
+                              (wellbeing.deferredOwnerHours ?? 0) +
+                              ownerHoursDeferred,
+                          }
+                        : {}),
                     },
                   },
                 };
@@ -574,12 +618,17 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        if (kind === 'grain_bin_hopper') {
+        if (kind === 'grain_bin_hopper' || kind === 'silo') {
+          const isSilo = kind === 'silo';
           const ignoredArgs = [
             ...(input['sqFt'] !== undefined ? ['sqFt'] : []),
             ...(input['contractorId'] !== undefined ? ['contractorId'] : []),
           ];
-          const capacityBu = numberArg(input, 'capacityBu', 1_000);
+          const capacityBu = numberArg(
+            input,
+            'capacityBu',
+            isSilo ? 2_000 : 1_000,
+          );
           if (
             !Number.isFinite(capacityBu) ||
             capacityBu <= 0 ||
@@ -591,7 +640,8 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
               data: { field: 'capacityBu' },
             };
           }
-          const structureIdBase = 'grain_bin_hopper';
+          const structureIdBase = isSilo ? 'silo' : 'grain_bin_hopper';
+          const assetIdBase = isSilo ? 'silo' : 'grain-bin-hopper';
           const structureIds = new Set(state.structures.map((item) => item.id));
           const assetIds = new Set(
             (state.extendedSystems?.infrastructure?.assets ?? []).map(
@@ -599,15 +649,16 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             ),
           );
           let structureId = structureIdBase;
-          let assetId = 'grain-bin-hopper';
+          let assetId = assetIdBase;
           let binSuffix = 1;
           while (structureIds.has(structureId) || assetIds.has(assetId)) {
             binSuffix += 1;
             structureId = `${structureIdBase}_${binSuffix}`;
-            assetId = `grain-bin-hopper-${binSuffix}`;
+            assetId = `${assetIdBase}-${binSuffix}`;
           }
+          const assetKind = isSilo ? 'silo' : 'grain_bin';
           const costCents = Math.round(
-            (infrastructureRegistrationCostCents('grain_bin') * capacityBu) /
+            (infrastructureRegistrationCostCents(assetKind) * capacityBu) /
               1_000,
           );
           const fullResaleValueCents = Math.round(
@@ -627,12 +678,17 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             id: structureId,
             name:
               binSuffix === 1
-                ? 'Grain bin (hopper)'
-                : `Grain bin (hopper ${binSuffix})`,
+                ? isSilo
+                  ? 'Grain silo'
+                  : 'Grain bin (hopper)'
+                : isSilo
+                  ? `Grain silo ${binSuffix}`
+                  : `Grain bin (hopper ${binSuffix})`,
             capacityBu,
             costCents,
             fullResaleValueCents,
             assetId,
+            assetKind,
             clock: state.clock,
           });
           return {
@@ -738,6 +794,15 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
                   wellbeing: {
                     ...wellbeing,
                     workedHoursToday: workedHoursToday + ownerHoursApplied,
+                    // Hours that do not fit today's physical cap are carried as
+                    // a real debt and worked off on the next Night charge.
+                    ...(ownerHoursDeferred > 0
+                      ? {
+                          deferredOwnerHours:
+                            (wellbeing.deferredOwnerHours ?? 0) +
+                            ownerHoursDeferred,
+                        }
+                      : {}),
                   },
                 },
               };

@@ -235,7 +235,7 @@ describe('VRA rate application', () => {
       }[];
       summary: { ok: number; failed: number };
     };
-    expect(data.summary).toMatchObject({ ok: 2, failed: 0 });
+    expect(data.summary).toMatchObject({ ok: 1, failed: 1 });
     expect(data.orders.map((order) => order.zoneId)).toEqual(['Z-01', 'Z-02']);
     expect(data.orders[0]?.tonsPerAcre).toBe(
       limeRecommendationTonsPerAcre({
@@ -244,10 +244,15 @@ describe('VRA rate application', () => {
       }),
     );
     expect(data.orders[0]?.tonsPerAcre).not.toBe(9);
+    // Z-02 is already inside the sufficiency band, so its booking is refused.
+    expect(data.orders[1]).toMatchObject({
+      ok: false,
+      code: 'LIME_AGRONOMIC_WINDOW_CLOSED',
+    });
     const limeOrders = result.state.workOrders.filter(
       (order) => order.effectData?.kind === 'lime_soil',
     );
-    expect(limeOrders).toHaveLength(2);
+    expect(limeOrders).toHaveLength(1);
   });
 
   test('lime VRA waits for pending precision-grid soil results', () => {

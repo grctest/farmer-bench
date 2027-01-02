@@ -10,6 +10,7 @@ import {
   binOccupancyBu,
   grainGradeAfterStorageDays,
   isGrainWeightLot,
+  potatoCurePhase,
   produceHoldingAlerts,
   produceHoldingLoss,
   produceHoldingProfileForCrop,
@@ -21,6 +22,7 @@ import {
   DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
   DRYER_LITRES_PER_GALLON,
   dryerFuelCostCents,
+  dryingFuelRateBand,
   dryingGateForCrop,
   estimateDrying,
   grainStorageRiskReadout,
@@ -41,6 +43,7 @@ import {
   failedStorageSpoilageFactor,
   flowerLotCoolingGate,
 } from './infrastructure-assets.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import {
   hasLienPayoff,
   hasLienRelease,
@@ -546,18 +549,19 @@ export function grainStorageView(
           (readout) => readout.wetHoldingLimitHours !== null,
         ),
       };
+      // `failed` is the same service threshold the barn/shed gates read
+      // (`STRUCTURE_FAILED_CONDITION_PCT`); storm exposure is a watch band, not
+      // a second, contradictory failure threshold.
       const status: 'healthy' | 'watch' | 'heating' | 'failed' =
         riskSummary.heating
           ? 'heating'
-          : structure.condition <= 0 ||
-              (structure.stormDamagePct !== undefined &&
-                structure.stormDamagePct >= 50)
+          : structure.condition <= STRUCTURE_FAILED_CONDITION_PCT
             ? 'failed'
             : riskSummary.wetHolding ||
                 riskSummary.sampleGradeSuspected ||
                 (structure.stormDamagePct !== undefined &&
                   structure.stormDamagePct > 0) ||
-                prepFreshDaysRemaining <= 0
+                (!rootStructure && prepFreshDaysRemaining <= 0)
               ? 'watch'
               : 'healthy';
       return {
@@ -844,6 +848,37 @@ export function grainStorageView(
             ...(quality.clampCondition === undefined
               ? {}
               : { clampCondition: quality.clampCondition }),
+            ...(lot.productId === 'potato'
+              ? (() => {
+                  const storedOrdinal =
+                    (quality.storedYearIndex ?? state.clock.yearIndex) * 365 +
+                    (quality.storedDay ?? state.clock.day);
+                  const phase = potatoCurePhase({
+                    elapsedDays: Math.max(
+                      0,
+                      state.clock.yearIndex * 365 +
+                        state.clock.day -
+                        storedOrdinal,
+                    ),
+                    ...(quality.curingDays === undefined
+                      ? {}
+                      : { curingDays: quality.curingDays }),
+                    ...(quality.holdingTempC === undefined
+                      ? {}
+                      : { temperatureC: quality.holdingTempC }),
+                    ...(quality.holdingRhPct === undefined
+                      ? {}
+                      : { relativeHumidityPct: quality.holdingRhPct }),
+                  });
+                  return {
+                    curePhase: phase.phase,
+                    cureElapsedDays: phase.cureElapsedDays,
+                    cureDaysRemaining: phase.cureDaysRemaining,
+                    cureTemperatureInBand: phase.temperatureInBand,
+                    cureHumidityInBand: phase.humidityInBand,
+                  };
+                })()
+              : {}),
           }),
       ...(quality === undefined || !produceLot
         ? {}
@@ -1086,6 +1121,10 @@ export function grainStorageView(
           hours: estimate.dryingHours,
           fuelGallons: estimate.fuelGallons,
           fuelGallonsPerPoint: gate.fuelGallonsPerBuPerPoint,
+          fuelRateSource: 'calibrated_midpoint',
+          fuelRateBand: dryingFuelRateBand(),
+          calibrated: true,
+          provisional: false,
           maxBushelsPerPass: MAX_DRYER_BUSHELS_PER_CALL,
           maxHoursPerPass: MAX_DRYER_BUSHELS_PER_CALL / capacityBuPerHour,
           capacityBuPerHour,
@@ -1121,7 +1160,23 @@ export function grainStorageView(
       enablingTool: alert.enablingTool,
     }),
   );
-  const storageAlerts = [...rootAlerts, ...produceAlerts];
+  const failedStructureAlerts = structures
+    .filter(
+      (structure) => structure.condition <= STRUCTURE_FAILED_CONDITION_PCT,
+    )
+    .map((structure) => ({
+      id: `storage-structure-failed:${structure.id}`,
+      code: 'STORAGE_STRUCTURE_FAILED',
+      message:
+        `storage structure ${structure.id} is at ${structure.condition}% condition ` +
+        'and no longer provides store service; repair it before storing',
+      enablingTool: 'repair_structure',
+    }));
+  const storageAlerts = [
+    ...rootAlerts,
+    ...produceAlerts,
+    ...failedStructureAlerts,
+  ];
   const binSafety = resolveBinEntrySafety(state, {});
   return {
     active: structures.length > 0,
@@ -1155,6 +1210,8 @@ export function grainStorageView(
               : { airTemperatureC: state.dryer.airTemperatureC }),
             maxAirTemperatureC: MAX_DRYING_AIR_TEMP_C,
             dryBeanMaxAirTemperatureC: DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
+            fuelRateSource: 'calibrated_midpoint',
+            fuelRateBand: dryingFuelRateBand(),
             ...(state.dryer.fuelGallonsAvailable === undefined
               ? {}
               : { fuelGallonsAvailable: state.dryer.fuelGallonsAvailable }),

@@ -7,15 +7,16 @@ Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/equipment-
 
 ## Verdict
 
-**Partially functional**
+**Fully functional (targeted regression tests pass; profitability unverified)**
 
 - **Technical support:** the whole roller loop is present and wired in current source
   (catalog → buy/lease → configure/activate → roll work order → wear/fuel → service →
-  repair → lay-up → resale/auction → scoring). One real capability gap was found:
-  a **zoned** roll order (the default opening fields carry zones) commits only the
-  residue reduction and stamp through `applyZoneCompletion`, and the scheduler skips
-  `applyFieldOperationCompletion`, so the crust-breaking / emergence / establishment
-  effect is lost on every zoned roll path. (`ROLLER-01`, High.)
+  repair → lay-up → resale/auction → scoring). The one real capability gap found
+  (`ROLLER-01`: a **zoned** roll committed only residue + stamp through
+  `applyZoneCompletion`, losing the crust-breaking / emergence / yield-potential
+  effect) has been **fixed** in `src/farmbench/engine/scheduler/zone-commit.ts` by
+  removing `roll` from `ZONE_COMMITTABLE_OPS` so zoned rolls settle whole-field, and
+  is verified by new regression tests that complete a zoned roll through the scheduler.
 - **Economic result:** not verified. No fixed-seed 365-day dispatcher probe was run
   (no operator authorization), so seller-side roll profitability is unproven. The
   source supports the economics, but does not establish a profitable roller enterprise.
@@ -50,7 +51,7 @@ Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/equipment-
 | 07 | Wear, service and breakdown | Fully functional | `applyMachineWear`, `breakdownHazard`, `runScheduledMaintenance` |
 | 08 | Repair and parts | Fully functional | `machineRepairQuote`, `repair_machine` |
 | 09 | Winter lay-up and cold start | Fully functional | `lay_up_machine`, `applyMachineLayUp`, `machineColdExposureLossPct` |
-| 10 | Crop and enterprise interaction | **Partially functional** | `applyFieldOperationCompletion` roll branch is lost on zoned orders (`ROLLER-01`) |
+| 10 | Crop and enterprise interaction | Fully functional (fixed) | `roll` removed from `ZONE_COMMITTABLE_OPS`; zoned rolls settle via `applyFieldOperationCompletion` (`ROLLER-01` fixed) |
 | 11 | Resale, auction and NAV | Fully functional | `machineSaleQuoteCents`, `auctionRealisedGrossCents`, `scoreFarmRun` |
 | 12 | Failure modes and recovery | Fully functional (source) | rejection codes + `enablingTool`; `assertStateInvariants` |
 | 13 | Profit, invariants and repeatability | **Partially functional** | invariants/durability verified; profitability not probed |
@@ -59,9 +60,9 @@ Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/equipment-
 
 | Id | Severity | Title | Status |
 |---|---|---|---|
-| ROLLER-01 | High | Zoned roll skips the crust/emergence/establishment effect | Open |
-| ROLLER-R-02 | Low | `crustingStandFactor` remains a deprecated alias with no production caller | Open (carried) |
-| ROLLER-03 | Low | `mudWorkHours` also accrues frozen-ground and forced-work hours | Open |
+| ROLLER-01 | High | Zoned roll skips the crust/emergence/establishment effect | Fixed (implemented) |
+| ROLLER-R-02 | Low | `crustingStandFactor` remains a deprecated alias with no production caller | Resolved (documented test alias + grep guard) |
+| ROLLER-03 | Low | `mudWorkHours` also accrues frozen-ground and forced-work hours | Fixed (implemented) |
 
 See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and regression scenarios.
 

@@ -1,8 +1,8 @@
 # Verification
 
-Static re-verification on 2026-12-30 against the current `src/` and `lat.md/` tree. No runtime probe was run.
+Static re-verification on 2026-12-30 against the current `src/` and `lat.md/` tree, plus runtime regressions on 2027-01-02 for the implemented fixes.
 
-Audit parameters: seed `workers-18-neighbour-town`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days / 1,460 phases. Evidence class for every check below: `source-verified`.
+Audit parameters: seed `workers-18-neighbour-town`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days / 1,460 phases. Evidence classes: `source-verified` for the static anchors, `runtime-probed` for the implementation regressions below.
 
 ## Source symbol anchors
 
@@ -85,4 +85,24 @@ Occurrence counts are matching lines from `grep -rw <symbol> src/farmbench --inc
 - Zero-caller anchors: 0
 - Unexported anchors: 0
 - lat.md references unresolved: 0
-- Runtime probes executed: 0
+- Runtime probes executed: 1 test file (18 tests, 0 failures)
+
+## Post-implementation runtime verification (2027-01-02)
+
+Command: `bun test tests/unit/entity-readiness/workers-neighbour-town.test.ts`
+
+Result: **18 pass, 0 fail, 59 expect() calls**.
+
+| Finding | Runtime regression |
+|---|---|
+| TWN-C1 | `share_equipment` earns one fee; re-lend → `MACHINE_ON_LOAN`; same-day return → `standingGain: 0` then `LOAN_COOLDOWN`; overdue sweep docks −2 once and raises `EQUIPMENT_LOAN_OVERDUE`. |
+| TWN-M1 | `pay_town_permit` charges `TOWN_PERMIT_BASE_FEE_CENTS × termsMultiplier` (neutral 1.0, friendly 0.97); non-town → `INVALID_COUNTERPARTY`. |
+| TWN-M2 | Bare `neighbour-town` and `neighbour:neighbour-town` return the same score/band (`source: 'community'`); unknown id does not mutate state. |
+| TWN-M3 | `donate({productId:'corn', quantity:2})` returns `OK` and retires 2 bu; unknown product → `INSUFFICIENT_INVENTORY`. |
+| TWN-M4 | Receipt list stays at `FOOD_BANK_RECEIPT_WINDOW` (500) while `donationCount` increments and `assertStateInvariants` passes. |
+| TWN-M5 | Observation town row: `band:'neutral'`, `nextEnablingTool:'donate'`; complaint row → `respond_to_complaint`; ineligible neighbour → none; `donationEnablingTool:'donate'` published. |
+| TWN-L1 | Town window exhaustion leaves the food bank's 1,000 units; Night reset restores both. |
+| TWN-L2 | Diverged mirror throws `does not match its reputation mirror`; canonical opening state passes. |
+| TWN-L3 | Night-phase donation → `PHASE_NOT_ALLOWED` with `end_phase`; cap overflow → `INTAKE_CAPACITY_EXCEEDED` with `advance_one_day`. |
+
+Cross-check: `bun test tests/unit/entity-readiness/workers-neighbour-farmer-impl.test.ts` → 22 pass, 0 fail (shared neighbour/equipment code stays green).

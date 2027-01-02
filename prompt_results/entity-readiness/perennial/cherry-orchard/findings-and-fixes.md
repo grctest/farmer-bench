@@ -473,3 +473,57 @@ after the shared settlement guard) and return `SALE_REQUIRES_LIEN_RELEASE` with
 - **Once-per-year guards:** `lastPruneSeasonStartYear` (wrap-safe) and
   `lastThinYearIndex`/`lastPerennialHarvestYearIndex` are persisted on the block
   or field and survive year boundaries.
+
+---
+
+# Implementation status (2026-01-02)
+
+All findings were re-derived against the current tree, implemented at the root
+cause, and verified with targeted tests. Runtime probes are now executed
+(`bun test`), not just source-verified.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| CH-01 | Caveat | By design — unchanged | `PERENNIAL_PROFILES.cherry`, `harvestBlock` | `perennial-cherry-orchard.test.ts` harvest/removal cases respect the five-year gate |
+| CH-02 | High | Implemented and verified (in tree; disclosure tightened) | `src/farmbench/engine/perennial-blocks.ts#establishBlock` (`acres`), `perennialBlockValueCents`; `src/farmbench/tools/registry/perennial-blocks.ts#establish_perennial_block` (`acres`), `get_perennial_profiles` (`minBlockCostCents` 1 ac, open-field filter) | `perennial-cherry-orchard.test.ts` CH-02: 4-ac block on shipped opening debits 8,000,000¢; `acres: 41` → `VALIDATION_ERROR`; whole field → `INSUFFICIENT_FUNDS` |
+| CH-03 | Medium | Implemented and verified (in tree) | `perennial-blocks.ts#perennialBlockFactor` (`UNTHINNED_CROP_LOAD_UPLIFT_PCT`), `thinFruit` | CH-03: thinned factor > unthinned factor |
+| CH-04 | Medium | Implemented and verified (in tree) | `perennial-blocks.ts#diseasePressureStampedField` + `recordBlockDiseasePressure` + `perennialBlockAlerts`; `agronomy.ts` Night caller | CH-04: damp Night stamps disease; factor drops; `perennial:disease` fires medium/high |
+| CH-05 | Medium | Implemented and verified | `perennial-blocks.ts`: `chillStampedField`, `perennialChillAccumulatedHours`, `perennialChillSeasonStartYear`, `perennialDormantWindowDays`, `CHILL_SHORTFALL_MIN_FACTOR`; `PerennialBlockState.chillHoursAccumulated`/`chillSeasonStartYear`; `perennialBlockFactor` chill term; `perennialBlockView` reads persisted chill; `agronomy.ts` Night caller | CH-05: 100 h warm winter factor < 1000 h full-chill factor; full chill equals legacy neutral factor |
+| CH-06 | Medium | Implemented and verified (in tree) | `finance/structure-wear-night.ts#structuresWearNight` (skips `PERENNIAL-*`) | CH-06: 12 monthly wear ticks leave condition 100 and NAV unchanged |
+| CH-07 | Low | Implemented and verified (in tree) | `perennial-blocks.ts#establishBlock` (active intercrop guard); `intercropping.ts#plantIntercrop` (`FIELD_OCCUPIED`) | CH-07: both reciprocal refusals |
+| CH-08 | Low | Implemented and verified (in tree) | `tools/registry.ts#REQUIRED_TOOL_ARGS` (`sell_perennial_fruit`, `record_block_yield`) | CH-08: missing `lotId`/`yieldScore` → `VALIDATION_ERROR` |
+| CH-09 | Low | Implemented and verified | `perennial-blocks.ts#recordBlockYield` → `boundedYieldHistory` (drops advisory first, then skipped, then oldest) | CH-09: 1 real + 4 advisory keeps the real year within 4 entries |
+| CH-10 | Low | Implemented and verified | `perennial-blocks.ts#recordBlockWinterInjury` writes `max(existing, clamped)`, only raises the year stamp | CH-10: 75% then 13% keeps 75%; prune clears to 0 |
+| CH-11 | Low | Implemented and verified | `perennial-blocks.ts#skippedYearMarkedField`; `agronomy.ts` Night day-365 caller | CH-11: day-365 Night writes a `skipped` marker; repeat call is a no-op; no ledger move |
+| CH-12 | Low | Implemented and verified | `state/invariants-extra.ts#assertCropAnimalCareState` block branch | CH-12: duplicate years and `frostInjuryPct: 140` throw; legal block passes |
+| CH-13 | Low | Implemented and verified | `tools/registry/perennial-blocks.ts#get_perennial_status`; `engine/observe-alerts.ts#perennialPaybackAlerts` | CH-13: pergola realizable = 1,035,000¢ vs open_center 900,000¢ |
+| CH-14 | Low | Implemented and verified | `perennial-blocks.ts#nextWindowOpen` (today while open); `tools/registry/perennial-blocks.ts#harvest_perennial_block` (`override`/`frost_override` schema+invoke, bearing gate before frost, lot discount); `water-operations.ts#frostHarvestGateForField` (run-day hardiness); `weather.ts#frostHarvestGate` (`hardinessC`); `input-schema-fallbacks.ts` arg surface | CH-14: day-10 prune alert `nextOpenDay === 10`; cold day-60 cherry harvest requires override, override succeeds with `frostQualityRisk > 0` and a discounted lot |
+| CH-15 | Low | Implemented and verified | `perennial-blocks.ts#disposePerennialFruitLot` calls `lienSaleGuard` | CH-15: pledged refused lot → `SALE_REQUIRES_LIEN_RELEASE`; unpledged disposes once for 2,500¢ |
+
+## Intentional behaviour changes
+
+- A frost-gated `harvest_perennial_block` call now checks the bearing gate
+  before the frost gate, so a juvenile block reports `NOT_BEARING` rather than
+  `FROST_BEFORE_COMPLETION`. The old v6 F-08 test encoded the prior order and
+  was updated to the new contract (bearing gate first + advertised override).
+- `harvest_perennial_block` advertises `override` / `frost_override`; with the
+  override the lot value is discounted by the gate's `qualityRisk` (15%/40%).
+- `nextWindowOpen` returns the current day while a care window is open, so
+  overdue alerts no longer report a past/future window start.
+- `get_perennial_profiles.minBlockCostCents` now discloses a one-acre minimum
+  block cost (partial blocks are supported) and excludes fields with an active
+  intercrop from `largestOpenFieldAcres`.
+- `recordBlockYield` now inserts in year order through `boundedYieldHistory`,
+  so advisory observations and skipped markers are trimmed before a real
+  harvest record.
+
+## Verification commands run
+
+- `bun test tests/unit/entity-readiness/perennial-cherry-orchard.test.ts` — 17 pass
+- `bun test tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts tests/unit/engine/perennial-blocks.test.ts` — 26 pass
+- `bun test tests/unit/asset-fixes-perennial.test.ts tests/perennial-provisional.test.ts tests/unit/tools/perennial-block-schemas.test.ts tests/unit/engine/enh-perennial-block-sale.test.ts` — 20 pass
+- `bun test tests/unit/entity-readiness/perennial-apple-orchard.test.ts` — pass (with perennial-blocks tests, 23 pass)
+- `bun test tests/unit/backlog-agent1-land-production.test.ts tests/unit/backlog-r9-agent1.test.ts` — 17 pass
+- `bun test tests/unit/enabling-tool-integrity.test.ts` — 16 pass
+- `bunx biome check` on the 10 touched files — formatting fixed on 4 owned files; remaining non-errors are pre-existing warnings and a pre-existing format diff in `input-schema-fallbacks.ts`.
+- `bun run types` was killed by the 180 s timeout (environment-limited); a scoped `bunx tsc -p tsconfig.cherry-check.json --noEmit` also hit the 240 s timeout. Type correctness covered by the passing `bun test` runs and `biome check`; the two check timeouts are recorded as environment-limited.

@@ -11,7 +11,12 @@ import {
 } from './emergency-response.ts';
 import { winterRationForHousing } from './grazing.ts';
 import { infrastructureKindFactor } from './infrastructure-assets.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import { frostBufferC } from './protected-cultivation.ts';
 import type { FarmState, HerdState } from './state/types.ts';
@@ -22,6 +27,9 @@ import {
   spillReportable,
 } from './waste-system.ts';
 import {
+  BURST_PIPE_REPAIR_COST_CENTS,
+  BURST_REPAIR_WINDOW_DAYS,
+  burstActive,
   clearBurstFromField,
   cropDayOrdinal,
   FROST_PROTECTION_COST_CENTS,
@@ -38,6 +46,7 @@ import {
   dailyWeather,
   type FrostHarvestGate,
   fieldWeatherProfileForField,
+  frostHardinessForRunDay,
   frostHarvestGate,
   weatherForField,
   weatherForRunDay,
@@ -80,6 +89,10 @@ export { FROST_PROTECTION_COST_CENTS };
 /** Uniformity gain from one service, percentage points. */
 export const PIVOT_SERVICE_GAIN = 8;
 export const TROUGH_HEATER_COST_CENTS = 3_500;
+/** Nightly pumping energy for one installed trough heater (utilities/cash). */
+export const TROUGH_HEATER_NIGHTLY_ENERGY_CENTS = 150;
+/** Published per-litre pumping fee charged when a herd water reserve is filled. */
+export const STOCK_WATER_PUMPING_CENTS_PER_L = 1;
 /** Paid ice-breaking labour when a stock-water round finds a frozen trough. */
 export const STOCK_WATER_ICE_BREAKING_CENTS = 600;
 export const MAX_FROST_ARMS_PER_NIGHT = 4;
@@ -237,7 +250,8 @@ export function stockWaterHeated(
 /**
  * Stamps one completed field water round on the land-water seam. It is an oversight
  * round, so no water right, energy or cash books; pumped application still goes
- * through `applyIrrigateCompletion`.
+ * through `applyIrrigateCompletion`. It must never stamp `lastIrrigation*`: that
+ * pair is the annual allocation reset marker owned by `normalizeWater`.
  */
 export function recordWateringRound(
   state: FarmState,
@@ -272,8 +286,6 @@ export function recordWateringRound(
       water: {
         ...water,
         irrigationEvents: [...(water.irrigationEvents ?? []), event].slice(-24),
-        lastIrrigationYearIndex: clock.yearIndex,
-        lastIrrigationDay: clock.day,
       },
     },
     data: { id, costCents: 0 },
@@ -303,6 +315,8 @@ export interface WaterSystemStatus {
   readonly freezeFraction: number;
   readonly heaterEffective: boolean;
   readonly failed: boolean;
+  /** Condition-derived water_system structure service; 0 at/below the failure threshold. */
+  readonly structureServiceFactor: number;
   /** Condition-derived pump service; 0 when a pump asset has failed. */
   readonly pumpServiceFactor: number;
   /** Condition-derived well service; 0 when a well asset has failed. */
@@ -311,6 +325,9 @@ export interface WaterSystemStatus {
   readonly failedPumpAssetIds: readonly string[];
   /** Failed well ids that stop stock water (FB-11-07). */
   readonly failedWellAssetIds: readonly string[];
+  /** Published structure capacity identity (one farmstead for the opening water_system). */
+  readonly capacityFarmsteads: number;
+  readonly capacityUnit: string;
   readonly burstSpillContainment?: BurstSpillContainmentView;
 }
 
@@ -350,31 +367,60 @@ export function waterSystemStatus(
   const serviceFactor = Math.min(pumpServiceFactor, wellServiceFactor);
   const infrastructureAssets =
     state.extendedSystems?.infrastructure?.assets ?? [];
+  // A pump or well whose condition has fallen to the shared failure threshold
+  // stops the yard supply exactly like a stamped failure, so the notice and
+  // enabling tool must name it instead of blaming the water_system structure
+  // (`repair_structure`).
+  const assetOutOfService = (asset: {
+    readonly failed?: boolean;
+    readonly conditionPct: number;
+  }): boolean =>
+    asset.failed === true ||
+    asset.conditionPct <= STRUCTURE_FAILED_CONDITION_PCT;
   const failedPumpAssetIds = infrastructureAssets
-    .filter((asset) => asset.kind === 'pump' && asset.failed === true)
+    .filter((asset) => asset.kind === 'pump' && assetOutOfService(asset))
     .map((asset) => asset.id);
   const failedWellAssetIds = infrastructureAssets
-    .filter((asset) => asset.kind === 'well' && asset.failed === true)
+    .filter((asset) => asset.kind === 'well' && assetOutOfService(asset))
     .map((asset) => asset.id);
   const failed =
-    (structure !== undefined && condition <= 0) || serviceFactor <= 0;
+    (structure !== undefined && condition <= STRUCTURE_FAILED_CONDITION_PCT) ||
+    serviceFactor <= 0;
+  // Mirror `structureProvidesService`: a water_system at or below the shared
+  // failure threshold provides no service, above it provides full service.
+  const structureServiceFactor =
+    structure === undefined
+      ? 0
+      : condition <= STRUCTURE_FAILED_CONDITION_PCT
+        ? 0
+        : 1;
   const reserve = Math.max(0, herd.waterReserveL ?? 0);
   // An absent water system has no supply to draw on: the old raw-reserve
   // fallback silently kept a sold/deleted system pouring water (FB-11-06).
+  // A worn structure also derates supply from its persisted condition.
   const supplyL =
     structure === undefined || failed
       ? 0
-      : Math.round(reserve * (1 - freezeFraction) * serviceFactor * 100) / 100;
+      : Math.round(
+          reserve *
+            (1 - freezeFraction) *
+            serviceFactor *
+            structureServiceFactor *
+            100,
+        ) / 100;
   return {
     supplyL,
     condition,
     freezeFraction,
     heaterEffective,
     failed,
+    structureServiceFactor,
     pumpServiceFactor,
     wellServiceFactor,
     failedPumpAssetIds,
     failedWellAssetIds,
+    capacityFarmsteads: structure?.capacity ?? 0,
+    capacityUnit: structure?.capacityUnit ?? 'farmstead',
     ...(fieldId === undefined
       ? {}
       : { burstSpillContainment: burstSpillContainmentView(state, fieldId) }),
@@ -537,10 +583,51 @@ export function advanceWaterOpsNight(
   const due = keptArms.filter(
     (arm) => !arm.resolved && frostArmOrdinal(arm) === now,
   );
+  // Installed trough heaters draw a bounded nightly energy cost, posted once
+  // per heater-day through the shared utilities/cash ledger.
+  const settleHeaterEnergy = (input: FarmState): FarmState => {
+    const current = waterOpsFor(input);
+    if (current.heatedTroughs.length === 0) return input;
+    let ledger = input.ledger;
+    let charged = 0;
+    for (const herdId of current.heatedTroughs) {
+      const outcome = postOnceKeyedLedgerEntry(
+        ledger,
+        clock,
+        `Trough heater energy: ${herdId}`,
+        [
+          {
+            accountId: 'utilities',
+            direction: 'debit',
+            amountCents: TROUGH_HEATER_NIGHTLY_ENERGY_CENTS,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: TROUGH_HEATER_NIGHTLY_ENERGY_CENTS,
+          },
+        ],
+        `trough-heater-energy:${herdId}:${clock.yearIndex}:${clock.day}`,
+      );
+      ledger = outcome.ledger;
+      if (outcome.posted) charged += TROUGH_HEATER_NIGHTLY_ENERGY_CENTS;
+    }
+    if (charged === 0) return input;
+    return {
+      ...input,
+      ledger,
+      finance: {
+        ...input.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    };
+  };
   if (due.length === 0) {
-    return keptArms.length === ops.frostArms.length
-      ? state
-      : withOps(state, { ...ops, frostArms: keptArms });
+    const pending =
+      keptArms.length === ops.frostArms.length
+        ? state
+        : withOps(state, { ...ops, frostArms: keptArms });
+    return settleHeaterEnergy(pending);
   }
   // A guard stamped on the previous crop-year night is still authoritative
   // today; re-resolving an arm cannot overwrite it with a weaker survival
@@ -592,7 +679,7 @@ export function advanceWaterOpsNight(
   const publishedNotices = notices.filter(
     (notice): notice is NonNullable<typeof notice> => notice !== undefined,
   );
-  return {
+  const resolved: FarmState = {
     ...withOps(state, {
       ...ops,
       frostArms: keptArms.map((arm) =>
@@ -618,6 +705,7 @@ export function advanceWaterOpsNight(
     }),
     notices: [...state.notices, ...publishedNotices],
   };
+  return settleHeaterEnergy(resolved);
 }
 
 /** Installs a trough heater so freeze risk is mitigated, not random. */
@@ -797,6 +885,9 @@ export function servicePivot(
     ...(field.pivotUniformityPct === undefined
       ? {}
       : { pivotUniformityPct: field.pivotUniformityPct }),
+    ...(field.parcelFeatures === undefined
+      ? {}
+      : { parcelFeatures: field.parcelFeatures }),
   });
   if (!hasSystem) {
     return {
@@ -815,7 +906,7 @@ export function servicePivot(
   }
   const current = field.pivotUniformityPct;
   if (current !== undefined && current >= PIVOT_MAINTAINED_UNIFORMITY_PCT) {
-    return { ok: false, state, code: 'ALREADY_CONTAINED' };
+    return { ok: false, state, code: 'PIVOT_ALREADY_UNIFORM' };
   }
   // A pivot service restores the maintained band (85%): a clogged pivot gains
   // PIVOT_SERVICE_GAIN points toward that band, and an unmetered pivot is
@@ -991,11 +1082,13 @@ export function frostHarvestGateForField(
   field: FarmState['fields'][number],
   forecastMinC?: number,
   override?: boolean,
+  runDay?: number,
 ): FrostHarvestGate {
   // A dedicated perennial block has no annual cropStand, but its crop id is
   // still a hardiness-table entry (apple/grape/peach/cherry/strawberry). Read
   // the same frost verdict for blocks so a pure block field is gated exactly
-  // like an annual stand of the same crop.
+  // like an annual stand of the same crop, using the season-scoped hardiness so
+  // a dormant block is not graded at its bloom threshold.
   const cropId = field.cropStand?.cropId ?? field.perennialBlock?.cropId;
   if (cropId === undefined) {
     return {
@@ -1006,10 +1099,15 @@ export function frostHarvestGateForField(
     };
   }
   const protectedBufferC = frostBufferC(field);
+  const hardinessC =
+    field.perennialBlock !== undefined && runDay !== undefined
+      ? frostHardinessForRunDay(field.perennialBlock.cropId, runDay)
+      : undefined;
   return frostHarvestGate({
     cropId,
     ...(forecastMinC === undefined ? {} : { forecastMinC }),
     ...(override === undefined ? {} : { override }),
+    ...(hardinessC === undefined ? {} : { hardinessC }),
     protectedBufferC,
   });
 }
@@ -1440,6 +1538,37 @@ export function waterOpsAlerts(state: FarmState): readonly {
       message: `${field.id} has a blocked tile outlet: drainage is throttled; call manage_water_ops action:unblock`,
       severity: 'medium',
       enablingTool: 'manage_water_ops action:unblock',
+    });
+  }
+  // A winter burst leaves the field's system out of service for the repair
+  // window; surface it in the shared alert feed so an agent that reads only
+  // `buildObservation().alerts` still sees the enabling repair tool.
+  for (const field of state.fields) {
+    if (!burstActive(field, state.clock)) continue;
+    const burstUntilDay = (
+      field as typeof field & { readonly burstUntilDay?: number }
+    ).burstUntilDay;
+    alerts.push({
+      id: `waterops:burst:${field.id}`,
+      kind: 'event',
+      message:
+        `${field.id} irrigation pipe burst: out of service for up to ` +
+        `${BURST_REPAIR_WINDOW_DAYS} days; repair costs ` +
+        `${BURST_PIPE_REPAIR_COST_CENTS}c and clears the outage`,
+      severity: 'high',
+      enablingTool: 'repair_burst_pipe',
+      ...(burstUntilDay === undefined ? {} : { deadlineDay: burstUntilDay }),
+    });
+  }
+  // Installed trough heaters carry a published nightly energy line; surface
+  // the ongoing draw so the agent can see the recurring operating cost.
+  for (const herdId of ops.heatedTroughs) {
+    alerts.push({
+      id: `waterops:heater_energy:${herdId}`,
+      kind: 'event',
+      message: `Trough heater for ${herdId} draws ${TROUGH_HEATER_NIGHTLY_ENERGY_CENTS}c/night in utilities`,
+      severity: 'low',
+      enablingTool: 'manage_water_ops action:heater',
     });
   }
   return alerts;

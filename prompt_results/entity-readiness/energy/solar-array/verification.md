@@ -105,3 +105,32 @@ duplicate). The `settle_power_export` row is a deliberate second entry sharing
 - Runtime probes performed: **0**.
 - Evidence classes present in this report: `source-verified` (all current
   claims), `committed-artifact` (prior IDs only), `runtime-probed` (none).
+
+## Post-remediation verification (2027-01-02)
+
+All six open findings were implemented on the shared working tree. Exact
+commands run and their results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/solar-array-entity-readiness.test.ts` | **PASS** — 5 tests, 24 expects (SO-02, SO-04, SO-05, SO-06, SO-07) |
+| `bun test tests/unit/engine/solar-radiation-readiness.test.ts` | **PASS** — 13 tests |
+| `bun test tests/unit/energy-sales-readiness-53.test.ts` | **PASS** — 5 tests |
+| `bun test ./tests/energy-settlement.test.ts` | **PASS** — 6 tests |
+| `bun test tests/unit/energy-fixes-export.test.ts` | **PASS** — 13 tests |
+| `bun test tests/unit/energy-fixes-weather.test.ts` | **PASS** — 3 tests |
+| `bun test tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` | **PASS** — 15 tests (incl. F18-03 whole-field conversion / SO-03) |
+| `bun test tests/unit/final-cross-invariants-nav.test.ts` | **6 pass, 1 fail** — the one failure is an unrelated pre-existing `assertStateInvariants` manure-storage mass-ledger check in the shared tree (`manure storage mass ledger is missing`), not a diversified/energy failure; the diversified invariant fixtures pass |
+| `bunx biome check src/farmbench/engine/diversified-enterprises.ts src/farmbench/engine/state/invariants-extra.ts src/farmbench/engine/scoring.ts src/farmbench/engine/observe.ts src/farmbench/engine/observe-alerts.ts tests/unit/engine/solar-array-entity-readiness.test.ts tests/unit/final-cross-invariants-nav.test.ts` | **No errors** (19 pre-existing shared-tree warnings, mostly `noShadow`) |
+| `bunx tsc --noEmit -p <scoped tsconfig covering the 7 touched files>` | **PASS** (exit 0) |
+
+Notes:
+
+- The staged-conversion finding (SO-03) was already resolved by the whole-field
+  conversion policy (`F18-03`) present in the tree; verified by the F18-03
+  regression tests above.
+- Two pre-existing shared-tree failures observed outside this report's scope
+  and left untouched:
+  `tests/unit/engine/enh-energy-lifecycle.test.ts` (stale `NO_POWER_EXPORT`
+  expectation after the replay code moved to `ALREADY_SETTLED`) and
+  `tests/unit/final-cross-invariants-nav.test.ts` (manure mass ledger fixture).

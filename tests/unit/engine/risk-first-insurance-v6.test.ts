@@ -141,7 +141,7 @@ function withSecondField(state: FarmState): FarmState {
 describe('F-RF-01 denial appeal reachable inside the season', () => {
   test('a late crop claim is denied once the adjuster hold clears and can be appealed', async () => {
     const base = await enrolled('rf-01-positive');
-    const state = withClaimDocs(base.state);
+    const state = withFieldEvent(atDay(withClaimDocs(base.state), 190));
     const reported = invoke(atDay(state, 200), 'report_crop_loss', {
       policyId: 'POL-RF',
       lossDay: 190,
@@ -218,7 +218,7 @@ describe('F-RF-01 denial appeal reachable inside the season', () => {
 
   test('an appeal after the 60-day window is refused as late with no posting', async () => {
     const base = await enrolled('rf-01-negative');
-    const state = withClaimDocs(base.state);
+    const state = withFieldEvent(atDay(withClaimDocs(base.state), 190));
     const reported = invoke(atDay(state, 200), 'report_crop_loss', {
       policyId: 'POL-RF',
       lossDay: 190,
@@ -442,7 +442,7 @@ describe('F-RF-07 extended disaster prerequisites require live cover', () => {
 describe('F-RF-08 late claim is a recorded informational outcome', () => {
   test('CLAIM_LATE maps to an ok status and discloses the recorded claim', async () => {
     const base = await enrolled('rf-08');
-    const state = withClaimDocs(base.state);
+    const state = withFieldEvent(atDay(withClaimDocs(base.state), 190));
     const reported = invoke(atDay(state, 200), 'report_crop_loss', {
       policyId: 'POL-RF',
       lossDay: 190,

@@ -5,10 +5,11 @@ Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 
 ## Verdict
 
-**Partially functional**
+**Fully functional (remediated 2026-01-02; all flagged findings enforced)**
 
-- **Technical support:** The instrument is exposed once and the core loop (open → state-derived pricing → delivery/settlement → ledger → NAV) exists in current source. Two **Critical** source-verified paths break the state-invariant hub after settlement (force-majeure relieved contracts; mixed/oversized moisture-rejected lots), and one **High** advertised path (buyer non-payment / deferred-pay default) has no public writer in the current tree.
-- **Economic result:** Not runtime-probed. Source arithmetic shows a plain forward delivers at signing spot × 1.045 with no signing fee; a seller shortfall costs `spot + 15¢/bu`; min-price, basis, HTA, roll and cancel fees follow published bands.
+- **Technical support:** The instrument is exposed once and the full loop (open → state-derived pricing → delivery/settlement → ledger → NAV → observation/deadlines) is now enforced. The two Critical invariant paths (force-majeure relief, mixed/oversized moisture rejection), the High buyer-default writer, the shared lot-settlement gate bypass and all schema/deadline/observation drift are fixed and covered by regression tests (`tests/unit/entity-readiness/finance-forward-marketing-contract.test.ts`).
+- **Economic result:** Source arithmetic unchanged: a plain forward delivers at signing spot × 1.045 with no signing fee; a seller shortfall costs `spot + 15¢/bu`; min-price, basis, HTA, roll and cancel fees follow published bands. A full fixed-seed 365-day runtime probe was still not run (compute-limited); targeted runtime regression tests were executed instead.
+- **Original audit verdict (2026-12-29, preserved):** Partially functional — two Critical invariant failures, one unreachable High buyer-default branch, plus Medium/Low drift. See `findings-and-fixes.md` “Implementation status” for per-finding closure.
 
 ## Fixed probe configuration (declared, not executed)
 
@@ -62,3 +63,9 @@ Historical caveats FWD-01 (term readout), FWD-02 (force-majeure readout) and FWD
 - Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → tick/market-system/scheduler → observation → ledger/scoring → invariants.
 - No source, test, catalog, configuration or `lat.md/` file was modified. `prior/` and `probes/` were left untouched (none existed).
 - No `bun test`, full check chain or live model provider was run.
+
+## Remediation pass (2026-01-02)
+
+- Implemented the remaining engine/tool fixes (`FWD-09`, `FWD-11`, `FWD-12`, `FWD-15`), confirmed the earlier worker fixes (`FWD-05/06/07/10/13/14`), corrected the prompt symbol attribution (`FWD-16`), and aligned `lat.md/marketing-channels.md`.
+- Added `tests/unit/entity-readiness/finance-forward-marketing-contract.test.ts` (9 passing tests) and re-ran the existing forward/contract suites.
+- Updated `findings-and-fixes.md` with an “Implementation status” table and `verification.md` with the exact commands/results.

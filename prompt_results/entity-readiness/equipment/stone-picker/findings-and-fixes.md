@@ -183,3 +183,33 @@ caller-supplied `implementWidthM` when the catalog row wins and echoes it as
   `lay_up_machine`, `applyMachineOdometer`) — not defects: those helpers are
   internal tick functions invoked live by `createMachinerySystem`, and
   `lay_up_machine` is a tool name, not an exported symbol requirement.
+
+---
+
+## Implementation status (2026-12-29, runtime-verified)
+
+All six open findings were implemented and verified with targeted Bun tests
+(`tests/unit/entity-readiness/equipment-stone-picker-impl.test.ts`, 13/13
+passing). Shared-file edits were re-read before applying; no other worker's
+changes were reverted.
+
+| Id | Status | Files changed | Verification |
+|---|---|---|---|
+| F-01 | IMPLEMENTED | `src/farmbench/tools/registry-work-order-activation.ts` | `bun test tests/unit/entity-readiness/equipment-stone-picker-impl.test.ts` — create-then-activate lands on 3 ac/h (`recomputedRateAcH: 3`), pre-bound order stays 3 (not re-scaled), bare tractor refused `IMPLEMENT_INCOMPATIBLE` |
+| F-02 | IMPLEMENTED | `src/farmbench/engine/scheduler/index.ts` | same file — condition-55 picker cuts the pass vs condition 100; worn-tractor == worn-picker factor (single application) |
+| F-03 | IMPLEMENTED | `src/farmbench/engine/crop-quality.ts` | `potatoFieldCureForecast` now shares `potatoStoneAdjustedCure` + `potatoBruiseCeilingFromPct` with `harvestQualityOverlay`; stone-3 field forecasts `US No. 2` == settled grade, stone-0 both `US No. 1` |
+| F-04 | ALREADY FIXED | (none; verified) | `grep AUCTION_AGE_DEPRECIATION_PER_YEAR\|AUCTION_MIN_AGE_FACTOR\|AUCTION_HOURS_SCALE src/farmbench/engine/machinery.ts` empty; `appraisalAgePct(10) === 0.4` and 10y/0h resale = 450,000¢ |
+| F-05 | IMPLEMENTED | `src/farmbench/tools/registry/machinery.ts`, `src/farmbench/tools/registry/machinery-auction.ts` | `sell_machine`, `list_machine_auction`, `relist_machine_auction` `LEASED_MACHINE` hints now `get_machinery_status` (never land-only `terminate_lease`) |
+| F-06 | IMPLEMENTED | `src/farmbench/catalog/data/equipment.json` | `stone_picker.working_speed_kph = 6.3`; `areaRateAcHFor(2.4, 6.3)` ≈ 3.0 = published `acres_per_hour`; caller width still ignored |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/equipment-stone-picker-impl.test.ts` → 13 pass, 0 fail
+- `bun test tests/unit/entity-readiness/equipment-potato-harvester-2row.test.ts tests/unit/entity-readiness/crops-potato-impl.test.ts` → 38 pass, 0 fail
+- `bun test tests/unit/entity-readiness/equipment-stone-picker.test.ts` → 19 pass, 5 fail; the 5 failures (SP-04 lay-up, SP-05 service cost, SP-08 cold-start alert, SP-09 condition-40 wear, SP-11 factory-option schema) pre-date this pass and belong to other shared-file work; unchanged by these edits
+- `bun test tests/unit/engine/enh-slice-06b.test.ts tests/unit/equipfixes-gates.test.ts tests/unit/entity-readiness/contractors-equipment-dealer.test.ts` → 49 pass, 2 fail (dealer auction preview/calibration assertions pre-date this pass, unrelated to these six changes)
+
+### Out-of-scope observations
+
+- `tests/unit/entity-readiness/equipment-stone-picker.test.ts` SP-04/05/08/09/11 were already red before this pass (shared machinery/schema code owned by other workers).
+- `contractors-equipment-dealer.test.ts` auction preview mismatch (expected 532332, got 332708) is untouched by these findings.

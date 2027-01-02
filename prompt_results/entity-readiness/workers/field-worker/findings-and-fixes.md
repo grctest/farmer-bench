@@ -194,3 +194,49 @@ booking and re-enabling a worker the agent deliberately rested.
   and certification gates remain present in current source and are **not** re-reported.
 - No `Critical` finding was found: no core-loop blocker, no state corruption, no harness
   crash and no money mint was traced in the field-worker paths.
+
+---
+
+## Implementation status (2027-01-02)
+
+All six findings are now closed. FW-02 and FW-06 were already fixed in the current
+source at review time (the audit text was stale for those two); new regression tests lock
+their behaviour. FW-01, FW-03, FW-04 and FW-05 were fixed in source and covered by new
+regression tests in `tests/unit/entity-readiness/workers-field-worker.test.ts` (35 tests,
+all passing).
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| FW-01 | High | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` (`soil_test` `OPERATOR_EXHAUSTED` branch): branches by cause → `hire_worker` / `rest_worker` / `set_worker_schedule` | `FW-01 soil_test rejection names the action that clears it` (3 tests): cap-exceeded → `set_worker_schedule`, injured → `rest_worker` with unchanged state/ledger, unemployed → `hire_worker` |
+| FW-02 | Medium | Implemented and verified | Already current at HEAD: `src/farmbench/engine/observe-alerts.ts#crewPayRampProjection` passes `onboardingPhaseForDay(state.clock.day)` | `FW-02 ramp projection follows the onboarding phase`: day 70 (planting) → 16 days, day 210 (non-peak) → 14 days |
+| FW-03 | Medium | Implemented and verified | `src/farmbench/engine/delegation.ts#verifyTask`: work-order branch accepts any bound work order (not only `haul`); `src/farmbench/tools/registry/labor-performance.ts` `get_worker_performance` publishes `lastWorkOrderReview`; `src/farmbench/tools/registry/delegation.ts` `verify_task` description; seam comments in `foundation-seams.ts` / `worker-performance.ts` | `FW-03 verify_task reviews any bound crop work order` (2 tests): owner reviews a bound `harvest` order → `OK`, seam `haulReview` and `get_worker_performance.lastWorkOrderReview` populated; unknown id → `UNKNOWN_TASK`; non-manager foreman → `NOT_TASK_MANAGER` |
+| FW-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/labor.ts` `hire_worker`: accepts a `specialty` argument (validated through `setWorkerSpecialty`), returns `specialty` and the pre-existing `operationReadiness` gate list, description names the specialty requirement | `FW-04 field specialty is hireable in one action and published` (2 tests): `hire_worker({specialty:'machine_operator'})` yields a hand that passes `operatorQualifiedForOperation(...,'harvest')`; a plain field hire publishes the specialty gate and `delegate_work_order` refuses `OPERATOR_NOT_QUALIFIED` with `enablingTool: manage_workforce` |
+| FW-05 | Medium | Implemented and verified | `src/farmbench/engine/labour-management.ts`: `HIRE_MARKET_WAGE_ENVELOPE` (intersection of published role bands, 1800–2600) and `hireMarketCandidate` clamps `wageAskCents` into it; `lat.md/machinery-labor.md` documents the clamp | `FW-05 market wage asks stay hirable inside the field band`: every day-250 (harvest) candidate ask is inside [1500, 2600] and a field hire copies the highest-skill ask verbatim with `OK` |
+| FW-06 | Low | Implemented and verified | Already current at HEAD: `src/farmbench/tools/registry/labor.ts` `set_worker_schedule` keeps `timeOffDays` when omitted and clears on an explicit `0` | `FW-06 set_worker_schedule preserves approved leave`: shift-only edit keeps `timeOffDays: 3`, explicit `timeOffDays: 0` clears it |
+
+### Behaviour changes / comparability
+
+- `soil_test` rejections now name the actionable tool instead of swapping two hints.
+- `verify_task` now reviews any bound work order (not only `haul`); the review record
+  still lands on the existing `haulReview` seam field, so `advanceWorkerPerformanceNight`
+  scoring and invariants are unchanged.
+- `hire_worker` accepts an optional `specialty`, and `HIRE_MARKET_WAGE_ENVELOPE` clamps
+  published candidate asks into the 1800–2600 band envelope (candidate asks that exceeded
+  it now read lower; `hireMarketWageAskCents` itself is unchanged).
+- `get_worker_performance` adds `lastWorkOrderReview`.
+- No golden/reference artifact was regenerated; none depends on the changed fields.
+
+### Verification commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-field-worker.test.ts` | 35 pass, 0 fail |
+| `bun test tests/unit/engine/soil-test.test.ts tests/unit/engine/worker-performance.test.ts` | 24 pass, 0 fail |
+| `bunx biome check <touched files>` | no errors in touched lines (biome reports pre-existing warnings in shared files) |
+| `bun run lat check` | ran; reports the repo's pre-existing document-length/leading-paragraph diagnostics (no new error on the edited lines) |
+
+Unrelated concurrent registrations (other entity-readiness workers) left failures in
+`tests/unit/engine/chunk-t11-market.test.ts`, `tests/unit/entity-readiness/workers-foreman.test.ts`
+and `workers-logistics-driver.test.ts` / `workers-machine-operator-specialty.test.ts`;
+those failures trace to code paths outside this report's findings (season-phase hire cost,
+labour reserve headcount, foreman autonomy/haul gates) and were not introduced here.

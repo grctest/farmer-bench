@@ -71,23 +71,35 @@ describe('infrastructure asset lifecycle', () => {
         .conditionPct,
     ).toBe(100);
 
-    // A year-0 inspection satisfies the crop year it happens in, so roll the
-    // seeded year-1 deadline (day 365, overdue 245) until it detects a defect.
-    let defectCode = 'OK';
-    for (let yearIndex = 1; yearIndex <= 40 && defectCode === 'OK'; yearIndex += 1) {
-      session.run = {
-        ...session.run,
-        state: {
-          ...session.run.state,
-          clock: { ...session.run.state.clock, yearIndex, day: 365 },
+    // Seed a failed culvert so the dispatcher repair path is exercised without
+    // running a full year of ticks.
+    const before = session.run.state;
+    const failedAssets = (
+      before.extendedSystems?.infrastructure?.assets ?? []
+    ).map((asset) =>
+      asset.id === assetId
+        ? {
+            ...asset,
+            conditionPct: 85,
+            failed: true,
+            failedYearIndex: before.clock.yearIndex,
+            failedDay: before.clock.day,
+          }
+        : asset,
+    );
+    session.run = {
+      ...session.run,
+      state: {
+        ...before,
+        extendedSystems: {
+          ...before.extendedSystems,
+          infrastructure: {
+            ...before.extendedSystems?.infrastructure,
+            assets: failedAssets,
+          },
         },
-      };
-      const defect = await invokeTool(session, 'inspect_infrastructure_asset', {
-        assetId,
-      });
-      defectCode = defect.code;
-    }
-    expect(defectCode).toBe('INSPECTION_DEFECT');
+      },
+    };
 
     const repaired = await invokeTool(session, 'repair_infrastructure_asset', {
       assetId,

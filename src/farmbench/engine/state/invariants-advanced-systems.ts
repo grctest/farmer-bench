@@ -1,6 +1,7 @@
 /** Validates optional advanced-systems state without implementing their mechanics. */
 
 import { runDayFromCalendarDate } from '../../core/calendar.ts';
+import { assertFieldZones } from '../field-zones.ts';
 import { isFlowerCropId } from '../flower-contract.ts';
 import { OPTION_MARGIN_CURE_DAYS } from '../options.ts';
 import {
@@ -426,6 +427,10 @@ function assertRealismContracts(state: FarmState): void {
   for (const field of state.fields) {
     const zones = field.zones;
     if (zones !== undefined) {
+      // The zone bounds have one write-seam validator; the hub calls it so a
+      // corrupted zone array cannot pass simply because the hub duplicated a
+      // subset of the checks.
+      assertFieldZones(field.id, field.acres, zones);
       if (!Array.isArray(zones) || zones.length < 1 || zones.length > 6) {
         throw new TypeError(`field ${field.id} zones must list 1..6 zones`);
       }
@@ -478,6 +483,8 @@ function assertRealismContracts(state: FarmState): void {
               zone.rowSpacingM > 1.0)) ||
           (zone.standStatus !== undefined &&
             !ZONE_STAND_STATUSES.has(zone.standStatus)) ||
+          (zone.trafficable !== undefined &&
+            typeof zone.trafficable !== 'boolean') ||
           (zone.cropStand !== undefined &&
             zone.cropId !== undefined &&
             zone.cropStand.cropId !== zone.cropId) ||
@@ -891,7 +898,18 @@ function assertOptionsPosition(
         position.marginCallDeadlineDay < 1 ||
         position.marginCallDeadlineDay > 365 + OPTION_MARGIN_CURE_DAYS)) ||
     (position.marginCallYearIndex !== undefined &&
-      !isYear(position.marginCallYearIndex))
+      !isYear(position.marginCallYearIndex)) ||
+    !optionalInteger(position.markValueCents) ||
+    !optionalInteger(position.markPriceCents) ||
+    !optionalInteger(position.pnlCents) ||
+    !optionalInteger(position.marginFloorCents) ||
+    !optionalInteger(position.entryTimeValueCentsPerUnit) ||
+    !optionalDate(position.markYearIndex, position.markDay) ||
+    (position.markPriceCents !== undefined && position.markPriceCents < 0) ||
+    (position.marginFloorCents !== undefined &&
+      position.marginFloorCents < 0) ||
+    (position.entryTimeValueCentsPerUnit !== undefined &&
+      position.entryTimeValueCentsPerUnit < 0)
   ) {
     throw new TypeError(`options position ${position.id} is invalid`);
   }
@@ -1221,6 +1239,41 @@ function assertEcosystemMarkets(
   for (const record of records) {
     assertEcosystemRecord(record, ids, fieldIds);
   }
+  // At most one active claim per field-year: the tool guards enforce it and a
+  // hand-built state must not be able to persist two live claims on the same
+  // field-year (which would pay the same acre-year twice).
+  const activeClaims = new Map<string, string>();
+  for (const record of records) {
+    if (
+      record.fieldId === undefined ||
+      (record.status !== 'pending' &&
+        record.status !== 'enrolled' &&
+        record.status !== 'verified')
+    ) {
+      continue;
+    }
+    const endYear = record.endsYearIndex ?? record.startedYearIndex;
+    // A term that ends mid-year releases the field on its last day, so the
+    // final partial year is not claimed for the whole season.
+    const lastClaimedYear =
+      record.endsDay !== undefined && record.endsDay < 365
+        ? endYear - 1
+        : endYear;
+    for (
+      let year = record.startedYearIndex;
+      year <= lastClaimedYear;
+      year += 1
+    ) {
+      const key = `${record.fieldId}:${year}`;
+      const existing = activeClaims.get(key);
+      if (existing !== undefined) {
+        throw new TypeError(
+          `ecosystem-market records ${existing} and ${record.id} both claim ${record.fieldId} year ${year}`,
+        );
+      }
+      activeClaims.set(key, record.id);
+    }
+  }
   const sequence = markets.nextRecordSequence;
   if (sequence !== undefined) {
     const highest = records.reduce((max, record) => {
@@ -1534,6 +1587,11 @@ function unitInterval(value: number): boolean {
 /** Optional finite. */
 function optionalFinite(value: number | undefined): boolean {
   return value === undefined || Number.isFinite(value);
+}
+
+/** Optional whole number: a persisted mark, P&L or base is an integer cent. */
+function optionalInteger(value: number | undefined): boolean {
+  return value === undefined || Number.isSafeInteger(value);
 }
 
 /** Optional boolean. */

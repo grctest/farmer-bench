@@ -446,7 +446,7 @@ describe('state-derived IP identity evidence', () => {
         ...(run.state.reputation ?? { counterparties: {} }),
         counterparties: {
           ...(run.state.reputation?.counterparties ?? {}),
-          input_supplier: {
+          'input_supplier:coop_standard': {
             score: 100,
             defaults: 0,
             violations: 0,
@@ -454,6 +454,7 @@ describe('state-derived IP identity evidence', () => {
             lastUpdateDay: 1,
             lastReason: 'trusted supplier fixture',
           },
+
         },
       },
     };

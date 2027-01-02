@@ -216,8 +216,10 @@ describe('P0 energy integrity', () => {
     expect(exported.state.extendedSystems?.power?.exportMeterKwh).toBe(0);
     expect(exported.state.extendedSystems?.power?.exportedKwh).toBe(metered);
     assertLedgerBalanced(exported.state.ledger);
+    // The export credit is settled once per year credit sequence: a replay
+    // reports ALREADY_SETTLED instead of masquerading as an empty meter.
     expect(asResult(settlePowerExport(exported.state, rich.clock)).code).toBe(
-      'NO_POWER_EXPORT',
+      'ALREADY_SETTLED',
     );
 
     const manuallyMetered = creditPowerExportMeter(rich, 100);
@@ -226,7 +228,21 @@ describe('P0 energy integrity', () => {
 
   test('the power-export tool is reachable and ignores a spoofed price', async () => {
     const run = await createRun({ seed: 'p0-power-tool' });
-    const session = createSession(run);
+    // The export surface is gated on a metered power system: convert a field
+    // first so the tool is offered rather than phase-unavailable.
+    const rich = {
+      ...run.state,
+      finance: { ...run.state.finance, cashCents: 100_000_000 },
+    };
+    const converted = convertFieldToEnergy(
+      rich,
+      openField(rich),
+      'solar',
+      rich.clock,
+    );
+    expect(converted.ok).toBe(true);
+    if (!converted.ok) return;
+    const session = createSession({ ...run, state: converted.state });
     const result = await invokeTool(session, 'settle_power_export', {
       priceCents: 1,
       tariffCentsPerKwh: 1,

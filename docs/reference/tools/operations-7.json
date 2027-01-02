@@ -1,0 +1,343 @@
+[
+  {
+    "name": "enroll_land_enterprise",
+    "description": "Enroll field acres for one year in a conservation easement (pays rent, removes cropping) or a hunting lease (pays a fee with a safety obligation).",
+    "domain": "operations",
+    "action": "enroll_land_enterprise",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "enroll_land_enterpriseInput",
+      "description": "Enroll field acres for one year in a conservation easement (pays rent, removes cropping) or a hunting lease (pays a fee with a safety obligation).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fieldId": {
+          "type": "string",
+          "description": "Field to enroll; accepts field_id as an alias.",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "description": "Field to enroll; snake_case alias of fieldId.",
+          "maxLength": 65536
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "conservation_easement",
+            "hunting_lease"
+          ],
+          "description": "Published land enterprise id: a conservation easement pays rent per acre and removes cropping; a hunting lease pays a smaller fee with a safety duty.",
+          "maxLength": 65536
+        },
+        "acres": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Acres of the field to enroll; cannot exceed the field acreage."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "required": [
+            "kind",
+            "acres"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "conservation_easement",
+                "hunting_lease"
+              ]
+            },
+            "acres": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "enroll_land_enterpriseOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "terminate_land_enterprise",
+    "description": "End an active land enterprise early and repay the published share of its annual payment.",
+    "domain": "operations",
+    "action": "terminate_land_enterprise",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "terminate_land_enterpriseInput",
+      "description": "End an active land enterprise early and repay the published share of its annual payment.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enrollmentId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "enrollment_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "enrollmentId"
+              ],
+              "properties": {
+                "enrollmentId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "enrollment_id"
+              ],
+              "properties": {
+                "enrollment_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "terminate_land_enterpriseOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "honour_land_enterprise_duty",
+    "description": "Acknowledge a conservation-easement stewardship or hunting-lease safety duty before its due day, avoiding the clawback.",
+    "domain": "operations",
+    "action": "honour_land_enterprise_duty",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "honour_land_enterprise_dutyInput",
+      "description": "Acknowledge a conservation-easement stewardship or hunting-lease safety duty before its due day, avoiding the clawback.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enrollmentId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "enrollment_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dutyCode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "duty_code": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "enrollmentId"
+              ],
+              "properties": {
+                "enrollmentId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "enrollment_id"
+              ],
+              "properties": {
+                "enrollment_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "dutyCode"
+              ],
+              "properties": {
+                "dutyCode": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "duty_code"
+              ],
+              "properties": {
+                "duty_code": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "honour_land_enterprise_dutyOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_land_enterprise_status",
+    "description": "Report active land enrollments, their cash flows and obligation alerts. Read-only.",
+    "domain": "operations",
+    "action": "get_land_enterprise_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_land_enterprise_statusInput",
+      "description": "Report active land enrollments, their cash flows and obligation alerts. Read-only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_land_enterprise_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

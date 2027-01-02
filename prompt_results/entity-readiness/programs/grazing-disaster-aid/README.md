@@ -6,24 +6,28 @@ tree on 2026-12-29.
 
 ## Verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Functional** (source-verified + fixed and verified with targeted `bun test`; no
+fixed-seed dispatcher probe was run).
 
-- **Technical support: Partially functional.** The event-linked filing → claim →
-  ledger → Night settlement path is live and reachable for an allowed event
-  (`file_disaster_aid_documents` → `claim_disaster_aid` → `receivables`/`gov_payments`
-  → `grantReceiptsNight`). Stages 1 and 4 pass with Low/Medium gaps; stage 2 is
-  partial (allowlist gap); **stage 3 (evidence) is not functional** and **stage 5
-  (payment authority) is only partial** because acreage and documents are
-  caller-declared, not state-derived.
-- **Economic result: Not runtime-probed; source arithmetic is bounded but not
-  state-bounded.** The grazing rate (6,000c/acre) and pool (1,500,000c) are distinct
-  and single-sourced, the payment is once per event/year and feed/insurance stacking
-  is bounded. But a caller can inflate the paid acres to a whole-farm ceiling that
-  double-counts pasture and self-attest the pasture evidence, so the realised payout is
-  not tied to a real forage loss. The 45-day lag is also truncated at day 365.
+- **Technical support: Functional.** The event-linked filing → claim → ledger → Night
+  settlement path is live and reachable (`file_disaster_aid_documents` →
+  `claim_disaster_aid` → `receivables`/`gov_payments` → `grantReceiptsNight`). Stages 1
+  and 4 pass; stage 2's allowlist gap is closed (`severe_drought` included); stage 3
+  (evidence) and stage 5 (payment authority) now read persisted state — grazing acreage
+  is capped at the field's `pastureAcres` and requires a persisted standing-forage
+  record, never a caller document string.
+- **Economic result: bounded and state-bounded (not runtime-probed).** The grazing rate
+  (6,000c/acre) and pool (1,500,000c) are distinct and single-sourced, payment is once
+  per event/year, feed/insurance stacking is bounded, the whole-farm acre cap no longer
+  double-counts pasture, and the 45-day lag is no longer truncated at day 365.
+- **Recovery surfaces:** status lists active unfiled events with a notice deadline, the
+  filing rejects a late loss with `DEADLINE_PASSED`, an existing filing is immutable, and
+  claim refusals keep their specific codes (`UNLINKED_EVENT`, `INVALID_ACRES`,
+  `INVALID_LOSS`, `UNVERIFIED_DOCUMENT`, `DEADLINE_PASSED`).
 
-No finding is rated Critical. Open findings: 2 High, 5 Medium, 4 Low (GD-01..GD-11).
-See [findings-and-fixes.md](findings-and-fixes.md).
+No finding is rated Critical. All 11 findings (2 High, 5 Medium, 4 Low; GD-01..GD-11)
+are implemented and verified by targeted tests. See
+[findings-and-fixes.md](findings-and-fixes.md) — "Implementation status".
 
 ## Audit identity (evidence scope)
 
@@ -32,7 +36,7 @@ See [findings-and-fixes.md](findings-and-fixes.md).
 | Seed / ruleset | fixed reference `grazing-aid-audit-2026-12-29`, default ruleset — **no dispatcher probe executed** |
 | Opening scenario | default `buildStartingState(catalog)` (one 40-acre field `F-001`) |
 | Horizon | 365 days × 4 phases (1,460 ticks) |
-| Method | source-only; no `bun test`, full check chain, or live model provider; no probe without explicit operator authorisation |
+| Method | source review + targeted `bun test` per finding (see findings-and-fixes.md "Implementation status"); no full check chain, live model provider, or fixed-seed dispatcher probe |
 
 Evidence classes used: **source-verified** (read from current `src/`/`lat.md/`),
 **committed-artifact** (existing tests inspected, not re-executed), **historical**
@@ -49,6 +53,12 @@ Evidence classes used: **source-verified** (read from current `src/`/`lat.md/`),
 | Observable and recoverable | Partial (source-verified) | notice/status/`enablingTool` disclosed after filing; **but** status hides unfiled events (GD-06), filing rejects published-grazing document sets (GD-04), and claim collapses specific refusals (GD-11) |
 | Settled and durable | Partial (source-verified) | one `receivables`/`gov_payments` posting, receivable valued at par in NAV, `grantReceiptsNight` pays; **but** 45-day lag is clamped to day 365 (GD-05) |
 | Repeatable and economical | Pass with caveats (source-verified) | kind-free per-event dedupe (`ALREADY_FILED`), farm-scoped shared recovery cap, year-end insurance room clamp, per-kind pool cannot go negative; acre ceiling caveat (GD-02, GD-03) |
+
+> Implementation pass (2026-12-29): the gate walk above records the audit baseline.
+> After the fixes, **Effective** now passes (grazing acres and documents are read from
+> persisted pasture state) and the Reachable/Observable/Settled caveats below are
+> closed. See "Implementation status" in
+> [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Prior caveat disposition (re-verified source-only)
 

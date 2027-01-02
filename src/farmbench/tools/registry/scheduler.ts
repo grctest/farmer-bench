@@ -131,6 +131,7 @@ import {
   type OrderedToolDefinition,
   stringArg,
   stringArgAny,
+  type ToolInvocationResult,
 } from '../registry-types.ts';
 import {
   activateOperationWorkOrder,
@@ -222,6 +223,26 @@ function resumeForecastForOrder(
 // @lat: [[tool-catalog#Tool catalog#Field and animals#Field work and scheduling]]
 // @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Scheduler capacity and state invariants]]
 /** Shared scheduler tool entries constant used across scheduler calculations. */
+/** Tags the newly created work order with the conservation practice it evidences. */
+function tagCreatedWorkOrderPractice(
+  result: ToolInvocationResult,
+  practice: string,
+): ToolInvocationResult {
+  if (practice === '' || result.code !== 'OK') return result;
+  const data = asRecord(result.data);
+  const orderId = data['id'];
+  if (typeof orderId !== 'string' || orderId.length === 0) return result;
+  return {
+    ...result,
+    state: {
+      ...result.state,
+      workOrders: result.state.workOrders.map((order) =>
+        order.id === orderId ? { ...order, practice } : order,
+      ),
+    },
+  };
+}
+
 export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 9,
@@ -582,8 +603,19 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'start',
       phase: 'M/A/E',
       description:
-        'Create a proposed field work order. Operations include till (default), plant, fertilize, spray, harvest, and stone_pick. Weed control: operation=weed with tool=weeder|hoe|hand (or an owned machine/implement id) selects a mechanical pass whose efficacy comes from the persisted weed stage; the opening fleet owns no weeder or row hoe, so acquire one first with buy_machine or lease_machine (mechanical_weeder 900,000c, row_hoe 400,000c, 0-day lead time) and check ownership with get_machinery_status. Calling operation=weed tool=weeder without an owned implement refuses with VALIDATION_ERROR, ownedImplements and enablingTool get_machinery_status. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory. stone_pick removes one stone-load class and requires an owned stone_picker machine; it is refused below the crop stone ceiling. Coverage: pass zones[] or zoneId to scope the order to field zones and enable a cell coverage mask; cellM is 1, 5 or 10 (defaults to the finest resolution whose mask fits under WORK_ORDER_MASK_CELL_CAP = 100000 cells) and is ignored/rejected without zones. Masks are RLE-encoded up to WORK_ORDER_MASK_RUN_CAP = 512 merged runs, beyond which the scheduler falls back to legacy permille bands, logs a WORK_ORDER_MASK_FALLBACK notice and publishes a bounded coverageNote. Progress stays acres-exact and coverage invariants hold on every advance and zone commit.',
+        'Create a proposed field work order. Operations include till (default), plant, fertilize, spray, harvest, stone_pick, roll, mulch and terminate_cover (both need an owned mulcher bound to a tractor; terminate_cover also accepts a forage cutter). Weed control: operation=weed with tool=weeder|hoe|hand (or an owned machine/implement id) selects a mechanical pass whose efficacy comes from the persisted weed stage; the opening fleet owns no weeder or row hoe, so acquire one first with buy_machine or lease_machine (mechanical_weeder 900,000c, row_hoe 400,000c, 0-day lead time) and check ownership with get_machinery_status. Calling operation=weed tool=weeder without an owned implement refuses with VALIDATION_ERROR, ownedImplements and enablingTool get_machinery_status. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory. stone_pick removes one stone-load class and requires an owned stone_picker machine; it is refused below the crop stone ceiling. Coverage: pass zones[] or zoneId to scope the order to field zones and enable a cell coverage mask; cellM is 1, 5 or 10 (defaults to the finest resolution whose mask fits under WORK_ORDER_MASK_CELL_CAP = 100000 cells) and is ignored/rejected without zones. Masks are RLE-encoded up to WORK_ORDER_MASK_RUN_CAP = 512 merged runs, beyond which the scheduler falls back to legacy permille bands, logs a WORK_ORDER_MASK_FALLBACK notice and publishes a bounded coverageNote. Progress stays acres-exact and coverage invariants hold on every advance and zone commit.',
       inputSchema: schemaWithExtraArgs('start_work_order', 'scheduler', {
+        operation: {
+          type: 'string',
+          enum: [...WORK_ORDER_OPERATIONS],
+          description:
+            'Work-order operation: till (default), plant, fertilize, spray, harvest, weed, roll, mulch (residue incorporation; needs an owned mulcher mounted on a tractor), terminate_cover (cover-crop termination; needs an owned mulcher or forage cutter), stone_pick, mow_forage, rake_forage, bale_forage, bale_straw, irrigate_run, winterise_irrigation, unload_grain, haul, transport_machine, construct, repair_tile, verify_field, custom_hire.',
+        },
+        practice: {
+          type: 'string',
+          description:
+            'Optional conservation practice this order evidences (e.g. cover_crop, nutrient_management, nitrogen_management, habitat_strip); EQIP practice claims only count orders tagged with or matching the claimed practice.',
+        },
         requiredAttachmentId: { type: 'string' },
         required_attachment_id: { type: 'string' },
         attachmentKind: { type: 'string' },
@@ -766,9 +798,13 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const practice = stringArg(input, 'practice');
         const operation = stringArg(input, 'operation') || 'till';
         if (operation === 'fertilize') {
-          return createFertilizerWorkOrder(state, args, context);
+          return tagCreatedWorkOrderPractice(
+            createFertilizerWorkOrder(state, args, context),
+            practice,
+          );
         }
         // Published implement capacity must reach the public work-order tool,
         // not only direct engine callers; otherwise a caller-supplied 6 m width
@@ -790,9 +826,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         if (typeof orderId !== 'string' || orderId.length === 0) return created;
         // A generic proposal is not queued by any tick: name the enabling tool
         // so an agent never watches a `proposed` order sit at zero progress.
+        const tagged = tagCreatedWorkOrderPractice(created, practice);
         return withActivationView(
-          created,
-          created.state,
+          tagged,
+          tagged.state,
           orderId,
           createdData['status'] === 'proposed'
             ? 'activate_work_order'
@@ -1321,11 +1358,17 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           state.clock.yearIndex,
           state.clock.day,
         );
+        // A field check grades the calibration of the machine that did the
+        // work (resolved by verificationResourcesForOrder from the prior
+        // order's bindings). The booked inspection machine only supplies the
+        // calibration verdict for a standalone `calibration_check`, which is
+        // about the named unit itself; the opening fleet now carries its own
+        // calibration stamps, so falling back to the inspector's machine would
+        // read a tractor's missing planter/combine row as "never calibrated".
         const calibrationOverdueFlag =
           checkKind === 'calibration_check'
             ? calibrationOverdueForMachine(machine, checkKind, currentOrdinal)
-            : (workResources.calibrationOverdue ??
-              calibrationOverdueForMachine(machine, checkKind, currentOrdinal));
+            : workResources.calibrationOverdue;
         const outcome = evaluateVerificationCheck({
           checkKind,
           machineCondition:

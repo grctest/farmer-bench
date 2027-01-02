@@ -40,3 +40,5 @@
 
 - The published bands expose `paymentAuthority: 'enrollment'`, which truthfully describes current behaviour (payment is booked by the enrollment call, not by a scheduled Night posting). This is why the published `paymentDueDay` does not describe an actual event (see Stage 4 / CE-03).
 - `lat.md/land-water.md` (lines 122-124) matches the source: easement 6,500 c/acre, `restrictsCropping: true`, day-120 stewardship duty, 0.2 clawback share.
+
+**Post-implementation note (2027-01-01):** Stage verdict is now **Pass**. `enroll_land_enterprise` publishes a closed schema: required clauses for `fieldId`/`field_id`, `kind` and `acres`, a `kind` enum built from `publishedLandEnterpriseBands()`, `acres` with `exclusiveMinimum: 0`, and per-argument descriptions. An unpublished kind is rejected at the dispatcher boundary with `VALIDATION_ERROR` that carries the published vocabulary (CE-08 closed). Evidence: `tests/unit/engine/land-enterprises.test.ts` (dispatcher rejection) and `tests/land-enterprise-gates.test.ts` (schema-required test).

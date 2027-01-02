@@ -98,6 +98,28 @@ function withCompliance(state: FarmState): FarmState {
   };
 }
 
+/** A qualifying natural event is the persisted evidence that dates a loss. */
+function withLossEvent(state: FarmState, day: number): FarmState {
+  return {
+    ...state,
+    events: [
+      ...state.events,
+      {
+        id: `EVT-LOSS-${day}`,
+        eventId: 'drought',
+        name: 'Drought',
+        day,
+        yearIndex: state.clock.yearIndex,
+        phase: 'morning',
+        startTick: 0,
+        expiresAtTick: 400,
+        severity: 'high' as const,
+        affectedSystems: ['fields'],
+      },
+    ],
+  };
+}
+
 function enrollCrop(state: FarmState, policyId: string): FarmState {
   const result = invoke('enroll_insurance', state, {
     policyId,
@@ -203,7 +225,10 @@ function withDenialNotice(
 
 describe('IA-01 crop-loss notice deduplication', () => {
   test('a repeated same-day report is ALREADY_FILED and leaves one notice', async () => {
-    const enrolled = enrollCrop(withDocuments(await base()), 'POL-IA01');
+    const enrolled = withLossEvent(
+      enrollCrop(withDocuments(await base()), 'POL-IA01'),
+      1,
+    );
     const first = invoke('report_crop_loss', enrolled, {
       policyId: 'POL-IA01',
       lossDay: 1,
@@ -387,7 +412,10 @@ describe('IA-03 prevented-planting once per event', () => {
 
 describe('IA-13 notice dates come from the clock', () => {
   test('a backdated crop report is rejected with the expected reason', async () => {
-    const enrolled = enrollCrop(withDocuments(await base()), 'POL-IA13');
+    const enrolled = withLossEvent(
+      enrollCrop(withDocuments(await base()), 'POL-IA13'),
+      100,
+    );
     const backdated = invoke('report_crop_loss', inYear(enrolled, 0, 200), {
       policyId: 'POL-IA13',
       lossDay: 100,
@@ -401,7 +429,10 @@ describe('IA-13 notice dates come from the clock', () => {
   });
 
   test('a same-day report of a recent loss is accepted', async () => {
-    const enrolled = enrollCrop(withDocuments(await base()), 'POL-IA13B');
+    const enrolled = withLossEvent(
+      enrollCrop(withDocuments(await base()), 'POL-IA13B'),
+      199,
+    );
     const timely = invoke('report_crop_loss', inYear(enrolled, 0, 200), {
       policyId: 'POL-IA13B',
       lossDay: 199,
@@ -451,7 +482,7 @@ describe('IA-14 indemnity requires planted acres', () => {
 
   test('a planted shortfall still pays an indemnity', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-IA14B');
-    const filed = invoke('report_crop_loss', enrolled, {
+    const filed = invoke('report_crop_loss', withLossEvent(enrolled, 1), {
       policyId: 'POL-IA14B',
       lossDay: 1,
       reportedDay: 1,
@@ -485,11 +516,15 @@ describe('IA-14 indemnity requires planted acres', () => {
 describe('IA-04 and IA-15 authoritative denials and appeals', () => {
   test('a blocked year-end claim emits an appealable denial notice', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-IA04');
-    const filedLate = invoke('report_crop_loss', inYear(enrolled, 0, 200), {
-      policyId: 'POL-IA04',
-      lossDay: 100,
-      reportedDay: 200,
-    });
+    const filedLate = invoke(
+      'report_crop_loss',
+      inYear(withLossEvent(enrolled, 100), 0, 200),
+      {
+        policyId: 'POL-IA04',
+        lossDay: 100,
+        reportedDay: 200,
+      },
+    );
     expect(filedLate.code).toBe('CLAIM_LATE');
     const harvested: FarmState = {
       ...withCompliance(filedLate.state),
@@ -584,7 +619,7 @@ describe('IA-05 proof-of-loss is state-checked', () => {
       withDocuments(await base(), 'corn'),
       'POL-IA05',
     );
-    const claim = invoke('report_crop_loss', enrolled, {
+    const claim = invoke('report_crop_loss', withLossEvent(enrolled, 1), {
       policyId: 'POL-IA05',
       lossDay: 1,
       reportedDay: 1,
@@ -593,7 +628,7 @@ describe('IA-05 proof-of-loss is state-checked', () => {
     const documented = enrollCrop(await base(), 'POL-IA05B');
     const accepted = invoke(
       'report_crop_loss',
-      withDocuments(documented, 'proof_of_loss:corn'),
+      withLossEvent(withDocuments(documented, 'proof_of_loss:corn'), 1),
       { policyId: 'POL-IA05B', lossDay: 1, reportedDay: 1 },
     );
     expect(accepted.code).toBe('OK');
@@ -603,7 +638,7 @@ describe('IA-05 proof-of-loss is state-checked', () => {
 describe('IA-06, IA-09 and IA-10 status disclosures', () => {
   test('status publishes the pending hold, adjuster service and RMA deadlines', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-IA06');
-    const filed = invoke('report_crop_loss', enrolled, {
+    const filed = invoke('report_crop_loss', withLossEvent(enrolled, 1), {
       policyId: 'POL-IA06',
       lossDay: 1,
       reportedDay: 1,
@@ -648,7 +683,7 @@ describe('IA-07 and IA-11 policy identity and claim year', () => {
 
   test('a caller claim year is ignored and disclosed', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-IA11');
-    const filed = invoke('report_crop_loss', enrolled, {
+    const filed = invoke('report_crop_loss', withLossEvent(enrolled, 1), {
       policyId: 'POL-IA11',
       lossDay: 1,
       reportedDay: 1,

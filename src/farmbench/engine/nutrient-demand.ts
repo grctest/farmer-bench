@@ -35,7 +35,8 @@ const SHARED_CORN_SHAPES: CropUptakeShapes = {
  * Sorghum uptake is broader and flatter than corn's: a wider beta spreads N
  * demand across grain fill instead of concentrating it at VT, matching the
  * crop's drought-tolerant, determinate response. Owner: nutrient-demand;
- * Sync: pairs with sorghum's 145 kg N/ha baseline and 100 lb/ac catalog ref.
+ * Sync: pairs with sorghum's 112 kg N/ha baseline (the 100 lb/ac catalog ref)
+ * and the 110 bu/ac yield ceiling.
  */
 const SORGHUM_UPTAKE_SHAPES: CropUptakeShapes = {
   nitrogen: { alpha: 4.2, beta: 3.0 },
@@ -196,9 +197,11 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
     potassiumK2OKgHa: 101,
   },
   sorghum: {
-    targetYield: 120,
+    targetYield: 110,
     targetYieldUnit: 'bu/ac',
-    nitrogenKgHa: 145,
+    // 100 lb/ac catalog reference ≈ 112 kg/ha; the baseline now matches the
+    // published N recommendation instead of demanding 145 kg/ha above it.
+    nitrogenKgHa: 112,
     phosphorusP2O5KgHa: 60,
     potassiumK2OKgHa: 132,
   },
@@ -210,7 +213,9 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
     potassiumK2OKgHa: 137,
   },
   sunflower: {
-    targetYield: 2500,
+    // Baseline matches the crop catalog's 2,200 lb/ac yield ceiling so a
+    // ceiling-potential stand has a 1.0 yield scale instead of 0.88.
+    targetYield: 2200,
     targetYieldUnit: 'lb/ac',
     nitrogenKgHa: 112,
     phosphorusP2O5KgHa: 42,

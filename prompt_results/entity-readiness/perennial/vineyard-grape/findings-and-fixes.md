@@ -178,3 +178,40 @@ From the prompt's post-remediation notes, verified resolved in current source:
 
 No Critical or High findings: no money mint, no bypass sale, no state
 corruption, no harness throw found on the `grape` loop.
+
+## Implementation status
+
+Implemented and verified on 2027-01-02 against the current tree. Verification is
+`runtime-probed` via `bun test tests/unit/asset-fixes-perennial-grape.test.ts`
+(11 tests, 37 assertions, all pass) plus the three sibling perennial suites
+(`asset-fixes-perennial`, `final-assets-perennial`,
+`agent-readiness-v6-perennial-orchard-farmer`).
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-1 | Low | Implemented and verified (already present in tree) | `src/farmbench/tools/registry/perennial-blocks.ts` (`sell_perennial_fruit` closed `inputSchema` with `lotId`/`lot_id` required via `allOf.anyOf`), `src/farmbench/tools/registry.ts` (`REQUIRED_TOOL_ARGS.sell_perennial_fruit`) | `tests/unit/asset-fixes-perennial-grape.test.ts` → “an empty sell_perennial_fruit call is a boundary VALIDATION_ERROR” (`validateToolArgs(tool, {})` → `ok:false`, issue at `/`) |
+| F-2 | Medium | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts` (`assertCropAnimalCareState`: block → `PERENNIAL-<fieldId>` structure, and `PERENNIAL-*` structure → live block), imports `blockStructureId` | “establishment carries the 2.2M cent NAV structure and passes invariants”, “a block whose PERENNIAL structure is missing throws” (`/PERENNIAL-F-001/`), “a PERENNIAL structure with no block throws”, “removal releases the structure and keeps invariants green” |
+| F-3 | Low | Implemented and verified (already present in tree) | `lat.md/crops.md:167` now enumerates all block tools incl. `sell_perennial_fruit` and `get_perennial_profiles` | doc grep; `lat.md` unchanged by this pass (`lat check` not needed) |
+| F-4 | Low | Implemented and verified | `src/farmbench/engine/perennial-blocks.ts` (`perennialBlockView` return type: added readonly `bearingYearIndex`, `trainingSystemYieldFactor`, `structureValueCents`) | “the block card exposes the bearing year and structure value” (`bearingYearIndex === yearIndex + 2`, `structureValueCents === 2_200_000`) |
+| F-5 | Medium | Implemented and verified | `src/farmbench/engine/perennial-blocks.ts` (`sellPerennialFruitLot` failure branch now returns optional `data`: `QUALITY_REFUSED` carries `{ lotId, enablingTool: 'dispose_perennial_fruit' }`; `SALE_REQUIRES_LIEN_RELEASE` carries `{ lotId, reason, enablingTool }` from `lienSaleGuard`); `src/farmbench/tools/registry/perennial-blocks.ts` (`sell_perennial_fruit` and `remove_perennial_block` rejection branches spread `result.data`) | “a quality-refused fruit lot names the disposal tool”, “a lien-gated sale names pay_off_lien in the handler data” (state unchanged, payload carried) |
+| F-6 | Low | Implemented and verified | `src/farmbench/tools/registry/perennial-blocks.ts` imports `blockStructureId` and uses it in `get_perennial_status` (no `PERENNIAL-` literal remains in the registry file) | grep shows no `PERENNIAL-` literal; the record flows through the same helper as `removeBlock` |
+| F-7 | Low | Implemented and verified | new `tests/unit/asset-fixes-perennial-grape.test.ts` | 11 tests / 37 assertions: establishment + structure value, year-0 `NOT_BEARING` harvest, 345–60 prune window + once-per-season refusal, 110–170 thin window + `cropLoadPct: 80` persistence, `yearsToBearing: 2` card view, same-year removal, invariant pairing, sale-rejection payloads |
+
+### Intentional behaviour changes
+
+- `perennialBlockView` now declares three members it already returned at runtime
+  (no runtime change; type contract fixed).
+- `sellPerennialFruitLot` rejection payloads gained `data.enablingTool` (and
+  `reason` for lien refusals); the `sell_perennial_fruit` and
+  `remove_perennial_block` handlers now forward the engine's rejection `data`
+  instead of collapsing it to `{ lotId }` / `{ fieldId }`.
+- `assertStateInvariants` now rejects a state whose block and
+  `PERENNIAL-<fieldId>` structure are unpaired (previously passed silently).
+
+### Known shared-tree noise observed (not introduced by this pass)
+
+- `tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts` “F-11
+  registry and docs list all nine block tools” currently fails with
+  `Expected: 9, Received: 10` because the tree now also registers
+  `dispose_perennial_fruit` (added by a parallel worker). This is outside this
+  report's findings and was left untouched.

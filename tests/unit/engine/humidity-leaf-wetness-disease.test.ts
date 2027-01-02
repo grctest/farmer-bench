@@ -104,17 +104,20 @@ function stateWithCornStand(options: {
 }
 
 describe('humidity-leaf-wetness disease loop', () => {
-  test('F1: persisted infection pressure and leaf wetness clear on a dry tick', () => {
+  test('F1: persisted leaf wetness clears on a dry tick and infection pressure decays', () => {
     const base = buildStartingState(catalog);
     const field = base.fields[0];
     if (field === undefined) throw new Error('missing field');
+    // Day 160 is a wet day for this field/seed; the following day (161) is
+    // dry, so infection pressure builds over the wet ticks and then decays
+    // through the dry tick instead of dropping straight to zero.
     let state: FarmState = {
       ...base,
       clock: {
         yearIndex: 0,
-        day: 104,
+        day: 160,
         phase: 'morning' as const,
-        ticks: 412,
+        ticks: (160 - 1) * 4,
       },
       fields: [
         {
@@ -156,12 +159,17 @@ describe('humidity-leaf-wetness disease loop', () => {
     }
     expect(state.fields[0]?.cropStand?.infectionPressure).toBeGreaterThan(0);
     expect(state.fields[0]?.cropStand?.leafWetnessHours).toBeGreaterThan(0);
+    const wetPressure = state.fields[0]?.cropStand?.infectionPressure ?? 0;
     for (let tick = 0; tick < 4; tick += 1) {
       state = runTick(state, [agronomy], { seed: '1' }, undefined, {
         allowPartialSystems: true,
       });
     }
-    expect(state.fields[0]?.cropStand?.infectionPressure).toBe(0);
+    // A bounded daily accumulator decays through dry weather instead of
+    // freezing the last wet-day reading or dropping straight to zero.
+    const dryPressure = state.fields[0]?.cropStand?.infectionPressure ?? 0;
+    expect(dryPressure).toBeGreaterThan(0);
+    expect(dryPressure).toBeLessThan(wetPressure);
     expect(state.fields[0]?.cropStand?.leafWetnessHours).toBe(0);
   }, 60_000);
 

@@ -69,3 +69,23 @@ The following were called out in earlier notes; current source now carries the l
 
 Each finding above names a positive and a negative scenario that should live in the source test suite when fixed. No tests or source were modified by this audit.
 
+
+## Implementation status
+
+Re-checked against the current tree on 2026-01-02. Every finding is now closed with a targeted regression test in `tests/unit/entity-readiness/equipment-self-propelled-sprayer.test.ts`. No source guards or thresholds were weakened.
+
+| Finding | Status | Files changed | Evidence |
+|---|---|---|---|
+| SP-01 used NAV basis | **IMPLEMENTED (already fixed in tree)** — `buy_machine` now derives the used unit's full-condition basis from `usedMarketFullConditionBasisCents`, so its booked resale equals the dealer quote's day-one NAV mark (5,512,500¢ = 75% of the 7,350,000¢ paid, the published 25% used-sale haircut) instead of the old 3,045,000¢ new-price basis. | tests only (`equipment-self-propelled-sprayer.test.ts`) | `SP-01 used sprayer NAV agrees with its disclosed used quote` (2 tests) pass |
+| SP-04 / F-EQ-03 switch-trip speed | **IMPLEMENTED** — `sprayer_self_propelled` now publishes `working_speed_kph: 24`, so `travelSpeedKphFor` and `checkMachineConfigure` price the field-edge switch trip at the published speed (12 km for a 0.5 h attach switch) instead of the 8 km/h fallback. | `src/farmbench/catalog/data/equipment.json` | `SP-04 the sprayer publishes a switch-trip travel speed` (2 tests) pass |
+| RTK-OVERLAP / SP-05 | **IMPLEMENTED** — added `sprayerOverlapWastePct({rtkInstalled, rtkLapsedDays})` in `engine/calibration.ts`, consuming `gpsOverlapReductionPct` (fresh RTK removes the 7.5% overlap, a lapsed stamp recovers half = 3.75%, no kit keeps the published 7.5%). `applyCalibrationConsequences` and `applySprayWorkOrderCore` now call it; `MachineState.rtkLapsedDays` is the lapse stamp and `calibrate_equipment` (kind `sprayer`) clears it. | `engine/calibration.ts`, `engine/machinery-system.ts`, `engine/crop-operations.ts`, `engine/state/land-state.ts`, `tools/registry/machinery-logistics.ts`, tests | `RTK-OVERLAP guidance strength drives the sprayer overlap charge` (2 tests) pass; `equipment-pull-type-sprayer-60ft.test.ts` PTS-60-05 still passes |
+| SP-10 double-priced over-application | **IMPLEMENTED (already fixed in tree)** — the Night pass now prices only the overlap share (`wastedL × overlap`); the overdue over-application is consumed once through inventory in `applySprayWorkOrderCore`. | tests only | `SP-10 overdue over-application is charged once` passes (908 L left from 1,000, one 9,200¢ debit, Night adds only the overlap share) |
+| Legacy auction-age constants | **IMPLEMENTED (already fixed in tree)** — `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR` and `AUCTION_HOURS_SCALE` are gone from `engine/machinery.ts`; the hammer uses `appraisalResaleCents` (wear = hours/5,000 capped 0.6, aging = 5%/yr capped 0.4, 25% haircut) and `lat.md/machinery-labor.md` describes the live curve. | tests only | `legacy auction-age constants no longer price the hammer` passes |
+| `transport_machine` create path | **IMPLEMENTED (already fixed in tree)** — `start_work_order` publicly accepts `operation: "transport_machine"`; the sprayer binds and activates, and a unit without the capability (`skid_loader`) is refused with `NO_CAPABLE_EQUIPMENT`. | tests only | `transport_machine is publicly creatable and capability-gated` (2 tests) pass |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/equipment-self-propelled-sprayer.test.ts` — 26 pass, 1 pre-existing unrelated fail (`FB-SP-03`: `glyphosate` absent from the current product catalog → `UNKNOWN_ID` from `hire_contractor`; not touched by these changes).
+- `bun test tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts` — 29 pass, 1 pre-existing unrelated fail (`PTS-60-08` calibration idempotency); PTS-60-05 overlap guidance passes.
+- `bun test tests/unit/engine/household-upkeep-calibration.test.ts` — 5 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts tests/unit/entity-readiness/equipment-mulcher.test.ts` — 58 pass, 2 pre-existing unrelated fails (`MUL-009` cover termination).

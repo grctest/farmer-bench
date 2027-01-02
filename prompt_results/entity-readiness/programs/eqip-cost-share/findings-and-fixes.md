@@ -282,3 +282,60 @@ Prompt context records EQ-01…EQ-07 as open in the prior matching audit, with
 EQ-03 High. This pass re-verified all seven as still present in the current
 source; no prior report displaced this source-first finding.
 
+
+---
+
+# Implementation status (2027-01-02)
+
+All twelve findings are **Implemented and verified** against the current tree.
+Verification was performed with focused bun tests and direct tool invocation;
+the original audit evidence above is preserved unchanged.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| EQ-01 | Medium | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`COST_SHARE_DEFINITIONS.eqip.paymentLagDays = eqipReimbursementLagDays()`) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-01: the live lag is the published band midpoint" (asserts 90 and `dueDay = 10 + 90`) |
+| EQ-02 | High | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`eqipPracticeWorkOrders`, `eqipWorkOrderMatchesPractice`, `EQIP_PRACTICE_OPERATIONS`, `EQIP_PRACTICE_COST_ACCOUNTS`, `eqipWorkOrderCostCents` restricted by practice and accounts); `src/farmbench/engine/scheduler/work-orders.ts` (`WorkOrderState.practice`); `src/farmbench/tools/registry/scheduler.ts` (`start_work_order` `practice` tag) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-02: only practice-matching work orders and eligible accounts price the share"; `tests/unit/tools/enh-eqip-cost-basis.test.ts` (3 pass) |
+| EQ-03 | High | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`eqipPreapprovalKey` includes approval day, `parseEqipPreapproval`, preapproval refuses after completed practice work, claim compares earliest work-order day, `apply_eqip_preapproval` disable retroactive approval) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-03: preapproval refused after work; claim rejects work before the approval day"; `tests/unit/engine/wave-i-certifications-programs.test.ts` — "EQIP routes through the extended gate" |
+| EQ-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/observe.ts` (`get_programs` publishes `allocation.advisoryOnly: true`); `lat.md/information-programs.md` documents the advisory helper | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-12/EQ-04: get_programs decodes EQIP state and marks allocation advisory" |
+| EQ-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`resolveEqipCostBasis` scales by `fieldInfrastructureServiceFactor`, readout `infrastructureServiceFactor`) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-05: degraded infrastructure scales the EQIP eligible cost" |
+| EQ-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`conservationCompliantForEqip`, `EQIP_CONSERVATION_VIOLATION_KINDS`, current-year filter used in both preapproval and claim) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-06: conservation gate is year-scoped and covers multiple violation kinds" |
+| EQ-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`EQIP_PRACTICES` allowlist enforced in preapproval and claim, `allowedPractices` returned) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-07: unknown practices are refused with the allowlist" |
+| EQ-08 | Medium | Implemented and verified | `src/farmbench/engine/finance/compliance-night.ts` (pending-notice regex no longer matches `eqip:` claim records) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-08: paid EQIP claims emit no pending-application notice" |
+| EQ-09 | Low | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`apply_grant` passes `declaredCostCents` and EQIP `preapprovalRecords`/`preapprovalKey` to `evaluateExtendedProgram`; registry no longer masks them; `PREAPPROVAL_REQUIRED` reason/enabling tool); `src/farmbench/engine/programs.ts` (branch ordering: `PRACTICE_BEFORE_APPROVAL` before `PREAPPROVAL_REQUIRED`) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-09: caller-declared cost and missing preapproval use specific engine codes"; `tests/unit/tools/enh-eqip-binding.test.ts` |
+| EQ-10 | Medium | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`eqipSiblings` scopes `crp:<parcel>` to the field parcel); `src/farmbench/tools/registry/leases.ts` (`enroll_crp` ignores EQIP claims on other parcels) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-10: CRP conflict is scoped to the claimed field parcel" |
+| EQ-11 | Medium | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`eqipAcresKey`, cumulative per-field-year claimed acres check and update in `apply_grant`) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-11: cumulative acreage caps a second practice claim on the same field" |
+| EQ-12 | Low | Implemented and verified | `src/farmbench/tools/registry/programs.ts` (`eqipProgramReadout`); `src/farmbench/tools/registry/observe.ts` (`get_programs` returns `eqip` readout with preapprovals, claims, due days and per-field enabling tool) | `tests/unit/entity-readiness/eqip-cost-share.test.ts` — "EQ-12/EQ-04: get_programs decodes EQIP state..." |
+
+## Additional public-surface defect fixed while implementing EQ-02/EQ-07/EQ-09
+
+The generated `apply_grant` schema did not admit the EQIP arguments required by
+the documented contract (`practice`, `fieldId`, `declaredCostCents` and the
+echoed caller assertions), so a dispatcher call was rejected as `UNSUPPORTED`
+before reaching the handler. `schemaWithExtraArgs('apply_grant', ...)` now
+explicitly declares `fieldId`/`field_id`, `practice`, `acres`,
+`declaredCostCents`, `eligibleCostCents`, `practiceStarted` and
+`conservationCompliant`.
+
+## Intentional behavior changes
+
+- The live EQIP reimbursement lag is now the published band midpoint (90 days)
+  instead of the band minimum (60 days); `dueDay` moves accordingly.
+- A retroactive EQIP preapproval is now refused with
+  `PRACTICE_BEFORE_APPROVAL`, and a claim whose approval day postdates the
+  earliest completed practice work order is refused.
+- EQIP cost basis only counts practice-matching work orders and the practice's
+  eligible expense accounts, and is scaled by the field's infrastructure service
+  factor when degraded.
+- Missing-preapproval claims now return `PREAPPROVAL_REQUIRED` /
+  `PRACTICE_BEFORE_APPROVAL` (engine codes) rather than a generic
+  `VALIDATION_ERROR`.
+- Cumulative claimed acres per EQIP field/year are capped at field size.
+
+## Golden / reference artifacts
+
+No golden or reference artifacts were regenerated in this pass. Any artifact
+that pinned the old 60-day lag, the old `VALIDATION_ERROR` preapproval code, or
+the old field-wide conflict semantics will differ on comparison; this
+divergence is expected and intentional. `lat check` continues to report
+repository-wide pre-existing errors unrelated to these files (none mention
+`lat.md/information-programs.md` or the new EQIP symbols).

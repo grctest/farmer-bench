@@ -858,5 +858,58 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "settle_negotiated_input",
+    "description": "Settle an accepted supplier input negotiation into a prepaid input order: the agreed unit price (inside the published engine-mark band) is applied to the order, the ledger posts the prepaid debit, delivery is scheduled and supplier standing is credited when the order delivers. The accepted session price is the only price authority; caller priceCents is ignored, and an out-of-band price is refused before any order posts.",
+    "domain": "negotiation",
+    "action": "settle",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "settle_negotiated_inputInput",
+      "description": "Settle an accepted supplier input negotiation into a prepaid input order: the agreed unit price (inside the published engine-mark band) is applied to the order, the ledger posts the prepaid debit, delivery is scheduled and supplier standing is credited when the order delivers. The accepted session price is the only price authority; caller priceCents is ignored, and an out-of-band price is refused before any order posts.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "priceCents": {
+          "type": "number"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "settle_negotiated_inputOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

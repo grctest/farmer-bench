@@ -248,7 +248,10 @@ describe('reconsidered land enterprises', () => {
       kind: 'forestry',
       acres: 10,
     });
-    expect(bad.code).toBe('UNKNOWN_PRODUCT');
+    // The published kind vocabulary is in the tool schema, so an unpublished
+    // kind is rejected at the boundary before any handler runs (CE-08).
+    expect(bad.code).toBe('VALIDATION_ERROR');
+    expect(JSON.stringify(bad.data)).toContain('conservation_easement');
   });
 
   test('honour duty tool resolves a duty and clears its enabling hint', async () => {

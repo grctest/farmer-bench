@@ -41,7 +41,7 @@ Checks: file present, symbol present, export status, and identifier occurrences 
 | `src/farmbench/engine/application-constraints.ts#sprayDriftDecision` | yes | yes | yes | 9 | source-verified |
 | `src/farmbench/engine/application-constraints.ts#windMphFromMs` | yes | yes | yes | 3 | source-verified |
 | `src/farmbench/engine/application-constraints.ts#windTowardSensitiveFromBearing` | yes | yes | yes | 4 | source-verified |
-| `src/farmbench/engine/application-constraints.ts#applicationConditionsFromGeometry` | yes | yes | yes | **1 (declaration only)** | source-verified |
+| `src/farmbench/engine/application-constraints.ts#applicationConditionsFromGeometry` | yes | yes | yes | **4 (wired into both label-check paths)** | test-verified |
 
 ## Cited source files
 
@@ -59,6 +59,14 @@ Missing: `src/farmbench/engine/labor-management.ts` (American spelling) — docu
 6. Completion (`crop-completion.ts` → `crop-operations.ts#applySprayWorkOrder`) mutates field REI/PHI/plant-back/carryover/seedbank/damage, posts chemical cost to `crop_protection`/`inventory` and standing delta to `cash` via `postLedgerEntry`, awards `applySprayDriftComplaints`, and writes residue.
 7. Night: `labor-system.ts#createLaborSystem` → `runNightDomainPasses` → `advanceDelegationNight` → `advanceStandingDuties` + `advanceSprayStandingDuties`, `advanceWorkerPerformanceNight`, `advanceLabourComplianceNight`; `scheduler` TickSystem dispatches queued orders; `sprayer-hygiene.ts#sprayerHygieneAlerts` feeds observation.
 8. Observation: `engine/observe.ts#buildObservation` publishes label gate inputs, spray stop status, resistance, hygiene alerts, drift risk and worker performance; scoring `scoreFarmRun` includes `wagesPayableCents`.
+
+## Implementation pass (2026-01-02)
+
+- SPRAY-01..SPRAY-11 implemented/verified; see `findings-and-fixes.md` "Implementation status".
+- New regression suite: `tests/unit/entity-readiness/workers-spray-hand-findings.test.ts` — `bun test` → 19 pass / 0 fail.
+- `applicationConditionsFromGeometry` is called from `tools/work-order-label-checks.ts` (3 occurrences) — no longer declaration-only.
+- `runNightDomainPasses` is exported from `engine/labor-system.ts`.
+- Evidence classes: `source-verified` and `test-verified` (targeted unit tests; no 365-day run).
 
 ## Scope and constraints honoured
 

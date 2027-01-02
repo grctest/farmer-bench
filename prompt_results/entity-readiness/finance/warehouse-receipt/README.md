@@ -4,10 +4,10 @@ Audit of `prompts/plan-prompt/finance-09-warehouse-receipt.md` re-derived from c
 
 ## Verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Fully enforced** (implemented and test-verified on 2026-01-02).
 
-- **Technical support: Partially supported.** The receipt marker, state-bound collateral value, pledge, payoff-gated release, sale guard and single NAV bucket exist and are wired to live tools. Two material defects remain: a receipt can be recorded on any inventory lot rather than stored grain (WR-05), and `sell_spot` can resolve a different lot than its lien precheck when delivery enforcement is on (WR-06). Seven further medium/low gaps are listed in [findings-and-fixes.md](findings-and-fixes.md).
-- **Economic result: not established by simulation.** No fixed-seed 365-day dispatcher probe was executed. Source-derived arithmetic shows the 60% advance and lien lock exist, but the non-grain receipt route can inflate the borrowing base from opening-state diesel/feed/parts at book value.
+- **Technical support: fully supported.** All nine findings (WR-05 through WR-13) are implemented: the receipt is restricted to stored grain/oilseed (`isStoredGrainLot`), `sell_spot` guards the exact lot it settles under delivery enforcement, `request_credit` validates its collateral before scheduling and at disbursement, a released lot can be re-pledged, the lender readouts expose per-lot next tool and payoff amount plus pre-pledge receipted value and filter sold collateral, the Night limit-order refusal derives its enabling tool, marker invariants reject non-grain receipts and unbacked releases, repeated `release_lien` is idempotent, and `lat.md` documents the facility. See the "Implementation status" table in [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic result: source- and test-verified.** The non-grain receipt inflation route is closed; the 60% advance, lien lock, payoff-gated release and single NAV bucket were exercised by targeted tool-level tests (`tests/collateral-receipt.test.ts`, `tests/warehouse-receipt-implementation.test.ts`, `tests/warehouse-receipt-lifecycle.test.ts`). No 365-day fixed-seed dispatcher probe was run (out of scope for the narrow verification budget).
 
 ## Fixed scenario
 

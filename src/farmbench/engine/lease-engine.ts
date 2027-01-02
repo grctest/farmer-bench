@@ -1,7 +1,7 @@
 /** Defines lease agreements and calculates their active terms and obligations. */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { errorMessage, ToolInputError } from '../core/errors.ts';
-import { uniqueNoticeId } from '../core/ids.ts';
+import { uniqueId, uniqueNoticeId } from '../core/ids.ts';
 import { STORY_COUNTY_LAND } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import {
@@ -904,11 +904,11 @@ export const LEASE_AUCTION_PRICING = {
   } as Readonly<Record<string, number>>,
 } as const;
 
-const COMMODITY_CYCLE_MIN = LEASE_AUCTION_PRICING.commodityCycleMin;
-const COMMODITY_CYCLE_MAX = LEASE_AUCTION_PRICING.commodityCycleMax;
-const AUCTION_CAP_RATE = LEASE_AUCTION_PRICING.auctionCapRate;
+export const COMMODITY_CYCLE_MIN = LEASE_AUCTION_PRICING.commodityCycleMin;
+export const COMMODITY_CYCLE_MAX = LEASE_AUCTION_PRICING.commodityCycleMax;
+export const AUCTION_CAP_RATE = LEASE_AUCTION_PRICING.auctionCapRate;
 
-const SOIL_RENT_MULTIPLIER = LEASE_AUCTION_PRICING.soilRentMultiplier;
+export const SOIL_RENT_MULTIPLIER = LEASE_AUCTION_PRICING.soilRentMultiplier;
 
 /**
  * Mean current commodity price divided by each crop's reference price,
@@ -1481,6 +1481,96 @@ function closeCropShareSchedule(
   return next;
 }
 
+/** Per-lease, per-crop-year authority for crop-share/flex settlement. */
+export function leaseStructureSettlementKey(
+  leaseId: string,
+  yearIndex: number,
+): string {
+  return `lease_structure_settlement:${leaseId}:${yearIndex}`;
+}
+
+/**
+ * Night auto-schedule for passive share leases: on the day-215 installment a
+ * flex or crop-share lease with no settlement-scheduled item and no settled
+ * authority key still owes its rent. A flex lease is scheduled at the agreed
+ * annual base; a crop-share lease without a delivered lot is scheduled as an
+ * unfulfilled share obligation so the settle sweep posts the shortfall
+ * liability and docks standing. Owner: engine/lease-engine.ts.
+ */
+export function scheduleDueLeaseStructureSettlements(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.day !== LEASE_INSTALLMENT_DAYS[1]) return state;
+  const agreements = state.leases?.agreements ?? [];
+  if (agreements.length === 0) return state;
+  let next = state;
+  for (const agreement of agreements) {
+    if (agreement.terminated) continue;
+    const structure = agreement.structure ?? 'fixed';
+    if (structure !== 'flex' && structure !== 'crop_share') continue;
+    const year = clock.yearIndex;
+    const settledKey = leaseStructureSettlementKey(agreement.leaseId, year);
+    const applications = next.programsState?.applications ?? [];
+    if (applications.includes(settledKey)) continue;
+    const alreadyScheduled = next.scheduled.some(
+      (item) =>
+        item.kind === CROP_SHARE_KIND &&
+        item.productId === agreement.leaseId &&
+        (item.dueYearIndex ?? year) === year,
+    );
+    if (alreadyScheduled) continue;
+    const priorSequence = next.programsState?.funds?.['cropshare_request_seq'];
+    const sequence =
+      typeof priorSequence === 'number' &&
+      Number.isSafeInteger(priorSequence) &&
+      priorSequence >= 0
+        ? priorSequence + 1
+        : 1;
+    const id = uniqueId(
+      `CS-${year}-${clock.day}-${sequence}-${agreement.leaseId}`,
+      next.scheduled,
+    );
+    const baseRent = Math.max(0, Math.round(agreement.annualRentCents));
+    const isFlex = structure === 'flex';
+    next = {
+      ...next,
+      scheduled: [
+        ...next.scheduled,
+        {
+          id,
+          dueDay: clock.day,
+          dueYearIndex: year,
+          kind: CROP_SHARE_KIND,
+          amountCents: baseRent,
+          productId: agreement.leaseId,
+          quantity: 0,
+          unit: isFlex ? 'flex' : 'bu',
+          ...(isFlex ? {} : { inventoryLotId: `AUTO-${id}` }),
+        },
+      ],
+      programsState: {
+        applications: [...applications],
+        funds: {
+          ...(next.programsState?.funds ?? {}),
+          cropshare_request_seq: sequence,
+          ...(isFlex
+            ? {
+                [`cropshare_${id}_cycle`]: commodityCycleIndex(next.market),
+                [`cropshare_${id}_flexPct`]: 50,
+                [`cropshare_${id}_revenueCents`]: 0,
+                [`cropshare_${id}_yearIndex`]: year,
+                [`cropshare_${id}_triggerCents`]: baseRent,
+                [`cropshare_${id}_bonusSharePct`]: 50,
+              }
+            : {}),
+        },
+      },
+    };
+  }
+  return next;
+}
+
 export function settleDueCropShare(
   state: FarmState,
   clock: SimClock,
@@ -1495,6 +1585,24 @@ export function settleDueCropShare(
   let next = state;
   for (const item of due) {
     const leaseId = item.productId;
+    const settledKey =
+      leaseId === undefined
+        ? undefined
+        : leaseStructureSettlementKey(leaseId, clock.yearIndex);
+    if (
+      settledKey !== undefined &&
+      (next.programsState?.applications ?? []).includes(settledKey)
+    ) {
+      next = closeCropShareSchedule(
+        next,
+        item.id,
+        clock,
+        'CROP_SHARE_SETTLEMENT_BLOCKED',
+        `Lease ${leaseId} already settled its share rent for ${clock.yearIndex}; duplicate schedule closed`,
+        { landlordCents: 0, dockStanding: false },
+      );
+      continue;
+    }
     const agreement = (next.leases?.agreements ?? []).find(
       (candidate) => candidate.leaseId === leaseId,
     );
@@ -1752,6 +1860,18 @@ export function settleDueCropShare(
           { landlordCents: unpaidLandlordCents },
         );
         continue;
+      }
+    }
+    if (settledKey !== undefined) {
+      const applications = next.programsState?.applications ?? [];
+      if (!applications.includes(settledKey)) {
+        next = {
+          ...next,
+          programsState: {
+            ...(next.programsState ?? { applications: [], funds: {} }),
+            applications: [...applications, settledKey],
+          },
+        };
       }
     }
     next = closeCropShareSchedule(
@@ -2015,9 +2135,11 @@ export function renewLeasesOnNoticeDay(
           : candidate,
       );
       changed = true;
-    } else if (timely !== null && timely <= agreement.noticeDay) {
-      // A timely notice refuses renewal of the current term but does not end
-      // possession: the day-215 installment for the current term is payable.
+    } else {
+      // A refused renewal (either a timely termination notice, or a landlord
+      // whose standing is below the minimum) ends possession when the current
+      // term closes. The day-215 installment for the current term is still
+      // payable; next year's rent is not.
       updated = updated.map((candidate) =>
         candidate.leaseId === agreement.leaseId
           ? { ...candidate, renewalRefusedYearIndex: clock.yearIndex }
@@ -2036,7 +2158,9 @@ export function renewLeasesOnNoticeDay(
           phase: clock.phase,
           code: 'LEASE_RENEWAL',
           message: `Lease ${agreement.leaseId} renewal: ${
-            terms.renews ? `renews at ${renewalRentCents}c` : 'refused'
+            terms.renews
+              ? `renews at ${renewalRentCents}c`
+              : 'refused; improve standing or renegotiate via request_rent_renegotiation'
           } (discount ${terms.discountPct}%)${
             terms.renews && noticeMissed
               ? ` - missed notice rollover (+${MISSED_NOTICE_RENT_UPLIFT_PCT}%); renegotiate via request_rent_renegotiation`
@@ -2107,6 +2231,176 @@ export function applyPendingLeaseRenewals(
         land: { ...state.land, parcels },
       }
     : state;
+}
+
+/**
+ * Releases the ground a lease held once its term is over: retires the
+ * agreement, drops the leased parcel, its field(s) and every field-bound
+ * record, so no work order, pond, structure, enrollment or asset is stranded
+ * on acre nobody rents any more.
+ */
+function releaseLeaseGround(
+  state: FarmState,
+  leaseId: string,
+  clock: SimClock,
+): FarmState {
+  const agreements = state.leases?.agreements ?? [];
+  const agreement = agreements.find(
+    (candidate) => candidate.leaseId === leaseId,
+  );
+  if (agreement === undefined || agreement.terminated) return state;
+  const terminatedAgreements = agreements.map((candidate) =>
+    candidate.leaseId === leaseId
+      ? { ...candidate, terminated: true }
+      : candidate,
+  );
+  const releasedParcelId = agreement.parcelId ?? agreement.leaseId;
+  const parcels = state.land.parcels.filter(
+    (parcel) =>
+      parcel.parcelId !== releasedParcelId ||
+      parcel.tenure !== 'leased' ||
+      terminatedAgreements.some(
+        (candidate) =>
+          !candidate.terminated &&
+          (candidate.parcelId ?? candidate.leaseId) === parcel.parcelId,
+      ),
+  );
+  const releasedFieldIds = new Set(
+    state.fields
+      .filter(
+        (field) =>
+          field.parcelId === releasedParcelId ||
+          field.id === agreement.pastureFieldId,
+      )
+      .map((field) => field.id),
+  );
+  const remainingFields = state.fields.filter(
+    (field) => !releasedFieldIds.has(field.id),
+  );
+  const remainingWorkOrders = state.workOrders.filter(
+    (order) => !releasedFieldIds.has(order.fieldId),
+  );
+  const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+  const remainingPonds = ponds.filter(
+    (pond) => !releasedFieldIds.has(pond.fieldId),
+  );
+  const protectedStructures = state.extendedSystems?.protectedStructures ?? [];
+  const remainingProtected = protectedStructures.filter(
+    (structure) => !releasedFieldIds.has(structure.fieldId),
+  );
+  const landEnterprises = state.extendedSystems?.landEnterprises;
+  const remainingEnrollments = (landEnterprises?.enrollments ?? []).filter(
+    (entry) => !releasedFieldIds.has(entry.fieldId),
+  );
+  const remainingCycles = (landEnterprises?.cycles ?? []).filter(
+    (cycle) => !releasedFieldIds.has(cycle.fieldId),
+  );
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  const remainingAssets = assets.filter(
+    (asset) =>
+      asset.fieldId === undefined || !releasedFieldIds.has(asset.fieldId),
+  );
+  const clearedScheduled = state.scheduled.filter(
+    (item) =>
+      item.productId !== leaseId &&
+      !(
+        item.contractorSpec !== undefined &&
+        releasedFieldIds.has(item.contractorSpec.fieldId)
+      ),
+  );
+  const applications = (state.programsState?.applications ?? []).filter(
+    (entry) => !entry.startsWith(`lease_notice:${leaseId}:`),
+  );
+  return {
+    ...state,
+    leases: { agreements: terminatedAgreements },
+    land: { ...state.land, parcels },
+    fields: remainingFields,
+    workOrders: remainingWorkOrders,
+    ...(ponds.length === remainingPonds.length &&
+    protectedStructures.length === remainingProtected.length &&
+    (landEnterprises?.enrollments?.length ?? 0) ===
+      remainingEnrollments.length &&
+    (landEnterprises?.cycles?.length ?? 0) === remainingCycles.length &&
+    assets.length === remainingAssets.length
+      ? {}
+      : {
+          extendedSystems: {
+            ...state.extendedSystems,
+            ...(ponds.length === remainingPonds.length
+              ? {}
+              : {
+                  aquaculture: {
+                    ...state.extendedSystems?.aquaculture,
+                    ponds: remainingPonds,
+                  },
+                }),
+            ...(protectedStructures.length === remainingProtected.length
+              ? {}
+              : { protectedStructures: remainingProtected }),
+            ...((landEnterprises?.enrollments?.length ?? 0) ===
+              remainingEnrollments.length &&
+            (landEnterprises?.cycles?.length ?? 0) === remainingCycles.length
+              ? {}
+              : {
+                  landEnterprises: {
+                    ...landEnterprises,
+                    enrollments: remainingEnrollments,
+                    ...(landEnterprises?.cycles === undefined
+                      ? {}
+                      : { cycles: remainingCycles }),
+                  },
+                }),
+            ...(assets.length === remainingAssets.length
+              ? {}
+              : {
+                  infrastructure: {
+                    ...state.extendedSystems?.infrastructure,
+                    assets: remainingAssets,
+                  },
+                }),
+          },
+        }),
+    programsState: {
+      applications,
+      funds: state.programsState?.funds ?? {},
+    },
+    scheduled: clearedScheduled,
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `LEASE_TERMINATED-${leaseId}-${clock.yearIndex}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'LEASE_TERMINATED',
+        message: `Lease ${leaseId} ended after refused renewal; parcel and field released`,
+      },
+    ],
+  };
+}
+
+/**
+ * Releases the ground of every lease whose renewal was refused once the
+ * refused term has closed, so a timely day-185 notice keeps possession
+ * through the term (the day-215 installment still bills) and then gives the
+ * parcel back instead of leaving it locked and rent-free.
+ */
+export function releaseRefusedLeaseGrounds(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  let next = state;
+  for (const agreement of state.leases?.agreements ?? []) {
+    if (agreement.terminated) continue;
+    const refusedYear = agreement.renewalRefusedYearIndex;
+    if (refusedYear === undefined || clock.yearIndex <= refusedYear) continue;
+    next = releaseLeaseGround(next, agreement.leaseId, clock);
+  }
+  return next;
 }
 
 /**
@@ -2194,7 +2488,7 @@ export function applyLeaseClawback(
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,
-        code: 'LEASE_CLARITY_BREACH',
+        code: 'LEASE_CONSERVATION_BREACH',
         message: `Lease ${leaseId} breached ${restriction.code}; ${clawbackCents}c clawed back${unpaidCents > 0 ? ` (${unpaidCents}c payable)` : ''}`,
       },
     ],
@@ -2307,6 +2601,9 @@ export function decideRentRenegotiationForState(input: {
   if (request === undefined) {
     return { state, code: 'UNKNOWN_REQUEST' };
   }
+  if (request.status === 'expired') {
+    return { state, code: 'EXPIRED', request };
+  }
   if (request.status !== 'pending') {
     return { state, code: 'ALREADY_DECIDED', request };
   }
@@ -2374,16 +2671,19 @@ export function decideRentRenegotiationForState(input: {
   const renegotiations = current.map((entry, position) =>
     position === index ? decided : entry,
   );
-  const standingDelta = decision === 'accept' ? 1 : -2;
-  const standingAdjusted = adjustReputation(
-    state,
-    standingKey,
-    standingDelta,
+  // Accepting the tenant's own request is a concession, not proof the tenant
+  // earned the lessor's trust, so it must not move standing; a refusal still
+  // carries the published penalty.
+  const standingAdjusted =
     decision === 'accept'
-      ? 'lease rent renegotiated'
-      : 'rent renegotiation refused',
-    state.clock,
-  );
+      ? state
+      : adjustReputation(
+          state,
+          standingKey,
+          -2,
+          'rent renegotiation refused',
+          state.clock,
+        );
   if (decision === 'refuse') {
     return {
       state: {

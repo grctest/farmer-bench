@@ -100,3 +100,37 @@ Notes:
   reconciliation, no second-year persistence check and no guard-path execution
   was performed. Those remain `Not verifiable` in this audit.
 
+
+---
+
+## Implementation verification pass (2026-12-30)
+
+All commands below were run from `/workspace/farmer-bench` against the live
+working tree after the MP-F01..MP-F15 fixes were applied.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-milking-parlor.test.ts tests/unit/entity-readiness/equipment-milking-parlor-readiness.test.ts` | **49 pass, 0 fail** (26 legacy MP-01..MP-12 + 23 new MP-F01..MP-F15 regressions) |
+| `bun test tests/unit/entity-readiness/equipment-milking-parlor-readiness.test.ts` | **23 pass, 0 fail** |
+| `bunx biome check src/farmbench/engine/milking-parlor.ts tests/unit/entity-readiness/equipment-milking-parlor-readiness.test.ts` | clean (1 info) |
+| `bun /tmp/probe-mp2.ts` (ad-hoc dispatcher probe) | `manage_livestock collect` freeze → `WATER_FROZEN`; `start_work_order `{operation:'milking'}` → `VALIDATION_ERROR` with `enablingTool: 'manage_livestock action=collect'`; `manage_dairy action=winterise_parlor` → `OK` (4,000 c); next collect → `OK` with `approachWeatherWearMultiplier: 1.6`, `linerHoursThreshold: 100` |
+| `bun /tmp/probe-buy.ts` (ad-hoc) | `buy_machine milking_parlor` at year 1 day 1 stamps `calibrationDays: {milking_parlor: 366}` |
+| `bun /tmp/probe-f04.ts` (ad-hoc) | repeated same-day collect on a 4-cow herd hits `PARLOR_BUSY` from a concurrent worker's session-accumulation change (see below) |
+| `bun /tmp/probe-weather.ts` (ad-hoc) | seed `equipment-milking-parlor`: wettest day 121 (133.7 mm), deepest freeze day 310 (tMin −10.9 °C) — used to pin MP-F05/MP-F01 tests |
+
+Notes / environment limits:
+
+- `bun run types`, full-suite `bun test`, golden regeneration and `lat check`
+  were intentionally not run (parallel-agent compute limits; no `lat.md` edit
+  was needed because no existing lat claim became false).
+- Concurrent-tree conflict: another worker changed `parlorSessionCows` in
+  `collectLivestock` to accumulate every cow milked in a calendar day. Under
+  that change the legacy same-day multi-round tests (`enh-parlor-sessions`,
+  `milking-wage-per-day`, `milking-wage-sessions`) now return `PARLOR_BUSY` on
+  a second round; these failures were observed and left untouched (not reverted).
+  The MP-F* regression suite uses one round per state and is unaffected.
+- Two unrelated pre-existing failures were observed in neighbouring entity
+  suites while checking for collateral damage: `workers-milker.test.ts` MK-04
+  (`enablingTool` missing from `get_dairy_status`) and `animals-dairy-cow.test.ts`
+  F-10 (`dry_off` at the dry marker returns `OK`). Neither touches the parlor
+  findings above.

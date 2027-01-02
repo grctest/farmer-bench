@@ -9,6 +9,7 @@ import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import {
   sprayDriftDecision as applicationSprayDriftDecision,
+  bearingAlignmentDeg,
   DRIFT_RISK_TOLERANCE,
   downwindBearingDeg,
 } from './application-constraints.ts';
@@ -39,9 +40,14 @@ import type {
   FarmState,
   FoodBankIntakeState,
   NeighbourKind,
+  NeighbourNotificationState,
   NeighbourState,
 } from './state/types.ts';
-import { FOOD_BANK_DAILY_INTAKE_CAP_UNITS } from './state/types.ts';
+import {
+  FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
+  FOOD_BANK_RECEIPT_WINDOW,
+  NEIGHBOUR_NOTIFICATION_WINDOW_DAYS,
+} from './state/types.ts';
 import {
   finishedGoodSaleGate,
   gradedLotSaleGate,
@@ -137,12 +143,39 @@ export const COMMUNITY_DEFAULT_STANDING = 50;
  * Published neighbour kinds allowed to receive donations.
  * Purpose: the outlet is a food bank (and the local town), never a farm buyer,
  * co-op or water body; an explicit allow-list keeps that boundary state-derived.
+ * A farm neighbour is admitted only through the bounded neighbour-gift cap
+ * (`NEIGHBOUR_GIFT_DAILY_CAP_UNITS`) and never draws on the food-bank intake.
  * Owner: engine/community. Sync: values must stay inside `NeighbourKind`.
  */
 export const DONATION_COUNTERPARTY_KINDS: readonly NeighbourKind[] = [
   'food_bank',
   'town',
+  'farm',
 ];
+
+/** Daily unit ceiling for a direct gift to a farm neighbour. */
+export const NEIGHBOUR_GIFT_DAILY_CAP_UNITS = 100;
+
+/** Units already gifted to a neighbour today, from persisted receipts. */
+export function neighbourGiftUnitsToday(
+  state: {
+    readonly extendedSystems?: { readonly foodBank?: FoodBankIntakeState };
+    readonly clock?: { readonly yearIndex: number; readonly day: number };
+  },
+  neighbourId: string,
+): number {
+  const records = state.extendedSystems?.foodBank?.donations ?? [];
+  const yearIndex = state.clock?.yearIndex;
+  const day = state.clock?.day;
+  return records
+    .filter(
+      (record) =>
+        record.neighbourId === neighbourId &&
+        record.yearIndex === yearIndex &&
+        record.day === day,
+    )
+    .reduce((total, record) => total + (record.quantity ?? 0), 0);
+}
 
 export const TRADE_COUNTERPARTY_KINDS: readonly NeighbourKind[] = [
   'farm',
@@ -150,6 +183,15 @@ export const TRADE_COUNTERPARTY_KINDS: readonly NeighbourKind[] = [
 ];
 
 export const TOWN_DONATION_MAX_DISTANCE_KM = 5;
+
+/**
+ * Base municipal permit fee charged by a town neighbour.
+ * Purpose: town standing must price a real town service — the permit fee is
+ * `TOWN_PERMIT_BASE_FEE_CENTS × communityTermsMultiplier(standing)` so a
+ * hostile town costs more and a friendly town less. Owner: community engine.
+ * Sync: published by `pay_town_permit`; never taken from a caller label.
+ */
+export const TOWN_PERMIT_BASE_FEE_CENTS = 2_500;
 
 /** Donation-channel class derived from a neighbour's catalog kind. */
 export type DonationCounterpartyClass =
@@ -164,6 +206,216 @@ export function counterpartyKindForNeighbour(
   if (neighbour.kind === 'food_bank') return 'food_bank';
   if (neighbour.kind === 'town') return 'community';
   return 'ineligible';
+}
+
+/**
+ * Classifies a neighbour for the reputation graph. Purpose: the reputation
+ * detail read must publish the counterparty class a neighbour actually is, not
+ * the donation-outlet class (which correctly says a farm is donation-ineligible
+ * but wrongly labels it an unknown counterparty). Owner: community engine.
+ * Sync: mirrors `NeighbourKind` and the negotiation `CounterpartyKind` union.
+ */
+export type NeighbourCounterpartyClass =
+  | 'neighbour_farm'
+  | 'beekeeper'
+  | 'community'
+  | 'food_bank'
+  | 'coop_buyer'
+  | 'water_body';
+
+export function neighbourCounterpartyKind(
+  neighbour: NeighbourState,
+): NeighbourCounterpartyClass {
+  switch (neighbour.kind) {
+    case 'farm':
+      return 'neighbour_farm';
+    case 'beekeeper':
+      return 'beekeeper';
+    case 'town':
+      return 'community';
+    case 'food_bank':
+      return 'food_bank';
+    case 'coop':
+      return 'coop_buyer';
+    case 'water_body':
+      return 'water_body';
+  }
+}
+
+export interface NeighbourLenderMachine {
+  readonly machineId: string;
+  readonly equipmentId: string;
+  readonly name: string;
+}
+
+/**
+ * Machine roster an adjacent farm neighbour will lend to the player.
+ * Purpose: `share_equipment` direction=borrow must bring a real machine (and
+ * therefore real capacity) into the fleet, not just a fee; the roster is a
+ * pure function of the neighbour's catalog identity so no caller can forge a
+ * machine. Owner: community engine. Sync: equipment ids must exist in the
+ * catalog equipment table.
+ */
+export const NEIGHBOUR_LENDER_MACHINE_TYPES: readonly {
+  readonly suffix: string;
+  readonly equipmentId: string;
+  readonly name: string;
+}[] = [
+  { suffix: 'combine', equipmentId: 'combine_class7', name: 'combine' },
+  { suffix: 'planter', equipmentId: 'planter_8row', name: 'planter' },
+  {
+    suffix: 'tractor',
+    equipmentId: 'row_crop_tractor_150',
+    name: 'tractor',
+  },
+];
+
+export function neighbourLenderMachines(
+  neighbour: NeighbourState,
+): readonly NeighbourLenderMachine[] {
+  if (neighbour.kind !== 'farm' || neighbour.acres <= 0) return [];
+  return NEIGHBOUR_LENDER_MACHINE_TYPES.map((type) => ({
+    machineId: `${neighbour.id}-lender-${type.suffix}`,
+    equipmentId: type.equipmentId,
+    name: `${neighbour.name} ${type.name}`,
+  }));
+}
+
+/**
+ * Whether a neighbour has a live advance notice covering the given clock day.
+ * Purpose: a reliable pre-spray notification discounts drift-complaint odds
+ * only while its published window is open. Owner: community engine.
+ */
+export function neighbourNotificationActive(
+  state: {
+    readonly extendedSystems?: {
+      readonly neighbourNotifications?: readonly NeighbourNotificationState[];
+    };
+  },
+  neighbourId: string,
+  clock: { readonly yearIndex: number; readonly day: number },
+): boolean {
+  const today = clock.yearIndex * 365 + clock.day;
+  return (state.extendedSystems?.neighbourNotifications ?? []).some(
+    (notification) => {
+      if (notification.neighbourId !== neighbourId) return false;
+      const notifiedAt = notification.yearIndex * 365 + notification.day;
+      return (
+        today >= notifiedAt &&
+        today <= notifiedAt + NEIGHBOUR_NOTIFICATION_WINDOW_DAYS
+      );
+    },
+  );
+}
+
+/** Product categories a farm neighbour can actually supply locally. */
+export const NEIGHBOUR_SUPPLY_CATEGORIES: readonly string[] = [
+  'seed',
+  'fertilizer',
+  'soil_amendment',
+  'crop_protection',
+  'fuel',
+  'feed',
+  'bedding',
+];
+
+/** Published per-acre daily unit ceiling for a neighbour input buy. */
+export const NEIGHBOUR_SUPPLY_UNITS_PER_ACRE_PER_DAY = 1;
+
+/** The day's published supply ceiling for one neighbour, from its acreage. */
+export function neighbourDailySupplyCapUnits(
+  neighbour: NeighbourState,
+): number {
+  return Math.max(
+    0,
+    Math.round(neighbour.acres * NEIGHBOUR_SUPPLY_UNITS_PER_ACRE_PER_DAY),
+  );
+}
+
+/** Units already bought from one neighbour today. */
+export function neighbourSupplyUsedToday(
+  state: {
+    readonly extendedSystems?: {
+      readonly neighbourSupply?: {
+        readonly yearIndex: number;
+        readonly day: number;
+        readonly usedByNeighbour: Readonly<Record<string, number>>;
+        readonly soldByNeighbour?: Readonly<Record<string, number>>;
+      };
+    };
+    readonly clock?: { readonly yearIndex: number; readonly day: number };
+  },
+  neighbourId: string,
+): number {
+  const supply = state.extendedSystems?.neighbourSupply;
+  if (supply === undefined) return 0;
+  if (
+    supply.yearIndex !== state.clock?.yearIndex ||
+    supply.day !== state.clock?.day
+  ) {
+    return 0;
+  }
+  return supply.usedByNeighbour[neighbourId] ?? 0;
+}
+
+/** Published per-acre daily unit cap for a local farm-gate sale to a neighbour. */
+export const NEIGHBOUR_LOCAL_SALE_UNITS_PER_ACRE_PER_DAY = 2;
+
+export function neighbourLocalSaleDailyCapUnits(
+  neighbour: NeighbourState,
+): number {
+  return Math.max(
+    0,
+    Math.round(neighbour.acres * NEIGHBOUR_LOCAL_SALE_UNITS_PER_ACRE_PER_DAY),
+  );
+}
+
+export function neighbourLocalSaleUsedToday(
+  state: {
+    readonly extendedSystems?: {
+      readonly neighbourSupply?: {
+        readonly yearIndex: number;
+        readonly day: number;
+        readonly soldByNeighbour?: Readonly<Record<string, number>>;
+      };
+    };
+    readonly clock?: { readonly yearIndex: number; readonly day: number };
+  },
+  neighbourId: string,
+): number {
+  const supply = state.extendedSystems?.neighbourSupply;
+  if (supply === undefined) return 0;
+  if (
+    supply.yearIndex !== state.clock?.yearIndex ||
+    supply.day !== state.clock?.day
+  ) {
+    return 0;
+  }
+  return supply.soldByNeighbour?.[neighbourId] ?? 0;
+}
+
+/**
+ * The chart-of-accounts expense account a neighbour buy posts to, keyed by the
+ * catalog product category instead of hard-coding `seed` for every product.
+ */
+export function neighbourTradeExpenseAccount(category: string): string {
+  switch (category) {
+    case 'seed':
+      return 'seed';
+    case 'fertilizer':
+    case 'soil_amendment':
+      return 'fertilizer';
+    case 'crop_protection':
+      return 'crop_protection';
+    case 'fuel':
+      return 'fuel';
+    case 'feed':
+      return 'feed';
+    case 'bedding':
+      return 'bedding';
+    default:
+      return 'seed';
+  }
 }
 
 // @lat: [[precision-agronomy#Precision agronomy#Vertebrate pests]]
@@ -191,6 +443,53 @@ export function communityStandingBand(standing: number): CommunityStandingBand {
 /** Price/term multiplier a neighbour extends from its standing. */
 export function communityStandingMultiplier(standing: number): number {
   return Math.round((0.95 + clampStanding(standing) / 1000) * 1000) / 1000;
+}
+
+/**
+ * Published spread between one neighbour's buy quote and its sell quote.
+ * Purpose: the two standing multipliers cross at 50 standing, so a
+ * buy-then-sell round trip of the same product was profitable; the sell quote
+ * is always discounted by the spread below the neighbour's buy quote. Owner:
+ * community engine.
+ */
+export const NEIGHBOUR_TRADE_SPREAD_RATE = 0.02;
+
+/**
+ * Multiplier a neighbour pays the farm for a sale. Purpose: always strictly
+ * below the neighbour's own buy quote (`communityTermsMultiplier`) at every
+ * standing so a round trip can never mint cash. Owner: community engine.
+ */
+export function neighbourSellMultiplier(standing: number): number {
+  const ceiling =
+    communityTermsMultiplier(standing) - NEIGHBOUR_TRADE_SPREAD_RATE;
+  const quote = Math.min(communityStandingMultiplier(standing), ceiling);
+  return Math.max(0, Math.round(quote * 1000) / 1000);
+}
+
+/**
+ * Standing bands in which a neighbour refuses to deal at all.
+ * Purpose: a hostile relationship is a real refusal, not a 5% price tweak.
+ * Owner: community engine. Sync: derived from `communityStandingBand` so the
+ * band table and the trade gate can never disagree.
+ */
+export const NEIGHBOUR_TRADE_REFUSAL_BANDS: readonly CommunityStandingBand[] = [
+  'hostile',
+];
+
+/**
+ * Per-acre buy ceiling a strained neighbour will still supply in one trade.
+ * Purpose: a strained relationship can trade a small amount but cannot be
+ * used as an unlimited input market; the ceiling scales with the neighbour's
+ * own acreage (published catalog acres). Owner: community engine.
+ */
+export const NEIGHBOUR_STRAINED_BUY_UNITS_PER_ACRE = 1;
+
+/**
+ * Whether a band refuses a neighbour trade outright.
+ * Purpose: one predicate shared by the handler and its tests.
+ */
+export function neighbourRefusesTrade(band: CommunityStandingBand): boolean {
+  return NEIGHBOUR_TRADE_REFUSAL_BANDS.includes(band);
 }
 
 /**
@@ -303,6 +602,30 @@ export function foodBankIntakeOf(state: {
   return state.extendedSystems?.foodBank ?? null;
 }
 
+/**
+ * Remaining daily donation units for one outlet (neighbour id).
+ * Purpose: the town and the food bank each keep an independent daily window,
+ * so one outlet exhausting its allowance cannot close the other. Absent
+ * per-outlet buckets fall back to the legacy single counter.
+ * Owner: engine/community. Sync: written together with `remainingUnits` by
+ * `commitDonation` and reset by `resetFoodBankIntake`.
+ */
+export function donationIntakeRemainingFor(
+  state: {
+    readonly extendedSystems?: { readonly foodBank?: FoodBankIntakeState };
+  },
+  neighbourId: string,
+): number {
+  const intake = foodBankIntakeOf(state);
+  if (intake === null) return FOOD_BANK_DAILY_INTAKE_CAP_UNITS;
+  if (intake.remainingUnitsByNeighbour !== undefined) {
+    return (
+      intake.remainingUnitsByNeighbour[neighbourId] ?? intake.dailyCapUnits
+    );
+  }
+  return Math.max(0, intake.remainingUnits);
+}
+
 // @lat: [[community-welfare#Community and welfare#Community standing#Food-bank donation outlet]]
 /**
  * Derives a replay-stable transfer id from clock, neighbour and source lot.
@@ -396,10 +719,14 @@ export function resetFoodBankIntake(
   return {
     dailyCapUnits: FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
     remainingUnits: FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
+    remainingUnitsByNeighbour: {},
     resetYearIndex,
     resetDay,
     donationStandingPoints: previous?.donationStandingPoints ?? {},
     donations: previous?.donations ?? [],
+    ...(previous?.donationCount === undefined
+      ? {}
+      : { donationCount: previous.donationCount }),
   };
 }
 
@@ -605,10 +932,12 @@ export function communityReport(state: {
   };
 }): {
   readonly averageStanding: number;
+  readonly donationCount: number;
   readonly donations: readonly DonationRecord[];
   readonly intake: {
     readonly dailyCapUnits: number;
     readonly remainingUnits: number;
+    readonly remainingUnitsByNeighbour?: Readonly<Record<string, number>>;
     readonly resetYearIndex: number;
     readonly resetDay: number;
   } | null;
@@ -622,6 +951,7 @@ export function communityReport(state: {
     readonly yearIndex: number;
     readonly status: 'on_loan' | 'returned';
   }[];
+  readonly neighbourNotifications: readonly NeighbourNotificationState[];
   readonly band: CommunityStandingBand;
   readonly complaintRecords: readonly ComplaintRecord[];
   readonly complaintKinds: readonly CommunityComplaintKind[];
@@ -646,6 +976,8 @@ export function communityReport(state: {
     readonly id: string;
     readonly name: string;
     readonly kind: NeighbourKind;
+    readonly acres: number;
+    readonly cropId?: string;
     readonly standing: number;
     readonly pricedStanding: number;
     readonly donatedPoints: number;
@@ -655,6 +987,7 @@ export function communityReport(state: {
     readonly bearing: NeighbourState['bearing'];
     readonly sensitiveCrop: boolean;
     readonly waterBody: boolean;
+    readonly lastInteractionDay?: number;
   }[];
 } {
   const intake = state.extendedSystems?.foodBank;
@@ -686,17 +1019,25 @@ export function communityReport(state: {
       kinds: [...DONATION_COUNTERPARTY_KINDS],
       townMaxDistanceKm: TOWN_DONATION_MAX_DISTANCE_KM,
     },
-    donations: intake?.donations ?? [],
+    donations: intake?.donations.slice(-FOOD_BANK_RECEIPT_WINDOW) ?? [],
+    donationCount: intake?.donationCount ?? intake?.donations.length ?? 0,
     intake:
       intake === undefined
         ? null
         : {
             dailyCapUnits: intake.dailyCapUnits,
             remainingUnits: intake.remainingUnits,
+            ...(intake.remainingUnitsByNeighbour === undefined
+              ? {}
+              : {
+                  remainingUnitsByNeighbour: intake.remainingUnitsByNeighbour,
+                }),
             resetYearIndex: intake.resetYearIndex,
             resetDay: intake.resetDay,
           },
     equipmentLoans: state.extendedSystems?.communityEquipmentLoans ?? [],
+    neighbourNotifications:
+      state.extendedSystems?.neighbourNotifications ?? [],
     complaintRecords: complaintRecords(state),
     neighbours: (state.neighbours ?? []).map((neighbour) => {
       const donatedPoints = intake?.donationStandingPoints?.[neighbour.id] ?? 0;
@@ -704,6 +1045,8 @@ export function communityReport(state: {
         id: neighbour.id,
         name: neighbour.name,
         kind: neighbour.kind,
+        acres: neighbour.acres,
+        ...(neighbour.cropId === undefined ? {} : { cropId: neighbour.cropId }),
         standing: neighbour.standing,
         pricedStanding: pricedStandingPoints(neighbour.standing, donatedPoints),
         donatedPoints,
@@ -713,35 +1056,58 @@ export function communityReport(state: {
         bearing: neighbour.bearing,
         sensitiveCrop: neighbour.sensitiveCrop,
         waterBody: neighbour.waterBody,
+        ...(neighbour.lastInteractionDay === undefined
+          ? {}
+          : { lastInteractionDay: neighbour.lastInteractionDay }),
       };
     }),
   };
 }
 
-/** Adjusts one neighbour's standing, bounded and deterministic. */
+/**
+ * Adjusts one neighbour's standing, bounded and deterministic.
+ * Owner: community engine. Sync: every standing write mirrors the applied
+ * delta into `neighbour:<id>` so `reputationReport` and the neighbour row
+ * cannot disagree.
+ */
 export function adjustNeighbourStanding<
   T extends { readonly neighbours?: readonly NeighbourState[] },
->(state: T, neighbourId: string, delta: number, clock: SimClock): T {
+>(
+  state: T,
+  neighbourId: string,
+  delta: number,
+  clock: SimClock,
+  reason = 'neighbour standing adjustment',
+): T {
   if (!Number.isFinite(delta)) {
     throw new RangeError('standing delta must be finite');
   }
   const neighbours = state.neighbours ?? [];
-  if (!neighbours.some((neighbour) => neighbour.id === neighbourId)) {
+  const current = neighbours.find((neighbour) => neighbour.id === neighbourId);
+  if (current === undefined) {
     return state;
   }
-  return {
+  const nextStanding = clampStanding(current.standing + Math.round(delta));
+  const adjusted = {
     ...state,
     neighbours: neighbours.map((neighbour) =>
       neighbour.id === neighbourId
         ? {
             ...neighbour,
-            standing: clampStanding(neighbour.standing + Math.round(delta)),
+            standing: nextStanding,
             lastInteractionYearIndex: clock.yearIndex,
             lastInteractionDay: ((clock.day - 1) % DAYS_PER_CROP_YEAR) + 1,
           }
         : neighbour,
     ),
   };
+  return mirrorNeighbourReputation(
+    adjusted,
+    neighbourId,
+    nextStanding - current.standing,
+    reason,
+    clock,
+  );
 }
 
 /**
@@ -782,6 +1148,73 @@ export interface ComplaintDetail {
   readonly recordKey?: string;
   /** Origin of the complaint; defaults to `causal`. */
   readonly source?: ComplaintRecordSource;
+  /** Engine-computed standing delta override (escalated repeat filings). */
+  readonly standingDelta?: number;
+}
+
+/** Published administrative fee for filing one complaint against a neighbour. */
+export const COMPLAINT_FILING_FEE_CENTS = 100;
+
+/** Prior filed complaints in the season at which a filing escalates. */
+export const COMPLAINT_ESCALATION_COUNT = 3;
+
+export type ComplaintHistoryBand = 'first' | 'repeat' | 'escalated';
+
+/** Complaint-history band for terms escalation from the season count. */
+export function complaintHistoryBand(
+  priorFiledThisSeason: number,
+): ComplaintHistoryBand {
+  // A third complaint in the season is the escalation point (two priors).
+  if (priorFiledThisSeason + 1 >= COMPLAINT_ESCALATION_COUNT) return 'escalated';
+  if (priorFiledThisSeason >= 1) return 'repeat';
+  return 'first';
+}
+
+/**
+ * State-derived evidence citation for a farm-filed complaint.
+ * Purpose: `file_complaint` must cite a real persisted record (notice, complaint
+ * record, work order, field, event) or an automatic exposure the state can prove,
+ * instead of accepting an unsupported assertion.
+ */
+export function complaintEvidenceCitation(
+  state: {
+    readonly notices?: readonly { readonly id?: string }[];
+    readonly events?: readonly { readonly id?: string }[];
+    readonly workOrders?: readonly { readonly id?: string }[];
+    readonly fields?: readonly {
+      readonly id?: string;
+      readonly cropStand?: unknown;
+    }[];
+    readonly neighbours?: readonly NeighbourState[];
+  },
+  neighbour: NeighbourState,
+  kind: CommunityComplaintKind,
+  evidence?: string,
+): { readonly ok: boolean; readonly source?: string; readonly code?: string } {
+  if (evidence !== undefined && evidence.length > 0) {
+    const pools: readonly (readonly { readonly id?: string }[] | undefined)[] = [
+      state.notices,
+      state.events,
+      state.workOrders,
+      state.fields,
+    ];
+    for (const pool of pools) {
+      if ((pool ?? []).some((entry) => entry.id === evidence)) {
+        return { ok: true, source: evidence };
+      }
+    }
+    return { ok: false, code: 'EVIDENCE_NOT_FOUND' };
+  }
+  if (kind === 'drift' && neighbourIsDriftExposed(neighbour)) {
+    return { ok: true, source: 'drift_exposure' };
+  }
+  if (
+    kind === 'crop_damage' &&
+    (state.fields ?? []).some((field) => field.cropStand !== undefined)
+  ) {
+    return { ok: true, source: 'field_crop_stand' };
+  }
+  return { ok: false, code: 'EVIDENCE_REQUIRED' };
 }
 
 /**
@@ -926,14 +1359,20 @@ export function postCustomWorkStanding(
   reason: string,
   clock: SimClock = state.clock,
 ): FarmState {
-  const withReputation = adjustReputation(
-    state,
-    clientId,
+  // The neighbour's `neighbour:<id>` key is written by
+  // `adjustNeighbourStanding` itself, so skip the client write when it would
+  // double-credit the same key.
+  const withReputation =
+    clientId === `neighbour:${neighbourId}`
+      ? state
+      : adjustReputation(state, clientId, delta, reason, clock);
+  return adjustNeighbourStanding(
+    withReputation,
+    neighbourId,
     delta,
-    reason,
     clock,
+    reason,
   );
-  return adjustNeighbourStanding(withReputation, neighbourId, delta, clock);
 }
 
 /**
@@ -995,18 +1434,18 @@ export function recordNeighbourComplaint<
     }
   }
   const delta =
-    detail === undefined ? -12 : complaintStandingDelta(detail.kind, magnitude);
-  const before = findNeighbour(state, neighbourId)?.standing;
-  const adjusted = adjustNeighbourStanding(state, neighbourId, delta, clock);
-  const after = findNeighbour(adjusted, neighbourId)?.standing;
-  const appliedDelta =
-    before === undefined || after === undefined ? 0 : after - before;
-  const mirrored = mirrorNeighbourReputation(
-    adjusted,
+    detail === undefined
+      ? -12
+      : (detail.standingDelta ??
+        complaintStandingDelta(detail.kind, magnitude));
+  // `adjustNeighbourStanding` mirrors the applied (post-clamp) delta into the
+  // reputation graph, so no second mirror is needed here.
+  const mirrored = adjustNeighbourStanding(
+    state,
     neighbourId,
-    appliedDelta,
-    detail === undefined ? 'complaint' : `complaint: ${detail.kind}`,
+    delta,
     clock,
+    detail === undefined ? 'complaint' : `complaint: ${detail.kind}`,
   );
   const neighbours = mirrored.neighbours ?? [];
   return {
@@ -1056,10 +1495,11 @@ export function neighbourWithinDriftDistance(
 
 /**
  * Whether a neighbour is exposed to spray drift from the farm.
- * Purpose: makes an adjacent farm growing the sprayed crop a real drift party,
- * not only beekeepers, water bodies and flagged sensitive crops.
- * Owner: community engine. Sync: distance and crop match are the only gates;
- * the drag/deposition geometry is owned by weather/crop-interventions.
+ * Purpose: makes an adjacent farm a real drift party for any sprayed crop on
+ * adjoining ground, not only beekeepers, water bodies, flagged sensitive crops
+ * and same-crop farms. Owner: community engine. Sync: distance is the only
+ * exposure gate; a crop match is a sensitivity weight in `driftComplaintRisk`,
+ * and the drag/deposition geometry is owned by weather/crop-interventions.
  */
 export function neighbourIsDriftExposed(
   neighbour: NeighbourState,
@@ -1076,9 +1516,12 @@ export function neighbourIsDriftExposed(
   ) {
     return true;
   }
+  // Any adjoining farm is drift-exposed regardless of the neighbour's own
+  // crop: a corn neighbour sits downwind of a soybean pass just the same.
+  // The sprayed crop only weights sensitivity inside the risk model.
   return (
     neighbour.kind === 'farm' &&
-    (sprayedCropId === undefined || neighbour.cropId === sprayedCropId)
+    (sprayedCropId === undefined || sprayedCropId.length > 0)
   );
 }
 
@@ -1108,9 +1551,18 @@ export function waterSetbackGate(
     fieldId === undefined
       ? undefined
       : state.fields.find((candidate) => candidate.id === fieldId);
-  const distanceM =
-    field?.distanceToWaterM ??
-    (neighbour === undefined ? null : neighbour.distanceKm * 1000);
+  // The water body's catalog geometry is authoritative. A field-level distance
+  // is only a real breach when it is itself inside the 30 m gate; a 60 m
+  // parcel placeholder must never shadow a closer (or farther) catalog water
+  // body.
+  const catalogDistanceM =
+    neighbour === undefined ? null : neighbour.distanceKm * 1000;
+  const fieldDistanceM = field?.distanceToWaterM ?? null;
+  const fieldInsideGate =
+    fieldDistanceM !== null && fieldDistanceM < WATER_SETBACK_MIN_DISTANCE_M;
+  const distanceM = fieldInsideGate
+    ? fieldDistanceM
+    : (catalogDistanceM ?? fieldDistanceM);
   const violation =
     distanceM !== null && distanceM < WATER_SETBACK_MIN_DISTANCE_M;
   return {
@@ -1207,7 +1659,7 @@ export function driftComplaintRisk(
   for (const neighbour of neighbours) {
     if (!neighbourIsDriftExposed(neighbour, sprayedCropId)) continue;
     const geometry = neighbourDriftGeometry(neighbour, sourceM);
-    const sensitivity =
+    const baseSensitivity =
       neighbour.kind === 'water_body' || neighbour.waterBody
         ? 1
         : neighbour.sensitiveCrop || neighbour.kind === 'beekeeper'
@@ -1215,6 +1667,14 @@ export function driftComplaintRisk(
           : neighbour.kind === 'town'
             ? 0.5
             : 0.7;
+    // A same-crop adjoining farm is fully sensitive; a different-crop farm is
+    // still exposed (NF-14) but weighted down since the deposition is less
+    // damaging to its own stand.
+    const cropMatch =
+      sprayedCropId === undefined ||
+      neighbour.cropId === undefined ||
+      neighbour.cropId === sprayedCropId;
+    const sensitivity = cropMatch ? baseSensitivity : baseSensitivity * 0.75;
     const proximity = 1 / (1 + geometry.distanceKm * geometry.distanceKm);
     let alignment = UNKNOWN_WIND_ALIGNMENT;
     if (downwindDeg !== null) {
@@ -1387,6 +1847,51 @@ export function nearestSensitiveNeighbour(state: {
     )[0];
 }
 
+/**
+ * The drift-exposed neighbour a spray pass actually reaches. Purpose: the
+ * field-level label gate and the spray standing price must judge the spray
+ * against the neighbour the wind is carrying it toward (and, without wind,
+ * the crop-matched neighbour), not only the farm-global nearest one, which is
+ * the creek regardless of wind. Owner: community engine. Sync: wind direction
+ * is meteorological ("from"), the bearer of `downwindBearingDeg`.
+ */
+export function sensitiveNeighbourForSpray(
+  state: { readonly neighbours?: readonly NeighbourState[] },
+  options?: {
+    readonly windDirectionDeg?: number;
+    readonly maxOffsetDeg?: number;
+    readonly sprayedCropId?: string;
+  },
+): NeighbourState | undefined {
+  const exposed = (state.neighbours ?? []).filter((neighbour) =>
+    neighbourIsDriftExposed(neighbour, options?.sprayedCropId),
+  );
+  if (exposed.length === 0) return undefined;
+  const byDistance = [...exposed].sort(
+    (left, right) =>
+      left.distanceKm - right.distanceKm || compareCodeUnits(left.id, right.id),
+  );
+  const wind = options?.windDirectionDeg;
+  if (wind !== undefined && Number.isFinite(wind)) {
+    const maxOffset = options?.maxOffsetDeg ?? 45;
+    const downwind = byDistance.filter(
+      (neighbour) =>
+        bearingAlignmentDeg(
+          wind,
+          NEIGHBOUR_BEARING_DEG[neighbour.bearing] ??
+            NEIGHBOUR_BEARING_DEG.north,
+        ) <= maxOffset,
+    );
+    if (downwind.length > 0) return downwind[0];
+  }
+  const crop = options?.sprayedCropId;
+  if (crop !== undefined && crop.length > 0) {
+    const sameCrop = byDistance.find((neighbour) => neighbour.cropId === crop);
+    if (sameCrop !== undefined) return sameCrop;
+  }
+  return byDistance[0];
+}
+
 /** Crop ids currently standing in the state's fields. */
 function activeFieldCropIds(state: unknown): readonly string[] {
   const fields =
@@ -1485,10 +1990,7 @@ function nearestCropAdjacentNeighbour(
   );
 }
 
-/** The reputation key used to mirror a neighbour's standing in the graph. */
-export function neighbourReputationKey(neighbourId: string): string {
-  return `neighbour:${neighbourId}`;
-}
+export { neighbourReputationKey } from './reputation.ts';
 
 /** Clamp standing. */
 function clampStanding(standing: number): number {
@@ -1980,10 +2482,13 @@ export function communityObservationBlock(state: {
     readonly kinds: readonly NeighbourKind[];
     readonly townMaxDistanceKm: number;
   };
+  /** Tool that starts the donation outlet from this observation block. */
+  readonly donationEnablingTool: 'donate';
   /** Daily intake window, or null when no food-bank seam is open. */
   readonly intake: {
     readonly dailyCapUnits: number;
     readonly remainingUnits: number;
+    readonly remainingUnitsByNeighbour?: Readonly<Record<string, number>>;
     readonly resetYearIndex: number;
     readonly resetDay: number;
   } | null;
@@ -2021,18 +2526,24 @@ export function communityObservationBlock(state: {
     standingEconomics: report.standingEconomics,
     coopPremium: report.coopPremium,
     neighbourCount: (state.neighbours ?? []).length,
-    donationCount: intake?.donations.length ?? 0,
+    donationCount: report.donationCount,
     intakeRemainingUnits: intake?.remainingUnits ?? null,
     donationRules: {
       kinds: [...DONATION_COUNTERPARTY_KINDS],
       townMaxDistanceKm: TOWN_DONATION_MAX_DISTANCE_KM,
     },
+    donationEnablingTool: 'donate',
     intake:
       intake === undefined
         ? null
         : {
             dailyCapUnits: intake.dailyCapUnits,
             remainingUnits: intake.remainingUnits,
+            ...(intake.remainingUnitsByNeighbour === undefined
+              ? {}
+              : {
+                  remainingUnitsByNeighbour: intake.remainingUnitsByNeighbour,
+                }),
             resetYearIndex: intake.resetYearIndex,
             resetDay: intake.resetDay,
           },
@@ -2312,6 +2823,66 @@ export function applyCommunityComplaintEvents<
     next = applySecurityNightComplaints(state, next, clock);
   }
   return next;
+}
+
+export const OVERDUE_EQUIPMENT_LOAN_STANDING_DELTA = 2;
+
+/**
+ * Night sweep for open equipment loans past their due day.
+ * Purpose: an unreturned machine must cost relationship standing and raise an
+ * actionable alert once, not stay silently usable forever.
+ * Owner: community engine. Sync: the return handler clears the alert and the
+ * loan flag `overduePenaltyApplied` makes the dock exactly-once.
+ */
+export function applyOverdueEquipmentLoanEvents(state: FarmState, clock: SimClock): FarmState {
+  const loans = state.extendedSystems?.communityEquipmentLoans ?? [];
+  if (loans.length === 0) return state;
+  const today = clock.yearIndex * 365 + clock.day;
+  const overdue = loans.filter(
+    (loan) =>
+      loan.status === 'on_loan' &&
+      loan.overduePenaltyApplied !== true &&
+      today > loan.yearIndex * 365 + loan.dueDay,
+  );
+  if (overdue.length === 0) return state;
+  let next: FarmState = {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      communityEquipmentLoans: loans.map((loan) =>
+        loan.status === 'on_loan' &&
+        loan.overduePenaltyApplied !== true &&
+        today > loan.yearIndex * 365 + loan.dueDay
+          ? { ...loan, overduePenaltyApplied: true }
+          : loan,
+      ),
+    },
+  };
+  const notices = [...next.notices];
+  for (const loan of overdue) {
+    next = adjustNeighbourStanding(
+      next,
+      loan.neighbourId,
+      -OVERDUE_EQUIPMENT_LOAN_STANDING_DELTA,
+      clock,
+      'overdue equipment loan',
+    );
+    const eventKey = `equipment-loan-overdue:${loan.id}`;
+    if (!notices.some((notice) => notice.eventKey === eventKey)) {
+      notices.push({
+        id: `NOTICE-EQUIPMENT-LOAN-OVERDUE-${loan.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'EQUIPMENT_LOAN_OVERDUE',
+        message: `Equipment loan ${loan.id} (machine ${loan.machineId}) to ${loan.neighbourId} is past its due day; return_equipment to close it.`,
+        neighbourId: loan.neighbourId,
+        enablingTool: 'return_equipment',
+        eventKey,
+      });
+    }
+  }
+  return { ...next, notices };
 }
 
 /** Agent-facing complaint alerts with neighbour, kind and the response tool. */

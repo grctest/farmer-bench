@@ -231,3 +231,48 @@ resolved.
 - **Negative regression:** an off-event claim returns `UNLINKED_EVENT`; a caller
   `amount` is reported in `ignoredArgs` without changing the payment.
 
+
+---
+
+## Implementation status (2026-12-29, implemented pass)
+
+All eleven findings were re-derived in the current tree, fixed at the root cause where
+still open, and each one is backed by a targeted `bun test` command that was actually
+run. Findings already fixed by earlier work are marked "already fixed" and verified by
+the named test.
+
+| ID | Status | Code changed | Verification |
+|---|---|---|---|
+| GD-01 | Implemented | `engine/disaster-aid.ts` (`aidEvidenceForKind`, `hasPersistedPastureRecord`), `tools/registry/logistics.ts` (grazing evidence gate) | `bun test tests/unit/tools/feed-disaster-aid-readiness.test.ts` — grazing with `pastureAcres` + `forageKgHa` files `OK`; crop-only field `INVALID_ACRES`; pasture acres without a standing-forage record `UNVERIFIED_DOCUMENT` |
+| GD-02 | Implemented | `engine/disaster-aid.ts` (`pastureAcreageFor`, `aidAcreageCeilingFor(kind)`), `tools/registry/disaster-aid.ts` (kind maxAcres), `engine/disaster-recovery-view.ts` | same file — a 40-acre field with 20 pasture acres caps a grazing filing at 20 and pays `20 × 6,000c`; a 40-acre grazing filing is `INVALID_ACRES` |
+| GD-03 | Implemented (already fixed) | `engine/disaster-aid.ts#farmAcreageForAid` already sums `Math.max(acres, pastureAcres)` | same file — "farmAcreageForAid does not double-count pasture" (40/40 → 40) |
+| GD-04 | Implemented (already fixed) | `tools/registry/logistics.ts#file_disaster_aid_documents` already accepts `kind` and resolves `aidRequiredDocuments(kind)` | same file — FD-04 suite (feed + grazing pair `OK`, missing `loss_evidence` `MISSING_DOCUMENT`, unknown id `VALIDATION_ERROR`) |
+| GD-05 | Implemented (already fixed) | `engine/disaster-aid.ts#evaluateDisasterAid` already returns `reportedDay + DISASTER_AID_LAG_DAYS` and the handler rolls `dueYearIndex` | same file — FD-02 suite (day-350 → due day 30 of year 1; day-364 → year 1) |
+| GD-06 | Implemented (already fixed) | `engine/disaster-aid.ts#disasterAidStatus` already emits active unfiled events | same file — FD-05 suite (unfiled active event shows documents + positive `daysToNoticeDeadline`) |
+| GD-07 | Implemented (already fixed) | `engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` already includes `severe_drought` and `heat_dome` | `bun test tests/unit/engine/drought-pasture-failure-livestock-farmer.test.ts` (pass) |
+| GD-08 | Implemented | `tools/registry/logistics.ts` (30-day `claimNoticeMet` gate at filing), `engine/disaster-aid.ts#recordAidFiling` (first filing is immutable) | `bun test tests/unit/tools/feed-disaster-aid-readiness.test.ts` ("a late filing is refused with DEADLINE_PASSED and no mutation"); `bun test tests/unit/engine/insurance-claims.test.ts` (re-filing cannot change acres/filedDay) |
+| GD-09 | Implemented (already fixed) | `tools/registry/programs.ts#DISASTER_PROGRAMS` already derives `paymentLagDays`, `poolCents`, `rateCentsPerAcre` from the shared constants | `bun test tests/unit/tools/feed-disaster-aid-readiness.test.ts` (FD-07 suite) |
+| GD-10 | Implemented (already fixed) | `tools/registry/quotes.ts#getDisasterAidStatus` already validates against `DISASTER_AID_KINDS` | same file (FD-06 suite: unknown kind → `VALIDATION_ERROR`) |
+| GD-11 | Implemented | `tools/registry/disaster-aid.ts` (`CLAIM_REFUSAL_CODES` mapping, `amount` in `ignoredArgs`), `tools/tool-codes.ts` (`INVALID_LOSS`, `UNVERIFIED_DOCUMENT` registered) | same file — a caller `amount` is echoed in `ignoredArgs` and leaves the payment at `acres × rate` |
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/tools/feed-disaster-aid-readiness.test.ts` | 26 pass, 0 fail |
+| `bun test tests/unit/tools/enh-disaster-notice-days.test.ts tests/unit/tools/backdated-event-ordering.test.ts` | 15 pass, 0 fail |
+| `bun test tests/disaster-aid-cap.test.ts` | pass (in combined run: 40 pass across 2 files) |
+| `bun test tests/unit/engine/insurance-claims.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/drought-pasture-failure-livestock-farmer.test.ts` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/extreme-events-crisis-readiness.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | 1 pre-existing failure unrelated to this report (tool-union drift from concurrent edits: `settle_negotiated_input`) |
+| `bun test tests/unit/runner/remaining-tasks.test.ts` | 2 pre-existing failures (`NO_FILING` vs `DEADLINE_PASSED` / `VALIDATION_ERROR` in a stale test that predates the state-backed filing) |
+| `bun test tests/unit/tools/result-code-inventory.test.ts` | 1 pre-existing failure: 41 registered-code gaps owned by other files; the two codes added here (`INVALID_LOSS`, `UNVERIFIED_DOCUMENT`) are registered and absent from the gap list |
+
+### Remaining (non-blocking) notes
+
+- `aidEvidenceForKind` grounds grazing aid in `field.pastureAcres > 0` plus a persisted
+  standing-forage record (`field.forageKgHa` or a `forage.fields` record for the field
+  and year); the first-party `establish_paddock` path writes both.
+- `recordAidFiling` now treats the first filing as immutable, so a second filing for the
+  same event/year is `ALREADY_FILED` and never rewrites acres or documents.

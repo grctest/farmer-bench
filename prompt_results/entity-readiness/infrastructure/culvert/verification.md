@@ -114,3 +114,46 @@ model provider were run.
 - `lat.md` references unresolved: 0
 - Runtime probes run: 0
 - Findings recorded: 14 (2 High, 6 Medium, 6 Low)
+
+---
+
+# Implementation verification (2027-01-01)
+
+All commands were run from `/workspace/farmer-bench` with a timeout; only
+targeted single-file test runs and a scoped Biome check were used (no full
+suite, no whole-repo type check, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/r45-agent3-due-date.test.ts tests/unit/asset-fixes-infrastructure.test.ts` | 10 pass, 0 fail (after updating the two stale due-date expectations and F-03) |
+| `bun test tests/unit/culvert-entity-readiness.test.ts` | 14 pass, 0 fail (new regression file covering CULVERT-01..12) |
+| `bun test tests/infrastructure-observation.test.ts` | 5 pass, 0 fail (row shape now includes overdueDays/repairCostCents/enablingTool) |
+| `bun test tests/unit/runner/remaining-tasks.test.ts -t "registers, inspects and repairs a culvert"` | 1 pass, 0 fail (CULVERT-14: registration 100, repair path) |
+| `bunx biome check <touched files>` | clean on every file touched by this pass (import order and formatting fixed) |
+| `bun test tests/unit/final-assets-infrastructure.test.ts` | blocked: another worker's in-flight `src/farmbench/engine/water-rights.ts` throws `ReferenceError: Cannot access 'FROST_CROP_HARDINESS_C' before initialization` at import time (not caused by this pass) |
+| `bun test tests/unit/engine/enh-slice-14.test.ts` | 14 pass, 2 fail: both failures are pre-existing in other workers' scope (pasture gate narrowed to fence/gate; generator restore) |
+
+## Files changed in this implementation
+
+- `src/farmbench/engine/infrastructure-service.ts`
+- `src/farmbench/engine/infrastructure-assets.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/engine/crop-operations.ts`
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/agronomy.ts`
+- `src/farmbench/tools/registry/infrastructure.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `tests/unit/culvert-entity-readiness.test.ts` (new)
+- `tests/unit/r45-agent3-due-date.test.ts`
+- `tests/unit/asset-fixes-infrastructure.test.ts`
+- `tests/unit/runner/remaining-tasks.test.ts`
+- `tests/infrastructure-observation.test.ts`
+
+## Not run (by instruction)
+
+- Full `bun test`, `bun run types`, golden/reference regeneration
+  (`bun run golden:update`, `bun run reference:year`, `bun run api:manifest`).
+- Live model provider or a fixed-seed 365-day dispatcher probe. Runtime
+  behavior is verified by unit-level engine/tool tests, not a seeded year run.

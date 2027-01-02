@@ -78,7 +78,8 @@ export interface SmallGrainNitrogenRecommendation {
  * though the engine models a higher 145 kg N/ha biological demand, so an order
  * at the reference matches and an over-application is disclosed as ignored.
  * Canola is included: its published 80 lb/ac reference is the advisory rate
- * band and the split uses oilseed pre-plant/top-dress timing.
+ * band and the split uses oilseed pre-plant/top-dress timing. Sunflower is
+ * included on the same oilseed split at its published 50 lb/ac reference.
  */
 export const SMALL_GRAIN_N_CROPS: ReadonlySet<string> = new Set([
   'oats',
@@ -86,6 +87,7 @@ export const SMALL_GRAIN_N_CROPS: ReadonlySet<string> = new Set([
   'winter_wheat',
   'sorghum',
   'canola',
+  'sunflower',
 ]);
 
 /** Split-N timing per reference-rate crop; small grains top-dress at boot. */
@@ -102,6 +104,10 @@ const REFERENCE_N_SPLITS: Readonly<
   canola: [
     { label: 'pre_plant', share: 0.6, stage: 'pre_plant' },
     { label: 'top_dress', share: 0.4, stage: 'top_dress' },
+  ],
+  sunflower: [
+    { label: 'pre_plant', share: 0.5, stage: 'pre_plant' },
+    { label: 'top_dress', share: 0.5, stage: 'top_dress' },
   ],
 };
 

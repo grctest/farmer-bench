@@ -11,9 +11,29 @@ Static, source-first audit of the **`soybean_aphid`** insect pressure (8/30 °C 
   authorization for a fixed-seed dispatcher probe). The persona's fixed-seed 365-day soybean season
   is described as source-derived arithmetic only.
 
-## Overall verdict
+## Current status (2027-01-02) — all findings enforced
 
-**Partially functional.**
+**Fully functional.** All nine audit findings (F-01…F-09) are implemented in the current tree
+and verified by `tests/unit/entity-readiness/pests-soybean-aphid.test.ts` (15/15 pass). The
+harvest and zone-commit paths now price the settled aphid pressure on the profile's own band
+(`settledPestPressure` stamped at Night), scouting attributes pressure per guild, a weather-washed
+spray weakens the pest-quality reset, the susceptible-stage window is disclosed, the completion
+charge no longer double-bills the purchased insecticide, the next-day forecast alert fires at the
+accumulated degree-day scale, the threshold alert carries its numeric decision (`data`), the
+degree-day advisory row is published, and whole-field/zone settlement share one authority.
+
+- **Technical support:** full. Every gate in the audit evidence matrix now passes.
+- **Economic result:** the advertised 20 % loss band is realisable (value factor
+  1 − pressure × 0.2) and the ledger charges the published 2,200 ¢/acre once per sprayed acre
+  (1,700 ¢ product + 500 ¢ application at 0.5 L/ac), so the 17.1 % economic threshold and the
+  realised band agree. No fixed-seed 365-day dispatcher run was executed in this environment;
+  the verification is source-level plus targeted tests.
+- See the "Implementation status" section in [findings-and-fixes.md](findings-and-fixes.md) for
+  the per-finding evidence.
+
+## Overall verdict (original audit, 2026-12-29)
+
+**Partially functional.** *(Superseded by the current status above.)*
 
 The entity is exposed, reachable and observable: the profile exists with the published numbers,
 scouting and threshold alerts name it, a spray is gated and charged, beneficial suppression and

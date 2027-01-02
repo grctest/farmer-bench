@@ -1,6 +1,20 @@
 # Diesel (input product entity) — individual-entity audit
 
-Source-first audit for `prompts/plan-prompt/input-12-diesel.md`, re-derived from the current tree on 2026-12-29.
+Source-first audit for `prompts/plan-prompt/input-12-diesel.md`, re-derived from the current tree on 2026-12-29, then implemented and re-verified on 2027-01-01.
+
+## Verdict (post-implementation, 2027-01-01)
+
+**Implemented and verified.** Every finding raised by the 2026-12-29 audit is now fixed in the tree and covered by regression tests; nothing is left partial or deferred.
+
+- D-02, D-03, D-04, D-06, D-07, D-08, D-09 — implemented and verified by `tests/unit/entity-readiness/input-diesel.test.ts` plus the existing fuel suites.
+- D-05 — the duplicate `order_input` diesel path now enforces the 2,000 L yard cap, the 15 c/L yard delivery fee and the `summer` grade stamp (fixed in-tree before this pass) and is asserted by the diesel regression test.
+- D-01 — not reproducible; a `drainFirst` grade-swap path exists and preserves litres by disposal at the quoted price.
+
+See "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md) for files, symbols and evidence per finding. Runtime success beyond the targeted tests is not claimed.
+
+## Verdict (original audit, 2026-12-29)
+
+**Partially functional (source-verified; runtime not re-probed).**
 
 ## Audit profile
 

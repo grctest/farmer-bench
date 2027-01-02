@@ -18,7 +18,10 @@ import type { FarmState } from './state/types.ts';
  * Purpose: the single authority for targets, efficacy, cost and persistence
  * consumed by release handlers, suppression math and provisional provenance.
  * Owner: this module. Sync: every id must have a row in the provisional and
- * source registers; changes to efficacy bands are calibration changes. */
+ * source registers; changes to efficacy bands are calibration changes.
+ * Every target below is an insect or a disease: FarmBench publishes no
+ * biological-control organism for weeds, so a weed profile (e.g. waterhemp)
+ * has no `release_beneficials` remedy and its suppression factor stays 1. */
 // @lat: [[precision-agronomy#Precision agronomy#Beneficial insects]]
 export const BENEFICIAL_PROFILES = {
   lady_beetle: {
@@ -60,6 +63,16 @@ export const BENEFICIAL_PROFILES = {
     efficacy: 0.28,
     costCentsPerAcre: 2400,
     persistenceDays: 26,
+  },
+  // Biofungicide for potato late blight: a live microbial protectant, the one
+  // beneficial in the catalog whose target is a disease rather than an insect.
+  bacillus_subtilis: {
+    id: 'bacillus_subtilis',
+    name: 'Bacillus subtilis biofungicide',
+    targetPestIds: ['potato_late_blight'],
+    efficacy: 0.3,
+    costCentsPerAcre: 2600,
+    persistenceDays: 21,
   },
 } as const;
 
@@ -340,9 +353,15 @@ export function beneficialProvenanceId(beneficialId: BeneficialId): string {
  * disease-targeted beneficials are not published yet. Purpose: lets a surface
  * label a release card as a pest release instead of inventing a target kind. */
 export function beneficialTargetKind(
-  _beneficialId: BeneficialId,
+  beneficialId: BeneficialId,
 ): 'pest' | 'disease' {
-  return 'pest';
+  const profile = BENEFICIAL_PROFILES[beneficialId];
+  if (profile === undefined) return 'pest';
+  return profile.targetPestIds.some(
+    (pestId) => PEST_PROFILES[pestId]?.kind === 'disease',
+  )
+    ? 'disease'
+    : 'pest';
 }
 
 /** True when the persisted window was clipped at the crop-year boundary. */

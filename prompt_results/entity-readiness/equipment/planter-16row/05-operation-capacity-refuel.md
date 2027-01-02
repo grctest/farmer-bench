@@ -39,3 +39,7 @@ charges fuel through the bound tractor.
 Capacity, acre advance, switch time, operator hours and tractor-only fuel all
 work. The absence of a rate-sized seed buffer is an advertised mechanic that is
 not present, so the stage is partially functional.
+
+## Implementation update (2026-12-30)
+
+All findings tied to this stage are implemented and verified; see the "Implementation status" table in findings-and-fixes.md.

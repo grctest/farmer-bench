@@ -36,7 +36,7 @@ describe('canonical starting farm', () => {
     expect(run.state.leases?.agreements[0]?.leaseId).toBe('home_place_40');
     expect(run.state.obligations).toHaveLength(0);
     expect(run.state.machinery.machines).toHaveLength(10);
-    expect(run.state.structures).toHaveLength(6);
+    expect(run.state.structures).toHaveLength(7);
     expect(run.state.inventory).toHaveLength(4);
     expect(run.state.livestock).toEqual([
       {

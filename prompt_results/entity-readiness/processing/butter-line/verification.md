@@ -113,3 +113,44 @@ functions. They are reachable through `TOOL_REGISTRY` and the schema exporter.
 - Runtime probes: 0
 - Findings: 1 High (H-01), 5 Medium (M-01..M-05), 6 Low (L-01..L-06)
 - Overall verdict: **Partially functional** (source-verified only)
+
+## Implementation verification (2026-01-02)
+
+Targeted commands run against the shared working tree after implementing the
+findings. No full-suite or long-running probes were run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/processing-butter-line.test.ts` | pass — 11 tests, 0 fail (H-01, M-01, M-02, M-03, M-05, L-01, L-02, L-03, L-04, L-06) |
+| `bun test tests/unit/engine/value-added-processing.test.ts` | pass — all tests incl. the per-line margin and 365-day payback assertions |
+| `bun test tests/unit/processing-fixes-idempotence.test.ts` | pass — 8 tests |
+| `bun test tests/unit/agent-sales-readiness-v2-value-added.test.ts` | pass — 6 tests (M-02, M-04, L-05) |
+| `bun test tests/unit/engine/dairy-consequences.test.ts` | pass (M-03 feed preservation) |
+| `bun test tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` | pass — 24 tests |
+| `bunx biome check` on the 10 touched files (re-flowed with `biome format --write`) | 3 pre-existing files/errors remain (no errors in the new test); formatting fixed in 4 files |
+| `bun test tests/unit/processing-fixes-gates.test.ts` | 10 pass, 2 fail — unrelated `UNIT_MISMATCH` from concurrent `market-channels.ts` edits |
+| `bun test tests/unit/tools/wave-a-schema-fallbacks.test.ts` | 1 pass, 3 fail — unrelated concurrent schema-registry edits |
+| `bun test tests/unit/engine/enh-w43-observation-visibility.test.ts` | 5 pass, 1 fail — unrelated `perennial` ranking; `value_added_line` fixture passes |
+
+### Changed source anchors
+
+- `src/farmbench/engine/value-added-processing.ts`: `MAX_PROCESSING_BATCHES`,
+  `ProcessingBatchState` (`idempotencyKey`, `processingCostCents`,
+  `outputValueCents`), `MILK_GRADE_MULTIPLIERS`, `processValueAddedBatch`.
+- `src/farmbench/tools/registry/value-added-processing.ts`:
+  `process_value_added_batch` forwards `idempotencyKey`;
+  `get_value_added_status` filters `lineId`/`batchId` and publishes
+  `capacityInputKgPerDay`, `maxOutputKgPerDay` and `enablingTool`.
+- `src/farmbench/engine/observe-alerts.ts#valueAddedObservation`: publishes the
+  output ceiling and idle-line enabling tool.
+- `src/farmbench/engine/postharvest.ts#processHarvestLot`: rejects
+  dairy/livestock products.
+- `src/farmbench/engine/market-system.ts`, `src/farmbench/tools/registry/markets-specialty.ts`:
+  `EXPIRED_PRODUCT` maps through `finishedGoodSaleRefusal`.
+- `src/farmbench/engine/profit-opportunities.ts#opportunityAvailable`:
+  `value_added_line` requires the cheapest line's capital.
+- `src/farmbench/tools/input-schema-fallbacks.ts`: exposes `idempotencyKey` /
+  `idempotency_key` on `process_value_added_batch`.
+- `tests/unit/entity-readiness/processing-butter-line.test.ts`: new regression
+  file for the butter-line findings.
+

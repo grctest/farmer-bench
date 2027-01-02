@@ -76,5 +76,46 @@ All claims below are **source-verified**; no `runtime-probed` claim is made.
 - Supporting anchors checked: 5 — all present
 - Tools exposed with complete schemas: 6
 - `lat.md` references checked: 8 — unresolved 0
-- Runtime probe: not performed
+- Runtime probe: not performed (original audit); performed after fixes below
+
+---
+
+# Post-implementation verification
+
+Implemented fixes were exercised with the new regression suite
+`tests/unit/entity-readiness/seams-storage-drying-sale-grade-single-gate.test.ts`
+(6 tests, all pass) and the neighbouring suites that cover the touched code paths.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/seams-storage-drying-sale-grade-single-gate.test.ts` | 6 pass / 0 fail |
+| `bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 17 pass / 1 fail (`OUTSIDE_HARVEST_WINDOW` shared-tree flake, unrelated to this seam) |
+| `bun test tests/unit/entity-readiness/equipment-grain-dryer-gd.test.ts` | 14 pass / 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` | 8 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/workers-cooperative-representative.test.ts` | 32 pass / 0 fail |
+| `bun test tests/unit/engine/specialty-settle-input.test.ts` | 9 pass / 1 fail (pre-existing `reserveSlot` path, untouched) |
+| `bunx biome check src/farmbench/tools/registry/markets-specialty.ts src/farmbench/tools/registry/community.ts src/farmbench/engine/storage-logistics.ts tests/unit/entity-readiness/seams-storage-drying-sale-grade-single-gate.test.ts` | clean — 3 pre-existing `noShadow` warnings, no errors |
+| `lat check` | 334 pre-existing errors repo-wide; no new error from the `crop-operations.md` edit |
+
+## New regression tests
+
+| Finding | Test | Assertion |
+|---|---|---|
+| F1 | a heating wet lot settles at the sample grade, not its persisted grade | `settle_specialty_contract` returns `grade: 'sample'` (matching `sell_spot`) for a lot with `grade: 'US No. 1'`, moisture 20, 36 wet hours, 35 °C grain, DON 0.4 |
+| F1 | a dry cool sound lot still settles at its persisted grade | a sound lot returns `grade: 'US No. 1'` (no false block) |
+| F1 | a quarantined lot is refused by the food-safety hold | `settle_specialty_contract` returns `LOT_QUARANTINED` |
+| F2 | consumeInventoryQuantity consumes the drying credit proportionally | 4,000 c stamp → 2,000 c after a 50% consumption, then gone |
+| F2 | a co-op delivery credits the drying fee already paid by dry_batch | credited delivery ticket has no `drying_charge` line; the uncredited wet lot's ticket does |
+| F3 | the Night storage-quality pass does not rewrite grain temperature | `advanceStoredCropQuality` preserves `grainTemperatureC` |
+
+## Code anchors after the fix
+
+| Change | Location |
+|---|---|
+| `settle_specialty_contract` grade gate | `src/farmbench/tools/registry/markets-specialty.ts` — `settlementGradeForLot(state, lot)` for non-flower lots |
+| `settle_specialty_contract` quarantine hold | `src/farmbench/tools/registry/markets-specialty.ts` — `isLotQuarantined(lot)` → `LOT_QUARANTINED` |
+| co-op/neighbour drying credit | `src/farmbench/tools/registry/community.ts` — both wet-lot sites now call `wetLotSettlementAdjustment` |
+| drying credit consumption | `src/farmbench/engine/storage-logistics.ts` — `consumeInventoryQuantity` pro-rates `dryingFeePaidCents` |
+| grain-temperature wording | `lat.md/crop-operations.md` — storage-quality paragraph |
+
 

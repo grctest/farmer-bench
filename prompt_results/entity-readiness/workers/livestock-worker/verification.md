@@ -121,3 +121,25 @@ and `CHANGELOG.md`.
 - Anchors unexported: 2 (expected module-internal helpers, not defects).
 - Findings raised: LW-01..LW-07 (2 High, 4 Medium, 1 Low).
 - Runtime probes: 0.
+
+## Implementation verification (2027-01-02)
+
+Commands run after implementing LW-01..LW-07 (all from the repo root):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-livestock-worker.test.ts` | **15 pass, 0 fail** (LW-01..LW-07 regressions) |
+| `bun test tests/unit/engine/workforce.test.ts` | **16 pass, 0 fail** |
+| `bun test tests/unit/workerfixes-fatigue-specialty.test.ts` | **10 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-slice-11.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/engine/task-assignments.test.ts` | **17 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/workers-stockperson.test.ts tests/unit/engine/labour-verification-apiary.test.ts` | 36 pass, 5 fail (unrelated honey/SP-03/SP-04/SP-07/pay-accrual failures in the shared dirty tree; not touched by this report) |
+| `bun test tests/unit/engine/enh-slice-11.test.ts tests/unit/v6-workforce-compliance.test.ts` | 28 pass, 1 fail before the night-lighting fixture update; 11/11 pass after (enh-slice-11 re-run) |
+| `bunx biome check <touched files>` | formatting/import-sort errors fixed with `--write`; remaining output is pre-existing warnings |
+| `bunx tsc --noEmit -p <temp tsconfig scoped to touched files>` | **exit 0** (temp config removed afterwards) |
+| `bunx lat check` | exit 0 |
+
+Not run (environment-limited by orchestrator instruction): full `bun test`, `bun run types`,
+365-day fixed-seed sweep, golden/reference regeneration (`golden:update`, `reference:year`,
+`api:manifest`, `docs:tools`). Behavior changes are verified at handler/engine level with
+fixed-seed unit tests, not by a 365-day economic probe.

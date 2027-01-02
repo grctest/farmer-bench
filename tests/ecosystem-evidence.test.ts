@@ -197,7 +197,7 @@ describe('ecosystem evidence, term and conflict', () => {
     expect(accepted.record.status).toBe('verified');
   });
 
-  test('remote_sensing default is labeled advisory, filed imagery is not', () => {
+  test('remote_sensing requires filed imagery and a passed third-party check', () => {
     const biodiversity = ecosystemShortTermProgram(program('eco-biodiversity'));
     const base = buildStartingState(catalog);
     const field = base.fields[0];
@@ -218,14 +218,13 @@ describe('ecosystem evidence, term and conflict', () => {
       practice: 'habitat_strip',
     };
     const filed = loggedState(base, evidence.loggedActions);
-    const advisory = verifyEcosystemCreditsFromState(filed, {
+    const missingImagery = verifyEcosystemCreditsFromState(filed, {
       record,
       program: biodiversity,
       evidence,
     });
-    expect(advisory.accepted).toBe(true);
-    expect(advisory.record.measurementAdvisory).toBe(true);
-    expect(advisory.reasons).toContain('measurement_advisory');
+    expect(missingImagery.accepted).toBe(false);
+    expect(missingImagery.reasons).toContain('missing_remote_sensing');
 
     const order: ImageryOrder = {
       id: 'IMG-ECO',
@@ -244,7 +243,44 @@ describe('ecosystem evidence, term and conflict', () => {
         imagery: { ...filed.extendedSystems?.imagery, orders: [order] },
       },
     };
-    const backed = verifyEcosystemCreditsFromState(withImagery, {
+    const missingThirdParty = verifyEcosystemCreditsFromState(withImagery, {
+      record,
+      program: biodiversity,
+      evidence,
+    });
+    expect(missingThirdParty.accepted).toBe(false);
+    expect(missingThirdParty.reasons).toContain(
+      'missing_third_party_verification',
+    );
+
+    const passOrder = {
+      id: 'WO-TP-ECO',
+      operation: 'verify_field',
+      fieldId: field.id,
+      status: 'complete' as const,
+    } as unknown as FarmState['workOrders'][number];
+    const withThirdParty: FarmState = {
+      ...withImagery,
+      workOrders: [...withImagery.workOrders, passOrder],
+      extendedSystems: {
+        ...withImagery.extendedSystems,
+        verification: {
+          outcomes: [
+            {
+              key: `WO-TP-ECO:dig_check:${filed.clock.yearIndex}:${filed.clock.day}`,
+              workOrderId: 'WO-TP-ECO',
+              checkKind: 'dig_check' as const,
+              finding: 'PASS' as const,
+              reasons: [],
+              reworkHours: 0,
+              yearIndex: filed.clock.yearIndex,
+              day: filed.clock.day,
+            },
+          ],
+        },
+      },
+    };
+    const backed = verifyEcosystemCreditsFromState(withThirdParty, {
       record,
       program: biodiversity,
       evidence,
@@ -358,6 +394,32 @@ describe('ecosystem practice evidence through the public dispatcher', () => {
       (entry) => entry.action === 'plant',
     );
     expect(auto?.filedByAgent).toBe(false);
+
+    // The carbon program's `third_party` verification requirement is met by a
+    // persisted PASS inspection outcome on the field's completed work order.
+    run = {
+      ...run,
+      state: {
+        ...run.state,
+        extendedSystems: {
+          ...run.state.extendedSystems,
+          verification: {
+            outcomes: [
+              {
+                key: `${completedOrder.id}:dig_check:${run.state.clock.yearIndex}:${run.state.clock.day}`,
+                workOrderId: completedOrder.id,
+                checkKind: 'dig_check' as const,
+                finding: 'PASS' as const,
+                reasons: [],
+                reworkHours: 0,
+                yearIndex: run.state.clock.yearIndex,
+                day: run.state.clock.day,
+              },
+            ],
+          },
+        },
+      },
+    };
 
     session = createSession(run);
     const enrolled = await invokeTool(

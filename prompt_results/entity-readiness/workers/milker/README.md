@@ -9,29 +9,36 @@ dispatcher probe was authorised or run, so no claim below is `runtime-probed`.
 
 ## Verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Implemented and verified** for MILK-01 to MILK-08, MILK-10, MILK-11 and
+MILK-12 by `tests/unit/entity-readiness/workers-milker-implementation.test.ts`
+(16 tests, all pass) plus the existing acceptance suite
+(`workers-milker.test.ts`, 23 tests). **MILK-09 is Blocked**: its proposed
+cumulative `parlorSessionCows` counter contradicts the committed NEW-01
+session-release contract and would make a 6-stall parlour unable to milk more
+than six cows per day (exact failing commands and tests are recorded in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status)).
 
-- **Technical support:** the specialty identity, the 0.5 skill floor,
-  `manage_workforce` assignment, `SPECIALTY_FOR_OPERATION.milking`, the parlor
-  collect gates (parlor/robot prerequisite, stall cap, tank temperature, SCC,
-  withdrawal, antibiotic screen, calibration), the 2×/3× crew hours and per-phase
-  milk accrual, worker wage/ledger settlement and the observation surfaces are
-  all real and wired. Two stages are not functional:
-  1. **Task assignment / delegation / review (stage 5):** there is no reachable
-     work-order or delegation path for milking (`assign_task kind=milking` is
-     refused before the specialty branch; no tool creates a milking work order;
-     `start_work_order operation=milking` mints a phantom field order), and the
-     milking result has no owner/foreman review step.
-  2. **Performance / coaching (stage 8):** the milking loop produces no task
-     ticket, so `coachWorker`/`warnWorker` cannot be reached and the rolling
-     performance score never reflects milking outcomes.
-  The remaining findings are partial mechanics / material agent friction
-  (stall-hours still vacuous, fatigue/injury inert at a 2× load, one wrong
-  enabling-tool pointer, a dead task-kind entry, an unguarded `PARLOR_BUSY`
-  gate).
+- **Technical support:** all audited gaps are now wired except the blocked
+  `PARLOR_BUSY` accumulation:
+  - the specialty is mirrored on `WorkerState` and read through
+    `workerSpecialtyFor`;
+  - `milking` is refused on the phantom `start_work_order`/`assign_task`
+    paths and routed to `manage_livestock collect`;
+  - the standing-duty `milking` task carries the 0.5 skill floor and `milker`
+    specialty;
+  - the observation points at `manage_workforce action=specialty` /
+    `train_worker` / `hire_worker` / `rest_worker`;
+  - `milkingQueued` raises an alert and clears on assignment;
+  - a settled milking session feeds performance/coaching;
+  - parlour work accrues fatigue and sets the animal-handling injury floor;
+  - the owner's milking hours and skill factor are charged;
+  - milking overtime uses the published multiplier;
+  - the stall capacity/`animalIds` draw is bounded per selected cow.
 - **Economic result:** not re-probed. No fixed-seed 365-day season was run, so
   milker profitability is not established and must not be inferred from the
-  scripted reference or one seed.
+  scripted reference or one seed. The settlement model (day wage once per
+  herd-day, overtime where the day exceeds the shift) is unchanged and its
+  wave-8/9 tests remain green.
 
 ## Findings
 

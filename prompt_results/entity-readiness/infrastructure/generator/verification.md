@@ -164,3 +164,55 @@ None. In particular, the following are **not** established by this audit and mus
   automation asset; the audit does not attribute the 2.8M c automation capital to the 100k c
   generator.
 - Tests were read for intended contracts but not run.
+
+---
+
+# Implementation verification (2027-01-02)
+
+Re-verified after implementing F-GEN-01..F-GEN-13. The original source-only audit above is kept
+intact; this section records the commands actually run.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/generator-entity-readiness.test.ts` | **15 pass, 0 fail** (new regression suite covering F-GEN-01..F-GEN-13) |
+| `bun test tests/unit/final-assets-infrastructure.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/asset-fixes-infrastructure.test.ts tests/unit/r45-agent3-due-date.test.ts` | **10 pass, 0 fail** |
+| `bun test tests/unit/tools/infrastructure-registration.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/gate-entity-readiness.test.ts tests/unit/fence-entity-readiness.test.ts` | **43 pass, 0 fail** (shared infrastructure invariants unaffected) |
+| `bunx biome check <touched files>` | 0 errors, 14 pre-existing warnings |
+| `lat check` | No errors on the updated `lat.md/land-water.md` line; unrelated pre-existing errors across other workers' edited lat.md files remain |
+
+## New regression coverage
+
+- F-GEN-01: year-aware overdue clock after a timely inspection (day 100 year 1 = 0, day 101 = 1).
+- F-GEN-02: bucket-enabled repair during an outage refreshes `availabilityFactor`; bucket-off state
+  is unchanged.
+- F-GEN-03: `advanceInfrastructureNight` on the 30-day cadence reduces generator condition.
+- F-GEN-04: disposing a generator-only farm leaves 0 kW / 0 L and `autoTransfer:false`.
+- F-GEN-05: a failed generator returns `reason:'generator_failed'`,
+  `enablingTool:'repair_infrastructure_asset'` and `failedGeneratorAssetIds`.
+- F-GEN-06: condition 60 gives factor 0.5 and disables a 11 kW load; condition 100 restores it.
+- F-GEN-07: `get_infrastructure_status.daysUntilDue` is `-5` on an overdue cross-year generator and
+  matches `infrastructureDaysUntilDue`.
+- F-GEN-08: `assertInfrastructureState` throws on `lastInspectedDay:0` and `failedDay:999`; valid
+  absent optional dates still pass.
+- F-GEN-09: generator registration/status discloses the `buy_automation` prerequisite, then clears
+  after the transfer switch is bought.
+- F-GEN-10: generator-only tank caps at 100 L; combined generator+switch tank fills to 300 L.
+- F-GEN-11: expired flood protection (through day 105) is damaged at day 110; live protection
+  (through day 120) is spared.
+- F-GEN-12: a failed generator no longer blocks pasture; a failed gate still returns
+  `PASTURE_ASSET_FAILED` with `repair_infrastructure_asset`.
+- F-GEN-13: a storm notice carries `damagedAssetIds` and the damaged generator id in its message.
+
+## Known unrelated failures observed
+
+- `tests/unit/engine/generator-auto-transfer-readiness.test.ts` has two pre-existing failures in the
+  shared tree not caused by these changes: a wear-rate literal (99 vs `AUTOMATION_CONDITION_WEAR_PER_NIGHT`
+  = 100/365) and a parallel worker's `leverage` invariant rejecting a test state whose automation
+  asset has no live enterprise link. The engine-level `powerUnavailableReason` for the same state
+  was independently confirmed to return `service_automation`.
+- A transient catalog-loader failure (`COMPOST_TURN_LATE_FINE_CENTS` unregistered) appeared while a
+  parallel worker was mid-edit and cleared on retry; it is unrelated to the generator scope.

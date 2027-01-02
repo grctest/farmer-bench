@@ -168,12 +168,16 @@ function withFlowerLot(
     inventory: [
       ...state.inventory.filter((lot) => lot.productId !== 'cut_flowers'),
       {
-        id: 'FL-ER',
+        id: 'FL-ER-GRADED',
         productId: 'cut_flowers',
         quantity,
         unit: FLOWER_SALE_UNIT,
         valueCents: quantity * 650,
         grade,
+        gradedAtYearIndex: state.clock.yearIndex,
+        gradedAtDay: state.clock.day,
+        gradedShelfLifeDays: 7,
+        gradedSpoiled: false,
         storageStructureId: FLOWER_COOLER_BUILD_SPEC.id,
       },
     ],
@@ -368,7 +372,7 @@ describe('cut_flowers entity-readiness regressions', () => {
     const cap = floristDemandCapBunches(base, 'cut_flowers');
     const sold = settleFloristDemand(base, 'cut_flowers', Math.min(10, cap));
     expect(sold.ok).toBe(true);
-    const leftover = sold.state.inventory.find((lot) => lot.id === 'FL-ER');
+    const leftover = sold.state.inventory.find((lot) => lot.id === 'FL-ER-GRADED');
     expect(leftover?.grade).toBe('florist_a');
     expect(leftover?.quantity).toBe(500 - Math.min(10, cap));
   });

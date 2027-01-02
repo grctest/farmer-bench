@@ -374,6 +374,8 @@ export function applySoilAmendment(
      * catalog price applies.
      */
     readonly costCentsOverride?: number;
+    /** Applied mass (kg) when the caller spreads its own amendment mass. */
+    readonly appliedKg?: number;
     /**
      * Slow-release N-credit override (kg/ha). An on-farm windrow that applied
      * its nutrients directly passes 0 so the flat catalog credit is not
@@ -492,6 +494,9 @@ export function applySoilAmendment(
     ...(options.nitrogenCreditKgHa === undefined
       ? {}
       : { nitrogenCreditKgHa: options.nitrogenCreditKgHa }),
+    ...(options.appliedKg === undefined
+      ? {}
+      : { appliedKg: options.appliedKg }),
     ...(overApplicationPenaltyCents > 0 ? { overApplicationPenaltyCents } : {}),
   };
   const ledger = postLedgerEntry(

@@ -181,3 +181,34 @@ misleading, economically exploitable or major compliance gap), **Medium**
 Each finding above must ship with a positive and a negative scenario in the
 entity-readiness test suite. None of these source findings was runtime-probed
 in this pass.
+
+---
+
+## Implementation status (2027-01-02)
+
+All flagged findings are implemented and verified against the current tree.
+Where a parallel entity-readiness worker had already landed the same root-cause
+fix under another finding id (CH-xx), that code is referenced and fresh
+grain-header regressions were added to
+`tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts`.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| GH-03 | High | Implemented and verified | `src/farmbench/tools/registry-work-order-activation.ts` (owned-header resolution, delivered/grounded/lay-up gates); `src/farmbench/tools/registry-work-orders.ts` (`ownedHeaderEquipmentId` gate before using the catalog width/speed row); `src/farmbench/engine/scheduler/machine-capability.ts` (fail closed on an unowned `harvestHeaderId`) | `equipment-grain-header-20ft.test.ts` block **GH-03** (owned binds; unowned refused `UNKNOWN_MACHINE` with state/cash unchanged and lower capacity; undelivered refused `MACHINE_NOT_DELIVERED`); see also **CH-01** in `equipment-corn-header-8row.test.ts` |
+| GH-01 | Medium | Implemented and verified | `src/farmbench/engine/harvest.ts#COMBINE_SETTING_SAFE_WINDOW` is the single published window authority; `combineLossFromSettings` now reads it for every bound; `get_machinery_status` publishes it as `combineSettingsWindow` | `equipment-grain-header-20ft.test.ts` block **GH-01 / GHA-02** (in-window zero rotor loss; out-of-window penalised); **CH-04** |
+| GH-02 | Medium | Implemented and verified | `src/farmbench/engine/agronomy.ts` stamps `CropStandState.lodgingPct` (decays 5 pts/day on dry days); `crop-completion-harvest.ts`, `crop-zone-commit.ts` and `observe-alerts.ts` read the persisted stand field with a same-day weather fallback | `equipment-grain-header-20ft.test.ts` block **GH-02** (a persisted lodged stand still loses bushels on a calm following day; an unstormed stand has no penalty); **CH-05** |
+| GHA-01 | Low | Implemented and verified | `src/farmbench/engine/machinery.ts#machineWeightFuelUpliftPct` (`headerMounted` draw); `machinery-system.ts` passes the mounted-header flag; `repairQuoteBreakdown` and `quotedBurnWithWeightL` now read `machine.headerId` / `configure.headerId`; `machinery-configure.ts` passes the stamped machine | `equipment-grain-header-20ft.test.ts` block **GHA-01** (mounted header raises uplift/burn; unmounted adds nothing); **CH-06** |
+| GHA-02 | Low | Implemented and verified | `src/farmbench/engine/harvest.ts#combineLossFromSettings` now derives all concave/fan/speed/rotor/sieve thresholds from `COMBINE_SETTING_SAFE_WINDOW` (no literal duplicates); the old second `combineRotorLossPct` path is no longer present in the tree | `equipment-grain-header-20ft.test.ts` block **GH-01 / GHA-02** |
+| GHA-03 | Low | Implemented (documentation) and verified | `lat.md/machinery-labor.md` now names `applyMachineStormDamage` as the sole live machinery-storm authority (structures use `applyStructureWeatherDamage`) and the named-shed shelter seam. Code unchanged because the live path was already correct (`engine/events.ts`). | `equipment-grain-header-20ft.test.ts` block **F-08a** (uncovered loses condition/resale + notice; shed-covered spared; bare `laidUp` stamp stays exposed) |
+| GHA-04 | Low | Accepted + documented | `lat.md/machinery-labor.md` documents the evening `schedule_maintenance` flag healed by the Night pass rather than a scheduler work order | **CH-08** test |
+
+### Stale tests refreshed in `equipment-grain-header-20ft.test.ts`
+
+- **F-01**: opening resale is now the engine appraisal quote (600,000c) on the
+  condition-60 full-condition basis derived from the 800,000c catalog anchor,
+  not the raw anchor (GH-04 engine change).
+- **F-05**: helper states now set a zoned mature soybean stand and an in-window
+  harvest day (230) so `harvest_field` is not refused with `ZONE_NOT_MATURE`
+  or `OUTSIDE_HARVEST_WINDOW`.
+- **F-08a**: a laid-up header is now spared only when `layUpStructureId`
+  names a standing shed.

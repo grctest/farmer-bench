@@ -481,6 +481,27 @@ export const MarketChannelSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Named buyer-staff contact record. Purpose: the market catalog names the
+ * person behind a channel's `buyer_contact_id`, so standing, negotiation and
+ * settlement address a concrete counterparty rather than a synthesized label.
+ * Sync: `id` must match the `buyer_contact_id` on the channels it serves.
+ */
+export const MarketContactSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    role: Type.String({ minLength: 1 }),
+    channel_ids: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    ),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type MarketContact = Static<typeof MarketContactSchema>;
+
 /** TypeBox schema validating the certification definition section of the catalog. */
 export const CertificationDefinitionSchema = Type.Object(
   {
@@ -566,6 +587,12 @@ export const MarketCatalogSchema = Type.Object(
     processed_goods: Type.Optional(
       Type.Array(ProcessedGoodPriceSchema, { minItems: 1 }),
     ),
+    /**
+     * Named buyer-staff contacts referenced by `buyer_contact_id`.
+     * Purpose: a channel names a concrete person (name, role) instead of the
+     * tool layer synthesizing a display label from the channel name.
+     */
+    contacts: Type.Optional(Type.Array(MarketContactSchema, { minItems: 1 })),
   },
   { additionalProperties: false },
 );
@@ -881,6 +908,8 @@ const SENSOR_KIND_IDS = [
   'yield_monitor',
   'herd_collar',
   'imagery',
+  'field_sensor',
+  'market_terminal',
 ] as const;
 
 /** TypeBox schema validating the sensor definition section of the catalog. */
@@ -894,7 +923,12 @@ export const SensorDefinitionSchema = Type.Object(
     accuracy_pct: Type.Number({ minimum: 0, maximum: 100 }),
     noise_pct: Type.Number({ minimum: 0, maximum: 100 }),
     outage_probability_pct: Type.Number({ minimum: 0, maximum: 100 }),
-    coverage_acres: Type.Number({ minimum: 0 }),
+    /** Covered acres for a field device, or null for a farm-wide device. */
+    coverage_acres: Type.Union([Type.Number({ minimum: 0 }), Type.Null()]),
+    /** Published service life in days, matching the live catalog. */
+    lifetime_days: Type.Integer({ minimum: 1 }),
+    /** Observation-noise multiplier in (0, 1], matching the live catalog. */
+    noise_multiplier: Type.Number({ exclusiveMinimum: 0, maximum: 1 }),
     supported_crop_ids: Type.Array(CropIdSchema, { uniqueItems: true }),
     provenance: ProvenanceSchema,
   },

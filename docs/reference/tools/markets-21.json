@@ -1,22 +1,20 @@
 [
   {
-    "name": "sell_fish",
-    "description": "Sell fish lots at the published provisional price. Sole lawful fish outlet; no catalog fish buyer lane exists and buyerChannelGate stays honey-only.",
+    "name": "dispose_expired_finished_good",
+    "description": "Dispose of one expired processed or post-harvest graded lot. Writes off its remaining book value and posts the standard disposal charge; processed-lot disposal also frees its finished-batch record.",
     "domain": "markets",
-    "action": "sell_fish",
+    "action": "dispose_expired_finished_good",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "sell_fishInput",
-      "description": "Sell fish lots at the published provisional price. Sole lawful fish outlet; no catalog fish buyer lane exists and buyerChannelGate stays honey-only.",
+      "title": "dispose_expired_finished_goodInput",
+      "description": "Dispose of one expired processed or post-harvest graded lot. Writes off its remaining book value and posts the standard disposal charge; processed-lot disposal also frees its finished-batch record.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "quantity_lb": {
-          "type": "number"
-        },
-        "quantity": {
-          "type": "number"
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "acres": {
           "type": "number"
@@ -831,10 +829,6 @@
         "loss_day": {
           "type": "number"
         },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
         "machine_id": {
           "type": "string",
           "maxLength": 65536
@@ -1050,6 +1044,9 @@
         "proteinLotId": {
           "type": "string",
           "maxLength": 65536
+        },
+        "quantity": {
+          "type": "number"
         },
         "quantityL": {
           "type": "number"
@@ -1567,31 +1564,23 @@
           "anyOf": [
             {
               "required": [
-                "quantityLb"
+                "lotId"
               ],
               "properties": {
-                "quantityLb": {
-                  "type": "number"
+                "lotId": {
+                  "type": "string",
+                  "maxLength": 65536
                 }
               }
             },
             {
               "required": [
-                "quantity_lb"
+                "lot_id"
               ],
               "properties": {
-                "quantity_lb": {
-                  "type": "number"
-                }
-              }
-            },
-            {
-              "required": [
-                "quantity"
-              ],
-              "properties": {
-                "quantity": {
-                  "type": "number"
+                "lot_id": {
+                  "type": "string",
+                  "maxLength": 65536
                 }
               }
             }
@@ -1600,7 +1589,7 @@
       ]
     },
     "outputSchema": {
-      "title": "sell_fishOutput",
+      "title": "dispose_expired_finished_goodOutput",
       "type": "object",
       "properties": {
         "ok": {

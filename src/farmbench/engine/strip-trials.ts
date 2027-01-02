@@ -3,7 +3,6 @@
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { StripTrialRecord } from './info-state.ts';
-import { settleSoilTestNitrateCredits } from './soil-test.ts';
 import type { FarmState, FieldState } from './state/types.ts';
 import { varietiesForCrop } from './varieties.ts';
 
@@ -416,13 +415,12 @@ export function settleStripTrialsNight(
   state: FarmState,
   seed: string,
 ): FarmState {
-  const credited = settleSoilTestNitrateCredits(state);
-  const info = credited.extendedSystems?.infoNetwork;
-  if (info === undefined) return credited;
+  const info = state.extendedSystems?.infoNetwork;
+  if (info === undefined) return state;
   const records = info.stripTrials ?? [];
-  if (records.length === 0) return credited;
+  if (records.length === 0) return state;
   const settled = records.map((record) => {
-    const next = settleStripTrialRecord(record, credited.clock, seed);
+    const next = settleStripTrialRecord(record, state.clock, seed);
     if (
       next.settledResults === undefined ||
       next.settledResults.length < next.durationYears
@@ -430,7 +428,7 @@ export function settleStripTrialsNight(
       return next;
     }
     const decision = stripTrialVarietyDecision(
-      stripTrialEstimate(next, credited.clock, seed),
+      stripTrialEstimate(next, state.clock, seed),
     );
     return decision === null
       ? next
@@ -441,7 +439,7 @@ export function settleStripTrialsNight(
         };
   });
   const byId = new Map(settled.map((record) => [record.id, record]));
-  const stripTrials = (credited.stripTrials ?? []).map((trial) => {
+  const stripTrials = (state.stripTrials ?? []).map((trial) => {
     const record = byId.get(trial.id);
     if (record === undefined || trial.status !== 'running') return trial;
     const results = record.settledResults ?? [];
@@ -470,10 +468,10 @@ export function settleStripTrialsNight(
     };
   });
   return {
-    ...credited,
+    ...state,
     stripTrials,
     extendedSystems: {
-      ...credited.extendedSystems,
+      ...state.extendedSystems,
       infoNetwork: { ...info, stripTrials: settled },
     },
   };

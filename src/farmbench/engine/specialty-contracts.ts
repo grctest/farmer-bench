@@ -623,6 +623,11 @@ export interface SpecialtyProgrammeTerms {
 /** Default published delivery day for specialty programmes with a fixed window. */
 export const DEFAULT_SPECIALTY_DELIVERY_DAY = 240;
 
+/** Published sunflower oil premium spec: at least 40% oil. */
+export const SUNFLOWER_OIL_MIN_PCT = 40;
+/** Published sunflower oil premium spec: at most 2% free fatty acids. */
+export const SUNFLOWER_FFA_MAX_PCT = 2;
+
 /** Days past a contract's delivery day that still count as a late delivery. */
 export const SPECIALTY_DELIVERY_WINDOW_GRACE_DAYS = 7;
 
@@ -1069,7 +1074,13 @@ export interface SpecialtyIdentityRecord {
   readonly gradeCertificate?: string;
   /** True when the lot was held in a serviceable flower cooler. */
   readonly coolHoldingLogged?: boolean;
+  /** True when a hand-harvest custom crew was booked for the lot's crop. */
+  readonly handHarvestLabourLogged?: boolean;
   readonly offTypePct?: number;
+  /** Measured oil content (percent) persisted by a sunflower lab sample. */
+  readonly oilPct?: number;
+  /** Measured free fatty acid content (percent) persisted by a lab sample. */
+  readonly ffaPct?: number;
   readonly refugeAcres?: number;
   readonly refugeTotalAcres?: number;
   readonly stewardshipAuditPassed?: boolean;
@@ -1086,7 +1097,9 @@ export interface SpecialtyIdentityGates {
   readonly cleanoutEvidence: CleanoutEvidenceState;
   readonly gradeCertificate: boolean;
   readonly coolHolding: boolean;
+  readonly handHarvestLabour: boolean;
   readonly offType: boolean;
+  readonly oilSpec: boolean;
   readonly refuge: boolean;
   readonly audit: boolean;
   readonly allMet: boolean;
@@ -1120,14 +1133,22 @@ export function specialtyIdentityGates(
     !has('variety_record') ||
     floristVarietyRecordMet(record, programmeId, options.allowedVarietyIds);
   const isFlorist = isFloristProgramme(programmeId);
+  // Fresh-pumpkin stewardship is state-backed too: a filed document name alone
+  // must not mint the cool-holding, hand-harvest or grade premium.
+  const stateBackedProduce = programmeId === 'fresh_pumpkin';
   const gradeCertificate =
-    !isFlorist ||
+    !(isFlorist || stateBackedProduce) ||
     !has('grade_certificate') ||
     (typeof record.gradeCertificate === 'string' &&
       record.gradeCertificate.length > 0 &&
-      record.gradeCertificate !== 'cull');
+      !['cull', 'immature', 'sample'].includes(record.gradeCertificate));
   const coolHolding =
-    !isFlorist || !has('cool_holding_log') || record.coolHoldingLogged === true;
+    !(isFlorist || stateBackedProduce) ||
+    !has('cool_holding_log') ||
+    record.coolHoldingLogged === true;
+  const handHarvestLabour =
+    !has('hand_harvest_labour_record') ||
+    record.handHarvestLabourLogged === true;
   // A corn_early hybrid variety is not ip_corn conforming on the seed-SKU
   // alias alone: the lot passes only when the filed off-type sample is inside
   // tolerance, so a cheaper hybrid cannot mint the premium on paperwork.
@@ -1166,6 +1187,17 @@ export function specialtyIdentityGates(
   const offType =
     !has('off_type_sample') ||
     (record.offTypePct !== undefined && offTypeToleranceMet(record.offTypePct));
+  // Oil/FFA spec is state-backed: the persisted sample measurement must meet
+  // the published >=40% oil and <=2% FFA thresholds. Missing evidence fails
+  // closed instead of letting a filed document mint the premium.
+  const oilSpec =
+    !has('oil_spec') ||
+    (record.oilPct !== undefined &&
+      Number.isFinite(record.oilPct) &&
+      record.oilPct >= SUNFLOWER_OIL_MIN_PCT &&
+      record.ffaPct !== undefined &&
+      Number.isFinite(record.ffaPct) &&
+      record.ffaPct <= SUNFLOWER_FFA_MAX_PCT);
   // The refuge gate runs only for programmes whose terms require a refuge
   // record; incidental refuge acreage on a lot from a programme with no
   // refuge obligation must not gate its settlement.
@@ -1185,7 +1217,9 @@ export function specialtyIdentityGates(
     cleanoutEvidence,
     gradeCertificate,
     coolHolding,
+    handHarvestLabour,
     offType,
+    oilSpec,
     refuge,
     audit,
   };
@@ -1197,7 +1231,9 @@ export function specialtyIdentityGates(
       cleanout &&
       gradeCertificate &&
       coolHolding &&
+      handHarvestLabour &&
       offType &&
+      oilSpec &&
       refuge &&
       audit,
   };
@@ -1212,7 +1248,9 @@ export function specialtyIdentityFailures(
     'cleanout',
     'gradeCertificate',
     'coolHolding',
+    'handHarvestLabour',
     'offType',
+    'oilSpec',
     'refuge',
     'audit',
   ] as const;
@@ -1233,7 +1271,9 @@ export const SPECIALTY_GATE_ENABLING_TOOLS: Readonly<
     | 'cleanout'
     | 'gradeCertificate'
     | 'coolHolding'
+    | 'handHarvestLabour'
     | 'offType'
+    | 'oilSpec'
     | 'refuge'
     | 'audit',
     string
@@ -1243,8 +1283,10 @@ export const SPECIALTY_GATE_ENABLING_TOOLS: Readonly<
   isolation: 'record_isolation',
   cleanout: 'clean_implement',
   gradeCertificate: 'sample_lot',
-  coolHolding: 'manage_storage',
+  coolHolding: 'hold_produce',
+  handHarvestLabour: 'manage_harvest',
   offType: 'order_input',
+  oilSpec: 'sample_lot',
   refuge: 'order_input',
   audit: 'order_input',
 };

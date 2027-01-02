@@ -6,6 +6,24 @@ Re-derived from the current tree on **2026-12-29**.
 
 ## Verdict
 
+**Fully functional (post-implementation, 2027-01-02)**
+
+- **Technical support:** fully functional. All findings RS-01..RS-12 are implemented and verified
+  by targeted tests (see below and [findings-and-fixes.md](findings-and-fixes.md#implementation-status-post-remediation-2027-01-02)).
+  The surface drought cutoff is applied at order, settlement and observation; a one-year right now
+  expires after one crop year; the observation reports the surface curve, the drought-adjusted
+  remaining volume and curtailed status, and the settled tariff; `buy_water_right` refuses
+  non-irrigable parcels; the `get_water_status` schema admits `plannedMm`/`plannedAcres`; the
+  drought curve resolves by the purchased `sourceId`; setbacks are reachable on irrigable parcels;
+  metered volume and `usedMl` are persisted as whole litres. The one remaining caveat is documented
+  in RS-02: the implicit farmstead allowance is retained for irrigable parcels (shared domestic-well
+  and pure-tenant-farmer contracts) but is now flagged `implicit`, excluded from `waterRights` NAV,
+  and capped below the catalog well flow.
+- **Economic result:** not runtime-probed (no fixed-seed dispatcher run was authorised for this
+  pass). The original source-derived break-even remains an arithmetic floor, not a measured season.
+
+### Original audit verdict (2026-12-29, preserved)
+
 **Partially functional**
 
 - **Technical support:** the catalog identity, the `WR-<fieldId>` right, the surface drought

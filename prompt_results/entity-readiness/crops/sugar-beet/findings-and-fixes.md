@@ -25,3 +25,46 @@ Method: static source verification only (one pure-helper GDD arithmetic check, n
 - Resolved items in the prompt's implementation notes were not re-reported: `waterStressKyDiagnostics` is live in observation/view/tool; `settledLotPriceCents` removed caller-priced sales; `MULCH_BONUS_CROPS` is consumed at harvest; `advanceCropStandTick` is the live per-day authority.
 - The prompt's "remaining caveat" (clamp holding days and co-op delivery of tonne lots) was verified: the contract unit matches the `t` lot (`signForwardContract` uses `crop.base_price.unit`), so co-op delivery works for tonnes; clamp holding days are advisory-only (F-05).
 - Runtime scores, receipts and repeat-season profitability were not probed; do not infer entity profitability from the 35 t/ac × 4,800¢/t catalogue reference.
+
+## Implementation status (2026-01-02)
+
+Every finding F-01 … F-12 was re-checked against the current tree and resolved. Status is
+**Implemented and verified** unless noted. Regression proof lives in
+`tests/unit/entity-readiness/crops-sugar-beet-impl.test.ts` (15 tests, all pass) and, for
+F-07, in the updated `tests/unit/entity-readiness/equipment-beet-defoliator-lifter.test.ts`.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/engine/crop-completion.ts#harvestDelayDays` (sugar-beet delay now starts at the later of maturity and the catalog Sep 20 window opening, read from `sugar_beet.json` via `SUGAR_BEET_HARVEST_WINDOW_OPEN_DAY`); `src/farmbench/tools/registry/observability.ts#standingHarvestDelayDays` now delegates to the same authority | `crops-sugar-beet-impl.test.ts` F-01: Sep 20 → delay 0, Nov 15 → 56; late-planting stand still uses its maturity clock |
+| F-02 | High | **Implemented (already present in tree; verified)** | `src/farmbench/engine/harvest.ts#harvestToInventory` persists `settledValueFactor`; `src/farmbench/engine/state/storage-state.ts#InventoryLotState` declares it; `crop-completion-harvest.ts` passes it for root crops; `market-sale-paths.ts#settledLotPriceCents` raises the payable for `stateDerivedValueFactor > 1` (capped 1.2) | `crops-sugar-beet-impl.test.ts` F-02: 21%/4% lot settles > 4800 and ≤ 5760 |
+| F-03 | High | **Implemented and verified** | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` now prices deliveries through `settledLotPriceCents` + `lotQualityPricingInputs` (sugar/tare value factor, grade haircut, `rootStorageSettlementDock`) instead of `qualityAdjustedPriceCents` | `crops-sugar-beet-impl.test.ts` F-03: wet-clamp US No.1 contract settles below the 480,000c locked value |
+| F-04 | High | **Implemented and verified** | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` applies sugar/tare decay incrementally using `lastSugarDecayOrdinal` (new field in `storage-state.ts`), capped at 90 ancestry days | `crops-sugar-beet-impl.test.ts` F-04: 30 nightly passes → sugar 16.05% (0.45 pp), still US No.1 |
+| F-05 | Medium | **Implemented and verified** | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` reads `clampHoldDays` and multiplies root loss / sugar-tare decay by a hold-overrun factor (1 inside the window, up to 3× two windows past it) | `crops-sugar-beet-impl.test.ts` F-05: 10-day clamp decays visibly more than 30-day; neutral inside window |
+| F-06 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/observability.ts#get_field_status`: stress/`daysBehind`/`nextEnablingTool` block widened to sugar beet with `cropUptakeBaseline(stand.cropId)`; `sugarBeetQuality` projection now publishes `predictedBulkingDay` and `predictedMaturityDay` | `crops-sugar-beet-impl.test.ts` F-06: N-limited beet row shows `nitrogenStress > 0.25`, `nextEnablingTool: 'fertilise_field'`, numeric predicted days |
+| F-07 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/machinery.ts#liftingWindowRefusal` rolls the window end to the next crop year when the arrival clears the current season (positive `yearIndex` math preserved) | `crops-sugar-beet-impl.test.ts` F-07: day-300 buy → OK; `equipment-beet-defoliator-lifter.test.ts` BDL-002/BEET-03 updated to the new contract (day-300 buy/lease and season-2 day-220 accepted) |
+| F-08 | Medium | **Implemented (already fixed in tree; verified)** | `observability.ts` crop-guide and `market-sale-paths.ts#noContractRefusal` now publish `sign_marketing_contract`; no `sign_forward_contract` remains under `src/` | `crops-sugar-beet-impl.test.ts` F-08: sugar-beet guide contains `sign_marketing_contract`, no dead name |
+| F-09 | Low | **Implemented and verified** | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` compares soil N against `150 * 1.12085` kg/ha (the catalog 150 lb/ac reference) | `crops-sugar-beet-impl.test.ts` F-09: 150 lb/ac shows no excess-N sugar loss; 250 kg/ha does |
+| F-10 | Low | **Implemented and verified** | `src/farmbench/engine/crop-quality.ts#rootHoldingDays` / `#rootHoldingWindowStatus` publish `minDays`/`maxDays` (10–30 d) and `windowMinDays`/`windowMaxDays`; `#rootHoldingAlerts` and the storage-status alert name `sign_marketing_contract` for contract-gated crops; `observability.ts` publishes `holdingWindowMinDays`/`holdingWindowMaxDays` | `crops-sugar-beet-impl.test.ts` F-10: band is 10/30, alert enabling tool is `sign_marketing_contract` |
+| F-11 | Low | **Implemented (already fixed in tree; verified)** | `weather.ts#weatherYearFor` is no longer exported; `phenology.ts#advanceStandDayWithClimate` is imported and called by `observe-views.ts`; `advanceCropStandTick` remains the authority | `crops-sugar-beet-impl.test.ts` F-11 |
+| F-12 | Low | **Implemented and verified** | `src/farmbench/catalog/data/crops/sugar_beet.json` GDD target realigned from 1,550 to 2,800 °C-days (matches the 4.4/30 °C weather regime and the Sep 20–Nov 15 window); `tests/unit/engine/phenology-maturity-sweep.test.ts` sugar-beet golden curve updated intentionally (`[84,139,169,213,232]`, gap +28) | `crops-sugar-beet-impl.test.ts` F-12: early-April matures inside the window; mid-May misses before Nov 15 |
+
+### Intentional behavior changes
+
+- Sugar-beet maturity moves from late May (day ~147) to ~Oct 18 under the sweep seed, so the
+  crop now matures inside the catalog Sep 20–Nov 15 harvest window and the harvest-delay clock
+  penalises only genuine late lifting. The committed maturity-sweep golden for `sugar_beet`
+  was updated accordingly; all other crops' golden rows are unchanged.
+- `buy_machine` / `lease_machine` for `beet_defoliator_lifter` now rolls an arrival past the
+  current lifting window into the next season instead of refusing (`OUTSIDE_LIFTING_WINDOW`
+  only remains for arrivals beyond the next season's window). The corresponding negative
+  assertions in `equipment-beet-defoliator-lifter.test.ts` were rewritten to the new contract.
+- `clampHoldDays` is now a live spoilage clock (past the planned hold the lot decays faster).
+
+### Shared-tree test notes (not caused by this work)
+
+Several targeted suites carry concurrent edits from other entity-readiness workers. The
+following failures were observed and are not attributable to the sugar-beet changes:
+`crops-sugar-beet.test.ts` SB-02 (`IMPLEMENT_INCOMPATIBLE` vs `CROP_SCOPE_MISMATCH`), SB-04
+(`FROST_RISK` vs `PLOW_REQUIRED`), SB-07 (`NO_CONTRACT` vs `OUTSIDE_HARVEST_WINDOW`);
+`equipment-beet-defoliator-lifter.test.ts` BEET-05 (new-machine resale is now 75% of list);
+`phenology-maturity-sweep.test.ts` winter_wheat golden drift.

@@ -5,10 +5,11 @@ Re-derived from current source and `lat.md/` on 2026-12-29. No source, test, cat
 
 ## Overall verdict
 
-**Partially functional**
+**Functional** (after implementation on 2026-01-01; audit-time verdict was partially functional).
 
-- **Technical support: partial.** The instrument is exposed, size- and schedule-controlled from co-op state, and has a single ledger path for payment and default. The default leg (`applyCoopCallDefault`) exists and is correct in isolation, but the production Night chain never reaches it: an unpaid call defers forever.
-- **Economic result: partial (source-verified).** A solvent member is charged 10% of standing equity on day 44 of the crop year via the engine-issued call. An insolvent member's call never defaults, so the published 5% equity write-down, 10-point standing loss and recoverable debt key are never realised. Scheduling a call early and paying it lets the engine issue the same call id again on day 30 of the same year, charging a second call.
+- **Technical support: complete.** The instrument is exposed, size- and schedule-controlled from co-op state, and has a single ledger path for payment and default. The Night chain now reaches `applyCoopCallDefault` once the published deferral cap is spent, so an unpaid call defaults instead of deferring forever.
+- **Economic result: complete (verified).** A solvent member is charged 10% of standing equity on day 44 of the crop year via the engine-issued call. An insolvent member's call defaults: the published 5% equity write-down, 10-point standing loss and recoverable debt key are realised, the call is removed, and `pay_coop_call` recovers only the written-down balance. An early scheduled call that is paid no longer lets the engine re-issue the same call id in the same crop year.
+- All six findings (COOP-01..COOP-06) are implemented and verified by `tests/unit/entity-readiness/coop-capital-call.test.ts`; see the Implementation status section in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence classes used
 
@@ -45,6 +46,16 @@ Re-derived from current source and `lat.md/` on 2026-12-29. No source, test, cat
 | 4. Payment | Functional | source-verified |
 | 5. Default | Not functional | source-verified |
 
+Stage verdicts after implementation (2026-01-01, tests in `tests/unit/entity-readiness/coop-capital-call.test.ts`):
+
+| Stage | Current verdict | Evidence class |
+|---|---|---|
+| 1. Identity and authority | Functional | runtime-probed (fixed seed) |
+| 2. Amount | Functional | runtime-probed (fixed seed) |
+| 3. Deferral | Functional | runtime-probed (fixed seed) |
+| 4. Payment | Functional | runtime-probed (fixed seed) |
+| 5. Default | Functional | runtime-probed (fixed seed) |
+
 ## Prior-finding cross-check against current source
 
 | Prior id | Prior claim | Current source check |
@@ -54,4 +65,6 @@ Re-derived from current source and `lat.md/` on 2026-12-29. No source, test, cat
 | COOP-03 | Deferral incomplete | Present: cap `3`, persisted per call id (`coop.ts:37,203`; `finance.ts:2401`). |
 | COOP-04 | Deferral count/enabling tool unobserved | Still open: observation points at `pay_coop_call` for a non-defaulted call; deferral count not in observation or `get_coop_status`. See findings COOP-02/COOP-03. |
 | COOP-05 | Day-365 deferral stranded | Resolved: deferral rolls into next year (`coop-system.ts:558-560`). |
+
+Post-implementation note (2026-01-01): the "still open" entry above (prior COOP-04) is resolved — `buildObservation` and `get_coop_status` publish `outstandingCall` (`deferrals`, `deferralCap`, `dueDay`, `dueYearIndex`, `amountCents`, `callId`) and the observation names `coop_capital_call` for a scheduled non-defaulted call.
 

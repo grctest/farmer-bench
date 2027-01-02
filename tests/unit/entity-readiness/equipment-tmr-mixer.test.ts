@@ -679,3 +679,295 @@ describe('TM-10 pad and feed condition gate', () => {
     expect(observation.tmrMixing?.untrafficablePadCount).toBe(0);
   });
 });
+
+/** Ready farm moved to a specific crop-year day. */
+function withDay(
+  state: ReturnType<typeof baseState>,
+  day: number,
+  yearIndex = 0,
+) {
+  return { ...state, clock: { ...state.clock, day, yearIndex } };
+}
+
+/** Ready farm whose feed lots are large enough for an oversize batch. */
+function withBigLots(state: ReturnType<typeof baseState>) {
+  return {
+    ...state,
+    inventory: state.inventory.map((lot) =>
+      lot.unit === 'kg' ? { ...lot, quantity: 20_000 } : lot,
+    ),
+  };
+}
+
+describe('TM-11 catalog tank and refuel loop (TMR-F01/F09)', () => {
+  test('a bought wagon stamps the catalog capacity and refuel clears the reserve', () => {
+    const bought = withWagon(baseState());
+    const wagon = bought.machinery.machines.find(
+      (machine) => machine.machineId === WAGON_ID,
+    );
+    expect(wagon?.fuelCapacityL).toBe(100);
+    expect(wagon?.fuelTankL).toBe(100);
+    const empty = withWagonAt(readyFarm(), { fuelTankL: 5 });
+    const low = mix(empty);
+    expect(low.code).toBe('FUEL_RESERVE_LOW');
+    const refuel = findTool('refuel');
+    if (refuel === undefined) throw new Error('refuel missing');
+    const filled = refuel.invoke(
+      low.state,
+      { machineId: WAGON_ID, litres: 95 },
+      { catalog },
+    );
+    expect(filled.code).toBe('OK');
+    expect(mix(filled.state).code).toBe('OK');
+  });
+});
+
+describe('TM-12 state-derived pad and feed conditions (TMR-F02)', () => {
+  test('a freezing day with no pad args derives the pad and feed gates', () => {
+    const sheltered = withDay(readyFarm(), 330);
+    const withStorage = {
+      ...sheltered,
+      inventory: sheltered.inventory.map((lot) =>
+        lot.productId === 'silage' || lot.productId === 'hay'
+          ? { ...lot, storageStructureId: 'SILO-1' }
+          : lot,
+      ),
+    };
+    const padRefusal = mix(withStorage);
+    expect(padRefusal.code).toBe('PAD_UNTRAFFICABLE');
+    expect(dataOf(padRefusal)['temperatureC']).toBeLessThan(2);
+
+    const exposed = withDay(readyFarm(), 330);
+    const frozenRefusal = mix(exposed);
+    expect(frozenRefusal.code).toBe('FEED_FROZEN');
+  });
+
+  test('trafficOverride forces a freezing-day mix through', () => {
+    const forced = mix(withDay(readyFarm(), 330), { trafficOverride: true });
+    expect(forced.code).toBe('OK');
+  });
+});
+
+describe('TM-13 work-rate slowdown and breakdown roll (TMR-F05)', () => {
+  test('a worn wagon mixes slower than a fresh one', () => {
+    const fresh = mix(withWagonAt(readyFarm(), { condition: 100 }));
+    const worn = mix(withWagonAt(readyFarm(), { condition: 50 }));
+    expect(fresh.code).toBe('OK');
+    expect(worn.code).toBe('OK');
+    expect(Number(dataOf(worn)['mixingHours'])).toBeGreaterThan(
+      Number(dataOf(fresh)['mixingHours']),
+    );
+    expect(Number(dataOf(worn)['rateFactor'])).toBeLessThan(1);
+  });
+
+  test('a seeded low-condition mix can break the wagon', () => {
+    const tool = findTool('mix_tmr');
+    if (tool === undefined) throw new Error('mix_tmr missing');
+    const state = withWagonAt(readyFarm(), { condition: 41 });
+    const result = tool.invoke(state, MIX_ARGS, {
+      catalog,
+      seed: 'seed-108',
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['brokeDown']).toBe(true);
+    const machine = result.state.machinery.machines.find(
+      (candidate) => candidate.machineId === WAGON_ID,
+    );
+    expect(machine?.outOfService).toBe(true);
+  });
+});
+
+describe('TM-14 seeded cold-start refusal (TMR-F04)', () => {
+  test('a freezing day on summer diesel refuses the start and names refuel', () => {
+    const tool = findTool('mix_tmr');
+    if (tool === undefined) throw new Error('mix_tmr missing');
+    const state = withDay(readyFarm(), 330);
+    const refused = tool.invoke(
+      state,
+      { ...MIX_ARGS, trafficOverride: true },
+      { catalog, seed: 'cold-4' },
+    );
+    expect(refused.code).toBe('COLD_START_REFUSED');
+    expect(dataOf(refused)['enablingTool']).toBe('refuel');
+
+    const winter = withDay(readyFarm(), 330);
+    const machines = winter.machinery.machines.map((machine) =>
+      machine.machineId === WAGON_ID
+        ? { ...machine, winterDiesel: true }
+        : machine,
+    );
+    const warmState = {
+      ...winter,
+      machinery: { ...winter.machinery, machines },
+    };
+    const ok = tool.invoke(
+      warmState,
+      { ...MIX_ARGS, trafficOverride: true },
+      { catalog, seed: 'cold-4' },
+    );
+    expect(ok.code).toBe('OK');
+  });
+});
+
+describe('TM-15 operator hours gate (TMR-F06)', () => {
+  test('an exhausted owner day is refused and names the recovery tools', () => {
+    const state = readyFarm();
+    const exhausted = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        wellbeing: {
+          ...(state.extendedSystems?.wellbeing ?? {
+            fatigue: 0,
+            sleepDebt: 0,
+            stress: 0,
+            consecutiveWorkDays: 0,
+          }),
+          workedHoursToday: 24,
+        },
+      },
+    };
+    const refused = mix(exhausted);
+    expect(refused.code).toBe('NO_OPERATOR');
+    expect(dataOf(refused)['enablingTool']).toBe('hire_worker');
+    expect(dataOf(refused)['alternativeTool']).toBe('rest_worker');
+  });
+
+  test('a healthy hired hand runs the batch and accrues pay', () => {
+    const state = readyFarm();
+    const withHand = {
+      ...state,
+      labour: {
+        wagesPayableCents: 0,
+        workers: [
+          {
+            id: 'W-TMR',
+            role: 'operator',
+            skill: 0.7,
+            hourlyWageCents: 2000,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+            certifications: ['equipment_training'],
+          },
+        ],
+      },
+    };
+    const result = mix(withHand, { operatorId: 'W-TMR' });
+    expect(result.code).toBe('OK');
+    const operator = dataOf(result)['operator'] as
+      | Record<string, unknown>
+      | undefined;
+    expect(Number(operator?.['payCents'])).toBeGreaterThan(0);
+    expect(result.state.labour?.workers[0]?.payAccruedCents).toBeGreaterThan(0);
+  });
+});
+
+describe('TM-16 batch cap and shortfall payload (TMR-F10/F11)', () => {
+  test('an over-capacity batch is refused with the published cap', () => {
+    const state = withBigLots(readyFarm());
+    const refused = mix(state, {
+      hayKg: 3000,
+      silageKg: 3000,
+      grainKg: 7000,
+      mineralKg: 500,
+    });
+    expect(refused.code).toBe('VALIDATION_ERROR');
+    expect(dataOf(refused)['maxBatchKg']).toBe(12_000);
+  });
+
+  test('a short lot names order_input with the required and available kg', () => {
+    const result = mix(readyFarm(), { silageKg: 2000 });
+    expect(result.code).toBe('INSUFFICIENT_INVENTORY');
+    expect(dataOf(result)['enablingTool']).toBe('order_input');
+    expect(dataOf(result)['requiredKg']).toBe(2000);
+    expect(dataOf(result)['availableKg']).toBe(1000);
+  });
+});
+
+describe('TM-17 lay-up hint and year boundary (TMR-F12/F16)', () => {
+  test('a laid-up wagon names unlay_machine and stays blocked through the covered year', () => {
+    const state = readyFarm();
+    const laidUp = {
+      ...state,
+      machinery: {
+        ...state.machinery,
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === WAGON_ID
+            ? {
+                ...machine,
+                laidUp: true,
+                layUpYearIndex: 0,
+                layUpThroughYearIndex: 1,
+              }
+            : machine,
+        ),
+      },
+    };
+    const refused = mix(laidUp);
+    expect(refused.code).toBe('NO_CAPABLE_EQUIPMENT');
+    expect(dataOf(refused)['enablingTool']).toBe('unlay_machine');
+    expect(dataOf(refused)['alternativeTool']).toBe('draw_machine_from_layup');
+
+    const nextYear = {
+      ...laidUp,
+      clock: { ...laidUp.clock, yearIndex: 1, day: 1 },
+    };
+    expect(mix(nextYear).code).toBe('NO_CAPABLE_EQUIPMENT');
+  });
+});
+
+describe('TM-18 layer-ration cannot fill the grain line (TMR-F08)', () => {
+  test('a layer-ration lot is rejected as the grain component', () => {
+    const state = readyFarm();
+    const switched = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-TMR-LAYER',
+          productId: 'layer-ration',
+          quantity: 1000,
+          unit: 'kg',
+          valueCents: 20_000,
+        },
+      ],
+    };
+    const refused = mix(switched, { grainLotId: 'L-TMR-LAYER' });
+    expect(refused.code).toBe('INSUFFICIENT_INVENTORY');
+  });
+});
+
+describe('TM-19 leased machine sale names a resolvable tool (TMR-F13)', () => {
+  test('a leased wagon sale hint is not the land terminate_lease tool', () => {
+    const state = readyFarm();
+    const leased = {
+      ...state,
+      machinery: {
+        ...state.machinery,
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === WAGON_ID
+            ? {
+                ...machine,
+                leased: true,
+                leaseExpiryYearIndex: 0,
+                leaseExpiryDay: 30,
+                availableYearIndex: 0,
+                availableDay: 1,
+              }
+            : machine,
+        ),
+      },
+    };
+    const sell = findTool('sell_machine');
+    if (sell === undefined) throw new Error('sell_machine missing');
+    const refused = sell.invoke(
+      leased,
+      { machineId: WAGON_ID },
+      { catalog },
+    );
+    expect(refused.code).toBe('LEASED_MACHINE');
+    expect(dataOf(refused)['enablingTool']).toBe('get_machinery_status');
+  });
+});

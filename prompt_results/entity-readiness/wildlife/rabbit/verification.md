@@ -83,3 +83,54 @@ drift relative to current source (for example the artifact omits camelCase `fiel
   harvest loop (no operator authorization).
 - Realized yield/lot loss from rabbit in a live 365-day run.
 - Economics of rabbit control on a real host crop and seed.
+
+---
+
+# Implementation verification (2027-01-02)
+
+Narrow, targeted checks only (no full suite, no golden regeneration).
+
+## Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/wildlife-rabbit.test.ts` | **9 pass**, 0 fail |
+| `bun test tests/unit/entity-readiness/wildlife-rabbit.test.ts tests/unit/entity-readiness/wildlife-crow.test.ts tests/unit/entity-readiness/wildlife-deer.test.ts tests/unit/entity-readiness/wildlife-goose.test.ts` | **35 pass**, 0 fail |
+| `bun test tests/unit/engine/wildlife.test.ts tests/unit/engine/wildlife-scout-noop.test.ts tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts` | **36 pass**, 0 fail |
+| `bun test tests/unit/engine/wildlife.test.ts tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts tests/unit/biofixes-wildlife.test.ts` | **36 pass**, 0 fail |
+| `bunx tsc --noEmit -p <scoped tsconfig for the 7 touched files>` | **exit 0**, no diagnostics |
+| `bunx biome check <7 touched source files + wildlife-rabbit.test.ts>` | exit 0, **0 errors**, warnings only |
+| `bun run lat check` | no `precision-agronomy.md` errors introduced; 335 pre-existing/shared-tree errors elsewhere (parallel workers) |
+
+## New regression test
+
+`tests/unit/entity-readiness/wildlife-rabbit.test.ts` covers RAB-01..RAB-09:
+
+- RAB-01: fresh status factor equals the sighting-derived breakdown and not the hidden
+  factor; stale status returns null pressure/factor and no recommendations.
+- RAB-02: unscouted and stale installs return `SCOUT_REQUIRED` naming `scout_wildlife`.
+- RAB-03: threshold and treatment decision use the season-integrated authority; the
+  net benefit equals preventable loss minus cost and acre-scaled totals match.
+- RAB-04: `rabbit_fence` is published with 240-day persistence, suppresses rabbit only,
+  and non-target controls leave rabbit remaining damage at 1.
+- RAB-05/07: insufficient cash returns `INSUFFICIENT_CASH` (`rawCode
+  INSUFFICIENT_FUNDS`) with `requiredCents`, `cashCents`, and `borrow_operating_line`;
+  `enforcePayback: false` is honoured and echoed.
+- RAB-06: `bandEndDay` clips rabbit's band to day 90; day 91 is `absent` and zero
+  pressure for every seed.
+- RAB-08: a seed/day with positive hidden pressure and a zero noisy reading still
+  activates the seam with `belowDetection: true`; a supplied `noiseMultiplier` is
+  honoured and echoed.
+- RAB-09: a reinstall retires expired controls into `controlHistory`, the status and
+  observation controls keep them with `expired: true`, and the active cap still binds.
+
+## Shared-tree notes (not caused by this change)
+
+- `tests/unit/backlog-r4-engine-fields-a.test.ts`, `tests/unit/w3-observation.test.ts`,
+  `tests/unit/tools/registry-inventory.test.ts` and
+  `tests/unit/crossfixes-observation.test.ts` show unrelated failures from concurrent
+  workers (herd nutrition, soil trafficability, opportunity slice, canonical tool
+  union, certification/postharvest hints).
+- `bun run lat check` reports 335 pre-existing/shared-tree lat-text errors across
+  unrelated sections; `precision-agronomy.md` has none.
+

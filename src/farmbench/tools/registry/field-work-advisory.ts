@@ -4,11 +4,14 @@ import {
   type PEST_PROFILES,
   pestAdvisoryPressure,
   pestCropValueCentsPerAcre,
+  pestDailyGrowth,
   pestDegreeDayPressure,
   pestDegreeDayShare,
   pestDegreeDaysForDay,
+  pestProfileDisclosure,
   pestTreatmentDecision,
   profileForCropState,
+  sclerotiniaDiseasePressure,
 } from '../../engine/pests.ts';
 import {
   preDrainPlantAvailableWaterFraction,
@@ -109,6 +112,8 @@ export function pestProfileForCrop(
   options?: {
     readonly stage?: string;
     readonly persistedProfileId?: string;
+    readonly degreeDays?: number;
+    readonly leafWetnessHours?: number;
   },
 ) {
   return profileForCropState(cropId, components, {
@@ -126,6 +131,7 @@ export function pestEpidemiologyAdvice(input: {
     readonly stage: string;
     readonly gddAccrued: number;
     readonly infectionPressure?: number | undefined;
+    readonly leafWetnessHours?: number | undefined;
   };
   readonly weather: ReturnType<typeof fieldWeather>;
   readonly quality: number;
@@ -165,11 +171,18 @@ export function pestEpidemiologyAdvice(input: {
   );
   const observedPressure = Math.max(0, 1 - input.quality);
   // IPM-03: a persisted infection pressure is a disease quantity; insect and
-  // weed profiles must decide from accumulated degree-days instead.
+  // weed profiles must decide from accumulated degree-days instead. The
+  // Sclerotinia host profile publishes its wetness-shaped pressure so the
+  // advisory decision matches what settlement will price.
   const persistedPressure =
-    input.profile.kind === 'disease'
-      ? input.stand.infectionPressure
-      : undefined;
+    input.profile.kind !== 'disease'
+      ? undefined
+      : input.profile.id === 'dry_bean_sclerotinia'
+        ? sclerotiniaDiseasePressure({
+            infectionPressure: input.stand.infectionPressure ?? null,
+            leafWetnessHours: input.stand.leafWetnessHours ?? null,
+          })
+        : input.stand.infectionPressure;
   const pressure = Math.max(
     0,
     Math.min(
@@ -193,6 +206,7 @@ export function pestEpidemiologyAdvice(input: {
     pressure,
     cropValueCentsPerAcre,
     stageSusceptible,
+    cropId: input.cropId,
     ...(input.recentControlActive === undefined
       ? {}
       : { recentControlActive: input.recentControlActive }),
@@ -249,7 +263,9 @@ export function pestEpidemiologyAdvice(input: {
     );
     const forecastPressure = pestDegreeDayPressure({
       profile: input.profile,
-      degreeDays: forecastDegreeDays,
+      // Accumulated plus next-day degree-days: a one-day reading alone is far
+      // below the profile's season threshold and would always read as zero.
+      degreeDays: Math.max(0, input.stand.gddAccrued) + forecastDegreeDays,
       rotationPressure: pressure,
       leafWetnessHours: forecastWetness,
     });
@@ -276,6 +292,39 @@ export function pestEpidemiologyAdvice(input: {
     profileId: input.profile.id,
     profileName: input.profile.name,
     kind: input.profile.kind,
+    // Advisory daily epidemiology step: publishes the per-day growth term
+    // beside the accumulated pressure readout; settlement never reads it.
+    advisoryDailyGrowth:
+      Math.round(
+        pestDailyGrowth({
+          profile: input.profile,
+          tMinC: input.weather.tMinC,
+          tMaxC: input.weather.tMaxC,
+          precipMm: input.weather.precipMm,
+          susceptibleStage: stageSusceptible,
+          ...(input.weather.relativeHumidityPct === undefined
+            ? {}
+            : { humidityPct: input.weather.relativeHumidityPct }),
+          rotationPressure: input.stand.infectionPressure ?? 0,
+        }) * 10000,
+      ) / 10000,
+    // The attention window the profile is economically relevant in: publishing
+    // it lets the agent see why a pressure read is or is not actionable today
+    // instead of reading a stage-gated zero as a sudden pressure drop.
+    susceptibleStages: input.profile.susceptibleStages ?? null,
+    stageSusceptible,
+    stageEligible: stageSusceptible,
+    stageWindowOpen: stageSusceptible,
+    ...(input.profile.provisional === true
+      ? pestProfileDisclosure(input.profile)
+      : {}),
+    enablingTool:
+      stageSusceptible && treatment.treat ? 'spray_field' : 'scout_field',
+    nextAction: !stageSusceptible
+      ? 'hold_outside_stage_window'
+      : treatment.treat
+        ? 'scout_to_confirm_then_spray'
+        : 'monitor',
     accumulatedDegreeDays: Math.round(input.stand.gddAccrued),
     degreeDayThreshold: input.profile.degreeDayThreshold,
     degreeDayShare: pestDegreeDayShare(

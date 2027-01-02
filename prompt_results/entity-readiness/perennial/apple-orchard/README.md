@@ -10,6 +10,37 @@ Audit date: 2026-12-29. Reference commit: working tree at audit time
 
 ## Overall verdict
 
+**Functional — all audited findings implemented and verified.**
+
+The apple block is fully exposed and its mechanics are implemented in source:
+catalogue exclusion, establishment with a NAV-bearing structure, training-system
+yield/cost factors, windowed and annual prune/thin work, a four-year bearing
+gate, layered yield factor, grading, book-value fruit settlement, lien and
+refusal gates, NAV/removal, and actionable prune/thin alerts.
+
+The three Low findings from the original audit are now enforced:
+
+- **FY-APP-01 — Implemented and verified.** The `PERENNIAL-<fieldId>` block
+  structure is excluded from generic monthly structure wear, so it contributes
+  to NAV (and exits through `removeBlock`) at its undepreciated establishment
+  basis, matching the prompt’s design.
+- **FY-APP-02 — Implemented and verified.** Block establishment refuses a field
+  with an active intercrop, and companion planting refuses a field carrying a
+  perennial block (`FIELD_OCCUPIED` in both directions).
+- **FY-APP-03 — Implemented and verified.** `sell_perennial_fruit` requires
+  `lotId`/`lot_id` and `record_block_yield` requires `yieldScore` at the
+  dispatcher validation boundary (`VALIDATION_ERROR` before dispatch).
+
+The remaining horizon behaviour is designed and disclosed, not a defect: apple
+cannot bear inside a single 365-day run, so a block is a capital/NAV play on the
+scored horizon; `get_perennial_status` and the payback alert state this
+explicitly.
+
+**Runtime status:** the findings were implemented and exercised with targeted
+unit/dispatcher regressions (see `verification.md`); no full-seed 365-day
+runtime sweep was run.
+
+_Original audit verdict (kept for audit history, before implementation):_
 **Partially functional**
 
 - **Technical support:** the apple block is fully exposed and its mechanics are

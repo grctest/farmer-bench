@@ -6,7 +6,27 @@ run, and no test command was executed (per prompt).
 
 ## Verdict
 
-**Partially functional.**
+**Fully supported and enforced (implementation pass 2026-01-02).**
+
+The `logistics` driver is simulated end to end as *hired, wage-priced working
+capacity*: `hire_worker role=logistics` → wage band 1700–3000 ¢/hr →
+specialty/skill gate → CDL/exemption gate → 25-short-ton payload, 80,000 lb GVW
+(grain + catalog tare) and spring-frost axle gates → `schedule_delivery` →
+`haul_load` → operator binding → per-tick hours → Night payroll → observation →
+NAV. Every defect raised in the original audit (LOG-01..LOG-12) is implemented
+and covered by regression tests in
+`tests/unit/entity-readiness/workers-logistics-driver.test.ts` (see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-02)).
+
+- **Technical support:** complete. All twelve findings are fixed in code and
+  verified by targeted regression tests (`LOG-IMPL-01`..`LOG-IMPL-12`).
+- **Economic result:** not established. No 365-day fixed-seed run was executed
+  in this environment; hired-hauling economics are kept strictly separate from
+  CONTRACTOR hauling.
+- **Runtime re-probe:** scoped unit/regression tests executed (see
+  [verification.md](verification.md)); no full 365-day dispatcher probe.
+
+_Original audit verdict (2026-12-30, superseded): Partially functional._
 
 The `logistics` driver is simulated end to end as *hired, wage-priced working
 capacity*: `hire_worker role=logistics` → wage band 1700–3000 ¢/hr →

@@ -81,6 +81,7 @@ import {
   type CropStandTelemetry,
   cropWeatherStress,
   cropWeatherStressForStand,
+  dynamicWaterFilledPoreSpace,
   floweringHeatGroup,
   HAIL_EVENT_INTENSITY,
   sprayControlRecently,
@@ -92,7 +93,11 @@ import {
   isEventActive,
 } from './events.ts';
 import { readFieldConditionsCache } from './field-conditions.ts';
-import { greenhouseSettlementDiseaseFactor } from './greenhouse-climate.ts';
+import {
+  greenhouseFrostBufferC,
+  greenhouseSettlementDiseaseFactor,
+} from './greenhouse-climate.ts';
+import { FIELD_INFRASTRUCTURE_SERVICE_UPLIFT } from './infrastructure-service.ts';
 import {
   INTERCROP_PROFILES,
   type IntercropId,
@@ -101,15 +106,19 @@ import {
 import { croppingAcresForLandEnterprise } from './land-enterprises.ts';
 import { postRootStorageRealizedLoss } from './market-system.ts';
 import {
+  chillStampedField,
   diseasePressureStampedField,
   perennialBlockFactor,
+  skippedYearMarkedField,
   winterInjuryStampedField,
 } from './perennial-blocks.ts';
 import {
   advancePestPressure,
+  PEST_PROFILES,
   type PestKind,
   type PestProfile,
   type PestWeatherGrowthInput,
+  persistedProfileIdForGuild,
   pestDegreeDayShare,
   pestGuildForProduct,
   pestProfileIdsForPressure,
@@ -129,7 +138,7 @@ import {
   type SolarGddInput,
   VERNALIZATION_REQUIRED_CHILLING_HOURS,
 } from './phenology.ts';
-import { frostBufferC, protectedCoverShare } from './protected-cultivation.ts';
+import { protectedCoverShare } from './protected-cultivation.ts';
 import {
   highestWorkOrderSequence,
   type WorkOrderState,
@@ -151,7 +160,6 @@ import {
   amendmentUptakeFactor,
   amendmentWaterFactor,
 } from './soil-amendments.ts';
-import { FIELD_INFRASTRUCTURE_SERVICE_UPLIFT } from './infrastructure-service.ts';
 import { deepCompactionCarryover } from './soil-grading.ts';
 import { applyGridTickToState, type GridWorld } from './spatial/grid-tick.ts';
 import { hailSwathIntensityForField } from './spatial/weather-field.ts';
@@ -192,6 +200,8 @@ import {
   fieldWeatherProfileForField,
   nextFieldRainAccumulator,
   weatherForRunDay,
+  zoneWeatherForZone,
+  zoneWeatherOffsetForZone,
 } from './weather.ts';
 import { wildlifeFieldFactor } from './wildlife.ts';
 import { effectiveWorkWindowSmokeIndex } from './work-windows.ts';
@@ -421,6 +431,8 @@ function daysSincePlanting(
 
 /** Days a completed mechanical weed pass suppresses seedbank escape. */
 export const WEED_CONTROL_FRESHNESS_DAYS = 21;
+/** Minimum stamped efficacy for a completed herbicide to suppress escape. */
+export const WEED_SPRAY_CONTROL_MIN_EFFICACY = 0.85;
 /** Agronomy tick cadence used to convert absolute ticks to crop days. */
 export const AGRONOMY_TICKS_PER_DAY = 4;
 
@@ -459,6 +471,49 @@ export function weededRecently(
       order.fieldId !== fieldId ||
       order.operation !== 'weed' ||
       order.status !== 'complete'
+    ) {
+      return false;
+    }
+    const completedTick = order.lastProgressTick;
+    if (completedTick === undefined || completedTick === null) return false;
+    const ageTicks = clock.ticks - completedTick;
+    return ageTicks >= 0 && ageTicks <= maxAgeTicks;
+  });
+}
+
+/**
+ * True when a completed full-rate weed-guild herbicide pass happened on this
+ * field within the freshness window. Under-dosed or weak-effect passes leave
+ * the escape growth standing, so only a legal, effective pass suppresses it.
+ */
+export function sprayedWeedRecently(
+  workOrders: readonly WorkOrderState[],
+  fieldId: string,
+  clock: { readonly ticks: number },
+): boolean {
+  const maxAgeTicks = WEED_CONTROL_FRESHNESS_DAYS * AGRONOMY_TICKS_PER_DAY;
+  return workOrders.some((order) => {
+    if (
+      order.fieldId !== fieldId ||
+      order.operation !== 'spray' ||
+      order.status !== 'complete'
+    ) {
+      return false;
+    }
+    const effect = order.effectData;
+    if (effect?.kind !== 'spray_field') return false;
+    if (pestGuildForProduct(effect.productId) !== 'weed') return false;
+    const label = CROP_PROTECTION_LABELS[effect.productId];
+    if (
+      label !== undefined &&
+      subLabelRateOutcome(effect.rateLPerAcre, label.maxRateLPerAcre).underDosed
+    ) {
+      return false;
+    }
+    const efficacy = effect.efficacyFactor ?? 1;
+    if (
+      !Number.isFinite(efficacy) ||
+      efficacy < WEED_SPRAY_CONTROL_MIN_EFFICACY
     ) {
       return false;
     }
@@ -859,7 +914,18 @@ export function weedCompletionCharges(
       const guild = pestGuildForProduct(order.effectData.productId);
       const profile = guild === undefined ? undefined : profileForGuild(guild);
       if (profile === undefined) continue;
-      cents = pestTreatmentChargeCents(profile, order.acres);
+      // The applied chemistry is expensed to `crop_protection` when the pass
+      // consumes the inventory lot (crop-operations completion). The profile
+      // `treatmentCostCentsPerAcre` is product + application, so only the
+      // application share is billed here: one cost authority, charged once.
+      const productCentsPerAcre =
+        (order.effectData.sprayUnitValueCentsPerL ?? 0) *
+        order.effectData.rateLPerAcre;
+      const applicationCentsPerAcre = Math.max(
+        0,
+        profile.treatmentCostCentsPerAcre - productCentsPerAcre,
+      );
+      cents = Math.round(applicationCentsPerAcre * order.acres);
     } else {
       continue;
     }
@@ -943,9 +1009,15 @@ export function pestPressureComponents(
   for (let charIndex = 0; charIndex < key.length; charIndex += 1) {
     hash = (hash * 31 + key.charCodeAt(charIndex)) >>> 0;
   }
+  // The hash addresses both the weed and insect growth terms: two fields on
+  // the same crop and day diverge from their own seed/field signature instead
+  // of sharing one pest pressure trajectory.
   const insectGrowth = Math.min(
     0.4,
-    0.015 + (day / 365) * 0.04 + Math.max(0, daysPlanted) * 0.0015,
+    0.015 +
+      (day / 365) * 0.04 +
+      Math.max(0, daysPlanted) * 0.0015 +
+      ((hash >>> 4) % 50) / 10_000,
   );
   const diseaseGrowth = Math.min(
     0.35,
@@ -1043,6 +1115,23 @@ export function pestWeatherInputFor(
   };
 }
 
+/**
+ * Pressure options shared by the whole-field and zoned pest-quality reads.
+ * Purpose: the degree-day share gate and the seeded weather growth must reach
+ * both paths or a zone and its field disagree on the same stand. Owner:
+ * agronomy; Sync: keep every `fieldPestQuality` call site using this helper
+ * with its own stand's `gddAccrued` and weather.
+ */
+export function pestQualityOptionsFor(
+  degreeDays: number,
+  weather: Pick<
+    DailyWeather,
+    'tMinC' | 'tMaxC' | 'precipMm' | 'relativeHumidityPct'
+  >,
+): { readonly degreeDays: number; readonly weather: PestWeatherGrowthInput } {
+  return { degreeDays, weather: pestWeatherInputFor(weather) };
+}
+
 // @lat: [[precision-agronomy#Precision agronomy#Beneficial insects]]
 /** Pest quality from seeded pressure, reduced to ~0.55 without spray, 1.0 within 21d of spray. */
 export function fieldPestQuality(
@@ -1106,7 +1195,8 @@ export function fieldPestQuality(
     const ceiling = pestOutbreakActive ? 0.85 : 1;
     const efficacy = recentlySprayed
       ? Math.max(0.5, 1 - Math.max(0, Math.min(0.5, sprayResistance))) *
-        Math.max(0, Math.min(1, sprayEfficacy))
+        Math.max(0, Math.min(1, sprayEfficacy)) *
+        Math.max(0, Math.min(1, selectedProfile?.treatmentEfficacy ?? 1))
       : 1;
     const reset = floor + (ceiling - floor) * efficacy;
     const controlled = driftBlown
@@ -1358,6 +1448,7 @@ export function createAgronomySystem(
       // Per-field ET and irrigation history forwarded to the zone quality
       // builder so zoned stands share the whole-field water-stress channel.
       const etActualByField = new Map<string, number>();
+      const zoneEtActualByField = new Map<string, Record<string, number>>();
       const irrigatedByField = new Map<string, boolean>();
       // Fields under a lease conservation restriction cannot develop a crop;
       // a stand placed there is a breach settled by the CRP Night sweep.
@@ -1424,6 +1515,8 @@ export function createAgronomySystem(
           coverPct,
           soilWeatherFlux,
           soilAfterRunoff,
+          zoneSoilsAfterWeather,
+          zoneEtActualByZone,
           runoffDepthMm,
           pondDepthMm,
         } =
@@ -1457,6 +1550,20 @@ export function createAgronomySystem(
           state,
           winterStampedField,
           localWeather,
+          context.completedClock,
+        );
+        // Persist the dormant-season chilling hours each Night so a warm
+        // winter can be priced against the profile's chill requirement.
+        const chilledField = chillStampedField(
+          state,
+          stampedField,
+          context.completedClock,
+        );
+        // Mark an unharvested bearing crop year as skipped when the season
+        // closes, so history records the gap without a phantom average.
+        const skippedMarkedField = skippedYearMarkedField(
+          state,
+          chilledField,
           context.completedClock,
         );
         const cropGdd =
@@ -1555,24 +1662,29 @@ export function createAgronomySystem(
             (soilTrafficable ||
               (field as unknown as { readonly trafficOverride?: boolean })
                 .trafficOverride === true));
-        const weedControl = weededRecently(
-          state.workOrders,
-          field.id,
-          context.completedClock,
-        );
+        const coverCrop =
+          field.cropStand?.cropId === 'cover_mix' ||
+          field.cropStand?.cropId === 'alfalfa';
+        const weedControl =
+          weededRecently(state.workOrders, field.id, context.completedClock) ||
+          sprayedWeedRecently(
+            state.workOrders,
+            field.id,
+            context.completedClock,
+          );
         // Dynamics run on every field: an unmanaged stand still loses residue
         // and still banks the small cosmetic-weed increment, so a bare field
-        // cannot freeze its seedbank across seasons.
+        // cannot freeze its seedbank across seasons. A cover stand suppresses
+        // rather than banks the escape increment, so it never sets `escaped`.
         const weedSeedbank = advanceWeedSeedbank({
           current: field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK,
           escaped:
             field.cropStand !== undefined &&
             !weedControl &&
+            !coverCrop &&
             field.cropStand.stage !== 'failed',
           controlled: false,
-          coverCrop:
-            field.cropStand?.cropId === 'cover_mix' ||
-            field.cropStand?.cropId === 'alfalfa',
+          coverCrop,
           days: 1 / AGRONOMY_TICKS_PER_DAY,
         });
         const herbicideCarryover = decayHerbicideCarryover(
@@ -1702,6 +1814,9 @@ export function createAgronomySystem(
             ? {}
             : { residueKgHa: settledTillage.residueKgHa }),
           soil: erodedSoil,
+          ...(zoneSoilsAfterWeather === undefined
+            ? {}
+            : { zoneSoils: zoneSoilsAfterWeather }),
           ...(deepCompactionCarried === undefined
             ? {}
             : { deepCompaction: deepCompactionCarried }),
@@ -1714,7 +1829,14 @@ export function createAgronomySystem(
           ...(blightPressure === undefined ||
           context.completedClock.phase !== 'night'
             ? {}
-            : { cropQuality: fieldCropQuality('potato', blightPressure) }),
+            : {
+                cropQuality: fieldCropQuality(
+                  'potato',
+                  blightPressure,
+                  field.cropQuality,
+                  context.completedClock.day,
+                ),
+              }),
           ...(weedSeedbank === undefined ? {} : { weedSeedbank }),
           ...(herbicideCarryover === undefined ? {} : { herbicideCarryover }),
           ...(phosphorusStratification === undefined
@@ -1770,6 +1892,9 @@ export function createAgronomySystem(
           field.id,
           soilWeatherFlux.waterFlux.evapotranspirationMm,
         );
+        if (zoneEtActualByZone !== undefined) {
+          zoneEtActualByField.set(field.id, zoneEtActualByZone);
+        }
         const {
           crustRain48hMm,
           crustLossFraction,
@@ -1837,6 +1962,31 @@ export function createAgronomySystem(
                 undefined,
                 { weather: pestWeatherInputFor(localWeather) },
               );
+        // A provisional disease profile stamped by an earlier night keeps its
+        // settled loss: its susceptible window (emergence/vegetative) closes
+        // before harvest, so re-selecting by stage alone would drop it. Only a
+        // provisional stamp under live pressure is preserved.
+        const persistedProvisionalDiseaseId =
+          field.cropStand === undefined
+            ? undefined
+            : (() => {
+                const persisted = persistedProfileIdForGuild(
+                  field.cropQuality?.settledPestProfileId,
+                  'disease',
+                  field.cropStand.cropId,
+                );
+                if (
+                  persisted === undefined ||
+                  PEST_PROFILES[persisted]?.provisional !== true
+                ) {
+                  return undefined;
+                }
+                const liveDiseasePressure = Math.max(
+                  pressureComponents?.disease ?? 0,
+                  infectionPressure,
+                );
+                return liveDiseasePressure > 0 ? persisted : undefined;
+              })();
         const settledProfile =
           pressureComponents === undefined || field.cropStand === undefined
             ? undefined
@@ -1849,9 +1999,17 @@ export function createAgronomySystem(
                     infectionPressure,
                   ),
                 },
-                field.cropStand.stage === undefined
-                  ? {}
-                  : { stage: field.cropStand.stage },
+                {
+                  ...(field.cropStand.stage === undefined
+                    ? {}
+                    : { stage: field.cropStand.stage }),
+                  includeProvisional: true,
+                  degreeDays: field.cropStand.gddAccrued,
+                  leafWetnessHours: leafWetnessHoursValue,
+                  ...(persistedProvisionalDiseaseId === undefined
+                    ? {}
+                    : { persistedProfileId: persistedProvisionalDiseaseId }),
+                },
               );
         const settledPestIds =
           pressureComponents === undefined || field.cropStand === undefined
@@ -1888,6 +2046,32 @@ export function createAgronomySystem(
         const recentMechanicalWeeding =
           settledProfile?.kind === 'weed' &&
           weededRecently(state.workOrders, field.id, context.completedClock);
+        // The settled guild's own live pressure (degree-day share and weather
+        // applied) is stamped with the profile so harvest prices the pressure
+        // that settled instead of the unrelated disease channel.
+        const settledPestPressure =
+          settledProfile === undefined || field.cropStand === undefined
+            ? undefined
+            : (() => {
+                const settledComponents = pestPressureComponents(
+                  seed,
+                  context.completedClock.day,
+                  field.id,
+                  field.cropStand.cropId,
+                  plantedDays,
+                  settledProfile,
+                  field.cropStand.stage,
+                  pestQualityOptionsFor(
+                    field.cropStand.gddAccrued,
+                    localWeather,
+                  ),
+                );
+                return Math.max(
+                  settledComponents.weeds,
+                  settledComponents.insects,
+                  settledComponents.disease,
+                );
+              })();
         const pestQ =
           (field.cropStand === undefined
             ? 1
@@ -1934,12 +2118,15 @@ export function createAgronomySystem(
                 sprayEfficacy,
                 settledProfile,
                 field.cropStand.stage,
-                { degreeDays: field.cropStand.gddAccrued },
+                pestQualityOptionsFor(
+                  field.cropStand.gddAccrued,
+                  localWeather,
+                ),
               )) *
           (blightPressure === undefined
             ? 1
             : potatoBlightQuality(blightPressure));
-        const lodgingPct =
+        const weatherLodgingPct =
           field.cropStand === undefined
             ? 0
             : lodgingPercentFromWeather({
@@ -1949,6 +2136,14 @@ export function createAgronomySystem(
                 stage: field.cropStand.stage,
                 nitrogenKgHa: cropNutrients.soil.nitrogenKgHa,
               });
+        // Persist the stand's lodging so a storm earlier in the week is still
+        // remembered at cut; dry days decay the prior value (CH-05).
+        const priorLodgingPct = field.cropStand?.lodgingPct ?? 0;
+        const dryDayRecovery = localWeather.precipMm < 1 ? 5 : 0;
+        const lodgingPct = Math.max(
+          weatherLodgingPct,
+          Math.max(0, priorLodgingPct - dryDayRecovery),
+        );
         const hailSeverity = activeEventSeverity(
           state.events,
           'hail',
@@ -2052,7 +2247,11 @@ export function createAgronomySystem(
             ),
           ) *
           amendmentUptakeFactor(field, context.completedClock) *
-          perennialBlockFactor(stampedField, context.completedClock, seed) *
+          perennialBlockFactor(
+            skippedMarkedField,
+            context.completedClock,
+            seed,
+          ) *
           intercropFactor(field, context.completedClock) *
           hailQualityFactor *
           greenSnapQualityFactor *
@@ -2082,8 +2281,11 @@ export function createAgronomySystem(
             phase: context.completedClock.phase,
             frostMinC: frostKillMinC,
             protectedBufferC:
-              frostBufferC(field) +
-              (guardedLastNight ? FROST_GUARD_BUFFER_C : 0),
+              greenhouseFrostBufferC(
+                field,
+                context.completedClock.yearIndex * 365 +
+                  context.completedClock.day,
+              ) + (guardedLastNight ? FROST_GUARD_BUFFER_C : 0),
             guardedLastNight,
             ...((
               field as unknown as {
@@ -2196,6 +2398,7 @@ export function createAgronomySystem(
             ? { targetPlantsPerAcre: replantTarget }
             : {}),
           ...(crustRain48hMm > 0.01 ? { crustRain48hMm } : {}),
+          lodgingPct,
           replantRecommended,
           // Always publish the counter, including 0, so a cool day or a stage
           // that has left flowering clears a previously recorded hot-day count.
@@ -2232,8 +2435,8 @@ export function createAgronomySystem(
           ...(gradedFrostFactor < 1
             ? { frostDamagePct: (1 - gradedFrostFactor) * 100 }
             : {}),
-          // Always publish the tick's telemetry so a dry day clears a stale
-          // wet-day pressure instead of leaving the last wet value on the stand.
+          // Always publish the tick's telemetry so the decayed infection
+          // pressure reaches the stand instead of leaving the last wet value.
           infectionPressure,
           leafWetnessHours: leafWetnessHoursValue,
           ...(blightPressure === undefined ? {} : { blightPressure }),
@@ -2377,14 +2580,18 @@ export function createAgronomySystem(
                     field.cropStand?.cropId ??
                     '',
                   settledPestProfileId: settledProfile.id,
+                  ...(settledPestPressure === undefined
+                    ? {}
+                    : { settledPestPressure }),
                 },
               };
         const telemetryField = withStandTelemetry(settledField, telemetry);
-        const stampedBlock = stampedField.perennialBlock;
-        // Carry the Night frost-injury stamp into the tick's field state so
-        // `perennialBlockFactor` and every later consumer read the same stamp
-        // this tick; the neutral case leaves the field untouched.
-        return stampedField === field || stampedBlock === undefined
+        const stampedBlock = skippedMarkedField.perennialBlock;
+        // Carry the Night frost-injury, disease, chill and skip stamps into the
+        // tick's field state so `perennialBlockFactor` and every later
+        // consumer read the same stamps this tick; the neutral case leaves the
+        // field untouched.
+        return skippedMarkedField === field || stampedBlock === undefined
           ? telemetryField
           : { ...telemetryField, perennialBlock: stampedBlock };
       });
@@ -2474,6 +2681,50 @@ export function createAgronomySystem(
             event.startTick <= context.completedClock.ticks &&
             context.completedClock.ticks < event.expiresAtTick,
         );
+        // Per-zone weather, frost floor, WFPS and trafficability: each zone
+        // reads its own strip offset and its own persisted soil so two zones
+        // on one field can split frost, heat and waterlogging instead of
+        // sharing the field mean. Memoised because both the tick and the
+        // quality callback need the same zone context.
+        const fieldFrostMinC =
+          frostKillMinByField.get(field.id) ?? localWeather.tMinC;
+        const trafficOverride =
+          (field as unknown as { readonly trafficOverride?: boolean })
+            .trafficOverride === true;
+        const zoneContexts = new Map<
+          string,
+          {
+            readonly weather: DailyWeather;
+            readonly frostMinC: number;
+            readonly wfps: number;
+            readonly trafficable: boolean;
+          }
+        >();
+        const zoneContextFor = (zone: (typeof field.zones)[number]) => {
+          const cached = zoneContexts.get(zone.id);
+          if (cached !== undefined) return cached;
+          const zoneWeather = zoneWeatherForZone(localWeather, zone.id);
+          const zoneFrostOffset = zoneWeatherOffsetForZone(
+            zone.id,
+          ).frostOffsetC;
+          const zoneSoil = field.zoneSoils?.[zone.id] ?? field.soil;
+          const zoneContext = {
+            weather: zoneWeather,
+            frostMinC: frost
+              ? Math.min(zoneWeather.tMinC, fieldFrostMinC + zoneFrostOffset)
+              : zoneWeather.tMinC,
+            wfps: dynamicWaterFilledPoreSpace(zoneSoil),
+            trafficable:
+              !floodActive &&
+              (fieldTrafficableForWork(
+                { ...field, soil: zoneSoil },
+                context.completedClock.day,
+              ) ||
+                trafficOverride),
+          };
+          zoneContexts.set(zone.id, zoneContext);
+          return zoneContext;
+        };
         const zoneSoilUpdates = new Map<string, typeof field.soil>();
         const zoneBlightPressures: number[] = [];
         const advancedZones = new Map(
@@ -2490,8 +2741,11 @@ export function createAgronomySystem(
             soilTempC: field.soil.temperatureC,
             frostMinC: frostKillMinByField.get(field.id) ?? localWeather.tMinC,
             protectedBufferC:
-              frostBufferC(field) +
-              (guardedLastNight ? FROST_GUARD_BUFFER_C : 0),
+              greenhouseFrostBufferC(
+                field,
+                context.completedClock.yearIndex * 365 +
+                  context.completedClock.day,
+              ) + (guardedLastNight ? FROST_GUARD_BUFFER_C : 0),
             guardedLastNight,
             ...((
               field as unknown as {
@@ -2514,6 +2768,15 @@ export function createAgronomySystem(
               : zoneHailIntensity === undefined
                 ? {}
                 : { hailIntensity: zoneHailIntensity }),
+            weatherForZone: (zone) => {
+              const zoneContext = zoneContextFor(zone);
+              return {
+                tMinC: zoneContext.weather.tMinC,
+                tMaxC: zoneContext.weather.tMaxC,
+                frostMinC: zoneContext.frostMinC,
+                wfps: zoneContext.wfps,
+              };
+            },
             droughtActive: drought,
             ...(activeDome?.impactBandMidpoint === undefined
               ? {}
@@ -2527,6 +2790,7 @@ export function createAgronomySystem(
               if (zoneStand === undefined || zoneStand.stage === 'failed') {
                 return undefined;
               }
+              const zoneWeather = zoneContextFor(zone).weather;
               // Zone soils are authoritative when present, so the amendment N
               // credit has to land on the zone's own pool; a fallback to the
               // field pool would double-count the whole-field credit.
@@ -2557,7 +2821,7 @@ export function createAgronomySystem(
                     readonly rainMmLast24h?: number;
                   }
                 ).rainMmLast24h,
-                weather: localWeather,
+                weather: zoneWeather,
                 drought,
                 workOrders: state.workOrders,
                 ticks: context.completedClock.ticks,
@@ -2579,20 +2843,34 @@ export function createAgronomySystem(
                 plantedDays,
                 undefined,
                 zoneStand.stage,
-                { weather: pestWeatherInputFor(localWeather) },
+                { weather: pestWeatherInputFor(zoneWeather) },
               );
+              // Mirror the whole-field disease fold: weather-driven infection
+              // pressure joins the pest component so zoned fields settle the
+              // same disease grade as an identical whole-field stand.
+              const zoneInfectionPressure = zoneCrust.infectionPressure;
+              const zoneSettledPressure = {
+                ...zonePressure,
+                disease: Math.max(
+                  zonePressure.disease,
+                  zoneInfectionPressure,
+                ),
+              };
               const zoneProfile = profileForCropState(
                 zoneStand.cropId,
-                zonePressure,
+                zoneSettledPressure,
                 {
                   ...(zoneStand.stage === undefined
                     ? {}
                     : { stage: zoneStand.stage }),
+                  includeProvisional: true,
+                  degreeDays: zoneStand.gddAccrued,
+                  leafWetnessHours: zoneCrust.leafWetnessHoursValue,
                 },
               );
               const zonePestIds = pestProfileIdsForPressure(
                 zoneStand.cropId,
-                zonePressure,
+                zoneSettledPressure,
                 {
                   ...(zoneStand.stage === undefined
                     ? {}
@@ -2642,11 +2920,22 @@ export function createAgronomySystem(
                   zonePestIds,
                 ),
                 wildlifeFieldFactor(field, context.completedClock, seed),
-                1,
+                (field.greenhouseClimate === undefined
+                  ? 1
+                  : 1 +
+                    (greenhouseSettlementDiseaseFactor(
+                      seed,
+                      context.completedClock.day,
+                      field.greenhouseClimate,
+                      zoneWeather,
+                    ) -
+                      1) *
+                      protectedCoverShare(field)) *
+                  (1 + 0.5 * zoneInfectionPressure),
                 sprayEfficacyForField(state, field.id, context.completedClock),
                 zoneProfile,
                 zoneStand.stage,
-                { weather: pestWeatherInputFor(localWeather) },
+                pestQualityOptionsFor(zoneStand.gddAccrued, zoneWeather),
               );
               const zoneVarietyResistance =
                 zoneStand.varietyId === undefined
@@ -2656,9 +2945,9 @@ export function createAgronomySystem(
               const zoneBlightRaw =
                 zoneStand.cropId === 'potato'
                   ? potatoBlightPressure({
-                      tMinC: localWeather.tMinC,
-                      tMaxC: localWeather.tMaxC,
-                      precipMm: drought ? 0 : localWeather.precipMm,
+                      tMinC: zoneWeather.tMinC,
+                      tMaxC: zoneWeather.tMaxC,
+                      precipMm: drought ? 0 : zoneWeather.precipMm,
                       stage: zoneStand.stage,
                       priorPotatoSeasons: Math.max(
                         (field.fieldHistory ?? []).filter(
@@ -2706,10 +2995,10 @@ export function createAgronomySystem(
                           context.completedClock.day,
                         ),
                       acres: field.acres,
-                      tMinC: localWeather.tMinC,
-                      tMaxC: localWeather.tMaxC,
-                      windMs: localWeather.windMs,
-                      precipMm: drought ? 0 : localWeather.precipMm,
+                      tMinC: zoneWeather.tMinC,
+                      tMaxC: zoneWeather.tMaxC,
+                      windMs: zoneWeather.windMs,
+                      precipMm: drought ? 0 : zoneWeather.precipMm,
                       smokeIndex: smokeIndexForPollination,
                       droughtSeverity: droughtSeverityForPollination,
                       floweringHeatFactor: zoneHeatFactor,
@@ -2742,16 +3031,21 @@ export function createAgronomySystem(
                 zoneStand.cropId,
                 zoneStand.stage,
               );
+              // The zone's own settled ET reflects its own soil water, so a
+              // VRI split that dries one strip prices that strip's deficit
+              // rather than the field mean's.
+              const zoneOwnEtActualMm =
+                zoneEtActualByField.get(field.id)?.[zone.id] ?? zoneEtActualMm;
               const zoneWaterChannel =
-                zoneEtActualMm === undefined
+                zoneOwnEtActualMm === undefined
                   ? zoneWaterloggingQuality
                   : etWaterQualityFactor({
                       cropId: zoneStand.cropId,
                       stage: zoneStand.stage,
                       legacyWaterQuality: zoneWaterloggingQuality,
-                      etActualMm: zoneEtActualMm,
+                      etActualMm: zoneOwnEtActualMm,
                       etPotentialMm:
-                        (localWeather.et0Mm *
+                        (zoneWeather.et0Mm *
                           (droughtForEt ? 1.5 : 1) *
                           zoneCropKc) /
                         4,
@@ -2762,6 +3056,21 @@ export function createAgronomySystem(
                 zoneWsCrop === undefined
                   ? undefined
                   : waterStressStageFor(zoneWsCrop, zoneStand.stage);
+              const zoneWeatherLodgingPct = lodgingPercentFromWeather({
+                windMs: zoneWeather.windMs,
+                precipMm: zoneWeather.precipMm,
+                cropId: zoneStand.cropId,
+                stage: zoneStand.stage,
+                nitrogenKgHa: zoneSoil.nitrogenKgHa,
+              });
+              const zoneLodgingPct = Math.max(
+                zoneWeatherLodgingPct,
+                Math.max(
+                  0,
+                  (zoneStand.lodgingPct ?? 0) -
+                    (zoneWeather.precipMm < 1 ? 5 : 0),
+                ),
+              );
               const zoneStandTelemetry: CropStandTelemetry = {
                 ...(zoneCrust.crustLossPct > 0
                   ? { crustLossPct: zoneCrust.crustLossPct }
@@ -2778,6 +3087,7 @@ export function createAgronomySystem(
                 ...(zoneCrust.crustRain48hMm > 0.01
                   ? { crustRain48hMm: zoneCrust.crustRain48hMm }
                   : {}),
+                lodgingPct: zoneLodgingPct,
                 ...(zoneCrust.emergedPlants === undefined
                   ? {}
                   : { emergedPlantsPerAcre: zoneCrust.emergedPlants }),
@@ -2798,8 +3108,8 @@ export function createAgronomySystem(
               const zoneGddIncrement =
                 gddForDay(
                   zoneStand.baseTempC,
-                  localWeather.tMinC,
-                  localWeather.tMaxC,
+                  zoneWeather.tMinC,
+                  zoneWeather.tMaxC,
                   zoneStand.upperTempC ?? 32,
                 ) * (frost ? 0 : 0.25);
               const zoneUptake = applyCropNutrientUptake(
@@ -2820,7 +3130,7 @@ export function createAgronomySystem(
                   phQualityFactor(zoneUptake.soil.ph),
                 thermalQuality: cropThermalQuality({
                   stage: zoneStand.stage,
-                  tMaxC: localWeather.tMaxC,
+                  tMaxC: zoneWeather.tMaxC,
                   upperTempC: zoneStand.upperTempC,
                 }),
                 pestQuality: Math.max(0, Math.min(1, zonePest * zoneBlight)),
@@ -2830,7 +3140,7 @@ export function createAgronomySystem(
                   zoneCrust.crustEmergenceFactor *
                   greenSnapFactor(
                     Math.max(
-                      localWeather.windMs * 3.6,
+                      zoneWeather.windMs * 3.6,
                       windEventGustKmh(
                         state.events,
                         context.completedClock.ticks,
@@ -2892,10 +3202,21 @@ export function createAgronomySystem(
                 cropQuality: fieldCropQuality(
                   'potato',
                   Math.max(...zoneBlightPressures),
+                  field.cropQuality,
+                  context.completedClock.day,
                 ),
               }
             : {}),
-          zones: field.zones.map((zone) => advancedZones.get(zone.id) ?? zone),
+          zones: field.zones.map((zone) => {
+            const advancedZone = advancedZones.get(zone.id) ?? zone;
+            // Persist the zone's own trafficability from its own soil so the
+            // harvest gate and reads can block one wet strip while a dry
+            // neighbour still cuts.
+            return {
+              ...advancedZone,
+              trafficable: zoneContextFor(zone).trafficable,
+            };
+          }),
         };
       });
       // Night is the sole writer of the burst stamp. The cost is posted once

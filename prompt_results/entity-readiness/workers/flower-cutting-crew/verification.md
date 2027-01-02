@@ -97,3 +97,31 @@ All resolved: `lat.md/flowers.md`, `lat.md/machinery-labor.md`,
 - Runtime probes executed: 0 (not performed; would require an explicit
   fixed-seed dispatcher run).
 
+## Implementation verification (2027-01-02)
+
+Commands run after implementing FCC-01..FCC-13:
+
+| Command | Result |
+|---|---|
+| `bun test tests/cut-hours.test.ts tests/unit/engine/flower-cut-labour-gate.test.ts tests/unit/engine/enh-flower-cut-settlement.test.ts tests/unit/engine/cut-flowers-entity-readiness.test.ts` | PASS (24 tests) |
+| `bun test tests/unit/entity-readiness/flower-cutting-crew-readiness.test.ts` | PASS (10 tests) |
+| `bun test tests/flower-cooler.test.ts tests/unit/engine/enh-flower-cost-stack.test.ts tests/unit/engine/flower-enterprise-budget-entity.test.ts` | PASS (34 tests) |
+| `bun test tests/unit/entity-readiness/equipment-flower-cutter.test.ts` | PASS (9 tests) |
+| `bunx biome check <touched source files>` | No errors in the edited regions (remaining warnings are pre-existing) |
+
+New regression test file: `tests/unit/entity-readiness/flower-cutting-crew-readiness.test.ts`.
+It covers: FCC-01 (crop-aware specialty requirement and refusal), FCC-02
+(posting specialty/skill/availability gates and skill-scaled bunch value),
+FCC-04 (hot-day `heatExposure` + `HEAT_EXPOSURE` notice), FCC-05 (`flower_cut`
+task assignment), FCC-08 (no per-tick cut-hour accrual), FCC-10 (single
+overtime/fatigue charge with Night recovery), FCC-12 (owner cut posting),
+FCC-13 (refused posting blocks the cut), and the observation
+`flowerCutQualified` / `flowerCutLabour` summary.
+
+Note: a later re-run of the command list was temporarily blocked by a
+concurrent circular-import error in unrelated finance modules
+(`src/farmbench/engine/lender.ts` `COLLATERAL_ADVANCE_PCT` / `scoring.ts`
+`structureCarriedNavCents`) caused by other workers editing shared files
+simultaneously. The flower-cutting-crew tests above passed before that
+concurrent edit landed.
+

@@ -196,3 +196,46 @@ booking on `ph >= LIME_SUFFICIENCY_PH_MIN` (overlaps F03).
 | F04 | Medium | hidden state / friction | `activateCropWorkOrderCore`, `bindRunnableCropWorkOrder`, `createOperationWorkOrder` |
 | F05 | Medium | partial mechanic | `scheduler/index.ts` `conditionScalingAttachment` |
 | F06 | Low | localized drift | `soil.ts#applyLime` |
+
+---
+
+## Implementation status (2026-01-02)
+
+All original audit evidence above is preserved. Every finding is now
+implemented and verified by a targeted regression test.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F01 | High | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts` (`createFertilizerWorkOrder`: resolves the spreader machine from `spreaderId`/attachment, derives `wornSpreader = condition < 70` and calibration days, moves caller `uniformityPct`/`wornSpreader`/`calibrationDaysAgo` into `ignoredArgs`) | `equipment-lime-capable-spreader.test.ts` "LCS-F01 ... a condition-45 spreader settles at the worn rate" (`uniformityFactor` 0.67, `actualRateLbPerAcre` 67) and "caller wornSpreader:false cannot override a worn machine" (`ignoredArgs.wornSpreader: false`) |
+| F02 | High | Implemented and verified (option a: per-order cap) | `src/farmbench/tools/registry-work-order-lime.ts` (`LIME_HOPPER_CAPACITY_KG` gate returning `LIME_HOPPER_CAPACITY_EXCEEDED` with `enablingTool: 'apply_lime'`, `enablingArgs.acres`, `hopperLoads`), `src/farmbench/tools/tool-codes.ts` (new code registered), `src/farmbench/tools/registry/field-work.ts` (`apply_lime` description) | "LCS-F02 ... a 400 kg order on one acre books in one hopper load" and "a multi-ton order is refused with the hopper capacity" (`hopperLoads` 100, `limeHopperCapacityKg` 400, `enablingTool` `apply_lime`) |
+| F03 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-lime.ts` (`LIME_AGRONOMIC_WINDOW_CLOSED` gate at `LIME_SUFFICIENCY_PH_MIN`; zone pH used when zone-scoped; stale lime stays a warning but publishes `agronomicEnablingTools: ['soil_test']`) | "LCS-F03 ... an in-band field is refused", "pH above the ceiling remains refused", "acidic field books and names soil_test for stale lime"; updated `tests/unit/engine/enh-input-market-honesty.test.ts` and `tests/vra-schema.test.ts` (Z-02 refused) |
+| F04 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts` (`planOperationCapacity` includes the lime spreader's catalog row; lime passes the catalog into `createOperationWorkOrder`), `src/farmbench/tools/registry-work-order-zones.ts` (lime bind branch returns `IMPLEMENT_INCOMPATIBLE` with `configure_machine` instead of falling through to `phase_capacity`; the earlier `attachmentId` forwarding and lime branch already in tree) | "LCS-F04 ... auto-binding uses the spreader width without a prior configure" (`areaRateAcH` matches the 12.2 m plan) and "a spreader with no power unit is IMPLEMENT_INCOMPATIBLE" (`enablingTool: configure_machine`) |
+| F05 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` (`conditionScalingAttachment` includes `fertilize`) | "LCS-F05 ... condition-45 spreader runs at the machine-work-rate factor": one scheduler tick gives 0.8167× the 100-condition progress |
+| F06 | Low | Implemented and verified | `src/farmbench/engine/soil.ts` (`applyLime` leaves soil unchanged when an in-band shift would lower pH; `limePhResponse` already guards at/above 6.8) | "LCS-F06 ... pH 6.9 is unchanged by a lime pass" |
+
+### Intentional behaviour changes
+
+- `apply_lime` now caps a single order at one 400 kg hopper load and refuses
+  larger requests with `LIME_HOPPER_CAPACITY_EXCEEDED`; callers book
+  hopper-load-sized passes (smaller acreage, zone scope, or lower rate). Lime
+  test fixtures that previously booked multi-ton whole-field passes were rescaled
+  to one hopper load.
+- An in-band field (pH at or above `LIME_SUFFICIENCY_PH_MIN` = 6.0) is refused at
+  booking. Zone-scoped lime is judged on that zone's `managementZones` pH.
+- `apply_lime` exposes `trafficOverride` in its provider schema (the handler
+  already read it); `trafficOverride` still requires low-ground-pressure tyres.
+- The `apply_lime` provider description now states the hopper cap and the
+  sufficiency gate.
+
+### Verification commands run (2026-01-02)
+
+- `bun test tests/unit/entity-readiness/equipment-lime-capable-spreader.test.ts` — 33 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/inputs-lime.test.ts` — 20 pass, 0 fail.
+- `bun test tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts` — 14 pass, 0 fail.
+- `bun test tests/vra-schema.test.ts` — 9 pass, 0 fail.
+- `bun test tests/unit/runner/soil-nutrient-dispatcher.test.ts -t "lime gate"` — 2 pass, 0 fail.
+- `bun test tests/unit/engine/enh-input-market-honesty.test.ts` — lime tests pass; 1 pre-existing unrelated failure (`manage_sprayer` ignoredArgs).
+- `bun test tests/unit/engine/lime-advice-observation.test.ts` — 3 pass, 0 fail.
+- `bun test tests/unit/engine/implementation-gaps-closure-phase3.test.ts` — lime apply test passes; 7 pre-existing unrelated failures in long farming scenarios.
+- `bunx biome check` on touched files — no errors in changed code; pre-existing lint warnings remain in `registry-work-orders.ts`/`field-work.ts`.
+- `bun run lat check` — 334 pre-existing repo-wide errors; none reference `machinery-labor.md` or lime (the edited section is clean).

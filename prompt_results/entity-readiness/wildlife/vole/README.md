@@ -2,7 +2,14 @@
 
 Audit of the single `vole` pressure and its controls for `prompts/plan-prompt/wildlife-04-vole.md`, re-derived from current source on 2026-12-30.
 
-## Verdict
+## Verdict (post-implementation, 2026-01-02)
+
+**Fully enforced — all eight findings implemented and verified.** The vole loop is now complete end to end: the seeded seasonal pressure, the threshold floor, the opt-in damage seam, the control catalogue/installation, the bounded observation/alert surface and the field invariants connect, and every reported defect has a passing regression test.
+
+- **Technical support: Fully functional.** VOLE-01..VOLE-08 are implemented and verified in `tests/unit/entity-readiness/wildlife-vole.test.ts` (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-02)). The guard, status/observation projections, grid pest-quality channel, alias handling, record id split, out-of-season scout contract, required-argument validation and alert targeting now match the documented contracts.
+- **Economic result: Not viable at the current provisional calibration.** This is a calibration outcome, not a defect: the guard now prices the live per-day quality model instead of an 18% share, so `rodent_control` (1,400¢/acre) reports `treat: false` at every attainable vole pressure (about 40–110¢/acre preventable loss on corn). To change that outcome, recalibrate the control cost or per-species damage band — not the payout logic.
+
+### Original audit verdict (2026-12-30)
 
 **Partially functional** (source-verified; runtime not re-probed).
 

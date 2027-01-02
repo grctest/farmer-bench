@@ -108,7 +108,19 @@ export function taskReviewScore(
       (reviewerId === undefined || entry.managerId === reviewerId),
   );
   const quality = delegationQuality({ ...state, taskAssignments: priorTasks });
-  return Math.round(Math.min(quality, performanceScore(seam)) * 100) / 100;
+  // A foreman's own coached/warned performance record also gates the review
+  // authority it is given: warn_worker on the reviewer lowers the score and
+  // coach_worker raises it. A reviewer with no explicit record (owner or a
+  // fresh foreman) is not penalised.
+  const reviewerSeam =
+    reviewerId === undefined
+      ? undefined
+      : state.workerSeams?.find((entry) => entry.workerId === reviewerId);
+  const reviewerScore = reviewerSeam?.performanceScore ?? 1;
+  return (
+    Math.round(Math.min(quality, performanceScore(seam), reviewerScore) * 100) /
+    100
+  );
 }
 
 /** Result of a worker feedback action. */
@@ -153,7 +165,7 @@ export function coachWorker(
   if ((seam?.coachingCount ?? 0) >= MAX_COACHING_EVENTS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  if ((seam?.tasksCompleted ?? 0) < 1) {
+  if ((seam?.tasksCompleted ?? 0) + (seam?.milkingSessions ?? 0) < 1) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   const score = Math.min(
@@ -198,6 +210,37 @@ export function warnWorker(
     state: next,
     data: { workerId, score, tier: workerPerformanceTier(score) },
   };
+}
+
+/**
+ * Folds one milking session outcome into the hand's rolling quality score.
+ * Purpose: a pure milker never creates a chore ticket, so the parlour collect
+ * path is the only place a milking outcome can reach `performanceScore`.
+ * Owner: engine/worker-performance; Sync: collect passes the bounded settled
+ * quality (0..1) and flags gate refusals as incidents instead of completed
+ * sessions.
+ */
+export function recordMilkingSession(
+  state: FarmState,
+  workerId: string,
+  quality: number,
+  incident = false,
+): FarmState {
+  if (workerId.length === 0 || workerId === 'W-owner') return state;
+  const seam = seamFor(state, workerId);
+  const bounded = Math.max(0, Math.min(1, quality));
+  const score =
+    Math.round(
+      (performanceScore(seam) * (1 - PERFORMANCE_EWMA_WEIGHT) +
+        bounded * PERFORMANCE_EWMA_WEIGHT) *
+        100,
+    ) / 100;
+  return upsertWorkerSeam(state, {
+    ...(seam ?? { workerId }),
+    performanceScore: score,
+    milkingSessions: (seam?.milkingSessions ?? 0) + (incident ? 0 : 1),
+    incidentCount: (seam?.incidentCount ?? 0) + (incident ? 1 : 0),
+  });
 }
 
 /** Sets a foreman's review floor and optional manager self-review flag. */
@@ -337,8 +380,8 @@ export function advanceWorkerPerformanceNight(state: FarmState): FarmState {
 }
 
 /**
- * Folds a manager-reviewed haul work order into the operator's rolling score.
- * Purpose: coaching, warnings and autonomy review must reach delegated loads,
+ * Folds a manager-reviewed work order into the operator's rolling score.
+ * Purpose: coaching, warnings and autonomy review must reach delegated work,
  * not just chore tickets. Owner: worker-performance; the review itself is
  * written by `verifyTask` on the operator seam. Sync: scores each reviewed
  * order once via `lastScoredHaulId`, using the same EWMA weight as chores.

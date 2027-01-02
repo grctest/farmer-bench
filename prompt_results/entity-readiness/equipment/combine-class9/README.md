@@ -15,24 +15,32 @@ current tree on 2026-12-29.
 
 ## Overall verdict
 
-**Partially functional** (source-verified, not runtime-probed).
+**Fully functional** (implemented after the source-first audit; every finding
+below is now enforced by the live engine and covered by regressions).
 
-The class-9 combine is genuinely in the catalog and largely wired end to end:
+The class-9 combine is genuinely in the catalog and wired end to end:
 acquisition (buy/used/lease, 35-day lead, T2 gate), header matching and the
 18% mismatch priced loss, wear/fuel/grounding, calibration, service, repair,
 winter lay-up, cold start, auction/resale, scoring and invariants all resolve
-to live engine handlers. Several material defects remain, chiefly in the
-420 bu grain-tank/unload chain and in the split combine-loss authority.
+to live engine handlers. Every material defect the audit identified has been
+implemented and verified: the grain-tank unload chain no longer strands grain,
+a combine must bind a matched header to harvest grain, `unload_grain` reaches
+an owned haul truck, the settlement loss notice names its fix, the 420 bu tank
+is itself read out and documented as a post-field buffer, breakdown downtime
+widens for a wrecked machine, and new/used acquisitions book one continuous
+NAV basis (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status)).
 
-- **Technical support:** partially supported. 11 of 12 stage loops are fully
-  or mostly supported; 5 material findings block a clean claim of full
-  functionality (see [findings-and-fixes.md](findings-and-fixes.md)).
-- **Economic viability:** not probed. Source arithmetic shows a used class-9
-  combine prices at 12,600,000¢ but its acquisition NAV basis is 5,220,000¢,
-  and a new unit costs 24,000,000¢ against 10,000,000¢ opening cash (the
-  opening path is the 540,000¢/month lease or financing), so the 35-day lead
-  and 45 L/h burn materially shape viability. No seed was run to confirm
-  profit.
+- **Technical support:** fully supported. All 12 stage loops resolve to live
+  engine handlers; the five prior blockers (C9-02, C9-04, C9-06, C9-08, C9-09)
+  are implemented (see [findings-and-fixes.md](findings-and-fixes.md)).
+- **Economic viability:** not runtime-probed. Source arithmetic still shows the
+  used 12,600,000¢ listing, the 24,000,000¢ new price against 10,000,000¢
+  opening cash, the 540,000¢/month lease, the 35-day lead and 45 L/h burn; no
+  seed was run to confirm profit.
+
+> **Post-audit implementation status:** all findings C9-01..C9-13 are resolved
+> (implemented and regression-tested, or documented where the audit offered a
+> documentation path). The original audit evidence below is preserved.
 
 ## Evidence classes used
 

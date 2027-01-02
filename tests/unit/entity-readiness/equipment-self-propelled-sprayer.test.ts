@@ -3,13 +3,27 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
+  sprayerOverlapWastePct,
+  overlapWastePct,
+} from '../../../src/farmbench/engine/calibration.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
+import {
+  checkMachineConfigure,
   dayOrdinal,
   MACHINE_SERVICE_DISTANCE_KM,
   machineHoursUntilService,
   machineServiceOverdue,
+  SWITCH_TRAVEL_KMH,
+  travelSpeedKphFor,
+  USED_MACHINE_SALE_HAIRCUT_PCT,
 } from '../../../src/farmbench/engine/machinery.ts';
+import {
+  appraisalAgePct,
+  appraisalResaleCents,
+} from '../../../src/farmbench/engine/transaction-friction.ts';
+import { usedEquipmentNavMark } from '../../../src/farmbench/engine/quote.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -648,5 +662,298 @@ describe('FB-SP-11 strict label mode is reachable from the provider schema', () 
       'utf8',
     );
     expect(source).toContain('strictLabelMode');
+  });
+});
+
+/** Buys the used self-propelled sprayer with the given factory options. */
+function sprayerWithOptions(options: readonly string[]): {
+  state: FarmState;
+  machineId: string;
+} {
+  const bought = invoke('buy_machine', baseState(), {
+    equipmentId: 'sprayer_self_propelled',
+    used: true,
+    ...(options.length > 0 ? { options: [...options] } : {}),
+  });
+  if (bought.code !== 'OK') throw new Error('sprayer purchase failed');
+  return {
+    state: bought.state,
+    machineId: String(dataOf(bought)['machineId']),
+  };
+}
+
+/** Runs one spray order to completion on crop-year day 200 with chemical on hand. */
+function completeSpray(
+  state: FarmState,
+  machineId: string,
+  orderId: string,
+  overrides: {
+    readonly calibrationDays?: Record<string, number>;
+    readonly rtkLapsedDays?: number;
+  } = {},
+): { state: FarmState; orderId: string; completedClock: FarmState['clock'] } {
+  const day200 = { ...state, clock: clockAtTick((200 - 1) * 4) };
+  const order = sprayOrder(day200, machineId, orderId);
+  const hours =
+    Math.ceil((day200.fields[0]?.acres ?? 40) / order.areaRateAcH) + 1;
+  const completed = advanceWorkOrder(order, hours, day200.clock.ticks + 1);
+  const completedClock = {
+    ...day200.clock,
+    ticks: day200.clock.ticks + 1,
+  };
+  const prepared: FarmState = {
+    ...day200,
+    inventory: [...day200.inventory, chemicalLot()],
+    workOrders: [completed],
+    machinery: {
+      machines: day200.machinery.machines.map((m) =>
+        m.machineId === machineId
+          ? {
+              ...m,
+              fuelTankL: 200,
+              ...(overrides.calibrationDays === undefined
+                ? {}
+                : { calibrationDays: overrides.calibrationDays }),
+              ...(overrides.rtkLapsedDays === undefined
+                ? {}
+                : { rtkLapsedDays: overrides.rtkLapsedDays }),
+            }
+          : m,
+      ),
+    },
+  };
+  return {
+    state: applyCropWorkOrderCompletion(
+      prepared,
+      completed,
+      catalog.crops,
+      completedClock,
+    ),
+    orderId,
+    completedClock,
+  };
+}
+
+/** Sum of the crop_protection debits on the spray completion posting. */
+function sprayDebitCents(state: FarmState, orderId: string): number {
+  return state.ledger.postings
+    .filter((posting) => posting.memo === `Spray glyphosate (${orderId})`)
+    .flatMap((posting) => posting.entries)
+    .filter((entry) => entry.accountId === 'crop_protection')
+    .reduce((sum, entry) => sum + entry.amountCents, 0);
+}
+
+describe('SP-01 used sprayer NAV agrees with its disclosed used quote', () => {
+  test('the used unit books the quote day-one NAV, not a new-price basis', () => {
+    const state = selfPropelledState();
+    const machine = machineOf(state, SPRAY_ID);
+    expect(machine.purchaseCostCents).toBe(7_350_000);
+    const quote = usedEquipmentNavMark(
+      { purchase_price_cents: 14_000_000 },
+      7_350_000,
+      state.clock,
+    );
+    expect(machine.resaleValueCents).toBe(quote.immediateResaleValueCents);
+    const ratio = machine.resaleValueCents / 7_350_000;
+    expect(ratio).toBeGreaterThanOrEqual(0.74);
+    expect(ratio).toBeLessThanOrEqual(0.76);
+  });
+
+  test('a new sprayer keeps the new-price full-condition basis', () => {
+    const funded: FarmState = {
+      ...baseState(),
+      finance: { ...baseState().finance, cashCents: 20_000_000 },
+    };
+    const bought = invoke('buy_machine', funded, {
+      equipmentId: 'sprayer_self_propelled',
+      options: ['guidance_rtk_kit'],
+    });
+    if (bought.code !== 'OK') throw new Error('new sprayer purchase failed');
+    const machine = machineOf(
+      bought.state,
+      String(dataOf(bought)['machineId']),
+    );
+    expect(machine.fullConditionValueCents).toBe(14_000_000 + 120_000);
+    expect(machine.resaleValueCents).toBe(10_590_000);
+  });
+});
+
+describe('SP-04 the sprayer publishes a switch-trip travel speed', () => {
+  test('travelSpeedKphFor reads the published 24 kph, not the 8 kph fallback', () => {
+    expect(travelSpeedKphFor('sprayer_self_propelled', catalog.equipment)).toBe(
+      24,
+    );
+    expect(SWITCH_TRAVEL_KMH).toBe(8);
+    const check = checkMachineConfigure({
+      powerHp: null,
+      implementCapabilities: ['spray', 'transport_machine'],
+      operation: 'spray',
+      nextAttachmentId: 'sprayer_pull_60ft',
+      switchTravelKmh: travelSpeedKphFor(
+        'sprayer_self_propelled',
+        catalog.equipment,
+      ),
+    });
+    expect(check.ok).toBe(true);
+    if (check.ok) expect(check.switchKm).toBeCloseTo(0.5 * 24, 5);
+  });
+
+  test('an implement with no published speed still uses the published fallback', () => {
+    expect(travelSpeedKphFor('sprayer_pull_60ft', catalog.equipment)).toBe(
+      SWITCH_TRAVEL_KMH,
+    );
+  });
+});
+
+describe('RTK-OVERLAP guidance strength drives the sprayer overlap charge', () => {
+  test('fresh RTK removes overlap, a lapsed stamp recovers half, no kit keeps 7.5%', () => {
+    expect(sprayerOverlapWastePct({ rtkInstalled: false })).toBe(0.075);
+    expect(sprayerOverlapWastePct({ rtkInstalled: true })).toBe(0);
+    expect(
+      sprayerOverlapWastePct({ rtkInstalled: true, rtkLapsedDays: 10 }),
+    ).toBe(0.0375);
+    expect(
+      sprayerOverlapWastePct({ rtkInstalled: true, rtkLapsedDays: 10 }),
+    ).toBeGreaterThan(sprayerOverlapWastePct({ rtkInstalled: true }));
+    expect(overlapWastePct(true)).toBe(0.075);
+  });
+
+  test('a calibrated RTK sprayer pays less overlap than a lapsed or unguided one', () => {
+    const fresh = sprayerWithOptions(['guidance_rtk_kit']);
+    const calibratedDay = dayOrdinal(0, 200);
+    const freshResult = completeSpray(
+      fresh.state,
+      fresh.machineId,
+      'WO-RTK-FRESH',
+      { calibrationDays: { sprayer: calibratedDay } },
+    ).state;
+    const lapsedResult = completeSpray(
+      fresh.state,
+      fresh.machineId,
+      'WO-RTK-LAPSED',
+      { calibrationDays: { sprayer: calibratedDay }, rtkLapsedDays: 10 },
+    ).state;
+    const unguided = sprayerWithOptions([]);
+    const unguidedResult = completeSpray(
+      unguided.state,
+      unguided.machineId,
+      'WO-RTK-NONE',
+      { calibrationDays: { sprayer: calibratedDay } },
+    ).state;
+    const freshDebit = sprayDebitCents(freshResult, 'WO-RTK-FRESH');
+    const lapsedDebit = sprayDebitCents(lapsedResult, 'WO-RTK-LAPSED');
+    const unguidedDebit = sprayDebitCents(unguidedResult, 'WO-RTK-NONE');
+    expect(freshDebit).toBe(8_000);
+    expect(lapsedDebit).toBeGreaterThan(freshDebit);
+    expect(lapsedDebit).toBeLessThan(unguidedDebit);
+    expect(unguidedDebit).toBe(8_600);
+  });
+});
+
+describe('SP-10 overdue over-application is charged once', () => {
+  test('inventory carries the extra litres and the Night pass adds no second chemical bill', () => {
+    const bought = invoke('buy_machine', baseState(), {
+      equipmentId: 'sprayer_self_propelled',
+      used: true,
+    });
+    if (bought.code !== 'OK') throw new Error('sprayer purchase failed');
+    const machineId = String(dataOf(bought)['machineId']);
+    const completed = completeSpray(bought.state, machineId, 'WO-OVERAPPLY');
+    const lot = completed.state.inventory.find(
+      (item) => item.id === 'L-SPRAY-CHEM',
+    );
+    expect(lot?.quantity).toBe(1_000 - 92);
+    expect(sprayDebitCents(completed.state, 'WO-OVERAPPLY')).toBe(9_200);
+    const beforeNight = debitsOf(completed.state, 'crop_protection');
+    const afterNight = createMachinerySystem().run(completed.state, {
+      completedClock: completed.completedClock,
+      seed: '7',
+    });
+    const nightDebit =
+      debitsOf(afterNight, 'crop_protection') - beforeNight;
+    const order = afterNight.workOrders.find(
+      (candidate) => candidate.id === 'WO-OVERAPPLY',
+    );
+    const stampedOverlap = order?.effectData?.overlapPct ?? 0;
+    const overlapLitres =
+      (order?.lastProgressHours ?? 0) *
+      (order?.areaRateAcH ?? 0) *
+      2 *
+      stampedOverlap;
+    expect(nightDebit).toBe(Math.max(1, Math.round(overlapLitres * 100)));
+    expect(nightDebit).toBeLessThan(1_200);
+  });
+});
+
+describe('legacy auction-age constants no longer price the hammer', () => {
+  test('the hammer basis is condition x haircut and calendar aging floors at 0.4', () => {
+    const source = readFileSync(
+      new URL(
+        '../../../src/farmbench/engine/machinery.ts',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    expect(source).not.toContain('AUCTION_AGE_DEPRECIATION_PER_YEAR');
+    expect(source).not.toContain('AUCTION_MIN_AGE_FACTOR');
+    expect(source).not.toContain('AUCTION_HOURS_SCALE');
+    expect(
+      appraisalResaleCents({
+        appraisalCents: 10_000_000,
+        engineHours: 0,
+        ageYears: 0,
+        haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
+      }),
+    ).toBe(7_500_000);
+    expect(appraisalAgePct(10)).toBe(0.4);
+    expect(
+      appraisalResaleCents({
+        appraisalCents: 10_000_000,
+        engineHours: 0,
+        ageYears: 10,
+        haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
+      }),
+    ).toBe(4_500_000);
+  });
+});
+
+describe('transport_machine is publicly creatable and capability-gated', () => {
+  test('start_work_order creates the order and the sprayer binds it', () => {
+    const state = selfPropelledState();
+    const created = invoke('start_work_order', state, {
+      operation: 'transport_machine',
+      fieldId: 'F-001',
+    });
+    expect(created.code).toBe('OK');
+    const id = String(dataOf(created)['id'] ?? dataOf(created)['workOrderId']);
+    const activated = invoke('activate_work_order', created.state, {
+      id,
+      machineId: SPRAY_ID,
+      operatorId: 'W-owner',
+      operator: 'W-owner',
+    });
+    expect(activated.code).toBe('OK');
+    expect(dataOf(activated)['status']).toBe('active');
+  });
+
+  test('a unit without the capability is refused with NO_CAPABLE_EQUIPMENT', () => {
+    const bought = invoke('buy_machine', baseState(), {
+      equipmentId: 'skid_loader',
+    });
+    if (bought.code !== 'OK') throw new Error('skid loader purchase failed');
+    const machineId = String(dataOf(bought)['machineId']);
+    const created = invoke('start_work_order', bought.state, {
+      operation: 'transport_machine',
+      fieldId: 'F-001',
+    });
+    expect(created.code).toBe('OK');
+    const id = String(dataOf(created)['id'] ?? dataOf(created)['workOrderId']);
+    const refused = invoke('activate_work_order', created.state, {
+      id,
+      machineId,
+      operatorId: 'W-owner',
+      operator: 'W-owner',
+    });
+    expect(refused.code).toBe('NO_CAPABLE_EQUIPMENT');
   });
 });

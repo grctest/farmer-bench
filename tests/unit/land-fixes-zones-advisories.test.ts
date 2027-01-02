@@ -1,5 +1,6 @@
 /** Acceptance: atomic zone commit and live lease/land advisory helpers. */
 import { describe, expect, test } from 'bun:test';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import {
   applyFieldZones,
   createRun,
@@ -78,7 +79,16 @@ describe('land fixes: zones and advisories', () => {
   });
 
   test('lease status exposes missed-notice status from live engine helpers', async () => {
-    const session = createSession(await createRun({ seed: 'land-fix-notice' }));
+    const run = await createRun({ seed: 'land-fix-notice' });
+    // The notice deadline (day 185) only reads as missed once it has passed;
+    // a lease read on day 1 reports noticeMissed=false.
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        clock: clockAtTick((200 - 1) * 4),
+      },
+    });
     const result = await invokeTool(session, 'get_lease_status', {});
     expect(result.code).toBe('OK');
     const row = firstLeaseRow(result.data);
@@ -89,6 +99,10 @@ describe('land fixes: zones and advisories', () => {
 
   test('terminate_lease publishes advisory early-termination and improvement values', async () => {
     const session = createSession(await createRun({ seed: 'land-fix-term' }));
+    const notice = await invokeTool(session, 'give_lease_notice', {
+      leaseId: 'home_place_40',
+    });
+    expect(notice.code).toBe('OK');
     const result = await invokeTool(session, 'terminate_lease', {
       leaseId: 'home_place_40',
     });

@@ -120,3 +120,36 @@ Closed since the earlier audit: F-C1/F-C2 (build reaches `buildFlowerCoolerStruc
 **Regression scenarios.**
 - Positive: after two Night passes the observation shows `nightsHeld: 2`; after `hold_flowers` the storage readout shows the cooler id.
 - Negative: a lot held for zero nights reports `nightsHeld: 0` (no negative values).
+
+---
+
+# Implementation status
+
+Re-verified against the working tree on 2027-01-02. Every finding below is now enforced in source and covered by a regression test/probe that was run. The audit table above is preserved as the original snapshot; its "open" statuses are superseded by this section.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| FC-H1 | High | Implemented and verified | `src/farmbench/tools/registry/storage.ts#holdFlowers` (optional `quantity`/`qty`, partial slice split via `uniqueFlowerHeldLotId`), `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate`, `src/farmbench/engine/crop-completion.ts` (cooler-room harvest cap + overflow notice) | `tests/flower-cooler.test.ts` `FC-H1: an oversized lot cools in slices and the remainder holds after a sale`; `tests/unit/v6-flower-farmer.test.ts` FF-06; `tests/unit/engine/cut-flowers-entity-readiness.test.ts` CF-02 |
+| FC-H2 | High | Implemented and verified | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (unheld lot resolved to `holdingMode: 'no_cooler'` and stamped temperature/RH are not read) | `tests/flower-cooler.test.ts` `FC-H2: an unheld lot ignores a stamped cooler setpoint`; existing `FC3-FAILED-COOLER-NO-DECAY` and `night decay reads live cooler setpoints` stay green |
+| FC-M1 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_HOLDING_TEMP_BAND_C`, `#FLOWER_COOLER_HOLDING_RH_BAND_PCT`, `#setFlowerCoolerSetpoint`; `src/farmbench/tools/registry/storage.ts#setCoolerSetpoint` (`manage_storage action=set_cooler_setpoint`), action list and description; `src/farmbench/tools/input-schema-fallbacks.ts` manage_storage arg keys | `tests/flower-cooler.test.ts` `FC-M1: set_cooler_setpoint writes the setpoint and rejects out-of-band`; dispatcher probe: `build_structure` → OK, `set_cooler_setpoint` → OK (operatingCostCents 1296), out-of-band 20 C → `VALIDATION_ERROR`; `validateToolArgs` on the published tool returns `{ok:true}` |
+| FC-M2 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` (`enablingTool: 'sell_direct'`), `src/farmbench/engine/observe-alerts.ts#flowerCoolerAlerts` (full-cooler alert names `sell_direct`) | `tests/unit/v6-flower-farmer.test.ts` FF-09; `tests/unit/agent-readiness-v6-mixed-flower-oilseed-farmer.test.ts` MXF-06 |
+| FC-M3 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` (resolves the serviceable cooler with the most remaining bunch capacity), `src/farmbench/tools/registry/structures.ts` `build_structure` (next free `${id}_${n}` structure/asset id) | `tests/flower-cooler.test.ts` `FC-M3: a second cooler builds and the gate picks the one with room`; `tests/unit/v6-flower-farmer.test.ts` FF-06 |
+| FC-L1 | Low | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` (`flowerCoolersInService` + `postFlowerCoolerOperatingCost`: skip empty/unserviceable coolers; power-outage notice only for billed coolers) | `tests/flower-cooler.test.ts` `operating cost is once-keyed, setpoint-derived, and observable`; `tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts` TESC-06 (stale empty-cooler fixtures updated to load a lot) |
+| FC-L2 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` `flowerCooler` view (`failed`/`enablingTool` from `flowerCoolingGate`, `spoilageFactor` from `failedStorageSpoilageFactor`) | `tests/flower-cooler.test.ts` `FC-L2: observation follows the cooling gate for an asset-failed cooler`; `tests/unit/backlog-root-observation.test.ts` FC3 |
+| FC-L3 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` `Observation.flowerCooler[].nightsHeld`; `src/farmbench/tools/registry/observability.ts` `get_storage_status` `flowerLots[]` `storageStructureId` + `nightsHeld` | `tests/flower-cooler.test.ts` `FC-L3: observation and storage status publish nights held and the cooler id` |
+
+## Intentional behavior changes
+
+- `hold_flowers` accepts an optional integer `quantity`/`qty` (≤ lot quantity); a partial slice is split into `${lotId}-H{n}` and the rest stays unheld. A request larger than remaining cooler capacity is still refused with `COOLER_FULL` (naming `sell_direct`); the agent must size the hold to the remaining room.
+- Flower harvest now caps the minted bunch lot at cooler room and emits a `COOLER_FULL` notice with the overflow count; a completely full cooler refuses the cut.
+- A flower cooler with no held bunches, or whose condition/asset is unserviceable, posts no daily energy/handling cost (once-key semantics kept).
+- A second `flower_cooler` can be built (`flower_cooler_2`, ...); the gate prefers the serviceable cooler with the most remaining capacity.
+- `manage_storage action=set_cooler_setpoint` writes a cooler's holding temperature (1–8 °C) / RH (85–98 %) and rejects out-of-band values with `VALIDATION_ERROR` without mutating state. The 12 °C example in the original finding is outside the published ornamental band by design.
+- `observation.flowerCooler[].failed`/`enablingTool` now follow `flowerCoolingGate` (asset failure included), and the cooler view + `get_storage_status.flowerLots` publish `nightsHeld`.
+- `lat.md/flowers.md` and `lat.md/tool-plumbing.md` updated to match (multiple cooler ids, setpoint writer, loaded-only operating cost, nightsHeld/structure id).
+
+## Notes / limitations
+
+- `lat check` reports a large pre-existing backlog of documentation errors across the repo (328), none in the sections edited here (`lat.md/flowers.md`, `lat.md/tool-plumbing.md`).
+- A pre-existing module init cycle (`tools/registry/observability.ts` → `tools/registry/observe.ts` → `validity/coverage-contract.ts` → `validity/exploits.ts` → `tools/registry.ts`) makes some legacy test files fail unless `tools/registry.ts` evaluates first; unrelated to this report. The new regression tests avoid the cycle (dynamic import of `findTool`).
+- No fixed-seed 365-day dispatcher run was executed (compute limits); economics remain unevidenced as in the original audit.

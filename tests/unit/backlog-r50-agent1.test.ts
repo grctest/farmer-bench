@@ -53,14 +53,16 @@ function blockState(
 }
 
 describe('perennial block removal projection', () => {
-  test('publishes salvage against the NAV basis and the haircut', () => {
+  test('publishes salvage against the carried NAV basis and the haircut', () => {
     const state = blockState(1_800_000, 2_000_000);
     const field = state.fields.find((candidate) => candidate.id === FIELD_ID);
     if (field === undefined) throw new TypeError('missing field');
     const view = perennialBlockView(state, field);
     expect(view?.removal?.salvageValueCents).toBe(1_800_000);
-    expect(view?.removal?.navBasisCents).toBe(2_000_000);
-    expect(view?.removal?.removalHaircutCents).toBe(200_000);
+    // The NAV basis is the value computeNav carries: the full-condition
+    // basis less the condition write-down, which is the resale value here.
+    expect(view?.removal?.navBasisCents).toBe(1_800_000);
+    expect(view?.removal?.removalHaircutCents).toBe(0);
   });
 
   test('omits the removal block when the structure is missing', () => {

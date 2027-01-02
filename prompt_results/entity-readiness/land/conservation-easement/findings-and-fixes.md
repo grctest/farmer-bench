@@ -104,3 +104,40 @@ Re-derived from the current tree on **2026-12-29**. Every finding below is `sour
 ## Positive/negative regression harness (proposed, not run)
 
 No test suite was executed. The regressions above are specified for implementation by the owning workstream; none were run during this audit.
+
+---
+
+## Implementation status (2027-01-01)
+
+Every finding CE-01 … CE-11 is closed in the current tree. CE-01, CE-04, CE-06, CE-07 and CE-09 were already
+fixed by the earlier mitigation round (`tests/unit/engine/v6-conservation-lease-fixes.test.ts`, CF-01 … CF-08);
+this round closed CE-03, CE-05, CE-08, CE-10 and CE-11. Nothing is left as a follow-up.
+
+| # | Severity | Status | Files / symbols | Test / probe evidence |
+|---|---|---|---|---|
+| CE-01 | Critical | **Implemented and verified** (in tree before this round) | `src/farmbench/engine/land-enterprises.ts#earlyExitClawbackCents` — exit claws back the unearned share of the prorated payment, floored at `EARLY_EXIT_CLAWBACK_SHARE` | `v6-conservation-lease-fixes.test.ts` CF-02 (day-1 exit returns almost the whole payment; full-season exit pays the 20% floor) |
+| CE-02 | High | **Closed** (no change needed) | `src/farmbench/engine/scoring.ts#assembleNav` total excludes the memo line | `tests/unit/engine/land-enterprises.test.ts` "enrollment payment is counted once in NAV"; `tests/unit/scoring/wave5-nav-buckets.test.ts` |
+| CE-03 | Medium | **Implemented and verified — resolved as option (b), enrollment-time authority** | `land-enterprises.ts#publishedLandEnterpriseBands` publishes `paymentAuthority: 'enrollment'` and `paymentDueDayAdvisory: true`; the same flags are persisted on the enrollment | `tests/land-enterprise-gates.test.ts` "published bands carry a payment due day and the booking authority" and "enrollment books once with a keyed posting and Night never rebooks"; `v6-conservation-lease-fixes.test.ts` CF-06 |
+| CE-04 | High | **Implemented and verified** | `land-enterprises.ts#fieldHasLiveCrop` + `FIELD_CROP_IN_PROGRESS` refusal; `src/farmbench/tools/registry-work-order-harvest.ts` refuses `field.enterpriseUse !== undefined` with `enablingTool: 'terminate_land_enterprise'` | `v6-conservation-lease-fixes.test.ts` CF-05 (3 tests); live probe stage-2 plant/harvest refusals |
+| CE-05 | Medium | **Implemented and verified** | `land-enterprises.ts#landEnterpriseOpportunityCost` + `LandEnterpriseStatusView.opportunityCost`; `landEnterpriseStatusView(state, catalog?)`; `get_land_enterprise_status` passes `context.catalog` | `v6-conservation-lease-fixes.test.ts` CF-10 (2 tests); `probes/probe-conservation-easement.seed.ts` + `.output.jsonl` (seed `audit-ce-20261229`) |
+| CE-06 | High | **Implemented and verified** (in tree before this round) | `planPlantFanout`/`planHarvestFanout` receive `croppingAcresField`; `croppingAcresZoneIds`/`croppingFractionForField` have production callers in `agronomy.ts`; `ACRES_EXCEED_CROPPABLE` with `enablingTool: 'terminate_land_enterprise'` | `tests/land-enterprise-gates.test.ts` (partial-easement planting refusal, fan-out gate) and `v6-conservation-lease-fixes.test.ts` CF-01 |
+| CE-07 | Medium | **Implemented and verified** (in tree before this round) | `enrollLandEnterprise` returns `DUPLICATE_ENROLLMENT` / `FIELD_ALREADY_ENROLLED` / `FIELD_CROP_IN_PROGRESS`; `registry/land-enterprises.ts#enablingToolForEnrollFailure` maps each to a resolving tool (`PRECONDITION_FAILED` remains the tenure case → `create_lease`) | `tests/unit/engine/land-enterprises.test.ts` duplicate guards; `v6-conservation-lease-fixes.test.ts` CF-03; live probe stage-5 re-enroll (`DUPLICATE_ENROLLMENT` → `get_land_enterprise_status`) |
+| CE-08 | Low | **Implemented and verified** | `registry/land-enterprises.ts` `enroll_land_enterprise` `inputSchema`: required clauses (`allOf` anyOf groups), `kind` enum from `publishedLandEnterpriseBands()`, `acres` `exclusiveMinimum: 0`, per-field descriptions | `tests/unit/engine/land-enterprises.test.ts` dispatcher rejection is now `VALIDATION_ERROR` carrying the published kinds; `tests/land-enterprise-gates.test.ts` schema-required test |
+| CE-09 | Low | **Implemented and verified** (in tree before this round) | `land-enterprises.ts#advanceLandEnterpriseNight` evaluates `evaluateLandEnterpriseDuties` before `sweepExpiredLandEnterprises` | `v6-conservation-lease-fixes.test.ts` CF-04 |
+| CE-10 | Low | **Implemented and verified (this round)** | `LandEnrollment.clawedBackCents` persisted on a duty breach (`evaluateLandEnterpriseDuties`); `earlyExitClawbackCents` nets out what was already debited so the total for one enrollment is `max(published share, unearned rent)`; `assertLandEnterpriseState` validates the new field; `terminateLandEnterprise` no longer returns `-0` | `v6-conservation-lease-fixes.test.ts` CF-09 (breach then exit on day 350 owes 0; breach then day-2 exit still recovers the unearned remainder) |
+| CE-11 | Low | **Implemented and verified (this round)** | `land-enterprises.ts#landEnterpriseNavCents` counts only unpaid contracted rent (an enrollment with no `land-payment:<id>` posting) — zero under enrollment-time authority, so the memo bucket no longer repeats cash | `tests/unit/scoring/wave5-nav-buckets.test.ts` (bucket 0 after enrollment, `total` moves once through cash); `tests/unit/w4-scoring.test.ts` "land-enterprise payment is exposed once, through cash only" still passes |
+
+### Intentional behaviour changes
+
+- `terminate_land_enterprise` now returns `amountCents: 0` (instead of `-0`) when the exit clawback is fully covered by a prior duty-breach debit.
+- `get_land_enterprise_status` returns an extra optional `opportunityCost` array when the caller has a catalog; the field is absent from observations.
+- An unpublished `kind` on `enroll_land_enterprise` is now rejected at the dispatcher boundary with `VALIDATION_ERROR` (was a handler `UNKNOWN_PRODUCT`); the error carries the published kind vocabulary.
+- NAV memo line `landEnterpriseReceivable` is 0 for active enrollments (it previously repeated the paid contract value while being excluded from `total`).
+
+### Comparability impact on committed artifacts
+
+- `docs/reference/tools/operations-12.json` and other generated reference/golden artifacts that embed the
+  `enroll_land_enterprise` schema (new `kind` enum, `acres` `exclusiveMinimum`, descriptions) or a navigation
+  breakdown with a non-zero `landEnterpriseReceivable` are now stale. They were **not** regenerated
+  (`bun run golden:update` / `api:manifest` are out of scope for this workstream); the field semantics are
+  documented above.

@@ -9,14 +9,19 @@ Scope prompt: `prompts/plan-prompt/sensor-03-rain-gauge.md`.
 
 ## Overall verdict
 
-**Partially functional** (source-only re-derivation).
+**Fully functional** (source-verified, with runtime regression probes against
+the fixed tree).
 
-- **Technical support**: partially functional. The core purchase → install →
-  noise-band → decision → NAV path is wired and source-verified, but two
-  advertised agent surfaces disagree with the handler that serves them and
-  moisture scope has three conflicting authorities.
-- **Economic result**: not established. No fixed-seed dispatcher run was
-  executed, so no claim is made about reached profit, NAV or season viability.
+- **Technical support**: fully functional. Every finding from the source-only
+  audit (RG-04 High, RG-05 Medium, RG-06/RG-07/RG-08 Low) is implemented and
+  verified by the `tests/unit/entity-readiness/sensor-rain-gauge.test.ts`
+  regression suite: one shared moisture-focus authority, an explicit
+  catalog→state kind mapping, an accurate catalog description, a
+  `get_sensors` per-focus multiplier readout, no shadow `list_sensors` entry,
+  active-only installed counts and an invariant-safe residual fallback.
+- **Economic result**: not established. No fixed-seed 365-day run was
+  executed, so no claim is made about reached profit, NAV or season viability
+  (this is outside the fix scope, not a functional defect).
 
 ## Fixed context recorded for this pass
 
@@ -25,17 +30,17 @@ Scope prompt: `prompts/plan-prompt/sensor-03-rain-gauge.md`.
 | Ruleset | `realism_v1` | `src/farmbench/runner/difficulty.ts` (`rulesetId`) |
 | Opening scenario | `standard` (`CANONICAL_OPENING_ID`) | `src/farmbench/engine/state/opening-scenarios.ts` |
 | Horizon | 365 days | README / run config |
-| Seed | not used — no runtime probe executed | (a fixed seed would be recorded here for any future probe) |
+| Seed | `rain-gauge-readiness` | `tests/unit/entity-readiness/sensor-rain-gauge.test.ts` (post-fix runtime probe) |
 
 ## Stage verdicts
 
 | # | Stage | Verdict | Strongest evidence class |
 |---|---|---|---|
-| 1 | Catalog identity and acquisition | Partially functional | source-verified |
-| 2 | Install and binding | Fully functional (source-verified) | source-verified |
-| 3 | Honest error band | Partially functional | source-verified |
-| 4 | Decision reach | Partially functional | source-verified |
-| 5 | Settlement and recurrence | Fully functional (source-verified) | source-verified |
+| 1 | Catalog identity and acquisition | Fully functional | source-verified + runtime-probed |
+| 2 | Install and binding | Fully functional | source-verified + runtime-probed |
+| 3 | Honest error band | Fully functional | source-verified + runtime-probed |
+| 4 | Decision reach | Fully functional | source-verified + runtime-probed |
+| 5 | Settlement and recurrence | Fully functional | source-verified + runtime-probed |
 
 See [stages.md](stages.md) for the per-stage trace matrix and
 [findings-and-fixes.md](findings-and-fixes.md) for ranked defects.

@@ -6,13 +6,14 @@
  * settlement exactly as before, so standard golden hashes stay unchanged.
  */
 import { uniqueNoticeId } from '../core/ids.ts';
+import { absoluteRunDay } from '../core/calendar.ts';
 import { bernoulli } from '../core/rng.ts';
 import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
   type CareTask,
   creditCareReserves,
-  isCareTask,
+  feedReserveDeficitKg,
   recordCareTask,
 } from './care.ts';
 import type { SimClock } from './clock.ts';
@@ -30,7 +31,12 @@ import {
   PEAK_WEEK,
 } from './contractor-capacity.ts';
 import { isFlowerCropId } from './flower-contract.ts';
-import { workerAvailable, workerWithinDailyShiftCap } from './labor.ts';
+import {
+  withinOperatorDailyShiftCap,
+  workerAvailable,
+  workerWithinDailyShiftCap,
+} from './labor.ts';
+import { ppeItemStocked } from './labour-compliance.ts';
 import { onboardingHoursFactorForWorker } from './labour-ramp.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { isRationProduct } from './livestock-ration.ts';
@@ -50,11 +56,32 @@ import { observedWorkWindow, workWindowGate } from './work-windows.ts';
 // @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Worker skill, specialties, and authority]]
 /** Closed vocabulary of production specialties. */
 export const WORKER_SPECIALTIES = {
-  milker: { label: 'Milking and parlor care', minSkill: 0.5 },
-  stockperson: { label: 'Stock handling and health', minSkill: 0.5 },
-  machine_operator: { label: 'Field and harvest machinery', minSkill: 0.6 },
-  spray_hand: { label: 'Crop-protection application', minSkill: 0.6 },
-  flower_cutter: { label: 'Cut-flower harvesting', minSkill: 0.6 },
+  milker: {
+    label: 'Milking and parlor care',
+    description: 'Milking and parlor care',
+    minSkill: 0.5,
+  },
+  stockperson: {
+    label: 'Stock handling and health',
+    description: 'Stock handling and health',
+    minSkill: 0.5,
+  },
+  machine_operator: {
+    label: 'Field and harvest machinery',
+    description:
+      'Field and harvest machinery: operates tractors, combines and implements on till, plant, fertilize, harvest, haul, transport, roll, mulch, stone-pick, bale, forage, irrigate and construct orders after earning the equipment_training certificate',
+    minSkill: 0.6,
+  },
+  spray_hand: {
+    label: 'Crop-protection application',
+    description: 'Crop-protection application',
+    minSkill: 0.6,
+  },
+  flower_cutter: {
+    label: 'Cut-flower harvesting',
+    description: 'Cut-flower harvesting',
+    minSkill: 0.6,
+  },
 } as const;
 
 /** One production specialty id. */
@@ -65,11 +92,38 @@ export function isWorkerSpecialtyId(value: string): value is WorkerSpecialtyId {
   return Object.hasOwn(WORKER_SPECIALTIES, value);
 }
 
+/**
+ * Single accessor for one hand's earned production specialty.
+ * Purpose: the worker seam is the authoritative gate input, while
+ * `WorkerState.specialty` is the read-only mirror a worker row alone carries.
+ * Consumers that resolve by seam only see an unqualified hand when a state
+ * assembly dropped its seam; this accessor keeps both sources consistent.
+ * Owner: engine/workforce.ts; Sync: `setWorkerSpecialty` writes both.
+ */
+export function workerSpecialtyFor(
+  state: FarmState,
+  workerId: string,
+): WorkerSpecialtyId | undefined {
+  const seam = state.workerSeams?.find(
+    (entry) => entry.workerId === workerId,
+  )?.specialty;
+  if (seam !== undefined) {
+    return isWorkerSpecialtyId(seam) ? seam : undefined;
+  }
+  const direct = state.labour?.workers.find(
+    (worker) => worker.id === workerId,
+  )?.specialty;
+  return direct !== undefined && isWorkerSpecialtyId(direct)
+    ? direct
+    : undefined;
+}
+
 /** Specialty an earned production specialty must match for an operation. */
 export const SPECIALTY_FOR_OPERATION: Partial<
   Record<WorkOrderState['operation'], WorkerSpecialtyId>
 > = {
   spray: 'spray_hand',
+  weed: 'machine_operator',
   till: 'machine_operator',
   plant: 'machine_operator',
   fertilize: 'machine_operator',
@@ -78,6 +132,7 @@ export const SPECIALTY_FOR_OPERATION: Partial<
   transport_machine: 'machine_operator',
   roll: 'machine_operator',
   mulch: 'machine_operator',
+  terminate_cover: 'machine_operator',
   stone_pick: 'machine_operator',
   bale_straw: 'machine_operator',
   mow_forage: 'machine_operator',
@@ -238,6 +293,7 @@ export const SKILL_REQUIRED_FOR_CARE_TASK: Readonly<
   foot_trim: 0.5,
   shear: 0.5,
   vet: 0.5,
+  milking: 0.5,
   flower_cut: 0.6,
 };
 
@@ -259,7 +315,57 @@ export const SPECIALTY_FOR_CARE_TASK: Readonly<
   vet: 'stockperson',
   inspect: 'stockperson',
   shear: 'stockperson',
+  milking: 'milker',
   flower_cut: 'flower_cutter',
+  quarantine_check: 'stockperson',
+};
+
+/** Published standing-duty task vocabulary (the 11 documented roster chores). */
+export const STANDING_DUTY_TASKS = [
+  'feed',
+  'water',
+  'bedding',
+  'clean',
+  'vaccinate',
+  'deworm',
+  'foot_trim',
+  'shear',
+  'inspect',
+  'dispose',
+  'vet',
+] as const satisfies readonly CareTask[];
+
+/** True when a string names one of the 11 documented standing-duty tasks. */
+export function isStandingDutyTask(value: string): value is CareTask {
+  return (STANDING_DUTY_TASKS as readonly string[]).includes(value);
+}
+
+/**
+ * Earned certification required for health-sensitive care tasks.
+ * Purpose: the duty path enforces the same `vet_assistant` / `livestock_safety`
+ * credential the health-programme and routine-husbandry paths already require.
+ * Owner: engine/workforce.ts. Sync: values are `CERT_EXAM_IDS` names.
+ */
+export const CERT_REQUIRED_FOR_CARE_TASK: Readonly<
+  Partial<Record<CareTask, string>>
+> = {
+  vaccinate: 'vet_assistant',
+  vet: 'vet_assistant',
+  dispose: 'livestock_safety',
+};
+
+/**
+ * PPE item required for health-sensitive care tasks (biosecurity gloves).
+ * Purpose: vaccinate/vet/dispose need stock PPE, mirroring the spray and
+ * flower-cut gates that read `labourCompliance.ppe` instead of a caller claim.
+ * Owner: engine/workforce.ts. Sync: values are `PPE_PROFILES` keys.
+ */
+export const PPE_REQUIRED_FOR_CARE_TASK: Readonly<
+  Partial<Record<CareTask, string>>
+> = {
+  vaccinate: 'gloves',
+  vet: 'gloves',
+  dispose: 'gloves',
 };
 
 /** One standing duty assignment. */
@@ -310,6 +416,32 @@ export interface SprayStandingDutyRecord {
 /** Optional spray-specific standing-duty seam. */
 export interface SprayStandingDutiesState {
   readonly duties: readonly SprayStandingDutyRecord[];
+  readonly completions?: readonly DutyCompletionRecord[];
+}
+
+/**
+ * One machinery standing duty: a machine_operator rostered on a day cadence
+ * for field and harvest work. Purpose: the care-task roster only accepts
+ * livestock chores, so a machine operator needs its own roster grammar to be
+ * placed on the right days with the same attendance roll and day-scoped hours.
+ * Owner: engine/workforce; sync: the interval is in crop-year days and the
+ * stamp uses absolute day ordinals; each round claims `MACHINERY_DUTY_HOURS`.
+ */
+export interface MachineryStandingDutyRecord {
+  readonly id: string;
+  readonly fieldId?: string | undefined;
+  readonly assignees: readonly string[];
+  readonly intervalDays: number;
+  readonly lastDoneYearIndex: number;
+  readonly lastDoneDay: number;
+  /** Completed rounds; rotates the assignee list deterministically. */
+  readonly roundCount?: number;
+}
+
+/** Optional machinery standing-duty seam, with its attendance completions. */
+export interface MachineryStandingDutiesState {
+  readonly duties: readonly MachineryStandingDutyRecord[];
+  readonly completions: readonly DutyCompletionRecord[];
 }
 
 /** Augmentation: rosters are optional and canonically omitted. */
@@ -317,6 +449,7 @@ declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly standingDuties?: StandingDutiesState;
     readonly sprayStandingDuties?: SprayStandingDutiesState;
+    readonly machineryStandingDuties?: MachineryStandingDutiesState;
   }
 }
 
@@ -493,12 +626,21 @@ function careTaskBlocker(
   }
   const needed = SPECIALTY_FOR_CARE_TASK[task];
   if (needed !== undefined) {
-    const assigned = state.workerSeams?.find(
-      (seam) => seam.workerId === workerId,
-    )?.specialty;
+    const assigned = workerSpecialtyFor(state, workerId);
     if (assigned !== needed) {
       return { code: 'SPECIALTY_REQUIRED', enablingTool: 'manage_workforce' };
     }
+  }
+  const requiredCert = CERT_REQUIRED_FOR_CARE_TASK[task];
+  if (
+    requiredCert !== undefined &&
+    !(worker.certifications ?? []).includes(requiredCert)
+  ) {
+    return { code: 'CERT_REQUIRED', enablingTool: 'manage_workforce' };
+  }
+  const requiredPpe = PPE_REQUIRED_FOR_CARE_TASK[task];
+  if (requiredPpe !== undefined && !ppeItemStocked(state, requiredPpe)) {
+    return { code: 'PPE_REQUIRED', enablingTool: 'buy_ppe' };
   }
   if (!workerAvailable(worker, CARE_TASK_SPECS[task].hours)) {
     return { code: 'OPERATOR_EXHAUSTED', enablingTool: 'rest_worker' };
@@ -550,7 +692,7 @@ export function setStandingDuty(
   clock: SimClock,
   herdId?: string,
 ): WorkforceResult {
-  if (!isCareTask(task) || assignees.length === 0) {
+  if (!isStandingDutyTask(task) || assignees.length === 0) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
   if (
@@ -731,7 +873,10 @@ export function setSprayStandingDuty(
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
-        sprayStandingDuties: { duties },
+        sprayStandingDuties: {
+          duties,
+          completions: current?.completions ?? [],
+        },
       },
     },
     data: { id, costCents: 0 },
@@ -739,15 +884,158 @@ export function setSprayStandingDuty(
 }
 
 /**
- * True while a hired hand is reserved by a spray standing duty.
- * Purpose: one predicate for activation and the scheduler so a rostered spray
- * hand cannot bind a second order in the same duty window.
+ * True while a hired spray hand is reserved by a spray standing duty that does
+ * not cover the given field. Purpose: one predicate for activation and the
+ * scheduler. A duty scoped to a field reserves its assignee *for* that field's
+ * spray order (the next due pass is theirs to run) and only blocks work on a
+ * different field; a farm-wide duty (no fieldId) reserves the hand for any
+ * spray pass, so rostering never removes a hand from spraying altogether.
  */
 export function workerCommittedToSprayDuty(
   state: FarmState,
   workerId: string,
+  fieldId?: string,
 ): boolean {
   const duties = state.extendedSystems?.sprayStandingDuties?.duties ?? [];
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  return duties.some((duty) => {
+    if (!duty.assignees.includes(workerId)) return false;
+    if (now - (duty.lastDoneYearIndex * 365 + duty.lastDoneDay) >= duty.intervalDays) {
+      return false;
+    }
+    if (fieldId === undefined) return true;
+    return duty.fieldId !== undefined && duty.fieldId !== fieldId;
+  });
+}
+
+/** Published hours one spray standing-duty round claims on the worker's day. */
+export const SPRAY_DUTY_HOURS = TASK_KIND_SPECS.spray.baseHours;
+
+/** Published hours one machinery field-duty round claims on the worker's day. */
+export const MACHINERY_DUTY_HOURS = TASK_KIND_SPECS.harvest_support.baseHours;
+
+/**
+ * Books a machinery standing duty for qualified machine operators on a fixed
+ * day cadence. Purpose: the care-task roster only accepts livestock chores, so
+ * a machine operator needs its own roster grammar to be placed on the right
+ * days; attendance rolls through the same reliability stream and each
+ * completed round claims `MACHINERY_DUTY_HOURS` in the day's duty hours.
+ * Owner: engine/workforce. Sync: the assignee must hold the `machine_operator`
+ * specialty at the published skill floor and be available for the round.
+ */
+export function setMachineryStandingDuty(
+  state: FarmState,
+  assignees: readonly string[],
+  intervalDays: number,
+  clock: SimClock,
+  fieldId?: string,
+): WorkforceResult {
+  if (assignees.length === 0) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (new Set(assignees).size !== assignees.length) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'assignees',
+        reason: 'duplicate assignee ids are not allowed',
+        workerId: assignees.find(
+          (assigneeId, index) => assignees.indexOf(assigneeId) !== index,
+        ),
+      },
+    };
+  }
+  if (
+    !Number.isFinite(intervalDays) ||
+    intervalDays < 1 ||
+    intervalDays > MAX_DUTY_INTERVAL_DAYS
+  ) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (
+    fieldId !== undefined &&
+    !state.fields.some((field) => field.id === fieldId)
+  ) {
+    return { ok: false, state, code: 'UNKNOWN_ID' };
+  }
+  for (const workerId of assignees) {
+    const worker = workerById(state, workerId);
+    if (worker === undefined) {
+      return { ok: false, state, code: 'UNKNOWN_WORKER' };
+    }
+    if (!worker.employed) {
+      return { ok: false, state, code: 'WORKER_NOT_EMPLOYED' };
+    }
+    if (
+      worker.skill < WORKER_SPECIALTIES.machine_operator.minSkill ||
+      state.workerSeams?.find((seam) => seam.workerId === workerId)
+        ?.specialty !== 'machine_operator'
+    ) {
+      return {
+        ok: false,
+        state,
+        code: 'SPECIALTY_REQUIRED',
+        data: { enablingTool: 'manage_workforce', workerId },
+      };
+    }
+    if (
+      !workerAvailable(worker, MACHINERY_DUTY_HOURS) ||
+      !workerWithinDailyShiftCap(state, worker, MACHINERY_DUTY_HOURS)
+    ) {
+      return {
+        ok: false,
+        state,
+        code: 'OPERATOR_EXHAUSTED',
+        data: { enablingTool: 'rest_worker', workerId },
+      };
+    }
+  }
+  const current = state.extendedSystems?.machineryStandingDuties;
+  const duties = current === undefined ? [] : [...current.duties];
+  const id = `FIELD-DUTY-${fieldId ?? 'farm'}`;
+  const record: MachineryStandingDutyRecord = {
+    id,
+    ...(fieldId === undefined ? {} : { fieldId }),
+    assignees: [...assignees],
+    intervalDays: Math.floor(intervalDays),
+    lastDoneYearIndex: clock.yearIndex,
+    lastDoneDay: clock.day,
+  };
+  const existing = duties.findIndex((duty) => duty.id === id);
+  if (existing >= 0) duties[existing] = record;
+  else {
+    if (duties.length >= MAX_STANDING_DUTIES) {
+      return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+    }
+    duties.push(record);
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        machineryStandingDuties: {
+          duties,
+          completions: current?.completions ?? [],
+        },
+      },
+    },
+    data: { id, costCents: 0 },
+  };
+}
+
+/**
+ * True while a hired machine operator is reserved by a machinery standing
+ * duty: the duty window is still open and the hand is one of its assignees.
+ */
+export function workerCommittedToMachineryDuty(
+  state: FarmState,
+  workerId: string,
+): boolean {
+  const duties = state.extendedSystems?.machineryStandingDuties?.duties ?? [];
   const now = state.clock.yearIndex * 365 + state.clock.day;
   return duties.some(
     (duty) =>
@@ -767,6 +1055,7 @@ function guardedDutyCareTask(
   herdId: string,
   task: CareTask,
   clock: SimClock,
+  workerId?: string,
 ):
   | { readonly ok: true; readonly state: FarmState }
   | {
@@ -774,6 +1063,12 @@ function guardedDutyCareTask(
       readonly code: string;
       readonly enablingTool: string;
     } {
+  // A named hired hand's skill grades the care outcome; the owner (or an
+  // unnamed round) keeps the legacy unit delta with no worker seam read.
+  const skillFactor =
+    workerId === undefined || workerId === 'W-owner'
+      ? 1
+      : workerSkillFactor(state, workerId);
   if (task === 'feed') {
     const feedLot = state.inventory.find(
       (lot) =>
@@ -782,7 +1077,15 @@ function guardedDutyCareTask(
     if (feedLot === undefined) {
       return { ok: false, code: 'PREREQUISITE', enablingTool: 'order_input' };
     }
-    const recorded = recordCareTask(state, herdId, task, clock);
+    // A lot that cannot cover the day's feed deficit would leave the herd
+    // unstamped with an empty reserve; refuse before recording the task.
+    const deficitKg = feedReserveDeficitKg(state, herdId);
+    if (deficitKg > 0 && feedLot.quantity + 1e-9 < deficitKg) {
+      return { ok: false, code: 'PREREQUISITE', enablingTool: 'order_input' };
+    }
+    const recorded = recordCareTask(state, herdId, task, clock, {
+      skillFactor,
+    });
     return {
       ok: true,
       state: creditCareReserves(recorded, herdId, task, {
@@ -801,13 +1104,18 @@ function guardedDutyCareTask(
         enablingTool: 'repair_infrastructure_asset',
       };
     }
-    const recorded = recordCareTask(state, herdId, task, clock);
+    const recorded = recordCareTask(state, herdId, task, clock, {
+      skillFactor,
+    });
     return {
       ok: true,
       state: creditCareReserves(recorded, herdId, task, {}),
     };
   }
-  return { ok: true, state: recordCareTask(state, herdId, task, clock) };
+  return {
+    ok: true,
+    state: recordCareTask(state, herdId, task, clock, { skillFactor }),
+  };
 }
 
 /** Completes one duty manually, attributing it to a named worker. */
@@ -870,7 +1178,7 @@ export function runDutyRound(
   const guarded =
     duty.herdId === undefined
       ? null
-      : guardedDutyCareTask(state, duty.herdId, duty.task, clock);
+      : guardedDutyCareTask(state, duty.herdId, duty.task, clock, workerId);
   if (guarded !== null && !guarded.ok) {
     return {
       ok: false,
@@ -942,6 +1250,7 @@ export function advanceSprayStandingDuties(
   if (roster === undefined || roster.duties.length === 0) return state;
   const now = state.clock.yearIndex * 365 + state.clock.day;
   let next = state;
+  const completions = [...(roster.completions ?? [])];
   const duties = roster.duties.map((duty, index) => {
     const last = duty.lastDoneYearIndex * 365 + duty.lastDoneDay;
     if (now - last < duty.intervalDays) return duty;
@@ -1011,6 +1320,16 @@ export function advanceSprayStandingDuties(
         ],
       };
     }
+    // A spray roster round is a real worked shift: record the completion so
+    // the day's duty hours and the worker's pay see the spray time.
+    completions.push({
+      id: nextDutyCompletionId(state.clock, duty.id, completions),
+      dutyId: duty.id,
+      workerId,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      status,
+    });
     return {
       ...duty,
       ...(status === 'no_show'
@@ -1026,7 +1345,125 @@ export function advanceSprayStandingDuties(
     ...next,
     extendedSystems: {
       ...next.extendedSystems,
-      sprayStandingDuties: { duties },
+      sprayStandingDuties: {
+        duties,
+        completions: completions.slice(-MAX_DUTY_COMPLETIONS),
+      },
+    },
+  };
+}
+
+/**
+ * Night attendance for machinery field rosters: the duty window advances, a
+ * seeded attendance roll names the hand on shift, and a completed round
+ * records a completion so the day's duty hours include the field round. A
+ * no-show docks reliability and morale like any other missed duty.
+ */
+export function advanceMachineryStandingDuties(
+  state: FarmState,
+  seed: string,
+): FarmState {
+  const roster = state.extendedSystems?.machineryStandingDuties;
+  if (roster === undefined || roster.duties.length === 0) return state;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  let next = state;
+  const completions = [...roster.completions];
+  const duties = roster.duties.map((duty, index) => {
+    const last = duty.lastDoneYearIndex * 365 + duty.lastDoneDay;
+    if (now - last < duty.intervalDays) return duty;
+    const round = Math.max(0, Math.floor(duty.roundCount ?? 0));
+    const workerId = duty.assignees[round % duty.assignees.length];
+    if (workerId === undefined) return duty;
+    const status = rollTaskAttendance({
+      seed,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      workerId,
+      taskSeq: 500 + index + 1,
+      noShowProb: noShowProbFor(next, workerId),
+    });
+    completions.push({
+      id: nextDutyCompletionId(state.clock, duty.id, completions),
+      dutyId: duty.id,
+      workerId,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      status,
+    });
+    if (status === 'no_show' || status === 'late') {
+      const seam = next.workerSeams?.find(
+        (entry) => entry.workerId === workerId,
+      );
+      next = upsertWorkerSeam(next, {
+        workerId,
+        ...(seam ?? {}),
+        incidentCount: (seam?.incidentCount ?? 0) + 1,
+        reliabilityScore: Math.max(
+          0,
+          Math.round(
+            ((seam?.reliabilityScore ?? 0.85) -
+              (status === 'no_show' ? 0.05 : 0.02)) *
+              1000,
+          ) / 1000,
+        ),
+      });
+      next = {
+        ...next,
+        labour: {
+          ...next.labour,
+          workers: (next.labour?.workers ?? []).map((worker) =>
+            worker.id === workerId
+              ? {
+                  ...worker,
+                  morale: Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      Math.round(
+                        (worker.morale ?? 75) - (status === 'no_show' ? 5 : 2),
+                      ),
+                    ),
+                  ),
+                }
+              : worker,
+          ),
+          wagesPayableCents: next.labour?.wagesPayableCents ?? 0,
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-FIELD-DUTY-${status.toUpperCase()}-${state.clock.yearIndex}-${state.clock.day}-${workerId}`,
+              next.notices,
+            ),
+            day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+            phase: state.clock.phase,
+            code: status === 'no_show' ? 'DUTY_NO_SHOW' : 'DUTY_LATE',
+            message: `machinery field duty ${status} for ${workerId}; reliability and morale reduced`,
+          },
+        ],
+      };
+    }
+    return {
+      ...duty,
+      ...(status === 'no_show'
+        ? {}
+        : {
+            lastDoneYearIndex: state.clock.yearIndex,
+            lastDoneDay: state.clock.day,
+          }),
+      roundCount: round + 1,
+    };
+  });
+  return {
+    ...next,
+    extendedSystems: {
+      ...next.extendedSystems,
+      machineryStandingDuties: {
+        duties,
+        completions: completions.slice(-MAX_DUTY_COMPLETIONS),
+      },
     },
   };
 }
@@ -1036,12 +1473,13 @@ export function advanceStandingDuties(
   seed: string,
 ): FarmState {
   const withSprayDuties = advanceSprayStandingDuties(state, seed);
-  const current = standingDutiesFor(withSprayDuties);
+  const withFieldDuties = advanceMachineryStandingDuties(withSprayDuties, seed);
+  const current = standingDutiesFor(withFieldDuties);
   if (current === undefined || current.duties.length === 0) {
-    return withSprayDuties;
+    return withFieldDuties;
   }
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  let next = withSprayDuties;
+  let next = withFieldDuties;
   const duties = [...current.duties];
   let completions = [...current.completions];
   for (let index = 0; index < duties.length; index += 1) {
@@ -1073,6 +1511,7 @@ export function advanceStandingDuties(
             yearIndex: state.clock.yearIndex,
             phase: state.clock.phase,
             code: 'DUTY_UNAVAILABLE',
+            enablingTool: blocker.enablingTool,
             message: `${duty.task} duty skipped for ${workerId}: ${blocker.code} (${blocker.enablingTool})`,
           },
         ],
@@ -1098,16 +1537,127 @@ export function advanceStandingDuties(
       taskSeq: index + 1,
       noShowProb: noShowProbFor(state, workerId),
     });
+    const dutySpec = CARE_TASK_SPECS[duty.task];
+    if (status !== 'no_show' && next.finance.cashCents < dutySpec.costCents) {
+      // A standing duty pays the same supply cost as the manual round; the
+      // Night pass may not apply care for free when cash cannot cover it.
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-DUTY-UNAVAILABLE-${state.clock.yearIndex}-${state.clock.day}-${workerId}-${duty.id}`,
+              next.notices,
+            ),
+            day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+            phase: state.clock.phase,
+            code: 'DUTY_UNAVAILABLE',
+            enablingTool: 'borrow_operating_line',
+            message: `${duty.task} duty skipped for ${workerId}: INSUFFICIENT_FUNDS (borrow_operating_line)`,
+          },
+        ],
+      };
+      completions = [
+        ...completions,
+        {
+          id: nextDutyCompletionId(state.clock, duty.id, completions),
+          dutyId: duty.id,
+          workerId,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          status: 'no_show' as const,
+        },
+      ].slice(-MAX_DUTY_COMPLETIONS);
+      continue;
+    }
+    let costPayable = status !== 'no_show';
+    if (status !== 'no_show') {
+      // The daily 1.5x shift band covers standing-duty hours too: a hand
+      // cannot stack several due duties past the cap the scheduler enforces.
+      const dutyHand = next.labour?.workers.find(
+        (entry) => entry.id === workerId,
+      );
+      const dutyHoursToday =
+        dutyHoursForWorkerOnDay(
+          next,
+          workerId,
+          state.clock.yearIndex,
+          state.clock.day,
+        ) +
+        completions
+          .filter(
+            (entry) =>
+              entry.workerId === workerId &&
+              entry.yearIndex === state.clock.yearIndex &&
+              entry.day === state.clock.day &&
+              entry.status !== 'no_show',
+          )
+          .reduce((sum, entry) => {
+            const priorDuty = duties.find(
+              (candidate) => candidate.id === entry.dutyId,
+            );
+            return (
+              sum +
+              (priorDuty === undefined
+                ? 0
+                : (CARE_TASK_SPECS[priorDuty.task]?.hours ?? 0))
+            );
+          }, 0);
+      if (
+        dutyHand !== undefined &&
+        !withinOperatorDailyShiftCap(
+          next,
+          dutyHand,
+          dutyHoursToday + dutySpec.hours,
+          absoluteRunDay(state.clock.yearIndex, state.clock.day),
+        )
+      ) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-DUTY-UNAVAILABLE-${state.clock.yearIndex}-${state.clock.day}-${workerId}-${duty.id}`,
+                next.notices,
+              ),
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'DUTY_UNAVAILABLE',
+              enablingTool: 'manage_workforce',
+              message: `${duty.task} duty skipped for ${workerId}: OPERATOR_EXHAUSTED (manage_workforce)`,
+            },
+          ],
+        };
+        completions = [
+          ...completions,
+          {
+            id: nextDutyCompletionId(state.clock, duty.id, completions),
+            dutyId: duty.id,
+            workerId,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            status: 'no_show' as const,
+          },
+        ].slice(-MAX_DUTY_COMPLETIONS);
+        continue;
+      }
+    }
     if (status !== 'no_show' && duty.herdId !== undefined) {
       const guarded = guardedDutyCareTask(
         next,
         duty.herdId,
         duty.task,
         state.clock,
+        workerId,
       );
       if (guarded.ok) {
         next = guarded.state;
       } else {
+        costPayable = false;
         next = {
           ...next,
           notices: [
@@ -1121,11 +1671,35 @@ export function advanceStandingDuties(
               yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
               code: 'DUTY_UNAVAILABLE',
+              enablingTool: guarded.enablingTool,
               message: `${duty.task} duty skipped for ${workerId}: ${guarded.code} (${guarded.enablingTool})`,
             },
           ],
         };
+        // A duty whose prerequisite failed performed no work: record a
+        // no-show so the roster stays due and the herd is never mis-stamped.
+        completions = [
+          ...completions,
+          {
+            id: nextDutyCompletionId(state.clock, duty.id, completions),
+            dutyId: duty.id,
+            workerId,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            status: 'no_show' as const,
+          },
+        ].slice(-MAX_DUTY_COMPLETIONS);
+        continue;
       }
+    }
+    if (costPayable) {
+      next = pay(
+        next,
+        state.clock,
+        dutySpec.costCents,
+        `${dutySpec.label} (duty ${duty.id})`,
+        CARE_EXPENSE_ACCOUNTS[duty.task],
+      );
     }
     if (status === 'no_show' || status === 'late') {
       const seam = next.workerSeams?.find(
@@ -1374,25 +1948,57 @@ export function dutyHoursForWorkerOnDay(
   day: number,
 ): number {
   const roster = state.extendedSystems?.standingDuties;
-  if (roster === undefined) return 0;
-  const total = roster.completions
-    .filter(
-      (entry) =>
-        entry.workerId === workerId &&
-        entry.yearIndex === yearIndex &&
-        entry.day === day &&
-        entry.status !== 'no_show',
-    )
-    .reduce((sum, entry) => {
-      const duty = roster.duties.find(
-        (candidate) => candidate.id === entry.dutyId,
-      );
-      return (
-        sum +
-        (duty === undefined ? 0 : (CARE_TASK_SPECS[duty.task]?.hours ?? 0))
-      );
-    }, 0);
-  return Number.isFinite(total) ? Math.round(total * 1000) / 1000 : 0;
+  const careHours =
+    roster === undefined
+      ? 0
+      : roster.completions
+          .filter(
+            (entry) =>
+              entry.workerId === workerId &&
+              entry.yearIndex === yearIndex &&
+              entry.day === day &&
+              entry.status !== 'no_show',
+          )
+          .reduce((sum, entry) => {
+            const duty = roster.duties.find(
+              (candidate) => candidate.id === entry.dutyId,
+            );
+            return (
+              sum +
+              (duty === undefined
+                ? 0
+                : (CARE_TASK_SPECS[duty.task]?.hours ?? 0))
+            );
+          }, 0);
+  // A completed machinery field round is day-scoped duty time too, so the
+  // worker's hours and the daily shift cap see it exactly like a care round.
+  const fieldRoster = state.extendedSystems?.machineryStandingDuties;
+  const fieldRounds =
+    fieldRoster === undefined
+      ? 0
+      : fieldRoster.completions.filter(
+          (entry) =>
+            entry.workerId === workerId &&
+            entry.yearIndex === yearIndex &&
+            entry.day === day &&
+            entry.status !== 'no_show',
+        ).length;
+  const total = careHours + fieldRounds * MACHINERY_DUTY_HOURS;
+  // A spray roster round is day-scoped spray time too; count it once for the
+  // day so the shift cap and payroll see the same hours.
+  const sprayRoster = state.extendedSystems?.sprayStandingDuties;
+  const sprayRounds =
+    sprayRoster === undefined
+      ? 0
+      : (sprayRoster.completions ?? []).filter(
+          (entry) =>
+            entry.workerId === workerId &&
+            entry.yearIndex === yearIndex &&
+            entry.day === day &&
+            entry.status !== 'no_show',
+        ).length;
+  const withSpray = total + sprayRounds * SPRAY_DUTY_HOURS;
+  return Number.isFinite(withSpray) ? Math.round(withSpray * 1000) / 1000 : 0;
 }
 
 /** True when a delegated job's cash cost fits the worker's authority. */
@@ -1429,9 +2035,44 @@ export function setWorkerSpecialty(
     return { ok: false, state, code: 'SKILL_TOO_LOW' };
   }
   const seam = state.workerSeams?.find((item) => item.workerId === workerId);
+  const seamState = upsertWorkerSeam(state, {
+    workerId,
+    ...(seam ?? {}),
+    specialty,
+  });
+  // The worker record carries a read-only mirror of the specialty so a worker
+  // row alone is legible; the seam stays the authoritative gate input.
+  const labour = seamState.labour;
+  const mirrored: FarmState = {
+    ...seamState,
+    labour:
+      labour === undefined
+        ? labour
+        : {
+            ...labour,
+            workers: labour.workers.map((item) =>
+              item.id === workerId ? { ...item, specialty } : item,
+            ),
+          },
+  };
+  // A herd whose milking was queued waiting for a qualified hand clears the
+  // flag as soon as a milker is actually on the roster; the next collect
+  // succeeds without the stale queued alert.
+  const nextState: FarmState =
+    specialty === 'milker' &&
+    state.livestock.some((herd) => herd.milkingQueued === true)
+      ? {
+          ...mirrored,
+          livestock: mirrored.livestock.map((herd) =>
+            herd.milkingQueued === true
+              ? { ...herd, milkingQueued: false }
+              : herd,
+          ),
+        }
+      : mirrored;
   return {
     ok: true,
-    state: upsertWorkerSeam(state, { workerId, ...(seam ?? {}), specialty }),
+    state: nextState,
     data: { id: workerId, costCents: 0 },
   };
 }
@@ -1593,10 +2234,31 @@ export function attemptCertification(
   const workers = state.labour?.workers.map((item) =>
     item.id === workerId ? trained : item,
   );
+  // The equipment_training exam is the one live path to specialist-kit
+  // qualification, so stamp the persisted tier qualification the acquisition
+  // gate reads instead of leaving `operatorQualifiedTiers` permanently unset.
+  const qualifiedTiers =
+    certification === 'equipment_training'
+      ? Array.from(
+          new Set([
+            ...(counted.machinery.operatorQualifiedTiers ?? []),
+            'T2',
+            'T3',
+          ]),
+        )
+      : undefined;
   return {
     ok: true,
     state: {
       ...counted,
+      ...(qualifiedTiers === undefined
+        ? {}
+        : {
+            machinery: {
+              ...counted.machinery,
+              operatorQualifiedTiers: qualifiedTiers,
+            },
+          }),
       labour: {
         ...(counted.labour as NonNullable<FarmState['labour']>),
         workers: workers ?? [],
@@ -1629,7 +2291,17 @@ export function workerSkillFactor(
 ): number {
   if (workerId === null) return 1;
   const worker = workerById(state, workerId);
-  if (worker === undefined) return 1;
+  if (worker === undefined) {
+    // The owner has no WorkerState row, so the settlement still reads the live
+    // owner fatigue from the wellbeing seam: a tired owner grades a harvest
+    // below a rested one instead of settling at a flat neutral factor.
+    if (workerId === 'W-owner') {
+      const fatigue = state.extendedSystems?.wellbeing?.fatigue ?? 0;
+      const fatigueDebit = Math.min(0.2, Math.max(0, fatigue - 50) / 200);
+      return Math.round((1 - fatigueDebit) * 1000) / 1000;
+    }
+    return 1;
+  }
   const seam = state.workerSeams?.find((item) => item.workerId === workerId);
   const performance = seam?.performanceScore ?? 0.85;
   const skillBonus = Math.min(0.1, Math.max(0, worker.skill - 0.5) * 0.1);

@@ -181,8 +181,12 @@ describe('WF-08 feasibility sees the drought cut', () => {
     });
     expect(surfaceDry.ok).toBe(false);
     if (surfaceDry.ok) throw new Error('surface drought should reject');
-    expect(surfaceDry.code).toBe('WELL_CAPACITY_EXCEEDED');
-    expect(surfaceDry.data['remainingCapacityMm']).toBe(0);
+    // A drought-closed source is a distinct refusal from an exhausted annual
+    // allocation: the drought cutoff names the source status tool and a
+    // drought remedy instead of telling the agent to buy more volume.
+    expect(surfaceDry.code).toBe('SOURCE_UNAVAILABLE_DROUGHT');
+    expect(surfaceDry.data['enablingTool']).toBe('get_water_status');
+    expect(surfaceDry.data['remedies']).toContain('wait_for_drought_end');
 
     const session = createSession({
       ...run,
@@ -238,8 +242,11 @@ describe('WF-15 status observation', () => {
     expect(surface?.droughtSeverity).toBe(1);
     expect(surface?.availabilityFactor).toBe(0);
     expect(surface?.capacityLpm).toBe(0);
-    expect(surface?.costCentsPerMl).toBe(10);
-    expect(data.rights?.[0]?.remainingLitres).toBe(80_000_000);
+    expect(surface?.costCentsPerMl).toBe(
+      Math.round(9 * 11),
+    );
+    // The annual allocation follows the same drought cut as the daily capacity.
+    expect(data.rights?.[0]?.remainingLitres).toBe(0);
   });
 });
 

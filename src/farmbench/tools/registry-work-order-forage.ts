@@ -1,11 +1,15 @@
 /** Agent tool for the opt-in forage enterprise. */
+
+import { mowerCutQualityLossPct } from '../engine/calibration.ts';
 import {
   availableForageKg,
   discardForageWindrow,
   FORAGE_CROPS,
   FORAGE_EMERGENCY_FEED_LOT_PREFIX,
   FORAGE_STORAGE,
+  FORAGE_STORAGE_CAPACITY_KG,
   FORAGE_TEST_TURNAROUND_DAYS,
+  type ForageStorageId,
   forageAlerts,
   forageBudgetClosure,
   forageCoverDays,
@@ -16,6 +20,8 @@ import {
   forageForecastDays,
   forageHarvestAdvisory,
   forageInventoryCoverDays,
+  forageProjectedMowBaleKg,
+  forageProjectedWindrowBaleKg,
   forageStorageStatus,
   isForageCropId,
   isForageStorageId,
@@ -31,6 +37,7 @@ import {
   machineLaidUpForYear,
 } from '../engine/machinery.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { storageCapacityAvailable } from '../engine/storage-logistics.ts';
 import { schemaWithExtraArgs } from './registry/schema-extras.ts';
 import {
   asRecord,
@@ -129,6 +136,34 @@ function forageEquipmentReadiness(
   };
 }
 
+/**
+ * Reads the persisted mower setup and its projected forage-quality debit so a
+ * mow schedule can disclose an out-of-tolerance setting before the cut
+ * (F-01) instead of only after the windrow exists.
+ */
+function forageMowerSetupReadout(
+  state: FarmState,
+): Record<string, unknown> | undefined {
+  const machine = state.machinery.machines.find(
+    (entry) =>
+      entry.equipmentId === 'forage_cutter' ||
+      entry.attachmentId === 'forage_cutter' ||
+      entry.configure?.attachmentId === 'forage_cutter',
+  );
+  if (machine === undefined) return undefined;
+  const settings = machine.mowerSettings ?? {};
+  const qualityLossPct = mowerCutQualityLossPct(settings);
+  return {
+    machineId: machine.machineId,
+    cuttingHeightMm: settings.cuttingHeightMm ?? null,
+    conditionerEngaged: settings.conditionerEngaged ?? null,
+    windrowWidthM: settings.windrowWidthM ?? null,
+    qualityLossPct,
+    inTolerance: qualityLossPct === 0,
+    ...(qualityLossPct > 0 ? { enablingTool: 'calibrate_equipment' } : {}),
+  };
+}
+
 /** Single entry point for forage harvest, testing and feed budgeting. */
 export const forageToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -187,6 +222,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
             let orderInput: Record<string, unknown> = input;
             let resolvedCropId = cropId;
+            let projectedBaleKg = 0;
             if (operation === 'mow_forage') {
               const nonterminal = (status: string): boolean =>
                 status !== 'complete' &&
@@ -248,6 +284,12 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               // The order, its precondition check and the completion must all
               // use the same validated acreage; a pasture-only field defaults
               // to `pastureAcres`, never the full deeded `field.acres`.
+              projectedBaleKg = forageProjectedMowBaleKg(
+                state,
+                fieldId,
+                cropId as Parameters<typeof forageProjectedMowBaleKg>[2],
+                acres,
+              );
               orderInput = { ...input, acres };
             } else {
               const windrow = forageFor(state)?.fields.find(
@@ -334,6 +376,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                 };
               }
               resolvedCropId = windrow.cropId;
+              projectedBaleKg = forageProjectedWindrowBaleKg(windrow);
               orderInput = { ...input, acres: cutAcres };
               const seed = context?.seed ?? 'farmbench';
               const forecast = forageForecastDays(
@@ -376,6 +419,53 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
             if (!isForageStorageId(storageId)) {
               return { state, code: 'UNKNOWN_PRODUCT', data: { storageId } };
             }
+            // Storage capacity gates the mow/rake order itself, not just bale
+            // intake: a cut committed against a full barn strands a windrow
+            // the agent only discovers at baling (F-02). The projection uses
+            // the same 0.85-recovery yield basis `baleForage` settles.
+            if (
+              projectedBaleKg > 0 &&
+              (operation === 'mow_forage' || operation === 'rake_forage')
+            ) {
+              const activeLots = forageFor(state)?.lots ?? [];
+              const occupiedKgFor = (id: ForageStorageId): number =>
+                activeLots
+                  .filter((item) => item.storageId === id && !item.depleted)
+                  .reduce((sum, item) => sum + Math.max(0, item.quantityKg), 0);
+              const availableKg = storageCapacityAvailable(
+                occupiedKgFor(storageId),
+                FORAGE_STORAGE_CAPACITY_KG[storageId],
+              );
+              if (availableKg < projectedBaleKg) {
+                const nextStorage = (
+                  Object.keys(FORAGE_STORAGE) as ForageStorageId[]
+                ).find(
+                  (id) =>
+                    id !== storageId &&
+                    storageCapacityAvailable(
+                      occupiedKgFor(id),
+                      FORAGE_STORAGE_CAPACITY_KG[id],
+                    ) >= projectedBaleKg,
+                );
+                return {
+                  state,
+                  code: 'STORAGE_FULL',
+                  data: {
+                    fieldId,
+                    operation,
+                    storageId,
+                    projectedKg: projectedBaleKg,
+                    availableKg,
+                    ...(nextStorage === undefined
+                      ? {
+                          enablingTool: 'manage_forage',
+                          action: 'sell_forage',
+                        }
+                      : { nextStorage, enablingTool: 'manage_forage' }),
+                  },
+                };
+              }
+            }
             const created = createOperationWorkOrder(
               state,
               operation,
@@ -396,6 +486,10 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               operation,
               context?.catalog,
             );
+            const mowerSetup =
+              operation === 'mow_forage'
+                ? forageMowerSetupReadout(state)
+                : undefined;
             const data = asRecord(created.data);
             const priorIgnored = Array.isArray(data['ignoredArgs'])
               ? (data['ignoredArgs'] as readonly string[])
@@ -419,6 +513,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                         fieldId,
                         resolvedCropId,
                       ),
+                      ...(mowerSetup === undefined ? {} : { mowerSetup }),
                     }
                   : {}),
                 ...(readiness === undefined

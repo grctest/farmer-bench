@@ -1,14 +1,14 @@
 [
   {
     "name": "get_credit_status",
-    "description": "Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape.",
+    "description": "Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape. `rateBps`/`productRateBps` are the underwriting rate for the requested product; `lineRateBps` and `operatingLineAvailability.rateBps` are the operating-line rate that is actually charged, and `operatingLineAvailability` reports the line product gate with its own enabling tool.",
     "domain": "finance",
     "action": "get_credit",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_credit_statusInput",
-      "description": "Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape.",
+      "description": "Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape. `rateBps`/`productRateBps` are the underwriting rate for the requested product; `lineRateBps` and `operatingLineAvailability.rateBps` are the operating-line rate that is actually charged, and `operatingLineAvailability` reports the line product gate with its own enabling tool.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

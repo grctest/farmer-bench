@@ -53,8 +53,6 @@ describe('FSA ARC/PLC Night posting', () => {
     expect(elected.code).toBe('OK');
     const closed = await invokeTool(session, 'close_program_documents', {
       programId: 'arc_plc',
-      requiredDocuments: ['proof_of_loss'],
-      documents: ['proof_of_loss'],
     });
     expect(closed.code).toBe('OK');
     // Filed acres match the planted stand so the spot check passes; market
@@ -233,9 +231,9 @@ describe('FSA ARC/PLC Night posting', () => {
   test('fall signup targets the next crop year and resolves wheat aliases', () => {
     const applications = [
       'arc_plc:PLC:winter_wheat',
-      'fsa_election_day:2:winter_wheat:300',
+      'fsa_election_day:2:winter_wheat:220',
     ];
-    expect(fsaProgramYearIndexFor(1, 300)).toBe(2);
+    expect(fsaProgramYearIndexFor(1, 220)).toBe(2);
     expect(fsaCropKey('wheat')).toBe('winter_wheat');
     expect(fsaElectionDayFor(applications, 2, 'wheat')).toBe(30);
     expect(fsaElectionDayFor(applications, 3, 'winter_wheat')).toBe(30);

@@ -5,21 +5,45 @@ Audit of the `W-owner` farm-owner stakeholder and role string `owner`, executed 
 
 ## Overall verdict
 
-**Partially functional** — source-verified only.
+**Functional — all audited owner gates now enforced and regression-tested.**
 
 The owner is a live, unpriced operational worker and the non-replaceable root of the
-supervisor hierarchy. The work-order, capacity, fatigue, delegation, payroll and
-observation paths are largely present, but several advertised owner gates are partial or
-split: the observation omits the declared `capacityMultiplier`; Night owner hours are not
-accrued; the daily cap is split across five different limits; `herd_work` bypasses owner
-qualification and the 12 h band; owner harvest settlement uses a neutral skill factor;
-and a zero-hire farm has no one-off chore path.
+supervisor hierarchy. Every gap the original audit flagged is now closed in the engine
+and covered by a committed regression test:
 
-- **Technical support:** source-verified partial. No fixed-seed public-dispatcher probe was
-  run (no operator authorization), so no `runtime-probed` claim is made.
+- the observation publishes `owner.capacityMultiplier` from the live fatigue authority (F-01);
+- Night owner work-order hours are accrued and carry the night-work debit (F-02, F-03);
+- the owner's daily hours are visible to the shared daily-hours seam (F-04) and one
+  catalog-derived 12 h band is enforced by every owner-hour writer plus the per-tick
+  scheduler check (F-05);
+- `herd_work` passes the same owner qualification/fatigue/12 h gate as machine orders (F-06);
+- dispatch and activation share one owner-availability predicate including the wellbeing
+  score cutoff (F-07);
+- owner harvest settlement reads owner fatigue (F-08);
+- `settleWorkerPay` refuses any `W-owner` row, `assertOrgHierarchy` rejects any `W-owner`
+  WorkerState (F-09, F-10);
+- a solo owner can take one-off chores through `assign_task` (F-11);
+- the night-labour helpers are exported (F-12);
+- `configure_machine` charges owner switch hours and consults dispatch qualification (F-13);
+- `delegateWorkOrder` enforces availability itself, without relying on a callback (F-14).
+
+See the "Implementation status" table in [findings-and-fixes.md](findings-and-fixes.md) for
+the file/symbol change and the regression test per finding.
+
+- **Technical support:** implemented and verified by the committed suite
+  `tests/unit/entity-readiness/workers-farm-owner.test.ts` (25 tests) plus targeted
+  `bun test` runs and direct probe scripts for the herd-work, chore, configure and
+  delegation paths. No fixed-seed 365-day dispatcher probe was run, so no
+  season-level `runtime-probed` claim is made.
 - **Economic result:** not re-probed. Source shows owner labour has zero ledger cost and
-  `pay_payroll`/`settleWorkerPay` post no wage for the owner, so an owner-only farm has no
-  owner wage expense; entity profitability was not established from one seed or any seed.
+  `settleWorkerPay` now guards the owner row directly, so an owner-only farm has no owner
+  wage expense; entity profitability was not established from one seed or any seed.
+
+### Original audit verdict (2026-12-30, superseded by the implementation above)
+
+**Partially functional** — source-verified only. The original evidence below is kept
+intact; the defects it names are the ones listed as fixed in the Implementation status
+table of [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence classes used
 

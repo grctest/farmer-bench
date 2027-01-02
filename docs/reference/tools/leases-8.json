@@ -1,20 +1,29 @@
 [
   {
-    "name": "request_rent_renegotiation",
-    "description": "Request a lease rent renegotiation against the commodity cycle and landlord standing. Records a pending request with a decision deadline; decide_rent_renegotiation applies accepted terms to both installments and the parcel rent.",
+    "name": "bid_on_land_auction",
+    "description": "Bid on an open catalog land sale, rent or renewal lot. Neighbour farms bid deterministically; a rent/renewal win adds a lease, parcel and field, and a sale win buys the parcel for cash.",
     "domain": "leases",
-    "action": "request_rent_renegotiation",
+    "action": "bid_on_land_auction",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "request_rent_renegotiationInput",
-      "description": "Request a lease rent renegotiation against the commodity cycle and landlord standing. Records a pending request with a decision deadline; decide_rent_renegotiation applies accepted terms to both installments and the parcel rent.",
+      "title": "bid_on_land_auctionInput",
+      "description": "Bid on an open catalog land sale, rent or renewal lot. Neighbour farms bid deterministically; a rent/renewal win adds a lease, parcel and field, and a sale win buys the parcel for cash.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "lease_id": {
+        "auction_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "bidCents": {
+          "type": "number"
+        },
+        "bidCentsPerAcre": {
+          "type": "number"
+        },
+        "bid": {
+          "type": "number"
         },
         "acres": {
           "type": "number"
@@ -848,10 +857,6 @@
         "magnitude": {
           "type": "number"
         },
-        "manager_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
         "manureKg": {
           "type": "number"
         },
@@ -1033,6 +1038,10 @@
           "type": "string",
           "maxLength": 65536
         },
+        "price_cents": {
+          "type": "number",
+          "readOnly": true
+        },
         "product": {
           "type": "string",
           "maxLength": 65536
@@ -1057,15 +1066,12 @@
           "type": "string",
           "maxLength": 65536
         },
-        "proposedRentCents": {
-          "type": "number"
-        },
-        "proposedRentCentsPerAcre": {
-          "type": "number"
-        },
         "proteinLotId": {
           "type": "string",
           "maxLength": 65536
+        },
+        "purchasePriceCents": {
+          "type": "number"
         },
         "quantity": {
           "type": "number"
@@ -1158,12 +1164,6 @@
         "reportedDay": {
           "type": "number"
         },
-        "requestedAnnualRentCents": {
-          "type": "number"
-        },
-        "requestedAnnualRentCentsPerAcre": {
-          "type": "number"
-        },
         "requiredDocuments": {
           "type": "array",
           "items": {
@@ -1192,6 +1192,9 @@
         "route": {
           "type": "string",
           "maxLength": 65536
+        },
+        "sale_price_cents": {
+          "type": "number"
         },
         "schedulePickup": {
           "type": "boolean"
@@ -1596,10 +1599,10 @@
           "anyOf": [
             {
               "required": [
-                "leaseId"
+                "auctionId"
               ],
               "properties": {
-                "leaseId": {
+                "auctionId": {
                   "type": "string",
                   "maxLength": 65536
                 }
@@ -1607,12 +1610,46 @@
             },
             {
               "required": [
-                "lease_id"
+                "auction_id"
               ],
               "properties": {
-                "lease_id": {
+                "auction_id": {
                   "type": "string",
                   "maxLength": 65536
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "bidCents"
+              ],
+              "properties": {
+                "bidCents": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "required": [
+                "bidCentsPerAcre"
+              ],
+              "properties": {
+                "bidCentsPerAcre": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "required": [
+                "bid"
+              ],
+              "properties": {
+                "bid": {
+                  "type": "number"
                 }
               }
             }
@@ -1621,7 +1658,7 @@
       ]
     },
     "outputSchema": {
-      "title": "request_rent_renegotiationOutput",
+      "title": "bid_on_land_auctionOutput",
       "type": "object",
       "properties": {
         "ok": {

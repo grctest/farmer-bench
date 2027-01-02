@@ -580,3 +580,342 @@ describe('FB-10 - held-lot refusals stay domain rejections at the dispatcher sea
     ).toBe(true);
   }, 120_000);
 });
+
+describe('FB-11 - crop-quality refusal is re-run at the donation outlet', () => {
+  test('positive: a severe-moisture dry-bean lot is refused with CROP_QUALITY_REFUSED', () => {
+    const start = withSoundLot(base());
+    const state: FarmState = {
+      ...start,
+      inventory: [
+        {
+          ...start.inventory[0]!,
+          id: 'L-FB-WET',
+          productId: 'dry_bean',
+          grade: 'Sample',
+          moisturePct: 25,
+        },
+      ],
+    };
+    const result = donateSound(state, { product: 'dry_bean', quantity: 1 });
+    expect(result.code).toBe('CROP_QUALITY_REFUSED');
+    expect(result.state).toBe(state);
+    expect(dataOf(result)['enablingTool']).toBe('sample_lot');
+  });
+
+  test('positive: a high-DON barley lot is refused with CROP_QUALITY_REFUSED', () => {
+    const start = withSoundLot(base());
+    const state: FarmState = {
+      ...start,
+      inventory: [
+        {
+          ...start.inventory[0]!,
+          id: 'L-FB-DON',
+          productId: 'barley',
+          grade: 'malting',
+          donRiskPct: 60,
+        },
+      ],
+    };
+    const result = donateSound(state, { product: 'barley', quantity: 1 });
+    expect(result.code).toBe('CROP_QUALITY_REFUSED');
+    expect(result.state).toBe(state);
+  });
+
+  test('negative: a sound sample corn lot still donates once', () => {
+    const result = donateSound(withSoundLot(base()), { quantity: 2 });
+    expect(result.code).toBe('OK');
+    expect(result.state.inventory[0]?.quantity).toBe(8);
+  });
+});
+
+describe('FB-12 - product_id alias and lot-id-only donation', () => {
+  test('positive: a snake_case product_id donates the lot', () => {
+    const start = withSoundLot(base());
+    const result = invoke('donate', start, {
+      neighbourId: foodBankId(start),
+      product_id: 'corn',
+      quantity: 2,
+    });
+    expect(result.code).toBe('OK');
+    expect(result.state.inventory[0]?.quantity).toBe(8);
+    expect(dataOf(result)['lotId']).toBe('L-FB-SOUND');
+  });
+
+  test('positive: a lotId-only call resolves the product from the lot', () => {
+    const start = withSoundLot(base());
+    const result = invoke('donate', start, {
+      neighbourId: foodBankId(start),
+      lotId: 'L-FB-SOUND',
+      quantity: 2,
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['productId']).toBe('corn');
+    expect(result.state.inventory[0]?.quantity).toBe(8);
+  });
+
+  test('negative: product_id plus amountCents donates the lot, not cash', () => {
+    const start = withSoundLot(base());
+    const result = invoke('donate', start, {
+      neighbourId: foodBankId(start),
+      product_id: 'corn',
+      quantity: 2,
+      amountCents: 10_000,
+    });
+    expect(result.code).toBe('OK');
+    expect(result.state.finance.cashCents).toBe(start.finance.cashCents);
+    expect(result.state.inventory[0]?.quantity).toBe(8);
+  });
+});
+
+describe('FB-13 - pending delivery reservations block a lot donation', () => {
+  test('positive: a haul reservation blocks an oversized donation and allows the unreserved balance', () => {
+    const start = withSoundLot(base());
+    const haulOrder = {
+      id: 'WO-FB-HAUL',
+      operation: 'haul',
+      fieldId: 'F-001',
+      acres: 1,
+      machineId: null,
+      operatorId: null,
+      priority: 1,
+      createdTick: 0,
+      dueDay: null,
+      status: 'pending',
+      progressPct: 0,
+      totalDistanceKm: 0,
+      remainingDistanceKm: 0,
+      areaRateAcH: 0,
+      startedTick: 0,
+      lastProgressTick: 0,
+      effectData: {
+        kind: 'haul_grain',
+        lotId: 'L-FB-SOUND',
+        bushels: 5,
+        dest: 'elevator',
+      },
+    };
+    const state = {
+      ...start,
+      workOrders: [haulOrder],
+    } as unknown as FarmState;
+    const blocked = donateSound(state, { quantity: 6 });
+    expect(blocked.code).toBe('RESERVED_FOR_PENDING_DELIVERY');
+    expect(blocked.state).toBe(state);
+    const allowed = donateSound(state, { quantity: 5 });
+    expect(allowed.code).toBe('OK');
+    expect(allowed.state.inventory[0]?.quantity).toBe(5);
+  });
+
+  test('negative: an unencumbered sound lot still donates normally', () => {
+    const result = donateSound(withSoundLot(base()), { quantity: 2 });
+    expect(result.code).toBe('OK');
+  });
+});
+
+describe('FB-14 - donation receipts stay bounded and the invariant keeps passing', () => {
+  test('positive: 600 sequential donations keep a 500-receipt window and the invariant valid', () => {
+    let state = withSoundLot(base());
+    for (let index = 0; index < 600; index += 1) {
+      state = {
+        ...state,
+        clock: clockAtTick(index * PHASES_PER_DAY),
+        inventory: [
+          { ...state.inventory[0]!, id: `L-FB-${index}`, quantity: 10 },
+        ],
+      };
+      const result = donateSound(state, { quantity: 1 });
+      expect(result.code).toBe('OK');
+      state = result.state;
+    }
+    const intake = state.extendedSystems?.foodBank;
+    expect(intake?.donations.length).toBe(500);
+    expect(intake?.donationCount).toBe(600);
+    expect(() => assertStateInvariants(state)).not.toThrow();
+    const report = invoke('get_community', state, {});
+    expect((dataOf(report)['donations'] as readonly unknown[]).length).toBe(
+      500,
+    );
+    expect(dataOf(report)['donationCount']).toBe(600);
+  });
+
+  test('negative: replaying a receipt inside the retained window is refused', () => {
+    let state = withSoundLot(base());
+    for (let index = 0; index < 3; index += 1) {
+      state = {
+        ...state,
+        clock: { ...state.clock, day: index + 1 },
+        inventory: [{ ...state.inventory[0]!, id: `L-FB-R${index}` }],
+      };
+      const result = donateSound(state, { quantity: 1 });
+      expect(result.code).toBe('OK');
+      state = result.state;
+    }
+    const last = state.extendedSystems?.foodBank?.donations.at(-1);
+    if (last === undefined) throw new Error('missing donation receipt');
+    const replayState: FarmState = {
+      ...state,
+      clock: { ...state.clock, day: last.day, yearIndex: last.yearIndex },
+      inventory: [{ ...state.inventory[0]!, id: last.lotId }],
+    };
+    const replay = donateSound(replayState, { quantity: 2 });
+    expect(replay.code).toBe('DUPLICATE_DONATION');
+    expect(replay.state).toBe(replayState);
+  });
+});
+
+describe('FB-15 - donation phase lock has its own code', () => {
+  test('positive: a closed donation phase reports PHASE_NOT_ALLOWED', () => {
+    const start = withSoundLot(base());
+    const night: FarmState = {
+      ...start,
+      clock: { ...start.clock, phase: 'night' },
+    };
+    const result = donateSound(night);
+    expect(result.code).toBe('PHASE_NOT_ALLOWED');
+  });
+
+  test('negative: an over-cap donation in a valid phase still reports the capacity code', () => {
+    const start = withSoundLot(base());
+    const constrained: FarmState = {
+      ...start,
+      extendedSystems: {
+        ...start.extendedSystems,
+        foodBank: {
+          dailyCapUnits: 1_000,
+          remainingUnits: 1,
+          resetYearIndex: start.clock.yearIndex,
+          resetDay: start.clock.day,
+          donationStandingPoints: {},
+          donations: [],
+        },
+      },
+    };
+    const overCap = donateSound(constrained, { quantity: 2 });
+    expect(overCap.code).toBe('INTAKE_CAPACITY_EXCEEDED');
+  });
+});
+
+describe('FB-16 - a refused fruit lot disposal no longer reports OK', () => {
+  test('positive: a sample fruit lot disposes at donate with CROP_QUALITY_REFUSED and no standing', () => {
+    const start = withSoundLot(base());
+    const before = start.neighbours?.find(
+      (n) => n.id === foodBankId(start),
+    )?.standing;
+    const state: FarmState = {
+      ...start,
+      inventory: [
+        {
+          ...start.inventory[0]!,
+          id: 'L-FB-APPLE',
+          productId: 'apple',
+          unit: 'lb',
+          grade: 'sample',
+        },
+      ],
+    };
+    const result = donateSound(state, { product: 'apple', quantity: 1 });
+    expect(result.code).toBe('CROP_QUALITY_REFUSED');
+    expect(dataOf(result)['disposal']).toBe(true);
+    expect(dataOf(result)['standingGain']).toBe(0);
+    expect(result.state.inventory.some((lot) => lot.id === 'L-FB-APPLE')).toBe(
+      false,
+    );
+    const after = result.state.neighbours?.find(
+      (n) => n.id === foodBankId(start),
+    )?.standing;
+    expect(after).toBe(before);
+  });
+
+  test('negative: a sound sample corn lot still donates for standing', () => {
+    const start = withSoundLot(base());
+    const before = start.neighbours?.find(
+      (n) => n.id === foodBankId(start),
+    )?.standing;
+    const state: FarmState = {
+      ...start,
+      inventory: [{ ...start.inventory[0]!, quantity: 200 }],
+    };
+    const result = donateSound(state, { quantity: 120 });
+    expect(result.code).toBe('OK');
+    const after = result.state.neighbours?.find(
+      (n) => n.id === foodBankId(start),
+    )?.standing;
+    expect(after).toBe((before ?? 0) + 8);
+  });
+});
+
+describe('FB-17 - observation coaches the donation outlet for unsellable lots', () => {
+  test('positive: a sound sample lot surfaces a donate alert naming the food bank', () => {
+    const state = withSoundLot(base());
+    const observed = buildObservation(state);
+    const alert = observed.alerts.find(
+      (entry) => entry.id === 'food_bank_donation:L-FB-SOUND',
+    );
+    expect(alert?.enablingTool).toBe('donate');
+    expect(
+      (alert?.data as Record<string, unknown> | undefined)?.['neighbourId'],
+    ).toBe(foodBankId(state));
+  });
+
+  test('negative: a held lot surfaces no donate alert', () => {
+    const start = withSoundLot(base());
+    const held: FarmState = {
+      ...start,
+      inventory: [
+        {
+          ...start.inventory[0]!,
+          lotHoldUntilTick: start.clock.ticks + 10,
+        },
+      ],
+    };
+    const observed = buildObservation(held);
+    expect(
+      observed.alerts.some((entry) =>
+        entry.id.startsWith('food_bank_donation:'),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('FB-18 - receipt standingGain records the clamped standing delta', () => {
+  function withStanding(state: FarmState, standing: number): FarmState {
+    return {
+      ...state,
+      neighbours: state.neighbours?.map((neighbour) =>
+        neighbour.id === foodBankId(state)
+          ? { ...neighbour, standing }
+          : neighbour,
+      ),
+    };
+  }
+
+  test('positive: a donation at standing 98 records the clamped gain of 2', () => {
+    const start = withSoundLot(withStanding(base(), 98));
+    const state: FarmState = {
+      ...start,
+      inventory: [{ ...start.inventory[0]!, quantity: 200 }],
+    };
+    const result = donateSound(state, { quantity: 120 });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['standingGain']).toBe(2);
+    const after = result.state.neighbours?.find(
+      (n) => n.id === foodBankId(state),
+    )?.standing;
+    expect(after).toBe(100);
+  });
+
+  test('negative: a donation at standing 50 records the full 8', () => {
+    const start = withSoundLot(withStanding(base(), 50));
+    const state: FarmState = {
+      ...start,
+      inventory: [{ ...start.inventory[0]!, quantity: 200 }],
+    };
+    const result = donateSound(state, { quantity: 120 });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['standingGain']).toBe(8);
+    const after = result.state.neighbours?.find(
+      (n) => n.id === foodBankId(state),
+    )?.standing;
+    expect(after).toBe(58);
+  });
+});

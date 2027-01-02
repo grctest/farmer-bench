@@ -111,3 +111,43 @@ and `lat.md/.cache/**` were excluded; `plans/` and `deferred/` were not read.
 - Source files with zero caller for a claimed-effect helper: flagged as
   findings (disease writer, skipped-year writer).
 - `lat.md` references unresolved: 0.
+
+---
+
+# Post-implementation verification (2026-01-02)
+
+The static audit above is superseded for the listed findings by the
+implementation round. Targeted tests (not full suite) were run:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/perennial-cherry-orchard.test.ts` | 17 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts tests/unit/engine/perennial-blocks.test.ts` | 26 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/perennial-apple-orchard.test.ts tests/unit/engine/perennial-blocks.test.ts` | 23 pass / 0 fail |
+| `bun test tests/unit/asset-fixes-perennial.test.ts tests/perennial-provisional.test.ts tests/unit/tools/perennial-block-schemas.test.ts tests/unit/engine/enh-perennial-block-sale.test.ts` | 20 pass / 0 fail |
+| `bun test tests/unit/backlog-agent1-land-production.test.ts tests/unit/backlog-r9-agent1.test.ts` | 17 pass / 0 fail |
+| `bun test tests/unit/enabling-tool-integrity.test.ts` | 16 pass / 0 fail |
+| `bunx biome check <10 touched files>` | formatting fixed on 4 owned files; no new errors; pre-existing warnings / a pre-existing format diff left untouched |
+| `bun run types` | terminated by 180 s timeout (environment-limited, full-repo check skipped by policy) |
+| `bunx tsc -p tsconfig.cherry-check.json --noEmit` | terminated by 240 s timeout (environment-limited; the typecheck graph did not finish under the policy cap) |
+
+Key implemented behaviours re-probed:
+
+- CH-02: 4-acre cherry block establishes on the shipped 10,000,000¢ opening
+  (`cash - 8,000,000¢`); `acres: 41` is `VALIDATION_ERROR`; whole field is
+  `INSUFFICIENT_FUNDS`.
+- CH-05: persisted chill hours below 1000 lower the factor; 1000 is neutral.
+- CH-14: day-60 cold cherry harvest needs `override`; override succeeds and
+  discounts the lot; day-10 prune alert reports `nextOpenDay: 10`.
+- CH-15: pledged refused lot disposal returns `SALE_REQUIRES_LIEN_RELEASE`.
+
+## Shared-tree environment note (final re-run)
+
+A late re-run of the two entity-readiness test files failed at module load with
+`ReferenceError: Cannot access 'COLLATERAL_ADVANCE_PCT' before initialization`
+at `src/farmbench/engine/lender.ts:69` (a concurrent shared-tree edit to
+`lender.ts`, outside this report's scope). It reproduced on re-run in isolation.
+The cherry test file passed 17/17 immediately before this shared-tree change
+(see the table above), and the failure is a module-initialisation cycle, not an
+assertion failure in the cherry behaviour. Recorded as an environment/shared-tree
+blocker.

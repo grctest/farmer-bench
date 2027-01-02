@@ -88,3 +88,34 @@ All 17 prompt anchors resolved and had identifier occurrences beyond their decla
 - Runtime probes: none
 - Overall verdict: **Partially functional**
 
+
+---
+
+# Post-implementation verification (2027-01-02)
+
+## Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-neighbour-farmer-impl.test.ts` | 22 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/workers-neighbour-farmer.test.ts tests/unit/engine/enh-slice-17b.test.ts` | 33 pass, 0 fail (after stale-test updates) |
+| `bun test tests/unit/engine/complaint-record-authority.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/engine/nuisance-complaint-remediation.test.ts tests/unit/agent-readiness-v6-neighbour-complaint-farmer.test.ts tests/unit/admin-fixes-finance.test.ts` | 32 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/competitors-elevator-queue.test.ts tests/unit/tools/registry-inventory.test.ts` | 17 pass, 1 fail — **pre-existing** (two other workers' new tools `dispose_perennial_fruit`, `settle_negotiated_input` missing from the shared canonical union list; `notify_neighbour` was added) |
+| `bun test tests/unit/entity-readiness/neighbour-creek-readiness.test.ts` | 8 pass, 0 fail (evidence citations added to fixture) |
+| `bun test tests/unit/engine/people-animals-labour-livestock.test.ts` | 9 pass, 3 fail — **pre-existing** (donate `NO_AUTHORITY` fixture, `hire_worker` `CATALOG_REQUIRED`, labour night pass) |
+| `bun test tests/unit/workerfixes-community.test.ts` | 4 pass, 3 fail — **pre-existing** (`donate`/`trade_with_neighbour` fixture missing `actingAs`) |
+| `bun test tests/unit/engine/chain-audit-reachability.test.ts tests/unit/engine/collateral-lien-badges.test.ts tests/unit/v6-workforce-compliance.test.ts tests/unit/entity-readiness/organic-transitional-implementation.test.ts` | 42 pass, 3 fail — **pre-existing** (`FEED_SAFETY_HOLD`; crop-share lien) |
+| `bun -e "import { loadCatalogBundle } ..."` | catalog loads OK; `createCompetitorArenaState(...).elevatorSlots` booked units `4000,3291,3595,3782,3347,3666,0` (not frozen) |
+| `bun test tests/unit/final-cross-codes-schema.test.ts` | 4 pass, 3 fail — **pre-existing** from other workers' unregistered result codes and schema aliases; the 10 new neighbour-farmer result codes were registered in `tools/tool-codes.ts` |
+| `bun test tests/unit/tools/tool-name-surface.test.ts` | 16 pass, 0 fail (`notify_neighbour` added to `validity/tool-allowlist.json`) |
+| `bun run lat-coverage` | exits 1 on a large pre-existing repo-wide backlog (duplicate/unreferenced/unanchored); none of the items are from this work |
+| `bunx tsc --ignoreConfig --noEmit ... src/farmbench/tools/registry/community.ts` | **environment-limited**: did not finish within ~5 minutes; stopped |
+
+## New regression test file
+
+`tests/unit/entity-readiness/workers-neighbour-farmer-impl.test.ts` — 22 tests covering NF-01..NF-15 (all pass).
+
+## Notes on pre-existing failures
+
+All listed failures above reproduce in unmodified areas of the tree and are unrelated to the neighbour-farmer findings (they involve fixtures from other parallel entity-readiness work: donation `actingAs` authority, `hire_worker` catalog context, `FEED_SAFETY_HOLD` organic certification fixtures, and the shared canonical tool-name union list).

@@ -173,7 +173,7 @@ describe('sensor service state reaches irrigation advice', () => {
     expect(findTool(notice?.enablingTool ?? '')).toBeDefined();
   });
 
-  test('recalibrate_sensor charges the published fee and restores accuracy', async () => {
+  test('recalibrate_sensor charges the published fee and narrows a drifted band', async () => {
     const run = await createRun({ seed: 'sensor-service-tool' });
     const session = createSession(run);
     const fieldId = session.run.state.fields[0]?.id;
@@ -183,12 +183,30 @@ describe('sensor service state reaches irrigation advice', () => {
       fieldId,
     });
     expect(bought.code).toBe('OK');
-    const sensorId = session.run.state.sensors?.[0]?.id;
-    if (sensorId === undefined) throw new TypeError('sensor missing');
-    const accuracyBefore = session.run.state.sensors?.[0]?.accuracy ?? 0;
-    const cashBefore = session.run.state.finance.cashCents;
-    const result = await invokeTool(session, 'recalibrate_sensor', {
-      sensorId,
+    const sensor = session.run.state.sensors?.[0];
+    if (sensor === undefined) throw new TypeError('sensor missing');
+    // A fresh install is already at the catalog best case, so start the paid
+    // visit from a drifted unit: that is the recovery the price buys.
+    const driftedSession = createSession({
+      ...session.run,
+      state: {
+        ...session.run.state,
+        sensors: [{ ...sensor, drift: 0.8 }],
+      },
+    });
+    const current = {
+      yearIndex: driftedSession.run.state.clock.yearIndex,
+      day: driftedSession.run.state.clock.day,
+    };
+    const bandBefore = moistureNoiseMultiplier(
+      driftedSession.run.state.sensors,
+      fieldId,
+      current,
+      session.run.state.fields[0]?.acres,
+    );
+    const cashBefore = driftedSession.run.state.finance.cashCents;
+    const result = await invokeTool(driftedSession, 'recalibrate_sensor', {
+      sensorId: sensor.id,
     });
     expect(result.code).toBe('OK');
     const data = result.data as {
@@ -197,16 +215,26 @@ describe('sensor service state reaches irrigation advice', () => {
       driftAfter: number;
       enablingTool: string;
     };
-    expect(data.sensorId).toBe(sensorId);
+    expect(data.sensorId).toBe(sensor.id);
     expect(data.costCents).toBe(SENSOR_RECALIBRATION_COST_CENTS);
     expect(data.enablingTool).toBe('recalibrate_sensor');
-    expect(session.run.state.finance.cashCents).toBe(
+    expect(data.driftAfter).toBeCloseTo(0.2, 6);
+    expect(driftedSession.run.state.finance.cashCents).toBe(
       cashBefore - SENSOR_RECALIBRATION_COST_CENTS,
     );
-    expect(session.run.state.sensors?.[0]?.accuracy ?? 0).toBeGreaterThan(
-      accuracyBefore,
+    // Accuracy is a quality index capped at the catalog best case: one visit
+    // never upgrades the unit beyond the published multiplier.
+    const accuracyAfter = driftedSession.run.state.sensors?.[0]?.accuracy ?? 0;
+    expect(accuracyAfter).toBeLessThanOrEqual(1 - PROBE_NOISE);
+    const bandAfter = moistureNoiseMultiplier(
+      driftedSession.run.state.sensors,
+      fieldId,
+      current,
+      session.run.state.fields[0]?.acres,
     );
-    const unknown = await invokeTool(session, 'recalibrate_sensor', {
+    expect(bandAfter).toBeLessThan(bandBefore);
+    expect(bandAfter).toBeGreaterThanOrEqual(PROBE_NOISE);
+    const unknown = await invokeTool(driftedSession, 'recalibrate_sensor', {
       sensorId: 'SEN-MISSING',
     });
     expect(unknown.code).toBe('NOT_FOUND');

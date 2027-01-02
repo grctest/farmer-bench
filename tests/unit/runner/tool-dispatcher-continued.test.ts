@@ -431,7 +431,7 @@ describe('tool dispatcher', () => {
       forwardOffers: expect.arrayContaining([
         expect.objectContaining({
           crop: 'corn',
-          buyers: ['spot_elevator', 'coop_contract'],
+          buyers: ['spot_elevator', 'coop_contract', 'feed_mill'],
         }),
       ]),
     });

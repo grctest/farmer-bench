@@ -81,6 +81,37 @@ export const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
 export const DEFAULT_GRADE_DISCOUNT = 0.05;
 
 /**
+ * Potato-specific grade ladder. The shared US No. 2 haircut (2%) is too shallow
+ * for a fresh-market potato where a No. 2 lot is visibly discounted; this
+ * ladder keeps US No. 1 at par while giving the downgrade a real economic
+ * spread. Purpose: `settledLotPriceCents` reads the crop-aware rate so a
+ * US No. 2 potato lot settles at least 10% below US No. 1 without changing the
+ * shared grain ladder. Owner: engine/grade-discounts.ts.
+ */
+export const POTATO_GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
+  'US No. 1': 0,
+  'US No. 2': 0.1,
+  sample: 0.25,
+};
+
+/**
+ * Grade haircut resolution with an optional crop override. Purpose: one helper
+ * for settlement, quotes and the crop guide so a crop-specific ladder cannot
+ * drift between the settlement path and the published guide.
+ * Owner: engine/grade-discounts.ts.
+ */
+export function gradeDiscountRateForCrop(
+  cropId: string | undefined,
+  grade: string,
+): number {
+  if (cropId === 'potato') {
+    const potatoRate = POTATO_GRADE_DISCOUNTS[grade];
+    if (potatoRate !== undefined) return potatoRate;
+  }
+  return GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
+}
+
+/**
  * The single canonical grade-to-haircut table shared by every grain path.
  * Purpose: the identity-checked object the settlement helpers and quotes
  * readout compare, so no path can drift to a second discounted table.

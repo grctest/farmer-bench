@@ -100,6 +100,7 @@ describe('complaint reputation mirror (neighbour-town NT-01 / neighbour-creek NC
       neighbourId,
       kind: 'trespass',
       magnitude: 1,
+      evidence: state.fields[0]?.id ?? '',
     });
     expect(result.code).toBe('OK');
     expect(reputationScoreOf(result.state, key) - graphBefore).toBe(
@@ -254,7 +255,13 @@ describe('equipment-share standing timing (neighbour-farmer NEW-02 / neighbour-c
     expect(dataOf(lent)['standingGain']).toBe(0);
     expect(standingOf(lent.state, neighbourId)).toBe(before);
     const loanId = String(dataOf(lent)['loanId']);
-    const returned = invoke('return_equipment', lent.state, { loanId });
+    // The return credit is one-shot per loan and needs the machine actually
+    // lent for a full day: a same-day lend/return earns nothing.
+    const nextDay: FarmState = {
+      ...lent.state,
+      clock: { ...lent.state.clock, day: lent.state.clock.day + 1 },
+    };
+    const returned = invoke('return_equipment', nextDay, { loanId });
     expect(returned.code).toBe('OK');
     expect(dataOf(returned)['standingGain']).toBe(5);
     expect(standingOf(returned.state, neighbourId)).toBe(before + 5);

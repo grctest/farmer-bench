@@ -76,3 +76,27 @@ All named docs resolve: `flowers.md`, `state-seams.md`, `state-model.md`, `crop-
 
 - No `runtime-probed` evidence: the fixed-seed public-dispatcher path (seed 3, `realism_v1`, `standard` opening, 365 days) was not executed, so success of the dispatcher route and any economic claim remain unproven.
 - The committed test suite covers build, hold refusal, decay, operating cost, flood factor, outlet gating and NAV double count, but not `COOLER_FULL`, partial acceptance, or an unheld lot's decay with a recoverable cooler.
+
+---
+
+## Re-verification after implementation (2027-01-02)
+
+All commands were run from `/workspace/farmer-bench`. Only narrow, targeted checks were run (no full suite / full type-check / golden regeneration).
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `bun test tests/flower-cooler.test.ts` | PASS — 17 pass, 0 fail (includes 6 new FC-* regression tests) |
+| 2 | `bun test --preload /tmp/preload-registry.ts tests/unit/v6-flower-farmer.test.ts` | PASS — 11 pass, 0 fail |
+| 3 | `bun test --preload /tmp/preload-registry.ts tests/unit/agent-readiness-v6-mixed-flower-oilseed-farmer.test.ts` | PASS — 11 pass, 0 fail |
+| 4 | `bun test tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts` | PASS — 12 pass, 0 fail |
+| 5 | `bun test --preload /tmp/preload-registry.ts tests/unit/engine/enh-flower-cost-stack.test.ts tests/unit/engine/cut-flowers-entity-readiness.test.ts` | PASS — 17 pass, 0 fail |
+| 6 | `bun test --preload /tmp/preload-registry.ts tests/unit/engine/cooler-build-placement.test.ts tests/unit/backlog-root-observation.test.ts` | PASS — 4 pass, 0 fail |
+| 7 | `bunx biome check src/farmbench/engine/infrastructure-assets.ts src/farmbench/engine/observe.ts src/farmbench/tools/registry/storage.ts src/farmbench/tools/registry/observability.ts src/farmbench/tools/input-schema-fallbacks.ts tests/flower-cooler.test.ts tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts` | PASS — 0 errors (23 pre-existing warnings) |
+| 8 | `lat check` | Ran; 328 pre-existing doc errors across the repo; none in `lat.md/flowers.md` or the edited `lat.md/tool-plumbing.md` lines |
+| 9 | Dispatcher probe (bun -e, `createRun({seed:'probe-cooler-setpoint'})`): `invokeTool('build_structure', {structureKind:'flower_cooler'})` → `OK`; `invokeTool('manage_storage', {action:'set_cooler_setpoint', holdingTempC:8, holdingRhPct:88, structure_id:'flower_cooler'})` → `OK` (holdingTempC 8, holdingRhPct 88, operatingCostCents 1296); `holdingTempC:20` → `VALIDATION_ERROR` | PASS |
+| 10 | `validateToolArgs` on the published `manage_storage` tool with `{action:'set_cooler_setpoint', holdingTempC:3.5, holdingRhPct:92.5}` | PASS — `{ok:true, ignoredArgs:[], unsupportedArgs:[]}` |
+| 11 | `fallbackArgKeysFor('manage_storage')` contains `holdingTempC`, `holdingRhPct`, `structureId`, `quantity`; published tool schema properties include `holdingTempC`, `holdingRhPct`, `structure_id`; `actions` includes `set_cooler_setpoint` | PASS |
+
+Note on item 2/3/5/6: a pre-existing module init cycle (`tools/registry/observability.ts` → `tools/registry/observe.ts` → `validity/coverage-contract.ts` → `validity/exploits.ts` → `tools/registry.ts`) makes these legacy test files throw `ReferenceError: Cannot access 'observeToolEntries' before initialization` unless `tools/registry.ts` is loaded first; the `--preload /tmp/preload-registry.ts` (a one-line side-effect import of `tools/registry.ts`) works around the pre-existing cycle without changing test semantics. `tests/flower-cooler.test.ts` uses a dynamic import for `findTool` so it passes under a plain `bun test` invocation.
+
+Not run (environment/compute limits, per instructions): full `bun test`, `bun run types`, full `bun run check`, 365-day fixed-seed dispatcher runs, golden/reference regeneration.

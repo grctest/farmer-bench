@@ -1,14 +1,14 @@
 [
   {
     "name": "manage_workforce",
-    "description": "Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.",
+    "description": "Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, book a machinery field duty (action=field_duty) that rosters a machine_operator on a day cadence with the same attendance roll and day-scoped hours, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.",
     "domain": "labor",
     "action": "manage_workforce",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "manage_workforceInput",
-      "description": "Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.",
+      "description": "Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, book a machinery field duty (action=field_duty) that rosters a machine_operator on a day cadence with the same attendance roll and day-scoped hours, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -19,7 +19,19 @@
         "advisoryOnly": {
           "type": "boolean"
         },
+        "age_days": {
+          "type": "number"
+        },
+        "airflowHours": {
+          "type": "number"
+        },
         "amountCents": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
           "type": "number"
         },
         "assignees": {
@@ -37,6 +49,9 @@
           "type": "number"
         },
         "cancelFeeCents": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
           "type": "number"
         },
         "cert": {
@@ -94,13 +109,52 @@
           "type": "string",
           "maxLength": 65536
         },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
         "debtCents": {
           "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
         },
         "deniedCents": {
           "type": "number"
         },
         "depth_mm": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
           "type": "number"
         },
         "duty": {
@@ -114,8 +168,17 @@
         "ebitdaCents": {
           "type": "number"
         },
+        "endDay": {
+          "type": "number"
+        },
         "evidenceComplete": {
           "type": "boolean"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "exposureHours": {
+          "type": "number"
         },
         "feeCentsPerUnit": {
           "type": "number"
@@ -123,6 +186,9 @@
         "field_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
         },
         "fuelCents": {
           "type": "number"
@@ -138,6 +204,15 @@
         "herd_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "hours": {
+          "type": "number"
+        },
+        "hours_to_incorporation": {
+          "type": "number"
         },
         "incorporated_within_24h_same_date": {
           "type": "boolean"
@@ -165,6 +240,9 @@
           },
           "maxItems": 256
         },
+        "loss_day": {
+          "type": "number"
+        },
         "machine_id": {
           "type": "string",
           "maxLength": 65536
@@ -172,6 +250,9 @@
         "neighbouringCrop": {
           "type": "string",
           "maxLength": 65536
+        },
+        "offFarmHours": {
+          "type": "number"
         },
         "operator": {
           "type": "string",
@@ -184,9 +265,21 @@
           "type": "string",
           "maxLength": 65536
         },
+        "owner_hours": {
+          "type": "number"
+        },
         "payForSandbags": {
           "type": "string",
           "maxLength": 65536
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
         },
         "rateCents": {
           "type": "number"
@@ -196,6 +289,9 @@
           "maxLength": 65536
         },
         "receivablesCents": {
+          "type": "number"
+        },
+        "reportedDay": {
           "type": "number"
         },
         "reserveBasis": {
@@ -209,6 +305,9 @@
           "type": "string",
           "maxLength": 65536
         },
+        "scheduledDay": {
+          "type": "number"
+        },
         "specialty": {
           "type": "string",
           "maxLength": 65536
@@ -216,12 +315,30 @@
         "spray_now_override": {
           "type": "boolean"
         },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
         "strikeCentsPerUnit": {
           "type": "number"
         },
         "task": {
           "type": "string",
           "maxLength": 65536
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "transportHours": {
+          "type": "number"
         },
         "transport_cents": {
           "type": "number"
@@ -240,6 +357,9 @@
           "type": "number"
         },
         "wearCents": {
+          "type": "number"
+        },
+        "windowDays": {
           "type": "number"
         },
         "withdrawalComplete": {
@@ -350,14 +470,14 @@
   },
   {
     "name": "verify_task",
-    "description": "Review a delegated lifecycle task as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.",
+    "description": "Review a delegated lifecycle task or a bound work order (haul, harvest, till, spray, plant, irrigate_run, ...) as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.",
     "domain": "labor",
     "action": "verify_task",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "verify_taskInput",
-      "description": "Review a delegated lifecycle task as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.",
+      "description": "Review a delegated lifecycle task or a bound work order (haul, harvest, till, spray, plant, irrigate_run, ...) as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -367,6 +487,10 @@
         },
         "nightMove": {
           "type": "boolean"
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "outcome": {
           "type": "string",
@@ -382,6 +506,9 @@
         "reviewer_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "spray_now_override": {
+          "type": "boolean"
         },
         "task": {
           "type": "string",
@@ -820,77 +947,6 @@
     },
     "outputSchema": {
       "title": "refuse_taskOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "reinstruct_task",
-    "description": "Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.",
-    "domain": "labor",
-    "action": "reinstruct_task",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "reinstruct_taskInput",
-      "description": "Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "instruction": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "instructionText": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "manager_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "task": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "task_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "verb": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "reinstruct_taskOutput",
       "type": "object",
       "properties": {
         "ok": {

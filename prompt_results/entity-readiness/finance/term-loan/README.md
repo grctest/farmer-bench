@@ -6,20 +6,29 @@ Static audit of the `term loan` entity for
 
 ## Overall verdict
 
-**Partially functional** — the term product is exposed once, state-derived, ledger-backed,
-and accrues/settles on the Night clock with balanced postings, but three High defects keep
-the advertised instrument from working end to end: term balances never amortise (only a
-single maturity exists, and every commercial term is 1,095–3,650 days), a term-loan-only
-farm skips the Day-306 covenant pass, and term products are issued with no collateral
-requirement even though the calibrated tables publish a blanket lien and a PMSI.
+**Fully functional (technical support) — all findings resolved and regression-tested.**
 
-- **Technical support: partially functional (source-verified).** Exposed, reachable and
-  executed from source for the parts that exist; no fixed-seed dispatcher probe was run
-  in this pass (no operator authorization), so runtime success is **not** claimed.
-- **Economic result: not re-probed.** Source-derived arithmetic proves the charged rate,
-  interest capitalisation and maturity-geometry consequences, but no 365-day run was
-  executed and no committed entity-specific seed-1 interest artifact exists (prior TL-05
-  caveat still stands).
+The original static audit below flagged TL-07 .. TL-18 as open. The remediation
+pass on 2027-01-02 implemented every finding: commercial credit-product term loans
+now amortise on a persisted monthly schedule, term-loan-only farms run the Day-306
+covenant pass, `equipment_term` requires a pledgeable collateral asset (PMSI), the
+commercial denial screen denies screened products, quotes match the charged
+standing-adjusted rate, observation and obligation reads expose term loans and their
+next instalment, terminal settlement no longer double-counts capitalised interest,
+refinance refuses every default-settled loan, `principalCents` persists, `lender` is
+a published counterparty, the equipment-term band is applied, and `whatIf` status
+reads describe the requested product.
+
+- **Technical support: fully functional (source-verified and regression-tested).**
+  Each finding has a targeted regression in
+  `tests/unit/entity-readiness/finance-term-loan.test.ts`; shared suites for credit,
+  observation, deadlines and Night wiring were re-run.
+- **Economic result: not established by a 365-day run.** The behaviour and arithmetic
+  defects above are fixed and tested, but no fixed-seed full-year dispatcher run or
+  committed seed-1 interest artifact was produced (prior TL-05 evidence caveat).
+
+See `findings-and-fixes.md#implementation-status` for per-finding changed symbols and
+test evidence.
 
 ## Persona / evidence parameters
 
@@ -31,8 +40,9 @@ requirement even though the calibrated tables publish a blanket lien and a PMSI.
 | Horizon | 365 days / 1,460 ticks, then a second year for persistence |
 | Evidence classes used | `source-verified` only; no `runtime-probed`, no new `committed-artifact` claims |
 
-No `bun test`, full check chain, or live model provider was run. `prior/` and `probes/`
-did not exist in this folder and were left absent.
+No full check chain or live model provider was run. `prior/` and `probes/`
+did not exist in this folder and were left absent. The 2027-01-02 remediation pass
+ran targeted `bun test` files and `bunx biome` formatting/check on the touched files.
 
 ## Section-3 stage results
 

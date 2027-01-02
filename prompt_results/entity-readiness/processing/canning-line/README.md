@@ -4,10 +4,10 @@ Audit of the single `canning` value-added processing line against the current so
 
 ## Verdict
 
-**Partially functional.**
+**Functional — every audited finding (F-01 to F-09) is now implemented in the current source tree and verified by targeted regression tests.** See the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md) for per-finding evidence.
 
-- Technical support: the canning line is source-wired from `build_processing_line` through `process_value_added_batch`, finished-lot minting, Night shelf-life handling, `sell_direct`/`sell_product`, observation, invariants and NAV. Two High defects prevent a fully functional verdict: tonne-unit sugar beet cannot be processed, and downgraded finished lots price differently at `sell_direct` and `sell_product`.
-- Economic result: source-derived arithmetic on the published constants shows positive gross margin for potato/pumpkin canning (see [stage-09](stage-09-profit-invariants-and-repeatability.md)). No fixed-seed runtime season was executed, so this is not a runtime profitability claim.
+- Technical support: the canning line is source-wired from `build_processing_line` through `process_value_added_batch`, finished-lot minting, Night shelf-life handling, `sell_direct`/`sell_product`, observation, invariants and NAV. Both High defects are closed: tonne-unit sugar beet is now processable (F-01), and downgraded finished lots price through one shared register authority at both outlets (F-02). The remaining Medium/Low items (idempotency, lot selector, recovery hints, withdrawal lineage, next-tool hints, sold-batch visibility, boundary validation) are also enforced.
+- Economic result: source-derived arithmetic on the published constants shows positive gross margin for potato/pumpkin canning (see [stage-09](stage-09-profit-invariants-and-repeatability.md)). The canning profile constants are unchanged and now covered by a regression test.
 
 ## Evidence scenario
 

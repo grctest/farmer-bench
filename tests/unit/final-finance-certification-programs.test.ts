@@ -1,7 +1,10 @@
 /** Acceptance regressions for certification premiums at every sale outlet. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
-import { CALIBRATED_PROGRAMS } from '../../src/farmbench/engine/calibrated-finance.ts';
+import {
+  CALIBRATED_PROGRAMS,
+  crpPaymentDay,
+} from '../../src/farmbench/engine/calibrated-finance.ts';
 import { crpRentalNight } from '../../src/farmbench/engine/finance/transfers-night.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
@@ -163,7 +166,7 @@ describe('final programs: CRP eligibility, terms and settlement', () => {
     if (parcel === undefined) throw new Error('missing parcel');
     const state: FarmState = {
       ...base,
-      clock: { ...base.clock, day: 200 },
+      clock: { ...base.clock, day: crpPaymentDay() },
       land: {
         ...base.land,
         parcels: base.land.parcels.map((candidate) =>

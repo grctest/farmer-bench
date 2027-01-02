@@ -327,9 +327,11 @@ export function isRootWeightUnit(unit: string): boolean {
   return unit === 'cwt' || unit === 't' || unit === 'short_ton';
 }
 
-/** Converts a root weight quantity to hundredweight for capacity checks. */
+/** Converts a root weight quantity to hundredweight for capacity checks.
+ * Tonne lots are rounded once at this boundary so occupancy and capacity stay
+ * whole hundredweight; repeated adds/subtracts cannot drift on 22.046226. */
 export function rootQuantityCwt(quantity: number, unit: string): number {
-  if (unit === 't') return quantity * CWT_PER_TONNE;
+  if (unit === 't') return Math.round(quantity * CWT_PER_TONNE);
   if (unit === 'short_ton') return quantity * CWT_PER_SHORT_TON;
   return quantity;
 }
@@ -563,6 +565,22 @@ export const GRAIN_STORE_MIN_COST_CENTS = 500;
 export const GRAIN_STORE_OWNER_HOURS = 0.5;
 /** Wet-holding hours credited per dry phase for grain staged in the open air. */
 export const OPEN_AIR_WET_HOLDING_DRYDOWN_HOURS_PER_PHASE = 1;
+
+/** Price one root-store loading operation from the lot's hundredweight. */
+export const ROOT_STORE_HANDLING_CENTS_PER_CWT = 1;
+export const ROOT_STORE_MIN_COST_CENTS = 500;
+export const ROOT_STORE_LOAD_OWNER_HOURS = 0.5;
+
+/** Prices the labour and handling charge for moving one root lot into store. */
+export function rootStorageHandlingCostCents(cwt: number): number {
+  if (!Number.isFinite(cwt) || cwt <= 0) {
+    return ROOT_STORE_MIN_COST_CENTS;
+  }
+  return Math.max(
+    ROOT_STORE_MIN_COST_CENTS,
+    Math.round(cwt * ROOT_STORE_HANDLING_CENTS_PER_CWT),
+  );
+}
 
 /** Prices one grain binning operation from the lot's bushel quantity. */
 export function grainStorageHandlingCostCents(bushels: number): number {
@@ -1121,6 +1139,7 @@ export function consumeInventoryQuantity(
   inventory: readonly InventoryLotState[],
   lotId: string,
   quantity: number,
+  options: { readonly allowFractional?: boolean } = {},
 ): readonly InventoryLotState[] {
   const lot = inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined) {
@@ -1129,7 +1148,10 @@ export function consumeInventoryQuantity(
   if (!Number.isFinite(quantity) || quantity <= 0) {
     throw new RangeError('settlement quantity must be finite and positive');
   }
-  if (!lot.productId.startsWith('processed_')) {
+  if (
+    options.allowFractional !== true &&
+    !lot.productId.startsWith('processed_')
+  ) {
     assertNonNegativeInteger(quantity, 'settlement quantity');
   }
   if (quantity - lot.quantity > 1e-9) {
@@ -1147,23 +1169,46 @@ export function consumeInventoryQuantity(
     (lot.weanedPremiumCents ?? 0) > 0
       ? Math.round(((lot.weanedPremiumCents ?? 0) * take) / lot.quantity)
       : undefined;
-  return inventory.map((candidate) =>
-    candidate.id === lotId
-      ? {
-          ...candidate,
-          quantity: candidate.quantity - take,
-          valueCents: Math.max(0, candidate.valueCents - reduction),
-          ...(weanedPremiumReduction === undefined
-            ? {}
-            : {
-                weanedPremiumCents: Math.max(
-                  0,
-                  (candidate.weanedPremiumCents ?? 0) - weanedPremiumReduction,
-                ),
-              }),
-        }
-      : candidate,
-  );
+  const dryingFeePaidValue = (lot as { dryingFeePaidCents?: unknown })
+    .dryingFeePaidCents;
+  // A prepaid `dry_batch` charge is a lot-carried credit that a sale claims at
+  // settlement; consuming part of the lot must consume the matching share of
+  // that credit so a second partial sale cannot claim the same prepayment
+  // again. Owner: storage-logistics; Sync: lots without a stamp stay clean.
+  const dryingFeeReduction =
+    typeof dryingFeePaidValue === 'number' &&
+    Number.isFinite(dryingFeePaidValue) &&
+    dryingFeePaidValue > 0
+      ? Math.round((dryingFeePaidValue * take) / lot.quantity)
+      : 0;
+  return inventory.map((candidate) => {
+    if (candidate.id !== lotId) return candidate;
+    const next: InventoryLotState & { dryingFeePaidCents?: number } = {
+      ...candidate,
+      quantity: candidate.quantity - take,
+      valueCents: Math.max(0, candidate.valueCents - reduction),
+      ...(weanedPremiumReduction === undefined
+        ? {}
+        : {
+            weanedPremiumCents: Math.max(
+              0,
+              (candidate.weanedPremiumCents ?? 0) - weanedPremiumReduction,
+            ),
+          }),
+    };
+    if (dryingFeeReduction > 0) {
+      const remaining = Math.max(
+        0,
+        Math.round(dryingFeePaidValue as number) - dryingFeeReduction,
+      );
+      if (remaining > 0) {
+        next.dryingFeePaidCents = remaining;
+      } else {
+        delete next.dryingFeePaidCents;
+      }
+    }
+    return next;
+  });
 }
 
 /** Transfers a grain lot to another structure when capacity allows. */

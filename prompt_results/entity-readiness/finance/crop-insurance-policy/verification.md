@@ -117,3 +117,45 @@ All non-test `lat.md/*.md` files were read for the pass; `lat.md/tests/**` and `
 - Findings open: 12 (CI-05..CI-16); resolved prior: CI-01, CI-02; evidence gap: CI-03; reputation gap restated: CI-04/CI-08.
 - Runtime status: **not probed**; report claims remain `source-verified` only.
 
+
+---
+
+## Implementation verification (2026-01-01)
+
+Every finding CI-05..CI-16 was implemented and verified with targeted tests. No whole-repo sweep was run.
+
+### Commands run (all from `/workspace/farmer-bench`)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts` | **10 pass / 0 fail** (new regressions: CI-08, CI-09, CI-10, CI-11, CI-14, CI-15) |
+| `bun test tests/unit/contractfixes-insurance.test.ts` | **4 pass / 0 fail** |
+| `bun test tests/insurance-claims.test.ts` | pass (contract + late-code suites) |
+| `bun test tests/unit/engine/insurance-readiness-fixes.test.ts` | **9 pass / 0 fail** |
+| `bun test tests/unit/engine/risk-first-insurance-v6.test.ts` | **14 pass / 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster-impl.test.ts` | **17 pass / 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` | **21 pass / 0 fail** |
+| `bun test tests/unit/v6-finance-lease-insurance.test.ts tests/unit/midfixes-contract-insurance.test.ts` | **13 pass / 0 fail** |
+| `bunx biome check <touched src + tests files>` | clean after `--write` import organisation |
+| Static `TOOL_REGISTRY` schema read for the five crop-insurance tools | `enroll_insurance` has no `required`/`allOf`; `aph` typed number |
+| `bunx tsc --noEmit` | **not completed**: timed out at 200 s (`exit 124`) in this environment; recorded as environment-limited |
+
+### Pre-existing failures encountered (not caused by this pass)
+
+- `tests/unit/engine/enh-slice-08.test.ts`: 3 failures (`INVALID_ACRES` x2 from the acreage-authority change, and a `cropClaimReadiness` `late_notice` assertion).
+- `tests/unit/engine/implementation-gaps-closure-phase3.test.ts`: broad pre-existing failures across unrelated areas (e.g. `buy_land` code `INSUFFICIENT_CASH` vs `INSUFFICIENT_FUNDS`, `file_tax_return` `INVARIANT_VIOLATION`, and the fraud-enrollment fixture now refused with `INVALID_ACRES` by the stricter acreage-authority invariant).
+
+### Evidence that the findings are closed
+
+- CI-05: `contractors-insurance-adjuster-impl` `H-1` — year-0 day-365 denial is found and paid in year 1.
+- CI-06: `risk-first-insurance-v6` `F-RF-02` — payable-wall premium row equals the Night ledger debit.
+- CI-07: `contractors-insurance-adjuster-impl` `M-1/M-2` — `validateToolArgs` accepts `{action:'cancel'|'renew', policyId}` without `crop`; static schema has no `allOf`.
+- CI-08: `finance-crop-insurance-policy` CI-08 tests — fraud moves `crop_insurer` to 25 with `defaults: 1`; a clean claim leaves it untouched.
+- CI-09: `finance-crop-insurance-policy` CI-09 test — ignored keys echoed; persisted premium/deadlines unchanged.
+- CI-10: `finance-crop-insurance-policy` CI-10 test — lapsed year-0 policy absent from the year-1 wall; renewal adds the row matching the day-168 bill.
+- CI-11: `finance-crop-insurance-policy` CI-11 tests — `NO_LOSS_RECORD` with `enablingTool` and echoed `lossDay`; evidenced claim OK; late claim `CLAIM_LATE`.
+- CI-12: `contractors-insurance-adjuster-impl` `H-3` — uninsured field does not dilute the insured unit.
+- CI-13: `contractors-insurance-adjuster-impl` `M-3` — hyphenated policy id round-trips through `preventedPlantingDedupeKeyParts`.
+- CI-14: `finance-crop-insurance-policy` CI-14 tests — `claimCount`, `active`, `nextAction`/`enablingArgs`, and numeric `preventedPlantingFactor` per quote.
+- CI-15: `finance-crop-insurance-policy` CI-15 tests — `missing` list and `enablingTool` for both refusal shapes.
+- CI-16: `risk-first-insurance-v6` `F-RF-10` — year-0 marker does not satisfy year 1; enrollment stamps a year-scoped marker.

@@ -126,3 +126,38 @@ Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/input-02-p
 - Prior caveat **PK-7** (economics not evidenced) remains open (PK-14).
 - No source, test, catalog, config, or `lat.md/` files were modified by this audit.
 
+
+## Implementation status (remediation pass, 2027-01-01)
+
+Every open finding below was re-checked against current source and the shared tree after prior workers. Each entry names the symbol changed and the regression that verifies it. Regression file: `tests/unit/entity-readiness/inputs-phosphate-potash.test.ts` (13 tests, all passing).
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| PK-01 | Medium | Implemented and verified | `src/farmbench/engine/nutrient-timing.ts` (`FERTILIZER_SHELF_LIFE_DAYS`, `fertilizerExpiryDayForDelivery`, `fertilizerLotExpiryDay`, `isFertilizerProductExpired`); `src/farmbench/engine/input-market.ts` (`deliverDueInputOrders` stamps `productExpiryDay`); `src/farmbench/tools/registry-work-orders.ts` (`createFertilizerWorkOrder` blocks on persisted expiry) | `PK-01: delivered fertilizer lots carry the published shelf-life expiry` (delivery stamps `2 + 240`; a lot past the stamp returns `EXPIRED_PRODUCT`; a fresh lot is accepted) |
+| PK-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts` (`get_nutrient_status` publishes `fertilizerStock`, switches `enablingTool` to `order_input` when P/K stock is empty); `src/farmbench/tools/registry-work-orders.ts` (`INSUFFICIENT_INVENTORY` now returns `enablingTool: 'order_input'` + `recoveryHint`) | `PK-02: empty P/K inventory names order_input as the next enabling tool`; updated `tests/unit/runner/observe-status-tools.test.ts` and `tests/unit/entity-readiness/equipment-potato-planter-4row.test.ts` for the stock-aware contract |
+| PK-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`get_field_status` runoff uses `runoffForField` with `runoffDepthForEvent`, matching `agronomy-field-weather.ts`) | `PK-03: get_field_status runoff matches the engine settlement input` |
+| PK-04 | Medium | Implemented and verified | `src/farmbench/engine/soil.ts` (`elementalPKgHaToP2O5LbPerAcre`, `elementalKKgHaToK2OLbPerAcre`); `src/farmbench/tools/registry/observability.ts` (`get_nutrient_status` publishes `conversion` and `applicationGuidance` from `phosphorusPotassiumLimeGuidance`) | `PK-04: get_nutrient_status publishes the oxide/elemental conversion and deferral` |
+| PK-05 | Medium | Implemented and verified | `src/farmbench/engine/nutrient-burn.ts` (`PK_BURN_RATIO_TRIGGER` 25→4, `PK_BURN_MIN_SOIL_KGHA` 1500→200); `src/farmbench/catalog/data/realism/calibration.json` rows; `src/farmbench/tools/registry-work-orders.ts` (over-application `warnings`); `src/farmbench/tools/registry/observability.ts` (`burnBand`); `tests/unit/engine/spatial-nutrients-spray-health.test.ts` (threshold/fixture refresh) | `PK-05: P/K burn band is reachable and over-application is warned at booking`; `tests/unit/engine/spatial-nutrients-spray-health.test.ts` (22 pass) |
+| PK-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts` (`fertilizerStock[*].maxRateLbPerAcre`); `src/farmbench/tools/registry/field-work.ts` (`fertilise_field` description) | `PK-06: the per-pass ceiling is published and enforced` (300 reported, 301 → `RATE_ABOVE_MAX`, 299 accepted) |
+| PK-07 | Medium | Implemented and verified | `src/farmbench/engine/nutrient-timing.ts` (`FERTILIZER_SEASONAL_MAX_PASSES`, `fertilizerSeasonalMaxLbPerAcre`); `src/farmbench/tools/registry-work-orders.ts` (`DUPLICATE_APPLICATION` same-day identical pass, `SEASONAL_RATE_ABOVE_MAX` cumulative P/K ceiling); `src/farmbench/tools/tool-codes.ts` (codes registered in both inventories) | `PK-07: duplicate and cumulative P/K passes are refused, staged passes pass` |
+| PK-08 | Low | Implemented and verified | `src/farmbench/engine/nutrient-timing.ts` (`isPkPastApplicationWindow`); `src/farmbench/tools/registry-work-orders.ts` (`PK_APPLICATION_WINDOW` from flowering onward); `src/farmbench/tools/tool-codes.ts`; `fertilise_field` description | `PK-08: P/K passes after flowering are refused with the window code` |
+| PK-09 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` (`logistics.pendingInputs` counts `input_delivery` + `fuel_delivery`) | `PK-09: buildObservation logistics counts an in-transit input order` |
+| PK-10 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (P/K alert gated on actual `runoffForField` loss or P/K sufficiency deficiency; opening pool alone no longer fires) | `PK-10: the P/K alert fires on a real runoff event, not the opening pool` |
+| PK-11 | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts` (`get_nutrient_status` schema extras `cropId`, `crop_id`, `crop`; handler reads `crop`) | `PK-11: get_nutrient_status accepts the advertised crop override` |
+| PK-12 | Low | Implemented and verified | `src/farmbench/tools/registry/inputs.ts` (`order_input` echoes `ignoredArgs`/`priceAuthority` for read-only price keys) | `PK-12: order_input echoes ignored price keys with the catalog price` |
+| PK-13 | Closed | No action (resolved in current source) | `src/farmbench/tools/tool-codes.ts` already lists `RATE_ABOVE_MAX`; dispatcher treats it as a domain rejection | Covered by `PK-06` (301 lb/ac returns `RATE_ABOVE_MAX`) |
+| PK-14 | Medium | Implemented and verified (bounded fixed-seed evidence; full 365-day season sweep deliberately not run per orchestrator compute guardrail) | `tests/unit/entity-readiness/inputs-phosphate-potash.test.ts` (`PK-14` fixed-seed probe test) + probe script output below | Fixed seed `p2o5-k2o-audit-20261229`: days 1–4 seeded supplier strike (`STOCK_OUT`); day-5 order 4,000 lb P2O5 cost 270,000c (75 c/lb due to active price shock), 100 lb/ac applied → `soilP_delta = +48.91 kg/ha` (= 100 × 0.4891), `nutrientCalibrationHooks().phosphorusResponse.evidenceStatus = 'provisional'` |
+
+### PK-14 economic evidence (fixed seed `p2o5-k2o-audit-20261229`, standard ruleset, default opening)
+
+- Day 1–4: `order_input fertilizer-p2o5` → `STOCK_OUT` (seeded supplier strike halts deliveries).
+- Day 5: `order_input` 4,000 lb P2O5 → `OK`, `amountCents: 270000`, `unitPriceCents: 75` (active price shock), `dueDay: 6`, `fulfilledQuantity: 4000`.
+- Delivery (day 6 morning): lot `L-PO-000002` with `productExpiryDay: 242`.
+- Booking 100 lb/ac P2O5 on F-001 (40 ac) → `QUEUED`, `effectiveRateLbPerAcre: 100`.
+- Settlement: field soil phosphorus delta `+48.91 kg/ha` (matches 100 lb/ac × 0.4891 kg/ha per lb/ac), cost per treated acre `7,500c` ($75 at shocked price; $60 at catalog base).
+- `nutrientCalibrationHooks()` reports P/K response `{ mechanism: 'liebig_sufficiency', evidenceStatus: 'provisional' }`, so the full-season yield/NAV profitability claim remains provisional by design; the technical cost and physical-response chain is now evidenced. A 365-day multi-year NAV sweep was not run (orchestrator guardrail against 365/730-day sweeps).
+
+### Non-blocking shared-tree notes
+
+- `tests/unit/entity-readiness/equipment-potato-planter-4row.test.ts` has four unrelated failures (PP4-01, PP4-11, PP4-13) from other workers' in-flight edits; the PK-owning test (PP4-08) passes after the stock-aware enablingTool update.
+- `lat check` reports 327 pre-existing shared-tree documentation/tests errors from parallel worker edits; none are raised by the `lat.md` lines this pass touched (`spatial-internals` burn thresholds, `nutrient-herd-detail` P/K guardrails).

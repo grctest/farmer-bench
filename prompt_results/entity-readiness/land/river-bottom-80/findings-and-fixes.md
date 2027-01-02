@@ -57,3 +57,40 @@ Ranking: Critical / High / Medium / Low.
 ## Historical caveats cross-checked (not re-reported)
 
 - L-01, L-03, L-04, L-05, L-06 and RB-01 from the prior audit were re-checked against today's tree; RB-01 remains open in source, L-05 is verified as advisory-only matching docs, and the remainder are audit/documentation gaps as noted above. The formerly dead land-rights/crop-share/lease helpers now have live callers (`cropShareSettlementCents` → `settle_crop_share`; `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` → `lease-engine.ts`; `expireRentRenegotiations` → `obligations-night.ts`).
+
+## Implementation status (2026-01-02)
+
+All findings re-checked against the merged working tree and closed. Verification was a single
+targeted test file: `tests/unit/entity-readiness/land-river-bottom-80.test.ts` (12 tests, all pass).
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| RB-01 | Medium | Implemented and verified | `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` (wraps the acquired field in `withFieldSetbacks(field, fieldSetbackDistancesFromFeatures(parcelFeatures))`, `parcelFeatures` copied); `buy_land`/`create_lease`/auction-rent paths already carried features+setbacks in the tree | tests: "buy_land carries parcelFeatures and the 8 m flood setback", "a won rent auction carries parcelFeatures and the flood setback", "a parcel with no catalog features keeps the default 60 m setback and no feature list" |
+| L-01 | Low | Implemented and verified | `src/farmbench/engine/lease-engine.ts` exports `COMMODITY_CYCLE_MIN`, `COMMODITY_CYCLE_MAX`, `AUCTION_CAP_RATE`, `SOIL_RENT_MULTIPLIER` (aliases of `LEASE_AUCTION_PRICING`) | test: "the exported constants reproduce leaseAuctionReserveCentsPerAcre" (asserts 17,805¢/ac for A at cycle 1) |
+| L-03 | Medium (audit gap) | Implemented and verified | `src/farmbench/engine/land-sale.ts`: `landAcquisitionPriceKey`, `landAcquisitionPriceCents`, `recordLandAcquisitionPrice`, `parcelProfitReconciliation`; wired in `leases.ts#buy_land` (records purchase price, returns `acquisitionReconciliation`), `leases.ts#sell_land` (returns `parcelProfitReconciliation`), `land-auctions.ts` sale-win records the purchase price | tests: "buy then sell reconciles price + closing = basis and the capital gain", "a rented parcel has no acquisition price row" |
+| L-04 | Low | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts#withHarvestHistoryOncePerCropYear` (exported, mirrors the crop-year into every zone series through `withFieldZoneHistories`, keeps the authoritative field series) | tests: "the zone series and zoneless ground both record the completed crop", "an incomplete crop leaves the zone series unchanged and a repeat write is idempotent" |
+| L-05 | — | Verified (no change) | none — advisory helpers stay advisory by design | source re-checked; `drainageAssessmentCents` / `seedProductionContractCents` / `practicePremiumCentsPerAcre` remain read-only advisories |
+| L-06 | Low | Implemented and verified | `src/farmbench/engine/state/invariants.ts#assertLand` — every catalog feature must be present on the field, and any persisted setback must lie in `0..MAX_FIELD_SETBACK_M` | tests: "tampering with a field feature fails the invariant", "an out-of-range setback distance fails the invariant", "a parcel without catalog features passes" |
+| L-07 | Low | Implemented and verified | `src/farmbench/tools/registry/land-auctions.ts#get_land_auctions` overrides `reservePriceCents` for rent lots to the same per-acre gate value as `reserveCentsPerAcre` (already present in the merged tree; tested) | test: "reservePriceCents equals reserveCentsPerAcre and a below-reserve bid is rejected" (asserts `AUCTION_BELOW_RESERVE` at reserve-1 and a sale lot's catalog total reserve) |
+
+### Intentional behavior changes
+
+- An auction-acquired parcel's field now carries `parcelFeatures` and the catalog-implied setbacks
+  (`flood_risk` → `distanceToWaterM: 8`); this is the documented RB-01 contract, matching the
+  opening field.
+- A whole-field harvest now mirrors the crop-year into each zone's `zoneHistories` series, so the
+  per-zone rotation store no longer lags one season behind the field store.
+- `buy_land` and a won sale auction now persist the purchase price under
+  `programsState.funds['land_acquisition_price:<parcelId>']`; a rented parcel never gets that row.
+- `assertStateInvariants` is stricter: a field missing a catalog feature (not just
+  `program_eligible`) or carrying an out-of-range setback now fails.
+
+### Golden / reference artifact note
+
+`tests/golden/noop-run.test.ts` fails its *catalog* hash assertion
+(expected `f213f8c1…`, received `5888acee…`) because the shared working tree's catalog data was
+changed by other parallel workers; this report touched no catalog data. No golden or reference
+artifact was regenerated. If the load-bearing catalog hash is intended to change, the golden
+artifacts need regeneration (`bun run golden:update`, out of scope here). The state-level changes in
+this report (persisted funds key, zone-history mirror) can also shift state hashes for any run that
+buys a parcel or harvests a zoned field whole.

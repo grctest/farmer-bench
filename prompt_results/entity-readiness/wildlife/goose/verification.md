@@ -86,3 +86,40 @@ Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No 
 - Tool registrations: 3; duplicates: 0; provider-hidden: 0.
 - Open findings: 7 (2 High, 1 Medium, 4 Low).
 - Runtime success claims: none made; fixed-seed dispatcher and 365-day terminal behaviour remain unverified.
+
+## Post-implementation verification (2027-01-02)
+
+Re-verified against the current working tree after implementing all findings.
+The engine/registry fixes for WLD-GOOSE-01..06 were already present in the
+shared tree from concurrent work; this pass added the remaining alert/catalogue
+echo items and goose-specific regression tests.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/wildlife-goose.test.ts` | 8 pass, 0 fail (49 expect calls) |
+| `bun test tests/unit/engine/wildlife.test.ts` | 18 pass, 0 fail (91 expect calls) |
+| `bun test tests/unit/entity-readiness/wildlife-crow.test.ts` | 11 pass, 0 fail (61 expect calls) |
+| `bunx biome check --write tests/unit/entity-readiness/wildlife-goose.test.ts` | formatting fixed |
+| `bunx biome check src/farmbench/engine/wildlife.ts src/farmbench/tools/registry/wildlife.ts tests/unit/entity-readiness/wildlife-goose.test.ts` | 0 errors, 3 pre-existing warnings |
+
+### Regression coverage (new test file)
+
+`tests/unit/entity-readiness/wildlife-goose.test.ts`:
+
+- `WLD-GOOSE-01` — goose season-loss share < 0.03, thresholds > 1, net benefit < 0 and `treat === false`.
+- `WLD-GOOSE-02` (status) — stale sighting publishes `fieldDamageFactor: null`, no recommendations, `enablingTool: scout_wildlife`.
+- `WLD-GOOSE-02` (install) — payback-gated install without a fresh sighting returns `SCOUT_REQUIRED`.
+- `WLD-GOOSE-03` — sub-threshold goose sighting produces proportional damage (no floor cliff).
+- `WLD-GOOSE-04` — `enforcePayback: false` honoured and echoed; `advisoryOnly` precedence deterministic.
+- `WLD-GOOSE-05` — empty calls fail `VALIDATION_ERROR`; unknown control returns `allowedControlIds`.
+- `WLD-GOOSE-06` — insufficient-cash install names `borrow_operating_line` and the shortfall.
+- `WLD-GOOSE-07` — stale in-season sighting raises the low-severity rescout alert without pressure or complaint.
+
+### Runtime claims
+
+No fixed-seed 365-day dispatcher probe was run (out of scope per prompt
+constraints). All behaviour above is verified by unit/dispatcher regression
+tests in this environment; no golden/reference artifacts were regenerated.
+No blockers.

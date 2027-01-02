@@ -37,3 +37,42 @@ post-invoke sweep, and unconditional `applyMachineOdometer`.
 - BLF-02/BLF-06 and BLF-03 are Medium: hidden-state / schema-parity drift and
   unevidenced economics.
 - BLF-L1/L2 are Low: localized hint/doc drift.
+
+## Implementation status (2026-01-02)
+
+All findings were re-checked against the current tree and the two gates are now
+live and priced from state. Evidence is `runtime-probed` where a targeted
+`bun test` or probe is listed.
+
+| Id | Status | Files changed | Test / probe evidence |
+|---|---|---|---|
+| EQ-C1 / BLF-C1 | **IMPLEMENTED** | `src/farmbench/engine/infrastructure-assets.ts` (`STRUCTURE_CONSTRUCT_GAIN_PCT_PER_ACRE = 0.25`, exported `structureConstructConditionGainPct(acres)`, `applyStructureConstruction` accepts `acres` and prices from it), `src/farmbench/engine/crop-operations.ts` (completion passes `acres: order.acres`), `src/farmbench/tools/registry-work-orders.ts` (effect `conditionGain` re-priced from the resolved acres) | `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — EQ-C1 describes pass (1 acre → 0.25 pts, NAV ratio 1/40; 40-acre ×10 capped at 40/yr; caller `conditionGain` echoed in `ignoredArgs`). |
+| BLF-H1 | **IMPLEMENTED** | `src/farmbench/tools/registry-work-orders.ts` (reads `subTask`, `actualLoadT`, `attachmentId` on construct; derives a missing sub-task from the catalog `suitableConstructTasks`; stamps effect + order), `src/farmbench/engine/scheduler/work-orders.ts` (effect `attachmentId` seam), `src/farmbench/engine/scheduler/machine-capability.ts` (loader gate derives a sub-task from the bound attachment when unstamped), `src/farmbench/engine/machinery-system.ts` (constructor wear passes `loadT`/`ratedLoadT` to `applyMachineWear`) | `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — BLF-H1 describes pass (`subTask: 'grade'` + forks → `WRONG_ATTACHMENT`, `enablingTool: configure_machine`; `actualLoadT: 2.0` + 1.2 T blade → `LOADER_OVERLOAD`; `applyMachineWear` overload uplift lowers condition). |
+| BLF-02 / BLF-06 | **IMPLEMENTED** | `src/farmbench/tools/input-schema-fallbacks.ts` (`subTask`/`sub_task`/`actualLoadT`/`actual_load_t`/`misuseOverride`/`misuse_override` admitted on `configure_machine` and `start_work_order`, `sub_task` added to `ALL_TOOL_ARG_KEYS`), `tests/unit/asset-fixes-machinery.test.ts` (SLB-004 reconciled to the documented pre-bind contract), `tests/unit/final-equip-skidloader.test.ts` (configure-without-operation reconciled) | `bun test tests/unit/asset-fixes-machinery.test.ts tests/unit/final-equip-skidloader.test.ts` — 9 pass / 0 fail; schema exposes `sub_task` and a `sub_task` call returns `WRONG_ATTACHMENT` not a schema error. |
+| BLF-03 | **IMPLEMENTED** (source probe; full 365-day dispatcher run environment-limited) | no source change required beyond EQ-C1; probe script exercises `buy_machine` + 40-acre `applyStructureConstruction` + `sell_machine` on seed 1 | Fixed-seed counterfactual probe (seed 1, `realism_v1`): opening NAV 23,403,376¢; control 23,403,376¢; blade-only arm 23,339,326¢ (Δ −64,050¢ = 180,000 buy − 115,950 proceeds); careful 40-acre construct arm 23,696,469¢ (Δ +293,093¢ = 357,143 construct uplift − 64,050 haircut). A full 365-day scripted year run took ~94s and was therefore recorded environment-limited under the 90s command envelope. |
+| BLF-L1 | **IMPLEMENTED** | `src/farmbench/engine/scheduler/machine-capability.ts` (`requiredAttachmentId` refusal selects `buy_machine` when the attachment is not owned, else `configure_machine`); `tests/unit/final-equip-skidloader.test.ts` updated to the new hint | `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — BLF-L1 describes pass (unowned → `buy_machine`; owned-but-unbound → `configure_machine`). |
+| BLF-L2 | **IMPLEMENTED** (documented) | none (report-only) | The 100 h clock is the live yard-loader service cadence; the 500 km clock stays a general machinery rule. No code change required. |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — **23 pass / 0 fail**
+- `bun test tests/unit/final-equip-skidloader.test.ts` — **5 pass / 0 fail**
+- `bun test tests/unit/asset-fixes-machinery.test.ts tests/unit/final-equip-skidloader.test.ts tests/unit/equipfixes-gates.test.ts` — **18 pass / 1 fail** (the single failure was the pre-fix configure-without-operation expectation, since fixed; rerun of `final-equip-skidloader.test.ts` is 5/5)
+- `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` — **49 pass / 0 fail** (shared `applyStructureConstruction` contract intact)
+- `bun /tmp/skid_counterfactual.ts` — fixed-seed counterfactual probe output below (pass)
+- `bun test tests/unit/entity-readiness/equipment-skid-loader.test.ts` — **18 pass / 3 fail** (pre-existing, outside this report: 2× SL-002 `repair_structure` PRECONDITION gate changed in `machinery-repair.ts` by a concurrent workstream; 1× SL-007 used-resale basis).
+
+### Counterfactual probe output (seed 1)
+
+```json
+{
+  "openingNavCents": 23403376,
+  "controlNavCents": 23403376,
+  "bladeOnlyNavCents": 23339326,
+  "bladeOnlyDeltaCents": -64050,
+  "carefulArmNavCents": 23696469,
+  "carefulArmDeltaCents": 293093,
+  "constructConditionGainPoints": 10,
+  "constructResaleUpliftCents": 357143
+}
+```

@@ -162,6 +162,29 @@ describe('one-off task dispatch ()', () => {
       specialty: 'stockperson',
     });
     expect(qualified.code).toBe('OK');
+    // Night stock work needs installed lighting before the chore is bound.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          security: {
+            controls: [
+              {
+                id: 'SEC-yard-lighting',
+                siteId: 'yard',
+                controlId: 'lighting',
+                installedYearIndex: session.run.state.clock.yearIndex,
+                installedDay: session.run.state.clock.day,
+                conditionPct: 100,
+              },
+            ],
+            alarms: [],
+          },
+        },
+      },
+    };
     const supervised = await invokeTool(session, 'assign_task', {
       kind: 'lambing_watch',
       workerId: lowId,

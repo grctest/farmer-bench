@@ -6,6 +6,15 @@ used to establish current status.
 
 ## Verdict
 
+**Functional — every finding is implemented and verified.**
+
+Post-implementation update (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status)):
+the original audit findings LL-C1..LL-L4 are all implemented and verified with targeted regression
+tests; the engine, schema, and documentation changes make the landlord counterparty fully wired.
+No finding is blocked and none is left as follow-up work.
+
+_Original audit verdict (kept for provenance):_
+
 **Partially functional.**
 
 - **Technical support: partially functional.** The landlord identity, named lessor, negotiation

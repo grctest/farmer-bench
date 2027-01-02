@@ -23,6 +23,11 @@
  * blocks night writes.
  */
 
+import { EMERGENCY_MICRO_LOAN_PREFIX } from '../engine/credit.ts';
+import { termLoanPayoffCents } from '../engine/finance.ts';
+import { bankruptcyReason } from '../engine/scoring.ts';
+import type { FarmState } from '../engine/state/types.ts';
+
 // @lat: [[runner-internals#Runner internals#Guards, limits, and validation]]
 /** Whether a call is blocked on a terminated (bankrupt) run.
  *
@@ -41,4 +46,26 @@ export function isTerminatedCallBlocked(tool: {
   if (tool.name === 'settle_insolvency') return false;
   if (tool.readOnly === false) return true;
   return !(tool.readOnly === true || tool.name.startsWith('get_'));
+}
+
+/**
+ * Whether a call blocked by termination may still run because it cures a
+ * defaulted emergency micro-loan. The microloan is the disclosed recoverable
+ * instrument, so repaying the defaulted draw (when cash covers it) lifts the
+ * `loan_default` terminal reason; every other mutation stays blocked.
+ */
+export function isTerminatedLoanDefaultCure(
+  tool: { readonly name: string },
+  state: FarmState,
+): boolean {
+  if (tool.name !== 'repay_term_loan') return false;
+  if (bankruptcyReason(state) !== 'loan_default') return false;
+  const defaultedLoanId = state.finance.defaultedLoanId;
+  if (defaultedLoanId === undefined) return false;
+  if (!defaultedLoanId.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) return false;
+  const loan = (state.finance.termLoans ?? []).find(
+    (candidate) => candidate.id === defaultedLoanId,
+  );
+  if (loan === undefined) return false;
+  return state.finance.cashCents >= termLoanPayoffCents(loan);
 }

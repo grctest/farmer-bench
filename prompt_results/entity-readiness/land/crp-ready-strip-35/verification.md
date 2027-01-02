@@ -107,3 +107,31 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 ## Non-execution note
 
 No fixed-seed public-dispatcher probe was run, so no claim of runtime success is made. The audit establishes source-level reachability, mutations and defects only. `bun test`, the full check chain, and a live model provider were intentionally not run.
+
+---
+
+## Implementation-pass verification (2027-01-01)
+
+Commands executed after the implementation pass, with exact results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crp-implementation.test.ts` | 26 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crp-ready-strip-35-impl.test.ts` | 12 pass, 0 fail |
+| `bun test tests/lease-settlement.test.ts tests/field-history.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/land-auction-fixes.test.ts tests/unit/land-fixes-auctions-observation.test.ts` | 21 pass, 2 fail (shared-tree `gridRef` invariant from another worker; see below) |
+| `bun test tests/unit/engine/enh-slice-16b.test.ts tests/unit/land-fixes-tenure.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/engine/crp-carbon-double-dip.test.ts tests/unit/engine/enh-night-exactly-once.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/w2-compliance.test.ts tests/unit/backlog-agent2.test.ts` | 30 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/workers-landlord.test.ts` | 28 pass, 2 fail (LAND-06 negotiation standing; shared-tree `negotiation.ts` change, unrelated) |
+| `bunx tsc --noEmit` | exit 0 |
+| `bunx biome check <touched files>` | no errors (non-blocking warnings only) |
+
+### Shared-tree failures (not in this report's scope)
+
+- `tests/unit/land-fixes-auctions-observation.test.ts` (2): `INVARIANT_VIOLATION` message `field F-901 gridRef is invalid`, from an invariant added in `src/farmbench/engine/state/invariants-advanced-systems.ts` by another parallel worker (the test fixture clones a field with a different id but keeps the original gridRef).
+- `tests/unit/entity-readiness/workers-landlord.test.ts` LAND-06 (2): `relationshipScore` resolved to 50 instead of 20, from another worker's `src/farmbench/engine/negotiation.ts` change (profile terms persistence). Not touched by this report.
+
+### New regression coverage (this pass)
+
+`tests/unit/entity-readiness/crp-ready-strip-35-impl.test.ts` — CRP-01 leased rent obligation consumed, CRP-03 post-payment clawback + replay idempotence, CRP-04 full late-lease installment backfill, CRP-06 field status conservationUse + observation opportunity, CRP-07 auction purchase basis, CRP-08 zoned legume quality credit, CRP-09 persisted parcelFeatures, L-06 mortgage/feature invariant reconciliation.

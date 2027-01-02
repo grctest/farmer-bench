@@ -1,13 +1,17 @@
 # White mould (`white_mould`) — FarmBench individual-entity audit
 
-Audit of `prompts/plan-prompt/pest-04-white-mould.md`, re-derived from current source on 2026-12-29. Evidence class for this pass is **source-verified** only; no fixed-seed dispatcher probe or live model run was executed (none was authorized for this run).
+Audit of `prompts/plan-prompt/pest-04-white-mould.md`, originally re-derived from source on 2026-12-29. Findings F-01..F-12 were implemented and verified on 2027-01-02; the original audit evidence is retained below and in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Verdict
 
-**Partially functional** — the `white_mould` profile, the live seeded/persisted pressure → persisted infection pressure → harvest grade/value settlement path, the 2,800¢/acre treatment charge, the economic threshold, resistance accrual and the observation seams all exist and have live callers. Two High defects sit in the observation/treatment gate (a free `scout_field` walk records a weed profile on soybean and blocks the fungicide gate; the threshold alert derives an all-guilds-equal pressure and misnames the crop's aphid as the alerted pest). Several Medium defects remain in the live chain (no soybean spray window, efficacy mismatch, sticky infection pressure, threshold observation gap).
+**Fully functional at entity level (source-verified + targeted regression tests)** — every finding in the original audit is implemented and verified: the free/pest scouting path now persists per-guild pressure and a paid `focus:'pest'` visit names `white_mould` so the fungicide gate opens; threshold alerts use per-guild pressure; the soybean white-mould spray window is published; treated disease loss uses the published 0.55 efficacy scaled by resistance; persisted infection pressure decays and drives a threshold alert; `get_disease_risk` publishes the economic threshold, stage window and spray tool; beneficials honestly report no white-mould target; invariants bound infection pressure/leaf wetness; duplicate in-flight sprays are refused; and the white-mould degree-day advisory band is published.
 
-- Technical support: **partial (source-verified)**. The core disease loop is reachable and state-changing; the High/Medium defects below block or mislead the operational path.
-- Economic viability: **not runtime-probed**. Static arithmetic shows the published 0.55 treatment efficacy does not match the live 0.3 infection-pressure multiplier (F-04). Neither generic reference profitability nor one seed establishes entity profitability.
+- Technical support: **full for the entity (source-verified + 28 targeted regression tests, 0 failures)**. See `tests/unit/entity-readiness/pests-white-mould.test.ts` and the implementation table in [findings-and-fixes.md](findings-and-fixes.md).
+- Economic viability: **not runtime-probed**. Static arithmetic now agrees across scouting, threshold, ledger and settlement (F-04); neither generic reference profitability nor one seed establishes entity profitability, and no 365-day live-model run was executed.
+
+Original audit-time verdict (2026-12-29, source-only, superseded by the implementation above):
+
+> Partially functional — the `white_mould` profile, the live seeded/persisted pressure → persisted infection pressure → harvest grade/value settlement path, the 2,800¢/acre treatment charge, the economic threshold, resistance accrual and the observation seams all exist and have live callers. Two High defects sat in the observation/treatment gate and several Medium defects remained in the live chain.
 
 ## Audit context (persona)
 

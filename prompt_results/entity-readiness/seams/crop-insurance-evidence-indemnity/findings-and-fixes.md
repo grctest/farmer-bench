@@ -54,3 +54,45 @@ Method: static source verification only (evidence class `source-verified`). No f
 - **Fix:** add `readiness: cropClaimReadiness(...)` and a `nextEnablingTool` (e.g. `report_crop_loss`, `close_program_documents`, `file_acreage_report`, `enroll_insurance`, `appeal_insurance_denial`) per crop policy, plus the latest `INSURANCE_CLAIM_BLOCKED` reason.
 - **Regression — positive:** a policy with a reported loss inside the adjuster hold reports `readiness.reason === 'adjuster_hold'` and `nextEnablingTool` of `advance_one_day`/`get_notification`; a policy missing documents reports `missing_documents` and `close_program_documents`.
 - **Regression — negative:** a fully ready policy reports `ready: true` and no next-enabling recommendation.
+
+---
+
+## Implementation status (2027-01-02)
+
+All five findings are implemented in the working tree and verified by targeted tests.
+
+### CIE-04 — Critical — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/tools/registry-work-order-planting.ts` — `createZonedPlantingWorkOrder` now calls `preventedPlantingEncumbranceAcresForCrop(state, crop.id, state.clock.yearIndex, fieldId)` and returns `PRECONDITION_FAILED` (same payload shape as the non-zoned path) before any work order is created.
+  - `src/farmbench/tools/registry-work-order-harvest.ts` — `createZonedHarvestWorkOrder` re-checks each in-scope zone's `cropStand.cropId` against `preventedPlantingEncumbranceAcresForCrop(...)` and returns `PRECONDITION_FAILED` before booking.
+  - `src/farmbench/engine/insurance-engine.ts` — `indemnityCentsFromPolicy` subtracts `preventedPlantingEncumbranceAcresForCrop(state, cropId, yearIndex)` from `policy.insuredAcres` before pricing the shortfall. The persisted `pp_claimed:<crop>:<yearIndex>` marker is the shared cross-path claim identity.
+  - `src/farmbench/engine/finance/insurance-night.ts` — `insuranceSettlementNight` fraud audit compares `cropInsuredAcres = Math.max(0, policy.insuredAcres - preventedAcres)` against `plantedAcres * 1.05`, so prevented acres cannot double-count the same planted ground.
+- **Intentional behaviour change:** a zoned field with a current-year prevented-planting encumbrance can no longer be planted or harvested; a crop-loss indemnity is priced on `insuredAcres − preventedAcres`.
+- **Tests:** `tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts` — `CIE-04 zoned paths honour the prevented-planting encumbrance` (3 tests: zoned plant refused, zoned harvest refused, indemnity base excludes prevented acres). Existing `tests/unit/entity-readiness/insurance-acreage-authority.test.ts` ("claimed prevented-planting acres cannot be planted again") also passes.
+
+### CIE-05 — High — Implemented and verified
+
+- **Files / symbols changed:** `src/farmbench/engine/insurance-engine.ts` — `settleDuePreventedPlanting` resolves the policy identity earlier and now drops the due item with notice code `PREVENTED_PLANTING_COVERAGE_VOID` (no ledger entry) when `coverageVoidForFilings(...)` is voided, the policy is undefined/cancelled/outside `cropPolicyCoversDay(policy, clock.yearIndex, clock.day)`, or `policy.settledYear === clock.yearIndex`.
+- **Intentional behaviour change:** a scheduled prevented-planting item whose coverage never attached or whose policy is cancelled/settled no longer pays.
+- **Tests:** `tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts` — `CIE-05 prevented-planting settlement re-checks coverage void and policy status` (3 tests: coverage void drops with notice, cancelled policy drops, timely active policy still pays). Fixture `tests/disaster-aid-cap.test.ts#floodCampaignState` now records the timely `filed:insurance_sales_closing` marker; `tests/unit/engine/insurance-night-wiring.test.ts` enabled-indemnity test now attaches a real policy.
+
+### CIE-06 — Medium — Implemented and verified
+
+- **Files / symbols changed:** `src/farmbench/engine/insurance-engine.ts` — `preventedPlantingAcresBlock` already filtered on `plantingYear === yearIndex`; it now also sums current-year zone-level stands (`field.zones[].cropStand`) when no whole-field stand exists.
+- **Tests:** `tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts` — `CIE-06 prevented-planting acre block is year- and zone-aware` (2 tests: prior-year stand does not block; current-year zone-level stand blocks with exact acres).
+
+### CIE-07 — Low — Implemented and verified
+
+- **Files / symbols changed:** `src/farmbench/tools/registry/insurance.ts` — `report_crop_loss` `MISSING_DOCUMENT` reply returns state-derived `missing` (`acreage_report` / `proof_of_loss`), `enablingTool` (`file_acreage_report` or `close_program_documents`) and `enablingTools`. Engine helper `missingCropClaimDocuments` added in `src/farmbench/engine/insurance-engine.ts`.
+- **Tests:** existing `tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts` — `CI-15 MISSING_DOCUMENT names the missing item and enabling tool` (2 tests) passes.
+
+### CIE-08 — Low — Implemented and verified
+
+- **Files / symbols changed:** `src/farmbench/tools/registry/observe.ts` — `get_insurance_status` policy records now publish `readiness` (`cropClaimReadiness(policy, yearIndex, day, claimDocumentsFiledForCrop(...))`), `nextEnablingTool` (`appeal_insurance_denial` / `enroll_insurance` / `file_acreage_report` / `close_program_documents` / `advance_one_day` / `report_crop_loss`) and `claimBlockedReason` parsed from the latest `INSURANCE_CLAIM_BLOCKED` notice for that policy.
+- **Tests:** `tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts` — `CIE-08 status readout publishes claim readiness and next tool` (3 tests: hold → `advance_one_day`, missing docs → `file_acreage_report`, ready → no next tool).
+
+### Shared-tree / environment notes
+
+- `bun run types` (whole-repo `tsc --noEmit`) did not complete within 180 s under parallel-worker load; scoped `bunx biome check --diagnostic-level=error` over the touched files is clean and the touched test suites pass.
+- `tests/unit/engine/insurance-night-wiring.test.ts` still has two appeal tests enrolling 100 acres on a 40-acre opening, which fail with `INVALID_ACRES` from the pre-existing insurance-acreage-authority enforcement (unrelated to these findings and not modified here).

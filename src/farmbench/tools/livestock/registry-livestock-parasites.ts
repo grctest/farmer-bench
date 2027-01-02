@@ -1,6 +1,7 @@
 /** Parasite-programme actions (split from registry-livestock-husbandry for file-size limits). */
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
+import { recordCareTask } from '../../engine/care.ts';
 import { clearParasiteLoad } from '../../engine/grazing.ts';
 import { applyDrenchProtocol } from '../../engine/herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -199,8 +200,16 @@ export function handleParasiteActions(
     if (!applied.ok) {
       return { state, code: applied.code, data: { herdId, product } };
     }
+    // The direct and mustered drench paths settle identically: the treatment
+    // also stamps the deworm care task so the ledger, fee and withdrawal agree.
+    const cared = recordCareTask(
+      applied.state,
+      herd.id,
+      'deworm',
+      state.clock,
+    );
     const ledger = postLedgerEntry(
-      applied.state.ledger,
+      cared.ledger,
       state.clock,
       `Drench: ${herd.id}`,
       [
@@ -210,10 +219,10 @@ export function handleParasiteActions(
     );
     return {
       state: {
-        ...applied.state,
+        ...cared,
         ledger,
         finance: {
-          ...applied.state.finance,
+          ...cared.finance,
           cashCents: accountBalanceCents(ledger, 'cash'),
         },
       },

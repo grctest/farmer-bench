@@ -221,7 +221,11 @@ export const WATER_STRESS_KY = {
   sugar_beet: { overall: 1.0 },
   alfalfa: { overall: 1.1 },
   canola: { overall: 0.95, flowering: 1.2 },
-  sunflower: { overall: 0.85, flowering: 1.15 },
+  // Sunflower's catalog water_sensitivity_peak is seed fill (grain_fill on the
+  // machine stage clock); flowering is a secondary sensitive band. Both carry
+  // the same calibrated Ky so a drought at either stage is not flattened to the
+  // overall fallback.
+  sunflower: { overall: 0.85, flowering: 1.15, 'seed fill': 1.15 },
   // Published sorghum drought hedge: a deliberately shallow Ky (below corn's
   // 1.3 overall / 1.5 flowering) so the flatter ET-deficit curve is explicit
   // and observable rather than an emergent fallback from having no entry.
@@ -300,6 +304,11 @@ export function waterStressStageFor(
     stage === 'flowering'
   ) {
     return 'flowering';
+  }
+  // Sunflower's published water-sensitivity peak is seed fill, which the
+  // machine stand clock reports as grain_fill.
+  if (cropId === 'sunflower' && stage === 'grain_fill') {
+    return 'seed fill';
   }
   if (cropId === 'potato' && stage === 'flowering') {
     return 'tuber_initiation_bulking';

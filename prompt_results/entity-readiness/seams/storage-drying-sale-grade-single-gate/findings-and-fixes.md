@@ -73,3 +73,42 @@ Severity: **Critical** / **High** / **Medium** / **Low**.
 
 - Prior report contents were replaced with this re-derivation.
 - No runtime probe was run; no source, test, catalog, config or `lat.md` file was modified.
+
+---
+
+# Implementation status
+
+All three findings are implemented and verified by the new regression suite
+`tests/unit/entity-readiness/seams-storage-drying-sale-grade-single-gate.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1a | High | Implemented and verified | `src/farmbench/tools/registry/markets-specialty.ts` (`settle_specialty_contract` handler): non-flower grade now comes from `settlementGradeForLot(state, lot)` (the shared `effectiveGradeForLot` + co-storage bin-spread authority) instead of raw `lot.grade`; flower lots still use `persistedFlowerSaleGrade`. Import of `settlementGradeForLot` added. | `seams-storage-drying-sale-grade-single-gate.test.ts` — "a heating wet lot settles at the sample grade, not its persisted grade" (grade `sample`, matching `sell_spot` for the same lot) and "a dry cool sound lot still settles at its persisted grade" (`US No. 1`). |
+| F1b | High | Implemented and verified | `src/farmbench/tools/registry/markets-specialty.ts`: added `isLotQuarantined(lot)` → `LOT_QUARANTINED` guard after the shared `lotSettlementGuard` call. `foodSafety: false` was **kept** deliberately: the shared guard's `foodSafety` arm also runs `feedSafetyAssay`, which classifies any grain lot with moisture ≥ 14% as `suspect`; re-enabling it blocked every dry grain lot in the existing specialty suites (13 failures in `ip-identity-preserved-settlement.test.ts`). The quarantine hold is the persisted food-safety fact the grain outlets honour. | same test file — "a quarantined lot is refused by the food-safety hold" (`LOT_QUARANTINED`). |
+| F2a | Medium | Implemented and verified | `src/farmbench/tools/registry/community.ts`: both wet-lot drying sites (`deliver_to_coop` and the neighbour `trade_with_neighbour` sell branch) now call `wetLotSettlementAdjustment` with `dryingFeePaidCents` read from the lot, replacing the direct `elevatorDryingFeeCents`/`elevatorScaleShrink` calls (imports updated). | same test file — "a co-op delivery credits the drying fee already paid by dry_batch": the credited delivery's ticket has no `drying_charge` line while the uncredited wet lot's ticket does. |
+| F2b | Medium | Implemented and verified | `src/farmbench/engine/storage-logistics.ts` (`consumeInventoryQuantity`): the lot's `dryingFeePaidCents` stamp is now consumed pro rata with the sold quantity (rounded, removed at zero) so a second partial sale cannot re-claim the prepayment. | same test file — "consumeInventoryQuantity consumes the drying credit proportionally" (4,000c → 2,000c after a 50% sale). |
+| F3 | Low | Implemented and verified | `lat.md/crop-operations.md` storage-quality paragraph: added that grain temperature is a bin-entry/aeration fact (`performBinEntry` stamps `grainTemperatureC` from the resolved air) and the Night storage-quality pass rewrites only grade, moisture, quantity and value; `lotBinTemperatureC` / `mycotoxinRiskIndex` read the recorded reading. | same test file — "the Night storage-quality pass does not rewrite grain temperature"; `lat check` reports no new broken link for the added refs (only pre-existing ones). |
+
+Evidence classes: **runtime-probed** for F1/F2/F3 (new tests executed, see below);
+the original source-verified claims remain intact above.
+
+## Verification commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/seams-storage-drying-sale-grade-single-gate.test.ts` | 6 pass / 0 fail |
+| `bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 17 pass / 1 fail — the one failure is `OUTSIDE_HARVEST_WINDOW` in "planted seed chain reaches the gates and settles a capped premium", unrelated to this seam (harvest-window gate on the shared tree) |
+| `bun test tests/unit/entity-readiness/equipment-grain-dryer-gd.test.ts` | 14 pass / 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` | 8 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/workers-cooperative-representative.test.ts` | 32 pass / 0 fail |
+| `bun test tests/unit/engine/specialty-settle-input.test.ts` | 9 pass / 1 fail — the failure ("reserved specialty slots...") returns `VALIDATION_ERROR` instead of `SLOT_RESERVED` from the `reserveSlot` path, untouched by this change (pre-existing / shared-tree) |
+| `bunx biome check src/farmbench/tools/registry/markets-specialty.ts src/farmbench/tools/registry/community.ts src/farmbench/engine/storage-logistics.ts tests/unit/entity-readiness/seams-storage-drying-sale-grade-single-gate.test.ts` | clean (3 pre-existing `noShadow` warnings, no errors) |
+| `lat check` | 334 pre-existing errors across `lat.md`; none introduced by this change (no new `crop-operations.md` link failures) |
+
+## Intentional behaviour changes
+
+- A hay/heating/wet grain lot settling through `settle_specialty_contract` is now
+  capped to `sample` (same as spot/elevator/direct) and a quarantined lot is refused.
+- A lot that has already paid `dry_batch` is now credited at `deliver_to_coop` and at
+  the neighbour grain sale, and the credit is consumed pro rata on partial sales.
+

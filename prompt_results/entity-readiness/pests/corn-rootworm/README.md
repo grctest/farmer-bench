@@ -2,7 +2,14 @@
 
 Audit of `prompts/plan-prompt/pest-01-corn-rootworm.md`, re-derived from current source on 2026-12-29. Evidence class for this pass is **source-verified** only; no fixed-seed dispatcher probe or live model run was executed (none was authorized for this run).
 
-## Verdict
+## Verdict (post-implementation, 2027-01-02)
+
+**Fully functional** — every finding from the 2026-12-29 audit (F-01..F-06 plus the F-01 documentation drift) is implemented in the engine and covered by a passing regression test. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the per-finding status and [verification.md](verification.md) for the commands that were run.
+
+- Technical support: **implemented and verified** — zoned/whole-field pressure parity, harvest pressure coupling, threshold-vs-realised-loss calibration, the next-day forecast alert and the stage-window disclosure are all live and exercised by tests.
+- Economic viability: source arithmetic is now one authority (the advisory break-even is derived from the same `pestQuality` exponent/floor channel that settles the yield); no fixed-seed 365-day dispatcher run was performed, so long-run profitability remains unprobed.
+
+## Audit verdict (2026-12-29, pre-implementation)
 
 **Partially functional** — the `corn_rootworm` profile, the live seeded/persisted pressure -> crop-quality -> yield path, the economic threshold/alert, spray treatment pricing, resistance accrual and beneficial suppression all exist and have live callers. Several real defects remain in the live chain (zoned/whole-field pressure parity, harvest settlement coupling, threshold-vs-realised-loss calibration, and an effectively dead forecast alert), and no runtime probe was run.
 
@@ -48,3 +55,10 @@ Audit of `prompts/plan-prompt/pest-01-corn-rootworm.md`, re-derived from current
 - Read the design docs (`lat.md/precision-agronomy.md`, `crops.md`, `weather.md`, `compliance-trade.md`, `enterprise-economics.md`, `scoring.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, root `README.md` and `CHANGELOG.md`) and then re-derived every claim from current `src/`.
 - Traced `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> dispatcher validation -> handler -> engine mutation -> Night/tick -> observation -> ledger/NAV -> invariants.
 - No source, test, catalog, configuration or `lat.md/` file was modified.
+
+## Implementation pass (2027-01-02)
+
+- All six findings (F-01..F-06) plus the F-01 documentation drift were implemented: see [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+- New regression suite: `tests/unit/entity-readiness/pests-corn-rootworm.test.ts` (13 tests, all passing).
+- Commands run and their results are recorded in [verification.md](verification.md).
+- Shared-tree blockers observed during verification (not caused by this entity, left untouched): `tests/unit/engine/pests.test.ts` `sclerotiniaHostCropIds` expects `['dry_bean','sunflower']` but the tree now returns `canola` too; `tests/unit/backlog-r8-agent1.test.ts` and the spatial-drift/flowering-heat tests crash in `observe-views.ts#floweringProjectionFor` with `GDD temperatures must be finite and ordered`.

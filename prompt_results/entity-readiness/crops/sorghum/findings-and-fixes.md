@@ -27,3 +27,31 @@ Evidence class for every row: `source-verified`. No runtime probe was performed.
   `etDeficitYieldFactor`, `lodgingStressFactor` and `advanceCropStandTick`.
 - The published sorghum magnitudes carry `confidence: low` provenance and should stay
   labelled provisional.
+
+## Implementation status
+
+Re-verified and implemented 2027-01-02 on the shared working tree. All eight findings
+are fixed and covered by regression tests in
+`tests/unit/entity-readiness/crops-sorghum-impl.test.ts` (11 tests, 36 assertions).
+
+| Id | Severity | Status | Files and symbols changed | Test / evidence | Behaviour change |
+|---|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/catalog/data/specialty/specialty_programmes.json` — `ip_sorghum.allowedCropIds = ["sorghum"]`. The per-programme `specialtyProgrammeAcceptsCrop` gate at `tools/registry/markets-specialty.ts:1782` was already in place in the current tree, so the missing `allowedCropIds` was the only gap. | `SOR-IMP-01` — programme accepts sorghum, refuses corn/soybean; a corn lot labelled `ip_sorghum` is refused with `UNIT_MISMATCH` at `settle_specialty_contract`. | A non-sorghum lot can no longer settle the sorghum IP premium. |
+| F-02 | High | Implemented and verified | `src/farmbench/catalog/data/markets/markets.json` — added `sorghum` to `crop_ids` of `coop_contract`, `direct_csa`, `food_hub`. | `SOR-IMP-02` — all four grain-direct channels list sorghum. | Sorghum lots can sell through the co-op, CSA and food-hub channels. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/timing-curves.ts` — added `'sorghum'` to `CONTRACT_DISCOUNTED_CROPS`. | `SOR-IMP-03` — `contractSettlementMode('sorghum', false) === 'spot_fallback'`, `decision.factor === 0.8`, signed returns `'contract'`; corn unchanged. | Uncontracted sorghum settles at the published 0.8× fallback. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/harvest-gate-rules.ts` — `harvestWindowBlock` now includes `sorghum` in the dated-window gate (doc comment updated). | `SOR-IMP-04` — Sep 15–Oct 31 (run days 199–245) enforced; day 198 and 246 blocked, 200 and 245 allowed. | A mature sorghum stand can no longer be cut outside the catalog window. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/nutrient-demand.ts` — `UPTAKE_BASELINES.sorghum.targetYield` 120 → 110, `nitrogenKgHa` 145 → 112 (the 100 lb/ac catalog reference); shape comment updated. | `SOR-IMP-05` — baseline target 110, N 112; `cropNutrientYieldScale` at 110 bu/ac is 1.0. | The baseline no longer exceeds the 110 bu/ac ceiling or the 100 lb/ac N reference. |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/timing-curves.ts` — `CALIBRATED_PLANTING_WINDOWS.sorghum` gained `earlyLossPerDay: 0.003`; both field shapes already route through the single `plantingDateFitnessFactor` authority. | `SOR-IMP-06` — pre-optimal day 120 `plantingDateFitnessFactor === 0.925`, day 145/150 === 1, day 172 < 1. | Whole-field and zoned plantings take the identical early-planting penalty. |
+| F-07 | High | Implemented and verified | `src/farmbench/engine/calibrated-finance.ts` — added provisional `RMA_CROP_PROFILES.sorghum` (450¢/bu price, APH 110, `finalPlantingDay: 170`, `preventedPlantingFactor: 0.6`, provisional premium ladder). | `SOR-IMP-07` — profile published; `enroll_insurance` accepts a sorghum policy (APH 110, finalPlantingDay 170); a prevented-planting claim before day 170 settles and after day 170 returns `DEADLINE_PASSED`. | Sorghum is now insurable and its day-170 prevented-planting calendar is live. |
+| F-08 | Low | Implemented and verified | No code change needed in this pass: `src/farmbench/engine/markets.ts` already derives `DEFAULT_PRICE_PROFILES.sorghum.basePriceCents` from the catalog (`catalogProfileBasePriceCents('sorghum')` = 450). | `SOR-IMP-08` — `DEFAULT_PRICE_PROFILES.sorghum.basePriceCents === 450`. | None (already correct in the current tree). |
+
+### Verification commands
+
+- `bun test tests/unit/entity-readiness/crops-sorghum-impl.test.ts` — 11 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/crops-sorghum.test.ts` — 21 pass, 3 pre-existing
+  failures unrelated to these findings (pumpkin water-stress entry, storage-sensitive
+  readout drift, corn early-planting tier — all present in HEAD before this pass).
+- `bun test tests/unit/catalog/markets.test.ts tests/contract-sale-gate.test.ts` —
+  market-catalog tests pass; one pre-existing `contract-sale-gate` failure
+  (`bale_straw` residue 150 vs 0) unrelated to this pass.
+- `bunx biome check` on the five touched source files and the new test file — clean.

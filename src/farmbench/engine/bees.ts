@@ -664,6 +664,11 @@ export interface ApiaryPollinationContract {
   readonly feeDepositCents?: number;
   readonly settlementRiskFactor?: number;
   readonly depositAppliedCents?: number;
+  /**
+   * External hives supplied by a rent-in contract. A rent-in contract carries no
+   * farm colony ids; this count is what services the bound field.
+   */
+  readonly rentedInHives?: number;
 }
 
 /** Structured bee update exchanged between bees callers. */
@@ -1311,29 +1316,45 @@ export function rentedHivesForField(
   yearIndex: number,
   day: number,
 ): number {
+  const activeRentIn = (state.apiaryContracts ?? []).filter(
+    (contract) =>
+      contract.status === 'accepted' &&
+      contract.direction === 'rent-in' &&
+      contract.fieldId === fieldId &&
+      contract.yearIndex === yearIndex &&
+      day >= contract.startDay &&
+      day <= contract.endDay,
+  );
+  const externalHives = activeRentIn.reduce(
+    (total, contract) => total + (contract.rentedInHives ?? 0),
+    0,
+  );
   const rentedColonyIds = activePollinationContractColonyIds(
     state.apiaryContracts,
     yearIndex,
     day,
   );
-  if (rentedColonyIds.size === 0) return 0;
+  if (rentedColonyIds.size === 0) return externalHives;
   const fieldByColony = new Map(
     (state.apiarySeams ?? []).map((seam) => [seam.colonyId, seam.fieldId]),
   );
-  return state.apiary.reduce(
-    (total, apiaryEntry) =>
-      total +
-      (rentedColonyIds.has(apiaryEntry.colony.id) &&
-      apiaryEntry.colony.population > 0 &&
-      fieldByColony.get(apiaryEntry.colony.id) === fieldId
-        ? Math.min(
-            1,
-            apiaryEntry.colony.population / HIVE_POPULATION_REFERENCE,
-          ) *
-          (apiaryEntry.colony.healthPct / 100) *
-          (apiaryEntry.placementFactor ?? 1)
-        : 0),
-    0,
+  return (
+    externalHives +
+    state.apiary.reduce(
+      (total, apiaryEntry) =>
+        total +
+        (rentedColonyIds.has(apiaryEntry.colony.id) &&
+        apiaryEntry.colony.population > 0 &&
+        fieldByColony.get(apiaryEntry.colony.id) === fieldId
+          ? Math.min(
+              1,
+              apiaryEntry.colony.population / HIVE_POPULATION_REFERENCE,
+            ) *
+            (apiaryEntry.colony.healthPct / 100) *
+            (apiaryEntry.placementFactor ?? 1)
+          : 0),
+      0,
+    )
   );
 }
 
@@ -2523,7 +2544,24 @@ export function createApiarySystem(
               entry.colony.healthPct > 0,
           );
         });
-        const fulfilledColonies = deliveredColonyIds.length;
+        const rentInHives =
+          contract.direction === 'rent-in' ? (contract.rentedInHives ?? 0) : 0;
+        let fulfilledColonies = deliveredColonyIds.length;
+        if (rentInHives > 0) {
+          const rentInField =
+            contract.fieldId === undefined
+              ? undefined
+              : fieldById.get(contract.fieldId);
+          const rentInCropId =
+            rentInField?.cropStand?.cropId ??
+            rentInField?.perennialBlock?.cropId;
+          const rentInCropMatches =
+            contract.cropId === undefined || contract.cropId === rentInCropId;
+          fulfilledColonies =
+            rentInCropMatches && (contract.bloomOverlapDays ?? 0) > 0
+              ? rentInHives
+              : 0;
+        }
         const targetFieldId =
           (contract.fieldId !== undefined && fieldById.has(contract.fieldId)
             ? contract.fieldId
@@ -2611,18 +2649,20 @@ export function createApiarySystem(
         const settlementKind = fulfilledColonies > 0 ? 'delivery' : 'booking';
         // The posted deposit on the ledger is authoritative; the contract
         // marker only covers legacy state written before the once-key.
+        const contractHiveCount =
+          rentInHives > 0 ? rentInHives : contract.colonyIds.length;
         const depositAppliedCents =
           pollinationDepositPostedCents(ledger, contract.id) ??
           (contract.feePosted === true
             ? Math.round(
                 contract.feeCentsPerHive *
-                  contract.colonyIds.length *
+                  contractHiveCount *
                   POLLINATION_BOOKING_FEE_SHARE,
               )
             : 0);
         const bookingCents = Math.round(
           contract.feeCentsPerHive *
-            contract.colonyIds.length *
+            contractHiveCount *
             POLLINATION_BOOKING_FEE_SHARE,
         );
         // A delivered contract never settles below the deposit it already
@@ -2653,7 +2693,8 @@ export function createApiarySystem(
         // changes hands at acceptance or settlement (BEE-C1).
         const internalService =
           contract.direction === 'internal' ||
-          pollinationContractIsInternal(state, contract);
+          (contract.direction !== 'rent-in' &&
+            pollinationContractIsInternal(state, contract));
         const nightPayableCents = internalService
           ? 0
           : Math.max(0, settlementCents - depositAppliedCents);

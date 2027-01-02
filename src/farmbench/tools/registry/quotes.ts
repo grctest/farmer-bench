@@ -17,6 +17,8 @@ import {
 import { nearestSensitiveNeighbour } from '../../engine/community.ts';
 import {
   estimateHarvestMoisture,
+  FALLBACK_SAFE_MOISTURE_PCT,
+  HARVEST_BASE_LOSS_PCT,
   harvestDelayDays,
 } from '../../engine/crop-completion.ts';
 import { harvestShatterFactor } from '../../engine/crop-completion-harvest.ts';
@@ -39,7 +41,11 @@ import {
   directSalesCounterKey,
   isCullChannel,
 } from '../../engine/direct-channels.ts';
-import { disasterAidStatus } from '../../engine/disaster-aid.ts';
+import {
+  DISASTER_AID_KINDS,
+  type DisasterAidKind,
+  disasterAidStatus,
+} from '../../engine/disaster-aid.ts';
 import {
   assertLotSaleable,
   CANONICAL_GRADE_DISCOUNTS,
@@ -63,6 +69,8 @@ import {
   UNSOUND_LOT_GRADES,
 } from '../../engine/food-safety.ts';
 import { greenhouseDiseaseFactor } from '../../engine/greenhouse-climate.ts';
+import { moistureCoupledHarvestLossPct } from '../../engine/harvest-moisture.ts';
+import { observeFieldYieldPerAcre } from '../../engine/info-sensors.ts';
 import { flowerLotHoldingFailed } from '../../engine/infrastructure-assets.ts';
 import { hasLedgerOnceKey, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -133,7 +141,7 @@ import {
   fieldLocationFromId,
   fieldWeatherProfileForField,
 } from '../../engine/weather.ts';
-import { biologicalYield } from '../../engine/yield.ts';
+import { biologicalYield, harvestedYield } from '../../engine/yield.ts';
 import { cullQuoteForHerd } from '../livestock/registry-livestock.ts';
 import {
   asRecord,
@@ -1316,6 +1324,26 @@ const getContractTerms: Entry = {
         market === undefined ? 0 : marketPrice(market, cropId);
       const rows = contracts.map((contract) => {
         const spotCents = spotForCrop(contract.cropId);
+        // Only advertise actions the contract's status can actually accept:
+        // an open contract can roll/cancel/appeal, a pending-payment one is
+        // waiting on collection, and a closed/excused contract takes none.
+        const enablingTool =
+          contract.status === 'open'
+            ? 'roll_forward_contract'
+            : contract.status === 'pending_payment'
+              ? 'get_contract_settlement'
+              : undefined;
+        const enablingTools =
+          contract.status === 'open'
+            ? [
+                'roll_forward_contract',
+                'cancel_forward_contract',
+                'claim_force_majeure',
+                'file_force_majeure',
+              ]
+            : contract.status === 'pending_payment'
+              ? ['get_contract_settlement']
+              : [];
         return {
           ...contract,
           spotCents,
@@ -1325,13 +1353,8 @@ const getContractTerms: Entry = {
             effectiveMinimumPriceFeeCentsPerBu(
               contract.priceCentsPerUnit || spotCents,
             ),
-          enablingTool: 'roll_forward_contract',
-          enablingTools: [
-            'roll_forward_contract',
-            'cancel_forward_contract',
-            'claim_force_majeure',
-            'file_force_majeure',
-          ],
+          ...(enablingTool === undefined ? {} : { enablingTool }),
+          ...(enablingTools.length === 0 ? {} : { enablingTools }),
         };
       });
       const zeroTicks = state.forceMajeure?.zeroTicks ?? 0;
@@ -1537,6 +1560,12 @@ const getDiseaseRisk: Entry = {
           (entry) => entry.id === (stand?.cropId ?? ''),
         );
         const catalogValue = pestCropValueCentsPerAcre(crop);
+        const stageSusceptible =
+          profile === undefined
+            ? false
+            : stand?.stage === undefined ||
+              profile.susceptibleStages === undefined ||
+              profile.susceptibleStages.includes(stand.stage);
         const decision =
           profile === undefined
             ? undefined
@@ -1545,10 +1574,10 @@ const getDiseaseRisk: Entry = {
                 pressure,
                 cropValueCentsPerAcre:
                   catalogValue ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
-                stageSusceptible:
-                  stand?.stage === undefined ||
-                  profile.susceptibleStages === undefined ||
-                  profile.susceptibleStages.includes(stand.stage),
+                stageSusceptible,
+                ...(stand?.cropId === undefined
+                  ? {}
+                  : { cropId: stand.cropId }),
               });
         const treatmentBand =
           decision !== undefined
@@ -1574,6 +1603,11 @@ const getDiseaseRisk: Entry = {
                 profileId: profile.id,
                 profileName: profile.name,
                 actionThreshold: profile.actionThreshold,
+                susceptibleStages: profile.susceptibleStages ?? null,
+                stageSusceptible,
+                enablingTool: decision?.treat
+                  ? ('spray_field' as const)
+                  : ('scout_field' as const),
               }),
           ...(decision === undefined
             ? {}
@@ -1608,7 +1642,7 @@ const getDisasterAidStatus: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Pre-filing disaster-aid status: active eligible events, existing filing, required documents, acres cap, pool remaining and notice deadline.',
+      'Pre-filing disaster-aid status: every active eligible event (filed or not), the existing filing, required and missing documents, acres cap, pool remaining and notice deadline.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -1622,8 +1656,16 @@ const getDisasterAidStatus: Entry = {
     },
     invoke: (state, args) => {
       const input = asRecord(args);
-      const kind = stringArgAny(input, 'kind') || 'feed';
-      const aidKind = kind === 'grazing' ? 'grazing' : 'feed';
+      const rawKind = stringArgAny(input, 'kind');
+      const kind = rawKind === '' ? 'feed' : rawKind;
+      if (!(DISASTER_AID_KINDS as readonly string[]).includes(kind)) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { kind: rawKind, allowed: [...DISASTER_AID_KINDS] },
+        };
+      }
+      const aidKind = kind as DisasterAidKind;
       const status = disasterAidStatus(state, aidKind);
       const rows = status.events.map((row) => ({
         ...row,
@@ -1874,7 +1916,7 @@ const getFieldHarvestOutlook: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, plus the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter.',
+      'Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter, and the noisy per-pass yield observation whose published band is narrowed by installed field sensors (a yield monitor tightens it).',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const field = fieldFor(state, input);
@@ -1915,24 +1957,52 @@ const getFieldHarvestOutlook: Entry = {
               ) * harvestFloweringHeatFactor(stand);
         // Shatter risk comes from the settlement authority, including the
         // stand's accrued standing shatter and the real delay/dryness curve.
+        const shatterFactor =
+          stand === undefined
+            ? 1
+            : harvestShatterFactor({
+                cropId: stand.cropId,
+                harvestMoisturePct: moisturePct,
+                daysDelayed,
+                biologicalYieldPerAcre,
+                isProduceHarvest:
+                  produceHoldingDays(stand.cropId) !== undefined,
+                ...(stand.shatterPct === undefined
+                  ? {}
+                  : { standingShatterPct: stand.shatterPct }),
+              });
         const shatterRiskPct =
           stand === undefined
             ? null
-            : Math.round(
-                (1 -
-                  harvestShatterFactor({
-                    cropId: stand.cropId,
-                    harvestMoisturePct: moisturePct,
-                    daysDelayed,
-                    biologicalYieldPerAcre,
-                    isProduceHarvest:
-                      produceHoldingDays(stand.cropId) !== undefined,
-                    ...(stand.shatterPct === undefined
-                      ? {}
-                      : { standingShatterPct: stand.shatterPct }),
-                  })) *
-                  1000,
-              ) / 10;
+            : Math.round((1 - shatterFactor) * 1000) / 10;
+        // Projected harvested yield per acre, using the same settlement curve
+        // the harvest explain block reads, so the per-pass yield observation
+        // observes a real engine figure and never its own invention.
+        const harvestLossPct =
+          stand === undefined || moisturePct === null
+            ? 0
+            : moistureCoupledHarvestLossPct({
+                moisturePct,
+                safeMoisturePct:
+                  handlingProfile?.safe_storage_moisture_pct?.max ??
+                  FALLBACK_SAFE_MOISTURE_PCT,
+                dryShatterMoisturePct: 0,
+                daysDelayed,
+                baseLossPct: HARVEST_BASE_LOSS_PCT,
+              });
+        const harvestedYieldPerAcre =
+          stand === undefined
+            ? 0
+            : harvestedYield(
+                biologicalYieldPerAcre,
+                (1 - harvestLossPct / 100) * shatterFactor,
+                1,
+                { fieldHistory: candidate.fieldHistory, cropId: stand.cropId },
+              );
+        const current = {
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        };
         return {
           fieldId: candidate.id,
           cropId: stand?.cropId ?? null,
@@ -1941,6 +2011,20 @@ const getFieldHarvestOutlook: Entry = {
           predictedMoisturePct: stand === undefined ? null : moisturePct,
           daysDelayed: stand === undefined ? null : daysDelayed,
           shatterRiskPct,
+          // Per-pass yield observation whose published band is narrowed by
+          // active field sensors; null on a fallow field with no stand.
+          yieldObservation:
+            stand === undefined
+              ? null
+              : observeFieldYieldPerAcre({
+                  fieldId: candidate.id,
+                  canonicalYieldPerAcre: harvestedYieldPerAcre,
+                  sensors: state.extendedSystems?.infoNetwork?.sensors,
+                  current,
+                  seed,
+                  serviceSensors: state.sensors,
+                  fieldAcres: candidate.acres,
+                }),
           shatterBasis:
             'delayed-harvest and standing shatter (soybean uses the calibrated moisture curve); timely dry corn/sorghum/small-grain harvests take no shatter on this curve',
           standingShatterPct: stand?.shatterPct ?? null,

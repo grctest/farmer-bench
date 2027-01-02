@@ -26,6 +26,7 @@ const ParcelFeatureSchema = Type.Union([
   Type.Literal('flood_risk'),
   Type.Literal('irrigation_pivot'),
   Type.Literal('program_eligible'),
+  Type.Literal('erodible'),
 ]);
 
 const ProvenanceSchema = Type.Object(
@@ -64,6 +65,10 @@ export const ParcelSchema = Type.Object(
       Type.Integer({ minimum: 1 }),
       Type.Null(),
     ]),
+    /** Parcel-local buyout quote for the starting lease, when it can be bought out. */
+    buyout_price_cents_per_acre: Type.Optional(
+      Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
+    ),
     provenance: ProvenanceSchema,
   },
   { additionalProperties: false },

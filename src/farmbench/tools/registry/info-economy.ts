@@ -13,7 +13,7 @@ import {
   pestWeatherInputFor,
   weededRecently,
 } from '../../engine/agronomy.ts';
-import { beneficialFieldFactor } from '../../engine/beneficials.ts';
+import { cropRelevantBeneficialSuppression } from '../../engine/beneficials.ts';
 import {
   representativeFieldStand,
   sprayControlRecently,
@@ -36,6 +36,7 @@ import {
   scoutingSensorMultiplier,
   sensorDefinition,
   sensorNoiseMultiplier,
+  sensorResidualCents,
   sensorServiceStateFor,
   sensorSettlementEffect,
   weatherSensorMultiplier,
@@ -51,6 +52,7 @@ import {
   adviceSubscriptionMultiplier,
   createActiveSubscription,
   hasActiveSubscription,
+  prepaidSubscriptionResidualCents,
   pruneExpiredSubscriptions,
   SUBSCRIPTION_CATALOG,
   scoutingSubscriptionMultiplier,
@@ -74,6 +76,7 @@ import {
   priceForecastSubjects,
 } from '../../engine/marketing-plan.ts';
 import { marketPriceUnit } from '../../engine/markets.ts';
+import { pestProfileIdsForPressure } from '../../engine/pests.ts';
 import {
   appendScoutingRecord,
   createScoutingRecord,
@@ -231,7 +234,9 @@ export function informationNetworkSnapshot(
       ...sensor,
       ...sensorServiceStateFor(state.sensors, sensor),
     })),
-    installedSensorCount: (info.sensors ?? []).length,
+    installedSensorCount: activeSensors(info.sensors, current).length,
+    expiredSensorCount:
+      (info.sensors ?? []).length - activeSensors(info.sensors, current).length,
     enablingTool: 'buy_sensor',
     sensorsEnablingTool: 'buy_sensor',
     subscriptions: activeSubscriptions(info.subscriptionRecords, current),
@@ -347,6 +352,29 @@ function parseForecastVariable(value: string): ForecastVariable | null {
     return 'price';
   }
   return null;
+}
+
+/**
+ * Exact advice coverage of a feed: the catalog-covered source ids plus every
+ * published source the feed leaves uncovered. Purpose: a market feed is
+ * source-id bound, so the readout must name what it covers and what keeps its
+ * published error band and visit fee.
+ */
+function subscriptionCoverageReadout(coveredSourceIds: readonly string[]): {
+  readonly coveredSourceIds: readonly string[];
+  readonly uncoveredSourceIds: readonly string[];
+  readonly coverageNote: string;
+} {
+  const covered = [...coveredSourceIds];
+  const coveredSet = new Set(covered);
+  const uncoveredSourceIds = PUBLISHED_ADVICE_SOURCES.map(
+    (source) => source.id,
+  ).filter((id) => !coveredSet.has(id));
+  return {
+    coveredSourceIds: covered,
+    uncoveredSourceIds,
+    coverageNote: `covers only ${covered.join(', ') || 'no published advice source'}; uncovered published sources keep their published error band and visit fee: ${uncoveredSourceIds.join(', ')}`,
+  };
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#System tool groups#Information economy]]
@@ -501,7 +529,9 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             sensor: sensor.id,
             kind: sensor.kind,
             quantity,
-            fieldId: fieldId.length === 0 ? null : fieldId,
+            // The persisted scope, never the caller's field id: a farm-wide
+            // device is stored with `fieldId: null` even when one was passed.
+            fieldId: fieldScope,
             costCents,
             ownerHours: installHours,
             noiseMultiplier: sensor.noiseMultiplier,
@@ -521,7 +551,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the field-focus multipliers to one field.',
+        'List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the sensor list and field-focus multipliers to one field.',
       invoke: (state, args) => {
         const info = readInfo(state);
         const current = infoDate(state.clock.yearIndex, state.clock.day);
@@ -532,18 +562,43 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           'field',
           'field_id',
         );
+        // An explicit field scope must resolve; an unknown id never falls back
+        // to the unfiltered farm-wide list.
+        const requestedField =
+          requestedFieldId.length === 0
+            ? undefined
+            : state.fields.find((field) => field.id === requestedFieldId);
+        if (requestedFieldId.length > 0 && requestedField === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId: requestedFieldId,
+            },
+          };
+        }
         // Field-focus multipliers need a field scope; without one the read
         // reports the farm-wide devices that apply everywhere.
         const focusFieldId =
-          requestedFieldId.length > 0 &&
-          state.fields.some((field) => field.id === requestedFieldId)
-            ? requestedFieldId
-            : '';
+          requestedField === undefined ? '' : requestedField.id;
+        const focusFieldAcres = requestedField?.acres;
+        const scopedInstalled = (info.sensors ?? []).filter(
+          (sensor) =>
+            requestedField === undefined ||
+            sensor.fieldId === null ||
+            sensor.fieldId === requestedField.id,
+        );
+        const scopedActive = activeSensors(scopedInstalled, current);
+        const scopedExpired = scopedInstalled.filter(
+          (sensor) => !scopedActive.includes(sensor),
+        );
         return {
           state,
           code: 'OK',
           data: {
-            sensors: activeSensors(info.sensors, current).map((sensor) => {
+            sensors: scopedActive.map((sensor) => {
               const effect = sensorSettlementEffect(sensor.kind);
               return {
                 ...sensor,
@@ -556,9 +611,9 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
                     }),
               };
             }),
-            expired: (info.sensors ?? []).filter(
-              (sensor) => !activeSensors([sensor], current).includes(sensor),
-            ),
+            expired: scopedExpired,
+            activeCount: scopedActive.length,
+            expiredCount: scopedExpired.length,
             noiseByFocus: {
               fieldId: focusFieldId.length === 0 ? null : focusFieldId,
               pest: scoutingSensorMultiplier(
@@ -566,33 +621,51 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
                 'pest',
                 focusFieldId,
                 current,
+                state.sensors,
+                focusFieldAcres,
               ),
               weed: scoutingSensorMultiplier(
                 info.sensors,
                 'weed',
                 focusFieldId,
                 current,
+                state.sensors,
+                focusFieldAcres,
               ),
               nutrient: scoutingSensorMultiplier(
                 info.sensors,
                 'nutrient',
                 focusFieldId,
                 current,
+                state.sensors,
+                focusFieldAcres,
               ),
               moisture: scoutingSensorMultiplier(
                 info.sensors,
                 'moisture',
                 focusFieldId,
                 current,
+                state.sensors,
+                focusFieldAcres,
               ),
               stand: scoutingSensorMultiplier(
                 info.sensors,
                 'stand',
                 focusFieldId,
                 current,
+                state.sensors,
+                focusFieldAcres,
               ),
-              weather: weatherSensorMultiplier(info.sensors, current),
-              market: marketSensorMultiplier(info.sensors, current),
+              weather: weatherSensorMultiplier(
+                info.sensors,
+                current,
+                state.sensors,
+              ),
+              market: marketSensorMultiplier(
+                info.sensors,
+                current,
+                state.sensors,
+              ),
             },
             catalogue: SENSOR_CATALOG.map((sensor) => ({
               ...sensor,
@@ -601,16 +674,14 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             })),
             enablingTool: 'buy_sensor',
             catalogAuthority: 'engine/info-sensors.ts#SENSOR_CATALOG',
+            // Residual value of each live device, keyed by its catalog id:
+            // the install id changes on every replacement while the catalog id
+            // is what a buyer is comparing. Valued from the same catalog
+            // authority `buy_sensor` debits, never above its purchase cost.
             residualBySensorId: Object.fromEntries(
-              (info.sensors ?? []).map((sensor) => [
-                sensor.id,
-                (() => {
-                  try {
-                    return sensorDefinition(sensor.sensorId).costCents;
-                  } catch {
-                    return 0;
-                  }
-                })(),
+              activeSensors(info.sensors, current).map((sensor) => [
+                sensor.sensorId,
+                sensorResidualCents(sensor.kind, sensor.sensorId),
               ]),
             ),
           },
@@ -789,6 +860,14 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
               yearIndex: subscription.expiresYearIndex,
               day: subscription.expiresDay,
             },
+            // A prepaid feed is an asset for its unexpired term, not a
+            // same-day expense: publish the opening residual and the exact
+            // source coverage so the buyer sees what is (and is not) covered.
+            prepaidResidualCents: prepaidSubscriptionResidualCents(
+              subscriptionRecords,
+              current,
+            ),
+            ...subscriptionCoverageReadout(subscription.coveredSourceIds),
           },
         };
       },
@@ -841,6 +920,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             catalogue: subscriptionCatalogue().map((offer) => ({
               ...offer,
               settlementEffect: 'none' as const,
+              ...subscriptionCoverageReadout(offer.coveredSourceIds),
             })),
             settlementEffectNote:
               'subscriptions are advisory fidelity only; only soil-moisture hardware changes a settlement input (schedule_irrigation advised depth)',
@@ -860,6 +940,19 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
                 ),
               ]),
             ),
+            // The exact active coverage relation: covered ids tighten their
+            // error band and waive their fee, uncovered ids keep both.
+            ...subscriptionCoverageReadout([
+              ...new Set(active.flatMap((entry) => entry.coveredSourceIds)),
+            ]),
+            // Unamortised term of the live prepaid feeds, at par on the
+            // balance sheet (`prepaidExpenses` NAV bucket).
+            prepaidResidualCents: prepaidSubscriptionResidualCents(
+              info.subscriptionRecords,
+              current,
+            ),
+            prepaidResidualNote:
+              'unexpired prepaid term carried in NAV under prepaidExpenses; amortises daily and reaches zero on expiry or cancellation',
           },
         };
       },
@@ -927,15 +1020,16 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         if (hoursError !== null) {
           return { state, code: hoursError.code, data: hoursError.data };
         }
-        const sensorMultiplier = sensorNoiseMultiplier(
+        // Which sensor kinds tighten a focus is published once by
+        // `sensorKindsForFocus`; an inline list here silently dropped the
+        // rain gauge from a moisture visit.
+        const sensorMultiplier = scoutingSensorMultiplier(
           info.sensors,
-          focus === 'nutrient'
-            ? ['soil_probe']
-            : focus === 'moisture'
-              ? ['weather_station', 'soil_probe']
-              : ['field_sensor'],
+          focus,
           field.id,
           current,
+          state.sensors,
+          field.acres,
         );
         const subscriptionMultiplier = scoutingSubscriptionMultiplier(
           info.subscriptionRecords,
@@ -1007,8 +1101,19 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
               stand.infectionPressure ?? 0,
             ),
           };
+          // Restrict the chosen profile to the focus guild(s): a weed read
+          // cannot name a weed profile for a pest focus (which would fail the
+          // fungicide/insecticide gate), and vice versa.
           const profile = pestProfileForCrop(stand.cropId, pressureComponents, {
             stage: stand.stage,
+            degreeDays: stand.gddAccrued,
+            guilds:
+              focus === 'weed'
+                ? (['weed'] as const)
+                : (['insect', 'disease'] as const),
+            ...(stand.leafWetnessHours === undefined
+              ? {}
+              : { leafWetnessHours: stand.leafWetnessHours }),
           });
           if (profile === undefined) return undefined;
           const outbreak = isEventActive(
@@ -1030,6 +1135,14 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           // same state-derived profile and epidemiology model as the walk
           // (accumulated GDD + persisted infection + field quality), so the
           // two paths cannot disagree on which pest is under threshold.
+          const visitPestIds = pestProfileIdsForPressure(
+            stand.cropId,
+            pressureComponents,
+            {
+              ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+              settledProfileId: profile.id,
+            },
+          );
           const quality = fieldPestQuality(
             visitSeed,
             state.clock.day,
@@ -1042,10 +1155,11 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             false,
             Math.min(0.5, resistance.resistance),
             field.weedSeedbank ?? 0,
-            beneficialFieldFactor(
+            cropRelevantBeneficialSuppression(
               field,
+              stand.cropId,
               state.clock,
-              profile === undefined ? undefined : profile.id,
+              visitPestIds,
             ),
             1,
             1,
@@ -1359,6 +1473,8 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             ['field_sensor'],
             field.id,
             current,
+            state.sensors,
+            field.acres,
           ) *
             subscriptionNoiseMultiplier(info.subscriptionRecords, current, [
               'agronomy',

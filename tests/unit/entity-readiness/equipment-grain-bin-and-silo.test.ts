@@ -205,12 +205,37 @@ describe('GB-02 hopper-bin acquisition and priced infrastructure', () => {
     ).toBe(true);
     expect(built.state.finance.cashCents).toBe(beforeCash - costCents);
 
-    const duplicate = invoke('build_structure', built.state, {
+    const second = invoke('build_structure', built.state, {
       structureKind: 'grain_bin_hopper',
       capacityBu: 1_000,
     });
-    expect(duplicate.code).toBe('DUPLICATE_STRUCTURE');
-    expect(duplicate.state).toBe(built.state);
+    expect(second.code).toBe('OK');
+    // A second hopper bin allocates the next free id instead of colliding
+    // with or overwriting the first; the linked asset keeps its own id.
+    const extra = second.state.structures.find(
+      (item) => item.id === 'grain_bin_hopper_2',
+    );
+    expect(extra?.capacityUnit).toBe('bu');
+    expect(extra?.infrastructureAssetId).toBe('grain-bin-hopper-2');
+    expect(
+      second.state.structures.filter((item) => item.id === 'grain_bin_hopper'),
+    ).toHaveLength(1);
+    expect(
+      second.state.extendedSystems?.infrastructure?.assets.some(
+        (asset) => asset.id === 'grain-bin-hopper-2',
+      ),
+    ).toBe(true);
+    // Fixed structures (barn) still refuse a duplicate id.
+    const barn = invoke('build_structure', sold.state, {
+      structureKind: 'barn',
+      sqFt: 2_000,
+    });
+    const barnDuplicate = invoke('build_structure', barn.state, {
+      structureKind: 'barn',
+      sqFt: 2_000,
+    });
+    expect(barnDuplicate.code).toBe('DUPLICATE_STRUCTURE');
+    expect(barnDuplicate.state).toBe(barn.state);
   });
 
   test('negative: infrastructure registration with no cash is refused', () => {
@@ -305,6 +330,24 @@ describe('GB-04 silo heating prices real bushel loss', () => {
     expect(siloHeatingLossBu(10_000, 1, SILO_HEATING_LOSS_RATE_PER_DAY)).toBe(
       20,
     );
+  });
+
+  test('negative: an unmeasured lot uses the published 20 C provisional and does not fire heating', () => {
+    const unmeasured = withLot(
+      base(),
+      grainLot({
+        id: 'L-NO-TEMP',
+        storageStructureId: 'grain_bin_hopper',
+        moisturePct: 22,
+        wetHoldingHours: 60,
+        wetHoldingLimitHours: 48,
+      }),
+    );
+    expect(
+      marketNight(unmeasured).notices.some(
+        (notice) => notice.code === 'SILO_HEATING',
+      ),
+    ).toBe(false);
   });
 
   test('negative: a dry lot does not take a heating loss', () => {
@@ -495,6 +538,16 @@ function withBinEntryPrereqs(state: FarmState): FarmState {
     ...state,
     inventory: [
       ...state.inventory,
+      grainLot({
+        id: 'L-SAFE',
+        quantity: 100,
+        storageStructureId: 'grain_bin_hopper',
+      }),
+      grainLot({
+        id: 'L-OXY',
+        quantity: 100,
+        storageStructureId: 'grain_bin_hopper',
+      }),
       {
         id: 'L-HARNESS',
         productId: 'safety_harness',
@@ -518,6 +571,10 @@ function withBinEntryPrereqs(state: FarmState): FarmState {
         },
       ],
     },
+    extendedSystems: {
+      ...state.extendedSystems,
+      binEntrySafety: { standbyObserverId: 'W-OBSERVER' },
+    },
   };
 }
 
@@ -540,7 +597,7 @@ describe('GB-07 bin-entry safety is state-derived, not caller-attested', () => {
   });
 
   test('negative: forged harness/observer cannot open a bin without persisted evidence', () => {
-    const state = base();
+    const state = withLot(base(), grainLot({ id: 'L-FORCED', quantity: 100 }));
     const before = state.inventory.find((lot) => lot.id === 'L-HARNESS');
     const result = invoke('manage_storage', state, {
       action: 'enter_bin',
@@ -593,6 +650,15 @@ describe('GB-08 storage fill/draw capacity blocks are explicit and actionable', 
     expect(data['enablingTool']).toBe('build_structure');
     expect(data['queued']).toBe(false);
     expect(result.state).toBe(state);
+  });
+
+  test('negative: start_work_order refuses the non-executable fill/draw vocabulary with an actionable tool', () => {
+    const result = invoke('start_work_order', base(), {
+      operation: 'store_grain',
+      fieldId: 'F-001',
+    });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(dataOf(result)['enablingTool']).toBe('manage_storage');
   });
 });
 
@@ -656,9 +722,7 @@ describe('F-12-04 opening hopper links to the opening grain_bin asset', () => {
             ...opening.extendedSystems?.infrastructure,
             assets: (opening.extendedSystems?.infrastructure?.assets ?? []).map(
               (asset) =>
-                asset.id === 'grain_bin'
-                  ? { ...asset, failed: true }
-                  : asset,
+                asset.id === 'grain_bin' ? { ...asset, failed: true } : asset,
             ),
           },
         },
@@ -674,5 +738,169 @@ describe('F-12-04 opening hopper links to the opening grain_bin asset', () => {
     });
     expect(result.code).toBe('STRUCTURE_FAILED');
     expect(dataOf(result)['enablingTool']).toBe('repair_infrastructure_asset');
+  });
+});
+
+describe('F-01 the silo is a first-class bushel storage structure', () => {
+  test('positive: store_grain accepts a lot into the opening silo and the view reports it', () => {
+    const state = withLot(
+      base(),
+      grainLot({ id: 'L-SILO', quantity: 500, moisturePct: 14 }),
+    );
+    const stored = invoke('store_grain', state, {
+      lotId: 'L-SILO',
+      structureId: 'silo',
+    });
+    expect(stored.code).toBe('OK');
+    expect(
+      stored.state.inventory.find((lot) => lot.id === 'L-SILO')
+        ?.storageStructureId,
+    ).toBe('silo');
+    const view = buildObservation(stored.state).storage?.structures.find(
+      (item) => item.id === 'silo',
+    );
+    expect(view?.capacityUnit).toBe('bu');
+    expect(view?.capacity).toBe(2_000);
+    expect(view?.used).toBe(500);
+    expect(view?.free).toBe(1_500);
+  });
+
+  test('negative: a full silo refuses a second lot and leaves state unchanged', () => {
+    const state = withLot(
+      withStructure(base(), 'silo', { capacity: 100 }),
+      grainLot({ id: 'L-FILL', quantity: 1_000 }),
+    );
+    const result = invoke('store_grain', state, {
+      lotId: 'L-FILL',
+      structureId: 'silo',
+    });
+    expect(result.code).toBe('UNSAFE_STORAGE');
+    expect(result.state).toBe(state);
+    expect(dataOf(result)['capacityShortfallBu']).toBe(900);
+  });
+
+  test('positive: build_structure can add another silo on the next free id', () => {
+    const built = invoke('build_structure', base(), {
+      structureKind: 'silo',
+      capacityBu: 1_000,
+    });
+    expect(built.code).toBe('OK');
+    expect(dataOf(built)['structureId']).toBe('silo_2');
+    const extra = built.state.structures.find((item) => item.id === 'silo_2');
+    expect(extra?.capacityUnit).toBe('bu');
+    expect(extra?.infrastructureAssetId).toBe('silo-2');
+    expect(
+      built.state.extendedSystems?.infrastructure?.assets.some(
+        (asset) => asset.id === 'silo-2' && asset.kind === 'silo',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('F-02 a failed silo asset prices the grain stored in it', () => {
+  function withFailedSilo(state: FarmState): FarmState {
+    return {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        infrastructure: {
+          ...state.extendedSystems?.infrastructure,
+          assets: (state.extendedSystems?.infrastructure?.assets ?? []).map(
+            (asset) =>
+              asset.id === 'silo' ? { ...asset, failed: true } : asset,
+          ),
+        },
+      },
+    };
+  }
+
+  test('positive: a failed silo asset raises the spoilage factor and refuses store_grain', () => {
+    const failed = withLot(
+      withFailedSilo(base()),
+      grainLot({ id: 'L-SILO-FAIL', quantity: 100, moisturePct: 14 }),
+    );
+    expect(failedStorageSpoilageFactor(failed, 'silo')).toBeGreaterThan(1);
+    const result = invoke('store_grain', failed, {
+      lotId: 'L-SILO-FAIL',
+      structureId: 'silo',
+    });
+    expect(result.code).toBe('STRUCTURE_FAILED');
+    expect(dataOf(result)['enablingTool']).toBe('repair_infrastructure_asset');
+  });
+
+  test('negative: a healthy silo prices the healthy 1.0 factor', () => {
+    expect(failedStorageSpoilageFactor(base(), 'silo')).toBe(1);
+  });
+});
+
+describe('F-04 opening structures repair without a prior construct order', () => {
+  test('positive: a decayed opening bin repairs in place and clears storm damage only at full condition', () => {
+    const damaged = withStructure(base(), 'grain_bin_hopper', {
+      condition: 50,
+      stormDamagePct: 20,
+      resaleValueCents: 571_429,
+    });
+    const cashBefore = damaged.finance.cashCents;
+    const first = invoke('repair_structure', damaged, {
+      structureId: 'grain_bin_hopper',
+      conditionGain: 20,
+    });
+    expect(first.code).toBe('OK');
+    const after = first.state.structures.find(
+      (item) => item.id === 'grain_bin_hopper',
+    );
+    expect(after?.condition).toBe(70);
+    expect(after?.stormDamagePct ?? 0).toBeGreaterThan(0);
+    expect(first.state.finance.cashCents).toBeLessThan(cashBefore);
+
+    const toFull = invoke('repair_structure', first.state, {
+      structureId: 'grain_bin_hopper',
+      conditionGain: 25,
+    });
+    expect(toFull.code).toBe('OK');
+    const full = toFull.state.structures.find(
+      (item) => item.id === 'grain_bin_hopper',
+    );
+    expect(full?.condition).toBe(95);
+    const finalStep = invoke('repair_structure', toFull.state, {
+      structureId: 'grain_bin_hopper',
+      conditionGain: 25,
+    });
+    expect(finalStep.code).toBe('OK');
+    const repaired = finalStep.state.structures.find(
+      (item) => item.id === 'grain_bin_hopper',
+    );
+    expect(repaired?.condition).toBe(100);
+    expect(repaired?.stormDamagePct ?? 0).toBe(0);
+  });
+
+  test('negative: repair at full condition returns STRUCTURE_AT_FULL_CONDITION with no write', () => {
+    const full = withStructure(base(), 'grain_bin_hopper', { condition: 100 });
+    const result = invoke('repair_structure', full, {
+      structureId: 'grain_bin_hopper',
+      conditionGain: 20,
+    });
+    expect(result.code).toBe('STRUCTURE_AT_FULL_CONDITION');
+    expect(result.state).toBe(full);
+  });
+});
+
+describe('F-06 the observation publishes the net cash realisation', () => {
+  test('positive: the hopper-bin sale row carries the 3% + 15,000c settlement', () => {
+    const row = buildObservation(base()).sales?.assetSales?.structures.find(
+      (item) => item.id === 'grain_bin_hopper',
+    );
+    expect(row?.saleGrossCents).toBe(800_000);
+    expect(row?.commissionCents).toBe(24_000);
+    expect(row?.transportCents).toBe(AUCTION_TRANSPORT_CENTS);
+    expect(row?.estimatedProceedsCents).toBe(761_000);
+    expect(row?.enablingTool).toBe('sell_structure');
+  });
+
+  test('negative: the machinery auction ring does not price a structure id', () => {
+    const result = invoke('list_machine_auction', base(), {
+      machineId: 'grain_bin_hopper',
+    });
+    expect(result.code).toBe('UNKNOWN_MACHINE');
   });
 });

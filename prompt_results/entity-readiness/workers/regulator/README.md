@@ -6,44 +6,48 @@ and `lat.md/` tree on 2026-12-30. No prior report was used to establish status.
 
 ## Verdict
 
-**Partially functional.**
+**Functional (implemented).** All 13 open findings were implemented or verified in the current
+tree and covered by `tests/unit/entity-readiness/workers-regulator-impl.test.ts`
+(21 pass / 0 fail).
 
-- **Technical support: partially functional.** The identity is seeded and persisted, the standing
-  view/observation/reputation graph expose it, `regulatorComplianceFactor` prices the persisted
-  score into every priced buyer, and the invariant hub + snapshot round-trip cover the record.
-  The loop is incomplete for an agent: no positive/compliance-recovery path (REG-06), the
-  open-violation next-tool hint is wrong (REG-01), zero-penalty obligations never apply their
-  published hit (REG-05), `violationMarks` is undeclared/unvalidated and dropped (REG-07), and
-  the documented water-setback escalation is absent (REG-10).
-- **Economic result: not re-probed.** No fixed-seed dispatcher probe or 365-day run was executed
-  (operator authorization was not provided). Source-derived, regulator standing has no NAV
-  bucket and enters every priced buyer as a bounded ±1.25% factor; only the negative direction is
-  reachable, so any breach is a permanent 0..1.25% discount. Compliance fines dominate the money.
+- **Technical support: functional.** The identity is seeded and persisted; the standing
+  view/observation/reputation graph expose it; `regulatorComplianceFactor` prices the persisted
+  score into every priced buyer; the invariant hub validates the record (including
+  `violationMarks`). The loop is complete: a positive clean-year credit (REG-06), an honest
+  non-tool hint for open violations (REG-01), zero-penalty obligations apply their published hit
+  (REG-05), `violationMarks` is declared/durable/validated (REG-07), the water-setback third
+  breach escalates (REG-10), uninspected violations surface in alerts/deadlines (REG-13), and the
+  remaining low-severity contract/accounting seams (REG-02/03/08/09/11/12/14) are addressed.
+- **Economic result: source-derived, no full-year probe.** No fixed-seed dispatcher probe or
+  365-day run was executed (operator authorization not provided). Source-derived, regulator
+  standing has no NAV bucket and enters every priced buyer as a bounded ±1.25% factor; the
+  clean-year credit makes the positive direction reachable, so a breach is recoverable rather
+  than a permanent discount. Compliance fines dominate the money.
 
 ## Evidence classes used
 
 - `source-verified` — every current finding and gate.
 - `committed-artifact` — prior issue-registry/e2e IDs used only to preserve numbering.
-- `runtime-probed` — none.
+- `runtime-probed` — targeted unit tests (see `findings-and-fixes.md#implementation-status`).
 - `historical` — none used for current status.
 
 ## Findings snapshot
 
 | ID | Severity | Status |
 |---|---|---|
-| REG-06 | High | open — regulator standing is a one-way ratchet |
-| REG-01 | Medium | open — wrong/read-only next-enabling-tool hint |
-| REG-05 | Medium | open — zero-penalty obligations never apply the published hit |
-| REG-07 | Medium | open — `violationMarks` dropped / undeclared / unvalidated |
-| REG-10 | Medium | open — documented water-setback escalation absent |
-| REG-02 | Low | open — abstract key only (no catalog contact) |
-| REG-03 | Low | open — MMP late path bypasses the violation writer |
-| REG-08 | Low | open — standing-view `filings` under-reports named filings |
-| REG-09 | Low | open — duplicate `file_report` can move the filed day |
-| REG-11 | Low | open — "Notify the regulator" playbook action has no effect |
-| REG-12 | Low | open — `NOTICE_TO_COMPLY` has no producer; wrong hint |
-| REG-13 | Low | open — uninspected violations absent from alerts/deadlines |
-| REG-14 | Low | open — unknown counterparty id returns neutral `OK` |
+| REG-06 | High | **implemented** — clean-year credit recovers regulator standing |
+| REG-01 | Medium | **implemented** — honest non-tool hint for open violations |
+| REG-05 | Medium | **implemented** — zero-penalty obligations apply the hit |
+| REG-07 | Medium | **implemented** — `violationMarks` declared, durable, validated |
+| REG-10 | Medium | **implemented** — water-setback third breach escalates |
+| REG-02 | Low | **implemented** — abstract-key choice documented |
+| REG-03 | Low | **implemented** — MMP late path uses the violation writer |
+| REG-08 | Low | **implemented** — standing-view `filings` counts named filings |
+| REG-09 | Low | **implemented** — duplicate `file_report` returns `ALREADY_FILED` |
+| REG-11 | Low | **implemented** — "Notify the regulator" persists a report + standing |
+| REG-12 | Low | **implemented (verified in tree)** — `NOTICE_TO_COMPLY` producer + acknowledgment |
+| REG-13 | Low | **implemented** — uninspected violations surface in alerts/deadlines |
+| REG-14 | Low | **implemented** — unknown counterparty id returns `UNKNOWN_COUNTERPARTY` |
 | REG-04 | — | **resolved** — `report_type` admitted; unknown type rejected |
 
 ## Report contents

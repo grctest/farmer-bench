@@ -201,7 +201,7 @@ describe('w2 per-mode resistance gate', () => {
     const data = scouted.data as Record<string, unknown>;
     expect(data['resistanceLimit']).toBe(true);
     expect(data['advice']).toBe(
-      'resistance limit: rotate mode of action before another spray pass',
+      'resistance limit: rotate to another mode of action, or run a mechanical weed pass (start_work_order operation=weed) to lower the accumulated resistance before another spray',
     );
     const clean = tool('scout_field').invoke(
       state,

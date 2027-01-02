@@ -84,3 +84,29 @@ Audit of `prompts/plan-prompt/processing-03-canning-line.md`, re-derived from th
 ## Lat.md references resolved
 
 All twelve relevant docs above exist in the current tree. The canning references in `lat.md/crop-operations.md#Value-added processing`, `lat.md/tool-catalog.md#Crop and animal expansion`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/marketing-channels.md`, `lat.md/scoring.md`, `lat.md/invariants.md` and `lat.md/community-welfare.md` match the current module and symbol names.
+
+## Implementation verification (2027-01-02)
+
+The audit above was source-only. After implementing the findings, the following targeted checks were run against the shared working tree. All canning-specific behaviour now passes.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/processing-canning-line.test.ts` | **Pass** — 10/10 tests, 60 expectations (covers F-01 … F-09 and profile constants) |
+| `bun test tests/unit/entity-readiness/processing-butter-line.test.ts` | **Pass** — 11/11 tests (shared value-added engine regressions) |
+| `bun test tests/unit/engine/safe-integer-quantity.test.ts` | **Pass** — 5/5 (mass-fraction contract updated by F-01) |
+| `bun test tests/unit/processing-fixes-gates.test.ts` | **2 shared-tree failures** — both are `UNIT_MISMATCH` on graded-lot `sell_direct` calls unrelated to canning; other 13 tests pass |
+| `bun test tests/unit/processing-fixes-idempotence.test.ts tests/unit/tools/wave-a-value-added.test.ts` | **2 shared-tree failures** — both fail at `manage_livestock action=collect` with `VALIDATION_ERROR` unrelated to canning; 8 tests pass |
+| `bunx lat check` | **334 pre-existing shared-tree errors** across unrelated sections; the edited `lat.md/invariants.md:17` and `lat.md/core-primitives.md:23` sections produce no diagnostics |
+
+### Canning regression coverage (`tests/unit/entity-readiness/processing-canning-line.test.ts`)
+
+- F-01 tonne sugar beet intake and unsupported-unit refusal.
+- F-02 outlet grade/price parity for a downgraded raw lot.
+- F-03 handler idempotency replay and distinct-key batches.
+- F-04 `sell_product` lot selector and `NO_SUCH_LOT`.
+- F-05 expired-lot `EXPIRED_PRODUCT` with `dispose_expired_finished_good` at both outlets.
+- F-06 clean crop batch vs treated-herd milk lineage.
+- F-07 line/finished-lot `enablingTool` hints and absent-stock negative case.
+- F-08 sold batch immediately filtered from status, observation and alerts.
+- F-09 empty-call boundary validation, explicit `quantity` cap, and ignored price/grade echo.
+- Canning profile constants.

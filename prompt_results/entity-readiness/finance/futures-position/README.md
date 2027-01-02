@@ -6,7 +6,8 @@ re-derived from current source on 2026-12-29.
 
 ## Verdict
 
-**Partially functional**
+**Fully functional for technical support; all audit findings implemented and
+verified (economic result not established by this pass).**
 
 - **Technical support:** the core instrument loop exists end to end in source —
   six registered tools (`buy_futures`, `close_position`, `roll_futures`,
@@ -15,17 +16,20 @@ re-derived from current source on 2026-12-29.
   a balanced `futuresSettlementEntries` posting, nightly mark-to-market,
   expiry settlement, a three-night margin-call cure window with a live
   `deposit_futures_margin` path, NAV inclusion, and persisted-state invariants.
-  Three defects still break the advertised contract: the cure tool's ordinary
-  rejection code is unregistered (turning it into a `HARNESS_ERROR`), a
-  recovered position keeps a stale margin-call deadline, and the default
-  observation prunes the `marketPositions` slice so an active margin call is
-  not visible without an explicit read.
+  All 17 findings from the original audit (FUT-04 through FUT-20) are now
+  implemented and regression-tested: the cure tool's rejection code is
+  registered, a recovered position clears its stale deadline, the cure window
+  survives the crop-year boundary, the observation keeps an active margin call
+  visible, forced liquidation records a broker default, the margin asset counts
+  in covenant current assets, and the remaining Low-schema/alias issues are
+  fixed (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status)).
 - **Economic result:** not established by this pass. No fixed-seed
   365-day dispatcher run was executed (source-only audit); committed 2026-12
   probe artifacts are treated as historical and were not replayed.
 - **Evidence classes used:** `source-verified` for every current claim;
-  `committed-artifact` only where a historical probe is cited; no
-  `runtime-probed` claims.
+  `committed-artifact` only where a historical probe is cited; regression
+  tests now cover the fixed behaviors (`tests/unit/entity-readiness/futures-position-readiness.test.ts`,
+  `tests/unit/engine/sales-readiness-futures-margin.test.ts`).
 
 ## Fixed persona, seed and horizon
 
@@ -41,17 +45,17 @@ re-derived from current source on 2026-12-29.
 
 ## Stage verdicts
 
-| Stage | Document | Verdict |
+| Stage | Document | Verdict (after implementation) |
 |---|---|---|
 | 1. Identity and terms | [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) | Fully functional (source) |
-| 2. Opening and eligibility | [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) | Partially functional |
-| 3. Pricing and settlement math | [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) | Fully functional (math); partial settlement edges |
-| 4. Nightly life and deadlines | [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) | Partially functional |
-| 5. Cross-instrument gates | [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) | Partially functional (margin/covenant accounting) |
-| 6. Reputation and standing | [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) | Partially functional |
-| 7. Observation and alerts | [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) | Partially functional |
-| 8. Failure modes and recovery | [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) | Partially functional |
-| 9. Profit, invariants and repeatability | [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) | Not verifiable (economics); source-verified for invariants |
+| 2. Opening and eligibility | [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) | Fully functional (FUT-12/15/17/18 fixed and tested) |
+| 3. Pricing and settlement math | [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) | Fully functional (FUT-11 fee parity fixed and tested) |
+| 4. Nightly life and deadlines | [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) | Fully functional (FUT-06/07 fixed and tested) |
+| 5. Cross-instrument gates | [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) | Fully functional (FUT-10 margin asset in covenant inputs) |
+| 6. Reputation and standing | [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) | Fully functional (FUT-09 default reputation) |
+| 7. Observation and alerts | [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) | Fully functional (FUT-08/13/14 fixed and tested) |
+| 8. Failure modes and recovery | [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) | Fully functional (FUT-04/16 fixed and tested) |
+| 9. Profit, invariants and repeatability | [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) | Invariants verified; economics not probed (no fixed-seed run) |
 
 ## Severity summary
 

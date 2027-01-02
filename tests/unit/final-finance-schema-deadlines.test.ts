@@ -54,7 +54,7 @@ describe('final finance: provider schema parity', () => {
       get_cull_quote: ['avgWeightKg', 'herdId'],
       open_negotiation: ['reserve', 'profileId'],
       settle_negotiated_sale: ['priceCents', 'sessionId'],
-      open_option: ['side', 'positionId', 'floorPriceCentsPerUnit'],
+      open_option: ['side', 'positionId', 'quantity', 'strikeCentsPerUnit'],
       settle_option: ['underlyingPriceCents', 'positionId', 'exercise'],
     };
     for (const [tool, keys] of Object.entries(expected)) {

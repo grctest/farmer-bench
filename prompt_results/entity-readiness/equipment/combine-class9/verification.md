@@ -113,3 +113,43 @@ and system paths instead.
 - `tests/unit/engine/machinery-09-gaps.test.ts` (lead time 35, combine helpers).
 - `tests/unit/entity-readiness/contractors-equipment-dealer.test.ts`,
   `tests/unit/runner/tool-dispatcher-continued.test.ts` (references).
+
+## Post-implementation verification (2027-01-02)
+
+All commands were run against the working tree after the fixes below.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-combine-class9.test.ts` | **28 pass, 0 fail** (CC9-001..CC9-013) |
+| `bun test tests/unit/engine/enh-combine-unload.test.ts tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts tests/unit/entity-readiness/equipment-combine-class9.test.ts` | **43 pass, 0 fail** |
+| `bun test tests/unit/engine/machinery-09-gaps.test.ts tests/unit/entity-readiness/equipment-combine-class7.test.ts` | **30 pass, 0 fail** |
+| `bun test tests/unit/engine/stored-quality-aging-readiness.test.ts tests/unit/tools/registry-inventory.test.ts` | **19 pass, 0 fail** |
+| `bunx biome check <touched files>` | Only pre-existing warnings; all errors introduced by this work fixed |
+| `lat check md` | No new errors from `lat.md/crop-operations.md`; 3 pre-existing broken links on other lines remain |
+| `tsc --noEmit` (targeted file list) | Environment-limited: timed out after 150 s without reporting any diagnostics |
+
+### Neighbouring suites with pre-existing failures (not caused by this work)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-combine-settings.test.ts` | 2 pre-existing failures: C32-F4 (`OUTSIDE_HARVEST_WINDOW`) and C32-R2 (`ZONE_NOT_MATURE`); C32-F2 now passes |
+| `bun test tests/unit/entity-readiness/equipment-corn-header-8row.test.ts` | Pre-existing failures: F-01 opening-resale anchor, F-05 `ZONE_NOT_MATURE`, F-08 cold exposure, F-13 `sell_grain` message |
+| `bun test tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts tests/unit/entity-readiness/equipment-grain-truck-25t.test.ts` | Same pre-existing F-01/F-05/F-08 failures plus a haul-distance assertion |
+
+### Regression coverage added
+
+- `CC9-002` partial-unload loop drains grain above the 420 counter and does not
+  strand remainders; an over-request above the tank is refused; a full bin is
+  still non-destructive.
+- `CC9-008` headerless combine grain harvest refused with
+  `IMPLEMENT_INCOMPATIBLE` / `configure_machine`; matched header accepted.
+- `CC9-009` `unload_grain` to `grain_truck_25t` succeeds within the 25 t payload
+  and refuses an over-payload move.
+- `CC9-010` `COMBINE_SETTINGS_LOSS` notice exposes `configure_machine` and the
+  notice map agrees.
+- `CC9-011` `repairDowntimeDays`/`machineRepairQuote` return 5 days for a
+  condition <20 breakdown and 2 days for a healthy unit.
+- `CC9-012` T2 `buy_machine` refusal names `manage_workforce` and the
+  hire-then-certify steps.
+- `CC9-013` new purchase NAV equals the 25% sale-basis haircut; used purchase
+  NAV equals used price less the same haircut.

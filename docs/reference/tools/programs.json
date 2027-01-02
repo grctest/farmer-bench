@@ -17,7 +17,9 @@
           "maxLength": 65536
         },
         "acres": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "description": "Acreage claimed; must fit the field and remaining acres."
         },
         "acresEnrolled": {
           "type": "number"
@@ -74,17 +76,21 @@
           "maxLength": 65536
         },
         "eligibleCostCents": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "description": "Ignored for EQIP; echoed in ignoredArgs."
         },
         "eligible_cost_cents": {
           "type": "number"
         },
         "fieldId": {
           "type": "string",
+          "description": "EQIP claim field id.",
           "maxLength": 65536
         },
         "field_id": {
           "type": "string",
+          "description": "Alias of fieldId.",
           "maxLength": 65536
         },
         "filedAcres": {
@@ -240,6 +246,24 @@
         },
         "strict": {
           "type": "boolean"
+        },
+        "practice": {
+          "type": "string",
+          "description": "EQIP conservation practice (see EQIP_PRACTICES).",
+          "maxLength": 65536
+        },
+        "declaredCostCents": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Caller-declared practice cost; rejected with CALLER_COST_REJECTED."
+        },
+        "practiceStarted": {
+          "type": "boolean",
+          "description": "Ignored for EQIP; echoed in ignoredArgs."
+        },
+        "conservationCompliant": {
+          "type": "boolean",
+          "description": "Ignored for EQIP; echoed in ignoredArgs."
         }
       }
     },
@@ -405,17 +429,217 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "measurementUncertaintyPct": {
           "type": "number"
         },
         "measurement_uncertainty_pct": {
           "type": "number"
         },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "practice": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "recordId": {
           "type": "string",
           "maxLength": 65536
         },
         "record_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "zone_id": {
           "type": "string",
           "maxLength": 65536
         }

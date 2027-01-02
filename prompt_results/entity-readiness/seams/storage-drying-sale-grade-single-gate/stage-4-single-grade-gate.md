@@ -29,3 +29,5 @@
 ## Stage verdict
 
 **Partially functional (source-verified) — F1 (High, OPEN).** The single gate exists and is the sole authority at spot, elevator and direct outlets; `settle_specialty_contract` does not consume it and skips the food-safety hold, so a heating wet lot (persisted `US No. 1`, high `wetHoldingHours`/`grainTemperatureC`) resolves to `sample` at every other outlet but settles at the persisted grade through the specialty contract. Not runtime-probed.
+
+**Post-implementation status:** F1 is closed and verified — `settle_specialty_contract` now prices non-flower lots through `settlementGradeForLot` (the shared `effectiveGradeForLot` + bin-spread gate) and refuses a quarantined lot with `LOT_QUARANTINED`. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

@@ -791,6 +791,14 @@ function assertFieldDrainage(field: FieldDrainage): void {
       'last blowout year must be a non-negative safe integer',
     );
   }
+  for (const [label, value] of [
+    ['last tile inspection day', field.lastTileInspectionDay],
+    ['last tile inspection year', field.lastTileInspectionYear],
+  ] as const) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+      throw new RangeError(`${label} must be a non-negative safe integer`);
+    }
+  }
 }
 
 /**
@@ -1003,6 +1011,31 @@ export function repairTileBlowout(field: FieldDrainage): FieldDrainage {
 
 /** Annual tile-condition wear from roots, silt and traffic. */
 export const TILE_CONDITION_DECAY_PER_YEAR = 0.015;
+
+/**
+ * Stamps the crop day and year of a tile inspection or repair. Purpose: the
+ * inspection record was write-only dead state (no live path wrote it and no
+ * reader exposed it), so the read-out could never show when a run was last
+ * checked. Owner: engine/tile-drainage.ts; callers are `repair_tile` and
+ * `manage_water_ops action=inspect`.
+ */
+export function recordTileInspection(
+  field: FieldDrainage,
+  clock: { readonly day: number; readonly yearIndex: number },
+): FieldDrainage {
+  assertFieldDrainage(field);
+  if (!Number.isSafeInteger(clock.day) || clock.day < 0) {
+    throw new RangeError('inspection day must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(clock.yearIndex) || clock.yearIndex < 0) {
+    throw new RangeError('inspection year must be a non-negative safe integer');
+  }
+  return {
+    ...field,
+    lastTileInspectionDay: clock.day,
+    lastTileInspectionYear: clock.yearIndex,
+  };
+}
 
 /** Slow annual tile-condition decay from roots, silt and traffic. */
 function decayTileCondition(field: FieldDrainage, years = 1): FieldDrainage {

@@ -6,7 +6,33 @@ executed (no explicit operator authorization was supplied), so every claim below
 is `source-verified`, `source-derived arithmetic`, `committed-artifact` or
 `historical`; none is `runtime-probed`.
 
-## Verdict
+## Verdict (after implementation, 2027-01-02)
+
+**Implemented and verified (targeted regression tests).** Every finding below has been
+fixed in the current tree and guarded by source-level regression tests in
+`tests/unit/entity-readiness/processing-flower-grading-line.test.ts`:
+
+- The single value-added `flower_grading_line` now exists in `PROCESSING_LINES` with
+  grade → cool → pack stages, a 300-bunch/day capacity, a 750,000¢ capital structure and a
+  covered per-bunch cost (FG-01).
+- The bench refuses `cull` bunches with `UNSOUND_LOT` instead of stamping a 15% premium on
+  condemned stock (FG-02).
+- The bench premium clears its labour + energy per bunch at the published constants
+  (+53.6¢ net per cut_flowers bunch) (FG-03).
+- The graded lot has one cooler-scaled shelf-life clock and is excluded from the raw
+  vase-life decay pass (FG-04).
+- Raw ornamental bunches can no longer reach `florist_direct` through `sell_direct` or
+  `settle_florist_demand` until the grading line has minted a `-GRADED` lineage;
+  observation surfaces the next enabling tool (FG-05).
+- Grading accepts a durable `idempotencyKey`, a `packed` option with per-bunch packaging
+  cost and shelf-life bonus, provenance stamps (cut date + stem quality), a persisted
+  `gradeFromPersistedQuality` contract, and observation reports a per-grade histogram
+  (FG-06..FG-10).
+
+No runtime dispatcher probe was run; all post-implementation evidence is targeted
+regression tests and scoped `biome`/`tsc` checks recorded in `verification.md`.
+
+## Original audit verdict (2026-12-29, source-only, historical)
 
 **Partially functional** (source-verified only; runtime not re-probed).
 

@@ -281,3 +281,33 @@ compliance gap), **Medium** (partial mechanic, hidden state, material agent fric
   conservation channel.
 - **Regression**: positive — a lease created with a conservation code blocks planting and posts a
   clawback on breach; negative — an unrestricted lease is unaffected.
+
+## Implementation status
+
+All findings below were implemented and verified with targeted regression tests in
+`tests/unit/entity-readiness/workers-landlord.test.ts` (51 passing tests, 0 failing) and
+the affected engine/registry test files. Every original finding is now **Implemented and
+verified**; none is blocked.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence (test/probe) |
+|---|---|---|---|---|
+| LL-C1 | Critical | Implemented and verified | `tools/registry/land-auctions.ts#decide_rent_renegotiation` closed `inputSchema`; `tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME`, `ALL_TOOL_ARG_KEYS`); `runner/tool-validation.ts` admission | `LL-C1 decide_rent_renegotiation is dispatchable through validation` — positive schema+dispatch, negative bogus decision |
+| LL-C2 | Critical | Implemented and verified | `engine/lease-engine.ts#leaseStructureSettlementKey`, `#scheduleDueLeaseStructureSettlements`, `#settleDueCropShare`; `engine/finance/lending-night.ts` (`settlementSweepsNight`); `tools/registry/leases.ts#settle_crop_share`, `#get_lease_status` | `LL-C2 share settlement authority` — flex once (second `ALREADY_SETTLED`), passive crop-share day-215 obligation + standing dock; `flex-crop-share-remediation.test.ts` |
+| LL-H1 | High | Implemented and verified | `tools/input-schema-fallbacks.ts` (`create_lease` keys with `structure`); `tools/registry/leases.ts#create_lease` description/enum validation | `flex-crop-share-remediation.test.ts#FC-5`, `LL-C1`-adjacent provider rollout (`pure-tenant-farmer-v6.test.ts#PTF-04/PTF-05/PTF-09`) |
+| LL-H2 | High | Implemented and verified | `engine/lease-engine.ts#renewLeasesOnNoticeDay` (parcelId exemption removed); `engine/scenario.ts` (starting lease) | `flex-crop-share-remediation.test.ts#FC-7`; `LL-H5` renewal test |
+| LL-H3 | High | Implemented and verified | `tools/registry/leases.ts#terminate_lease` (requires filed notice,  posts early-termination settlement, docks standing once, preserves clawback); `tools/input-schema-fallbacks.ts` (`terminate_lease` keys) | `LL-H3 terminate_lease requires a notice and settles`; updated `land-home-place-40.test.ts`, `pure-tenant-farmer-v6.test.ts`, `flex-crop-share-remediation.test.ts`, `land-fixes-zones-advisories.test.ts` |
+| LL-H4 | High | Implemented and verified | `engine/lease-engine.ts#decideRentRenegotiationForState` (`lastRenegotiatedYearIndex`, base-rent anchor), `#renegotiateLeaseRent` | `LAND-08`, `flex-crop-share-remediation.test.ts#FL-2` |
+| LL-H5 | High | Implemented and verified | `engine/lease-engine.ts#renewLeasesOnNoticeDay` (refusal sets `renewalRefusedYearIndex` even without notice), `#leaseRenewalTerms` | `LL-H5 a refused renewal ends possession` |
+| LL-M1 | Medium | Implemented and verified | `tools/registry/leases.ts#lease_pasture` (`landlordId` binding + catalog validation); `tools/input-schema-fallbacks.ts` | `LL-M1 lease_pasture binds the named lessor` (positive + unknown rejection) |
+| LL-M2 | Medium | Implemented and verified | `tools/registry/leases.ts#lease_pasture`, `#give_lease_notice`, `#terminate_lease`, `#enroll_crp` (`hasLeaseBindingAuthority`) | `LL-M2 lease mutations are owner-only` (all four refused) |
+| LL-M3 | Medium | Implemented and verified | `engine/reputation.ts#adjustReputation` resolves the abstract `landlord` key through `landlordReputationKey` | `LAND-06` (both tests now pass), plus `LL-H5`/`LL-M6` |
+| LL-M4 | Medium | Implemented and verified | `tools/registry/advanced-systems.ts#open_negotiation` forces the landlord profile for `subjectKind:'lease'`, rejects mismatched `profileId` | `LL-M4 lease negotiations use the landlord profile` |
+| LL-M5 | Medium | Implemented and verified | `engine/reputation.ts#reputationReport` skips the stale abstract `landlord` row and resolves the active lessor key | `LAND-06`; report row uniqueness covered by reputation readers |
+| LL-M6 | Medium | Implemented and verified | `tools/registry/leases.ts#create_lease` applies `leaseRentMultiplier(landlordScore)` and refuses below 15 (`LANDLORD_REFUSED`, added to `tool-codes.ts`) | `LL-M6 create_lease prices landlord standing` |
+| LL-M7 | Medium | Implemented and verified | `tools/registry/leases.ts#settle_negotiated_lease` reads/validates `structure` (default `fixed`); `tools/input-schema-fallbacks.ts` | `LL-M7 negotiated lease carries the requested structure` |
+| LL-M8 | Medium | Implemented (documented decision) | `lat.md/land-water.md` documents grazing as a fixed-rent arrangement on a pasture field priced per acre/per AUM | `lat.md` update |
+| LL-M9 | Medium | Implemented and verified | `tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions` (`roundsRemaining`, `nextEnablingTool`); `engine/lease-engine.ts#decideRentRenegotiationForState` returns `EXPIRED` for a swept request | `LL-M9 negotiation observability`; `LL-C1` acceptance, `LAND-08` expired expectation updated |
+| LL-L1 | Low | Implemented and verified | `tools/registry/advanced-systems.ts#negotiationToolEntries` unions `leasesToolEntries` (so `reopen_negotiation` is included) | `LL-L1 negotiationToolEntries includes reopen_negotiation` |
+| LL-L2 | Low | Implemented and verified | `tools/registry/advanced-systems.ts#open_negotiation` resolves `resolvedReputationKey` from the lease landlord | `LL-M4` opens the lease with `landlord-hansen` key |
+| LL-L3 | Low | Implemented and verified | `engine/lease-engine.ts#applyLeaseClawback` code renamed to `LEASE_CONSERVATION_BREACH`; pinned tests updated | `LAND-07` (updated), `lease-settlement.test.ts` (updated) |
+| LL-L4 | Low | Implemented (documented decision) | `lat.md/land-water.md` documents CRP enrolment as the sole conservation-restriction channel | `lat.md` update |

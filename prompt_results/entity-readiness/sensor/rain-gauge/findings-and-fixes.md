@@ -190,3 +190,33 @@ residual map without failing a test.
 - `buy_sensor` ignores caller price keys; the handler never reads them.
 - The duplicate guard, field-existence check and unique install ids are all
   present in current source.
+
+---
+
+## Implementation status (post-fix pass, 2027-01-02)
+
+All open findings are implemented and verified against the current tree.
+Runtime evidence: `tests/unit/entity-readiness/sensor-rain-gauge.test.ts`
+(seed `rain-gauge-readiness`), plus the existing sensor suites listed per
+finding.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| RG-04 | High | **Implemented and verified** | `src/farmbench/engine/info-sensors.ts`: new exported `SENSOR_FOCUS_KINDS`, `SENSOR_STATE_KIND_BY_CATALOG_ID`, `sensorStateKindForCatalog`, `catalogSensorCoversMoisture`; `sensorKindsForFocus` now reads `SENSOR_FOCUS_KINDS`; `SENSOR_CATALOG.rain_gauge.description` rewritten to the effects the device actually has. `src/farmbench/tools/registry/info-records.ts`: `toSensorState` uses `sensorStateKindForCatalog` (explicit table, no inline `sensorId === 'rain_gauge'` re-label). `src/farmbench/engine/sensor-irrigation.ts`: `sensorLive` keys on `catalogSensorCoversMoisture` (the shared focus authority) with a legacy-kind fallback. `src/farmbench/engine/state/invariants-sensing-marketing-water.ts`: exported `SENSOR_KINDS`. (The `scout_field_visit` inline focus map had already been replaced by `scoutingSensorMultiplier` before this pass; verified.) | `tests/unit/entity-readiness/sensor-rain-gauge.test.ts` RG-04 tests (gauge gives 0.72 on moisture `scout_field_visit`, `moistureNoiseMultiplier` and `sensorIrrigationAdvice`; `catalogSensorCoversMoisture` parity across rain gauge/probe/weather/market; description matches real effects); `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` WST-06; `tests/unit/engine/sensor-service-state.test.ts` (8 pass). | The rain-gauge catalogue description now states the moisture/scouting/irrigation benefits instead of an unimplemented pure-rainfall read. Its mirrored kind (`soil_moisture`) is an explicit mapping row rather than a coincidence; a `field_sensor` (e.g. yield monitor) now counts consistently as a moisture-focus device in both scouting and irrigation advice. |
+| RG-05 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/info-economy.ts` (`get_sensors` handler returns the `noiseByFocus` block keyed by `fieldId`; description matches). Implemented by the concurrent shared-tree fix; verified here. | `tests/unit/entity-readiness/sensor-rain-gauge.test.ts` RG-05 (`noiseByFocus.pest === 0.72`, `noiseByFocus.nutrient === 1`, `fieldId` echo, description ↔ payload parity); `sensor-farm-weather-station.test.ts` WST-08. | `get_sensors` now answers the per-focus multiplier pre-purchase read. |
+| RG-06 | Low | **Implemented and verified** | `src/farmbench/tools/registry/info-value.ts`: the shadow `list_sensors` registration is gone (only canonical `get_sensors` remains). Implemented by the concurrent shared-tree fix; verified here. | `tests/unit/entity-readiness/sensor-rain-gauge.test.ts` RG-06 (`providerVisibleTools()` lacks `list_sensors`); `tests/unit/information-roi-fixes.test.ts`. | None beyond removing the duplicate advertised name. |
+| RG-07 | Low | **Implemented and verified** | `src/farmbench/tools/registry/info-economy.ts#informationNetworkSnapshot` (`installedSensorCount` / `expiredSensorCount` from `activeSensors(...)`); `src/farmbench/engine/observe.ts` (`sensorCoverage.installedCount` from `activeSensors(...)`). Implemented by the concurrent shared-tree fix; verified here. | `tests/unit/entity-readiness/sensor-rain-gauge.test.ts` RG-07 (expired gauge: `activeCount: 0`, `expiredCount: 1`, list empty, expired tail length 1; fresh install: `activeCount: 1`, `expiredCount: 0`). | Counts are active-only; the expired tail is reported separately. |
+| RG-08 | Low | **Implemented and verified** | `src/farmbench/engine/info-sensors.ts`: `sensorResidualCents` no longer holds a private map that includes the non-`SensorState` kind `field_sensor`; its mirror-kind fallback is derived from `SENSOR_STATE_KIND_BY_CATALOG_ID` (shared with `toSensorState`). | `tests/unit/entity-readiness/sensor-rain-gauge.test.ts` RG-08 (every table value is in `SENSOR_KINDS`; for every catalog row `toSensorState(...).kind` resolves to a residual ≤ `costCents`; `soil_moisture → 18_000`, `field_sensor → 18_000`, `herd_collar → 0`). | Residual fallback for a state kind always resolves through the same mapping `toSensorState` writes. |
+
+### Verification commands executed
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/sensor-rain-gauge.test.ts` | pass — 7/7, 58 assertions |
+| `bun test tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` | pass — 6/6 |
+| `bun test tests/unit/engine/sensor-service-state.test.ts` | pass — 8/8 |
+| `bun test tests/duplicate-installs.test.ts tests/unit/entity-readiness/sensor-market-data-terminal.test.ts` | pass — 16/16 |
+| `bun test tests/unit/tools/information-economy.test.ts tests/unit/information-roi-fixes.test.ts` | 2 pre-existing unrelated failures (`sensor-tightened tMinC` weather-band p90 sign; `strip trials` `get_trial_results` empty) under the shared dirty tree; 21 pass including `information-roi-fixes` |
+| `bunx biome check <5 touched files>` | 1 pre-existing `noShadow` warning in `sensor-irrigation.ts`; no errors |
+| `bun run lat check` | 334 pre-existing tree-wide leading-paragraph length errors from concurrent work; no finding references `sensor-rain-gauge` |
+| `bun run types` | terminated at the 240 s cap under concurrent-worker load (environment-limited); the touched modules compile under `bun test` |

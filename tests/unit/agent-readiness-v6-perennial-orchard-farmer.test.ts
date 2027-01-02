@@ -341,7 +341,7 @@ describe('v6 perennial orchard findings', () => {
     expect(data.enablingTool).not.toBe('end_day');
   });
 
-  test('F-08 frost refusal does not echo schema-rejected ignored args', () => {
+  test('F-08 bearing gate precedes frost and an explicit override is advertised', () => {
     const state = withBlock(buildStartingState(catalog), 'strawberry');
     const harvest = findTool('harvest_perennial_block');
     if (harvest === undefined) throw new TypeError('missing harvest tool');
@@ -350,7 +350,7 @@ describe('v6 perennial orchard findings', () => {
       { fieldId: FIELD },
       { seed: 'perennial-provisional', catalog },
     );
-    expect(refused.code).toBe('FROST_BEFORE_COMPLETION');
+    expect(refused.code).toBe('NOT_BEARING');
     expect(
       (refused.data as { ignoredArgs?: string[] }).ignoredArgs,
     ).toBeUndefined();
@@ -358,7 +358,8 @@ describe('v6 perennial orchard findings', () => {
       string,
       unknown
     >;
-    expect(Object.hasOwn(properties, 'frost_override')).toBe(false);
+    expect(Object.hasOwn(properties, 'override')).toBe(true);
+    expect(Object.hasOwn(properties, 'frost_override')).toBe(true);
   });
 
   test('F-09 yield description and status naming match the implementation', () => {
@@ -405,10 +406,11 @@ describe('v6 perennial orchard findings', () => {
     ).toBe(true);
   });
 
-  test('F-11 registry and docs list all nine block tools', async () => {
+  test('F-11 registry and docs list all ten block tools', async () => {
     const names = perennialBlockToolEntries.map((entry) => entry.tool.name);
-    expect(names.length).toBe(9);
+    expect(names.length).toBe(10);
     expect(names).toContain('sell_perennial_fruit');
+    expect(names).toContain('dispose_perennial_fruit');
     expect(names).toContain('get_perennial_profiles');
     const crops = await Bun.file('lat.md/crops.md').text();
     expect(crops).toContain('sell_perennial_fruit');

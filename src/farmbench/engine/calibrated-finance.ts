@@ -244,6 +244,24 @@ export const RMA_CROP_PROFILES = {
     finalPlantingDay: 170,
     preventedPlantingFactor: 0.6,
   },
+  // Provisional sorghum profile (estimate/low). Price and APH are the catalog
+  // 450 cents/bu spot reference and 110 bu/ac ceiling; day-170 final planting
+  // matches the non-RMA calendar so enrollment and prevented-planting claims
+  // settle through the live insurance seam; premiums are provisional pending a
+  // crop-specific RMA rating.
+  sorghum: {
+    projectedPriceCentsPerBu: 450,
+    harvestPriceCentsPerBu: 450,
+    aphBuPerAcre: 110,
+    producerPremiumCentsPerAcre: {
+      65: 320,
+      75: 560,
+      80: 880,
+      85: 1500,
+    },
+    finalPlantingDay: 170,
+    preventedPlantingFactor: 0.6,
+  },
 } as const;
 
 export type RmaCropId = keyof typeof RMA_CROP_PROFILES;

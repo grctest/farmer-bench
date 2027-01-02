@@ -7,20 +7,26 @@ executed and no source, test, catalog or doc file was modified.
 
 ## Overall verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Functional** (all six findings closed; targeted tests pass — no fixed-seed
+dispatcher probe was run).
 
 The skid loader is a real, catalogued, purchasable, construct-capable T1 loader
 with live wear, service, breakdown, repair, refuel, lay-up, resale and auction
-paths. Source-only review confirms the core loops exist and are wired. Four
-material gaps remain: an attachment stays usable after its owning machine is sold
-(Medium), tyre calibration is notice-only (Medium), there is no `hire_contractor`
-fallback for construction work (Medium), and a structure can only receive one
-construct job per crop year (Medium). None is a harness crash or money mint, and
-no High/Critical defect was found in the reviewed paths.
+paths. The previously open gaps are closed: attachment bindings are detached on
+both `sell_machine` and `settle_machine_auction` (F-01), overdue `tyres`
+calibration raises fuel burn through `regimeFuelUplift` (F-02), `hire_contractor`
+offers a `construct` service that restores structures with no owned loader
+(F-03), auction-age constants and `repairDowntimeDays` match their published
+values (F-04), multiple construct jobs are allowed up to a 40-point annual cap
+(F-05), and an unowned `requiredAttachmentId` is refused at booking (F-06).
+Regression coverage lives in
+`tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts`
+(14 pass).
 
 - **Technical support**: implemented end to end for acquisition → configure →
-  construct → repair → lay-up → resale, with the Medium gaps in
-  `findings-and-fixes.md`. Static only; dispatcher reachability is not claimed.
+  construct → repair → lay-up → resale, including the construction contractor
+  fallback and attachment detach on sale. Verified by targeted engine/tool
+  tests; dispatcher reachability is not claimed beyond those tests.
 - **Economic viability**: not demonstrated as a standalone profit centre by
   source arithmetic. A new loader bought for 3,000,000¢ and flipped after a
   100-hour season realises ~2.02M¢ net (after the 25% appraisal haircut, 3%

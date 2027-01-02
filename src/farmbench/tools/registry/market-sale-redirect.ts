@@ -5,6 +5,8 @@ import marketsCatalog from '../../catalog/data/markets/markets.json' with {
 };
 import { rootAwareSaleRedirect } from '../../engine/application-constraints.ts';
 import { channelSaleUnit } from '../../engine/direct-channels.ts';
+import { isFlowerCropId } from '../../engine/flower-contract.ts';
+import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { contractSaleMode } from '../../engine/timing-curves.ts';
 
@@ -17,6 +19,8 @@ export interface CropSaleRedirect {
   readonly redirect: readonly string[];
   readonly lotId?: string;
   readonly unit?: string;
+  /** Recommended direct channel when the redirect fans out to `sell_direct`. */
+  readonly channel?: string;
 }
 
 /** The market fields this router reads; the JSON catalog carries them per row. */
@@ -85,6 +89,31 @@ export function cropSaleRedirectFor(
     };
   }
   const unit = named?.unit ?? lots[0]?.unit;
+  // A flower bunch lot cannot enter `sell_spot`: the ornamental gate rejects
+  // it with NON_BUSHEL_LOT. Route the redirect to the two outlets that price
+  // bunches instead, and name the cull channel when the lot is only cull.
+  if (unit === 'bunch' && isFlowerCropId(product)) {
+    const bunchLots =
+      named === undefined
+        ? lots.filter((lot) => lot.unit === 'bunch')
+        : [named];
+    const cullOnly =
+      bunchLots.length > 0 &&
+      bunchLots.every((lot) => persistedFlowerSaleGrade(lot) === 'cull');
+    return {
+      code: 'OK',
+      product,
+      reason: cullOnly
+        ? 'cull flower bunches sell through sell_direct on the flower_cull channel'
+        : 'flower bunches sell through settle_florist_demand or sell_direct',
+      redirect: cullOnly
+        ? ['sell_direct']
+        : ['settle_florist_demand', 'sell_direct'],
+      ...(cullOnly ? { channel: 'flower_cull' } : {}),
+      ...(named === undefined ? {} : { lotId: named.id }),
+      ...(unit === undefined ? {} : { unit }),
+    };
+  }
   const bushelOnly = lots.length > 0 && lots.every((lot) => lot.unit === 'bu');
   const rootRedirect =
     unit === undefined ? null : rootAwareSaleRedirect(product, unit);

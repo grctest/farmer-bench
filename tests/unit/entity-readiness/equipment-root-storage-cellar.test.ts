@@ -228,14 +228,15 @@ describe('RSC-03 one funded root-store namespace', () => {
       (candidate) => candidate.id === structureId,
     );
     expect(structure?.resaleValueCents).toBeGreaterThan(0);
+    // One posting builds the cellar and one posts the loading labour.
     expect(stored.state.ledger.postings.length).toBe(
-      state.ledger.postings.length + 1,
+      state.ledger.postings.length + 2,
     );
   });
 });
 
 describe('RSC-04 recorded cellar settings drive Night decay', () => {
-  test('configure_root_store persists in-band settings and reports out-of-band drift', () => {
+  test('configure_root_store ignores caller readings and persists ventilation', () => {
     const state = withStructure(withLot(base(), rootLot()), cellar('C-1'));
     const good = invoke('configure_root_store', state, {
       lotId: 'L-ROOT',
@@ -244,11 +245,12 @@ describe('RSC-04 recorded cellar settings drive Night decay', () => {
       ventilationOn: true,
     });
     expect(good.code).toBe('OK');
-    expect(dataOf(good)['withinCatalogBand']).toBe(true);
+    expect(dataOf(good)['climateSource']).toBe('derived');
+    expect(dataOf(good)['ignoredArgs']).toContain('temperatureC');
     const lot = good.state.inventory.find(
       (candidate) => candidate.id === 'L-ROOT',
     );
-    expect(lot?.storageQuality?.holdingTempC).toBe(7);
+    expect(lot?.storageQuality?.holdingTempC).toBeUndefined();
     expect(lot?.storageQuality?.ventilationOn).toBe(true);
     const bad = invoke('configure_root_store', good.state, {
       lotId: 'L-ROOT',
@@ -359,7 +361,7 @@ describe('RSC-06 / RSC-09 / RSC-12 / F24-01 preserved behavior', () => {
       day: 60,
     });
     expect(alerts.length).toBeGreaterThan(0);
-    expect(alerts[0]?.enablingTool).toBe('sell_spot');
+    expect(alerts[0]?.enablingTool).toBe('sign_marketing_contract');
   });
 
   test('root sale redirect is unit-aware while grain keeps the elevator', () => {

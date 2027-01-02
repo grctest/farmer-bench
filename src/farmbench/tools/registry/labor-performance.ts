@@ -162,6 +162,7 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
             delegationQuality: delegationQuality(state),
             reviewThreshold: seam?.reviewThreshold ?? null,
             autoVerify: seam?.autoVerify ?? false,
+            lastWorkOrderReview: seam?.haulReview ?? null,
             failedReviewTaskIds: failedTasks.map((task) => task.id),
             reviewWithheldCents: Math.max(
               failedReviewWithholdingCents(state, worker),

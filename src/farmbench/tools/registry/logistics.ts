@@ -13,26 +13,38 @@ import {
   activeCertifications,
   resolveCertificationSale,
 } from '../../engine/certifications.ts';
-import { findNeighbour } from '../../engine/community.ts';
-import { COOP_PREMIUM_MIN_NEIGHBOUR_STANDING } from '../../engine/community.ts';
-import { COOP_DELIVERY_BUYER_ID } from '../../engine/coop.ts';
-import { coopMembershipActive } from '../../engine/coop-system.ts';
+import {
+  COOP_PREMIUM_MIN_NEIGHBOUR_STANDING,
+  findNeighbour,
+} from '../../engine/community.ts';
 import {
   competitorQueueBuForAbsoluteDay,
   isSharedElevatorReceivingKey,
 } from '../../engine/competitor-arena.ts';
 import { recordViolation } from '../../engine/compliance.ts';
-import { haulLoadGate } from '../../engine/crop-haul.ts';
+import { COOP_DELIVERY_BUYER_ID } from '../../engine/coop.ts';
+import { coopMembershipActive } from '../../engine/coop-system.ts';
+import {
+  haulBushelWeightLbForCrop,
+  haulLoadGate,
+  haulReceiptLotId,
+} from '../../engine/crop-haul.ts';
 import {
   grainGradeAfterDrying,
   grainMoistureBandsForCrop,
+  grainWeightLbPerBushel,
+  isGrainWeightLot,
 } from '../../engine/crop-quality.ts';
 import { directCapacityRemaining } from '../../engine/direct-channels.ts';
+import { claimNoticeMet } from '../../engine/non-crop-insurance.ts';
 import {
+  aidAcreageCeilingFor,
+  aidEvidenceForKind,
   aidFilingFor,
   aidRequiredDocuments,
   DISASTER_AID_DOCUMENT_IDS,
   DISASTER_AID_KINDS,
+  DISASTER_AID_NOTICE_DAYS,
   type DisasterAidKind,
   disasterEventActiveOnDay,
   farmAcreageForAid,
@@ -75,7 +87,6 @@ import {
 } from '../../engine/elevator.ts';
 import { lotBinTemperatureC } from '../../engine/food-safety.ts';
 import {
-  DEFAULT_BUSHEL_WEIGHT_LB,
   POUNDS_PER_SHORT_TON,
   TRUCK_PAYLOAD_SHORT_TONS,
 } from '../../engine/freight.ts';
@@ -94,6 +105,7 @@ import {
   qualityAdjustedPriceCents,
   settledLotPriceCents,
   wetLotSettlementAdjustment,
+  withSaleRefusalPersisted,
 } from '../../engine/market-sale-paths.ts';
 import {
   deliveryEnforcementEnabled,
@@ -116,7 +128,11 @@ import {
 import { deriveIdentityRecord } from '../../engine/specialty-identity.ts';
 import type { MachineState } from '../../engine/state/land-state.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { gradedLotSettlementBlock } from '../../engine/value-added-processing.ts';
+import {
+  gradedLotPriceCentsPerUnit,
+  gradedLotSettlementBlock,
+  isGradedLotId,
+} from '../../engine/value-added-processing.ts';
 import {
   asRecord,
   callerAttestationIgnoredArgs,
@@ -171,6 +187,10 @@ export function receivingCapacityBu(
   catalog: ToolInvocationContext['catalog'] | undefined,
   dest: string,
 ): number {
+  const catalogBand = catalog?.grainHandling.receiving?.receiving.find(
+    (band) => band.receiving_key === dest,
+  )?.capacity_bu_per_day;
+  if (catalogBand !== undefined) return catalogBand;
   const published = BUYER_RECEIVING_CAPACITY_BU[dest];
   if (published !== undefined && catalog?.grainHandling.profiles.length) {
     return published;
@@ -208,8 +228,9 @@ export function remainingReceivingBu(
   dest: string,
   catalog?: ToolInvocationContext['catalog'],
 ): number {
-  // Same three charges as the booking gate (`schedule_delivery` /
-  // `scheduleHaulBooking`): capacity - farm bookings - NPC arena queue.
+  // Same four charges as the booking gate (`schedule_delivery` /
+  // `scheduleHaulBooking`): capacity - farm bookings - NPC arena queue -
+  // bushels already received today.
   return Math.max(
     0,
     receivingCapacityBu(catalog, dest) -
@@ -219,7 +240,8 @@ export function remainingReceivingBu(
         state.clock.day,
         state.clock.yearIndex,
       ) -
-      competitorQueueBuForDay(state, state.clock.day, dest),
+      competitorQueueBuForDay(state, state.clock.day, dest) -
+      receivedReceivingBu(state, dest, state.clock.day, state.clock.yearIndex),
   );
 }
 
@@ -236,14 +258,16 @@ export function receivingDestinationCapacities(
   readonly dest: string;
   readonly capacityBu: number;
   readonly remainingBu: number;
+  /** Published provenance of the receiving bands (provisional estimate). */
+  readonly provenance?: string;
 }[] {
-  return Object.entries(BUYER_RECEIVING_CAPACITY_BU).map(
-    ([dest, capacityBu]) => ({
-      dest,
-      capacityBu,
-      remainingBu: remainingReceivingBu(state, dest, catalog),
-    }),
-  );
+  const provenance = catalog?.grainHandling.receiving?.provenance;
+  return Object.entries(BUYER_RECEIVING_CAPACITY_BU).map(([dest]) => ({
+    dest,
+    capacityBu: receivingCapacityBu(catalog, dest),
+    remainingBu: remainingReceivingBu(state, dest, catalog),
+    ...(provenance === undefined ? {} : { provenance }),
+  }));
 }
 
 /** Provisional elevator handling fee (cents/bu); re-exported for the published tool surface. */
@@ -258,6 +282,9 @@ const HAUL_DISTANCE_KM: Readonly<Record<string, number>> = {
   feed_mill: 24,
   food_hub: 35,
   direct_csa: 12,
+  // Outside the 150-mile farm CDL exemption (≈261 mi), matching the engine
+  // destination table so freight, fuel and the regulatory gate agree.
+  export_terminal: 420,
 };
 
 /**
@@ -628,7 +655,10 @@ export function rankHaulDestinations(
   ignoreReceivingCapacity = false,
 ): readonly ElevatorBuyerOffer[] {
   const market = state.market ?? createMarketState();
-  const price = marketPrice(market, marketCrop(crop));
+  // A pounds-denominated grain/oilseed crop quotes per pound in the market
+  // table; the elevator ranks on the catalog bushel basis.
+  const quotedPrice = marketPrice(market, marketCrop(crop));
+  const price = quotedPrice * (grainWeightLbPerBushel(crop) ?? 1);
   if (!(price > 0) || !(quantityBu > 0)) return [];
   const terms = {
     ...engineBuyerTermsOverrides(state),
@@ -646,7 +676,10 @@ export function rankHaulDestinations(
     dryingRate === null || dryingRate === undefined
       ? 8
       : (dryingRate.min + dryingRate.max) / 2;
-  const loads = truckLoadsForBushels(quantityBu);
+  const loads = truckLoadsForBushels(
+    quantityBu,
+    haulBushelWeightLbForCrop(crop),
+  );
   const channels = (context?.catalog?.markets.channels ?? []).filter(
     (channel) =>
       (includeDirect || channel.channel_type !== 'direct') &&
@@ -725,6 +758,31 @@ export function bookedDeliveryBu(
         (item.dueYearIndex ?? state.clock.yearIndex) === dueYearIndex,
     )
     .reduce((total, item) => total + (item.quantity ?? 0), 0);
+}
+
+/**
+ * Bushels already received at a destination on a crop-year day. Purpose: a
+ * completed haul consumes its delivery booking row, so the day's published
+ * band must stay charged for the rest of the day instead of reopening the
+ * full capacity to a second booking. Owner: logistics receiving domain; Sync:
+ * written by `applyHaulWorkOrder` on haul completion, read by the same
+ * capacity gate as `bookedDeliveryBu`.
+ */
+export function receivedReceivingBu(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+  dest: string,
+  day: number,
+  yearIndex: number,
+): number {
+  const canonicalDest = canonicalDeliveryDest(dest);
+  return (state.elevator?.receivingDeliveries ?? [])
+    .filter(
+      (record) =>
+        canonicalDeliveryDest(record.dest) === canonicalDest &&
+        record.day === day &&
+        record.yearIndex === yearIndex,
+    )
+    .reduce((total, record) => total + record.bushels, 0);
 }
 
 /** Booked bunch deliveries for a destination and day (florist slots). */
@@ -896,8 +954,14 @@ export function scheduleHaulBooking(
   }
   const booked = bookedDeliveryBu(state, bookingDest, dueDay, dueYearIndex);
   const npcBooked = competitorQueueBuForDay(state, dueDay, bookingDest);
+  const delivered = receivedReceivingBu(
+    state,
+    bookingDest,
+    dueDay,
+    dueYearIndex,
+  );
   const capacityBu = receivingCapacityBu(context?.catalog, bookingDest);
-  if (booked + npcBooked + bushels > capacityBu + 1e-9) {
+  if (booked + npcBooked + delivered + bushels > capacityBu + 1e-9) {
     return {
       state,
       code: 'SLOT_FULL',
@@ -905,9 +969,10 @@ export function scheduleHaulBooking(
         destination: dest,
         deliveryDay: dueDay,
         bushels,
-        booked: booked + npcBooked,
+        booked: booked + npcBooked + delivered,
         farmBookedBu: booked,
         npcBookedBu: npcBooked,
+        deliveredBu: delivered,
         capacityBu,
       },
     };
@@ -932,6 +997,7 @@ export function scheduleHaulBooking(
       bushels,
       state.clock.day,
       context?.catalog?.equipment,
+      haulBushelWeightLbForCrop(lot?.productId),
     );
     if (!gate.ok) return { state, code: gate.code, data: gate.data };
   }
@@ -1299,7 +1365,11 @@ const getElevatorMatrix: OrderedToolDefinition = {
         effectiveGrade = settledPricing.grade;
         if (settledPricing.refusal !== undefined) {
           return {
-            state,
+            state: withSaleRefusalPersisted(
+              state,
+              lot.id,
+              settledPricing.refusal,
+            ),
             code: settledPricing.refusal.code,
             data: {
               lotId: lot.id,
@@ -1497,7 +1567,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'haul',
       phase: 'M/A/E',
       description:
-        'Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight, reports the deterministic elevator queue, and moves grain into buyer storage for settle_elevator. Lots reserved for crop-share settlement cannot be hauled until that reservation clears.',
+        'Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight (185 c/km/load, a commercial transport/driver charge that applies to farm-owned and hired trucks alike — an owned truck adds throughput and burns its own fuel on top), reports the deterministic elevator queue and its idle cost, and moves grain into buyer storage for settle_elevator. Lots reserved for crop-share settlement cannot be hauled until that reservation clears.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -1524,7 +1594,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         if (lot === undefined) {
           return { state, code: 'UNKNOWN_LOT', data: { lotId } };
         }
-        if (lot.unit !== 'bu') {
+        const lotLbPerBushel = isGrainWeightLot(lot)
+          ? grainWeightLbPerBushel(lot.productId)
+          : undefined;
+        if (lot.unit !== 'bu' && lotLbPerBushel === undefined) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -1535,6 +1608,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const lotBushels =
+          lotLbPerBushel === undefined
+            ? lot.quantity
+            : lot.quantity / lotLbPerBushel;
         const lien = lienSaleStatusForLot(state, lot.id);
         if (lien.saleBlocked) {
           return {
@@ -1550,22 +1627,22 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const bushelsValue =
           input['bushels'] ?? input['qty'] ?? input['quantity'];
         const bushels =
-          typeof bushelsValue === 'number' ? bushelsValue : lot.quantity;
+          typeof bushelsValue === 'number' ? bushelsValue : lotBushels;
         if (
           !Number.isFinite(bushels) ||
           bushels <= 0 ||
-          bushels > lot.quantity + 1e-9
+          bushels > lotBushels + 1e-9
         ) {
           return {
             state,
             code: 'INSUFFICIENT_INVENTORY',
-            data: { lotId: lot.id, bushels, available: lot.quantity },
+            data: { lotId: lot.id, bushels, available: lotBushels },
           };
         }
         const reservedHaulBushels = haulReservedQuantity(state, lot.id);
         const availableHaulBushels = Math.max(
           0,
-          lot.quantity - reservedHaulBushels,
+          lotBushels - reservedHaulBushels,
         );
         if (bushels > availableHaulBushels + 1e-9) {
           return {
@@ -1684,11 +1761,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               );
         const payloadTons =
           catalogMachine?.payload_tons ?? TRUCK_PAYLOAD_SHORT_TONS;
+        const haulBushelWeightLb = haulBushelWeightLbForCrop(lot.productId);
         const singleTruckCapacityBu = Math.max(
           1,
-          Math.round(
-            (payloadTons * POUNDS_PER_SHORT_TON) / DEFAULT_BUSHEL_WEIGHT_LB,
-          ),
+          Math.round((payloadTons * POUNDS_PER_SHORT_TON) / haulBushelWeightLb),
         );
         const requiredLoads = Math.max(
           1,
@@ -1763,6 +1839,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           perLoadBushels,
           state.clock.day,
           equipmentCatalog,
+          haulBushelWeightLb,
         );
         if (!gate.ok) {
           return {
@@ -1781,6 +1858,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             bushels,
             dest,
             ...(truckLoads > 1 ? { truckLoads } : {}),
+            ...(queueWaitHours > 0 ? { queueWaitHours } : {}),
+            ...(queueIdleCents > 0 ? { queueIdleCents } : {}),
           },
         );
         if (result.code !== 'OK') return result;
@@ -1813,6 +1892,20 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           typeof (result.data as { id?: unknown }).id === 'string'
             ? (result.data as { id: string }).id
             : 'haul';
+        // The queue wait is a real time cost, not an advisory: carry the quoted
+        // wait as pending lateness hours on the haul order so the truck spends
+        // that much longer at the elevator before the order can finish.
+        const queuedState: FarmState =
+          queueWaitHours > 0
+            ? {
+                ...bookedState,
+                workOrders: bookedState.workOrders.map((candidate) =>
+                  candidate.id === orderId
+                    ? { ...candidate, switchHoursPending: queueWaitHours }
+                    : candidate,
+                ),
+              }
+            : bookedState;
         const machineId =
           boundMachine?.machineId ??
           stringArgAny(input, 'machineId', 'machine_id') ??
@@ -1821,11 +1914,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           stringArgAny(input, 'operatorId', 'operator', 'operator_id') ||
           'W-owner';
         const activationArgs = { id: orderId, machineId, operatorId };
-        let activatedState: FarmState = bookedState;
+        let activatedState: FarmState = queuedState;
         let activationCode = 'PENDING_RESOURCES';
         if (machineId.length > 0) {
           const activation = activateOperationWorkOrder(
-            bookedState,
+            queuedState,
             activationArgs,
             context?.capacityResources,
             context?.catalog?.equipment
@@ -1915,11 +2008,17 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             truckCapacityBu: singleTruckCapacityBu,
             truckLoads,
             distanceKm,
+            // The 185 c/km/load line is a commercial transport/driver charge:
+            // it is the same whether the load rides a farm-owned truck or a
+            // hired one. Ownership buys throughput and burns fuel on top; it
+            // never waives this line. Published so an agent sees the basis.
+            freightBasis: 'transport_driver_charge',
+            machineOwned: boundMachine !== undefined,
             freightCents,
             queuedBu,
             queueWaitHours,
-            queueIdleEstimateCents: queueIdleCents,
-            queueIdleChargedAt: 'settle_elevator',
+            queueIdleCents,
+            queueIdleChargedAt: 'haul_completion',
             acceptedBu: receiving.throughput.acceptedOfferedBu,
             deferredBu: receiving.throughput.deferredOfferedBu,
             rankedDestinations: ranked.map((offer) => ({
@@ -2041,11 +2140,15 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ? bookedDeliveryUnits(state, dest, dueDay, dueYearIndex)
             : bookedDeliveryBu(state, dest, dueDay, dueYearIndex);
         const npcBooked = competitorQueueBuForDay(state, dueDay, dest);
+        const delivered =
+          bookingUnit === 'bunch'
+            ? 0
+            : receivedReceivingBu(state, dest, dueDay, dueYearIndex);
         const capacityBu =
           bookingUnit === 'bunch'
             ? (channel?.daily_capacity_units ?? 2_400)
             : receivingCapacityBu(context?.catalog, dest);
-        if (already + npcBooked + bushels > capacityBu + 1e-9) {
+        if (already + npcBooked + delivered + bushels > capacityBu + 1e-9) {
           let nextAvailableDay: number | null = null;
           for (let offset = 1; offset <= 8; offset += 1) {
             const day = ((dueDay - 1 + offset) % 365) + 1;
@@ -2056,6 +2159,9 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
                 ? bookedDeliveryUnits(state, dest, day, year)
                 : bookedDeliveryBu(state, dest, day, year)) +
                 competitorQueueBuForDay(state, day, dest) +
+                (bookingUnit === 'bunch'
+                  ? 0
+                  : receivedReceivingBu(state, dest, day, year)) +
                 bushels <=
               capacityBu + 1e-9
             ) {
@@ -2070,9 +2176,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               dest,
               deliveryDay: dueDay,
               bushels,
-              booked: already + npcBooked,
+              booked: already + npcBooked + delivered,
               farmBookedBu: already,
               npcBookedBu: npcBooked,
+              deliveredBu: delivered,
               capacityBu,
               nextAvailableDay,
             },
@@ -2177,9 +2284,13 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_LOT', data: { lotId } };
         }
         // Unit integrity: the elevator ticket prices every line per bushel, so
-        // a root-weight, bunch or pound-denominated lot must never settle as if
-        // its own count were bushels. Spot/direct own those conversions.
-        if (lot.unit !== 'bu') {
+        // a root-weight or bunch lot must never settle as if its own count were
+        // bushels. A pounds-denominated grain/oilseed lot converts on the
+        // catalog test-weight basis; the bushel quantity drives every rate.
+        const lbPerBushel = isGrainWeightLot(lot)
+          ? grainWeightLbPerBushel(lot.productId)
+          : undefined;
+        if (lot.unit !== 'bu' && lbPerBushel === undefined) {
           return {
             state,
             code: 'UNIT_MISMATCH',
@@ -2310,11 +2421,13 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const standing = getBuyerStanding(state, dest);
+        const lotBushels =
+          lbPerBushel === undefined ? lot.quantity : lot.quantity / lbPerBushel;
         const ranked = rankHaulDestinations(
           state,
           context,
           cropId,
-          lot.quantity,
+          lotBushels,
           typeof lot.moisturePct === 'number' ? lot.moisturePct : 15,
           undefined,
           settlementGradeForLot(state, lot),
@@ -2349,11 +2462,12 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           }
         }
         const rawMarketQuoteCents = marketPrice(market, marketCrop) ?? 0;
+        const marketQuotePerBushel = rawMarketQuoteCents * (lbPerBushel ?? 1);
         const realized = destinationRealizedPriceCents(
-          rawMarketQuoteCents,
+          marketQuotePerBushel,
           ranked.some((offer) => offer.buyerId === dest) ? ranked : [],
           dest,
-          lot.quantity,
+          lotBushels,
         );
         const buyerOffer = ranked.find((offer) => offer.buyerId === dest);
         const buyerPremiumCentsPerBu =
@@ -2395,7 +2509,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const marketPriceCents = realized.realizedPriceCentsPerBu;
+        const marketPriceCents =
+          lbPerBushel === undefined
+            ? realized.realizedPriceCentsPerBu
+            : realized.realizedPriceCentsPerBu / lbPerBushel;
         // The shared standing accessor blends reputation and delivery-window
         // misses, so every crop outlet prices a missed window identically.
         const buyerScore = standing.score;
@@ -2406,10 +2523,17 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop: cropId, reason: 'no elevator price available' },
           };
         }
+        const requestedQuantityBu = numberArg(input, 'quantityBu', 0);
         const quantity = Math.min(
           lot.quantity,
-          numberArg(input, 'quantityBu', lot.quantity),
+          requestedQuantityBu > 0
+            ? lbPerBushel === undefined
+              ? requestedQuantityBu
+              : Math.round(requestedQuantityBu * lbPerBushel)
+            : lot.quantity,
         );
+        const quantityBu =
+          lbPerBushel === undefined ? quantity : quantity / lbPerBushel;
         // A partial settlement leaves the lot alive, so its replay key carries
         // the settled bushels. A retried partial matches its own key (rejected)
         // while a second, differently sized partial gets a fresh key. Whole-lot
@@ -2451,8 +2575,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const receiving = unifiedReceivingQueue(
           state,
           dest,
-          quantity,
-          quantity,
+          quantityBu,
+          quantityBu,
           context?.catalog,
         );
         const queuedBu = receiving.queuedBu;
@@ -2495,7 +2619,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // published catalog profile, the already-paid credit is capped once,
         // and an outlet without a drying service posts zero (never 8c invented).
         const wet = wetLotSettlementAdjustment({
-          quantity,
+          quantity: quantityBu,
           moisturePct,
           dryingGatePct: dryingGate ?? null,
           dryingFeeCentsPerBuPerPoint: catalogRangeMidpoint(
@@ -2507,11 +2631,15 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const dryingFeeAlreadyPaidCents = wet.dryingFeeAlreadyPaidCents;
         const dryingFeeCents = wet.dryingFeeCents;
         const settlement = {
-          grossQuantityBu: quantity,
+          grossQuantityBu: quantityBu,
           paidQuantityBu: wet.paidQuantityBu,
           shrinkQuantityBu: wet.shrinkQuantityBu,
           shrinkPct: wet.shrinkPct,
         };
+        const paidQuantityLotUnits =
+          lbPerBushel === undefined
+            ? settlement.paidQuantityBu
+            : Math.round(settlement.paidQuantityBu * lbPerBushel);
         // Bin-mixing provenance is resolved before grading: lots sharing a
         // receiving structure with a moisture spread above the limit rot
         // together and take the bin down the grade ladder at settlement.
@@ -2558,6 +2686,9 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // The lot's settled value already carries harvest quality, grade and
         // IP/malting premiums; the graded market quote is the floor and the
         // fallback when a lot has no settled value. Caller marks are ignored.
+        const gradedRegisterPrice = isGradedLotId(lot.id)
+          ? gradedLotPriceCentsPerUnit(lot)
+          : undefined;
         const settledPricing = settledLotPriceCents({
           quantity: lot.quantity,
           ...(typeof lot.valueCents === 'number' && lot.valueCents > 0
@@ -2588,13 +2719,20 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
           basePriceCentsPerUnit: marketPriceCents,
           grade: effectiveGrade,
-          marketPriceCentsPerUnit: marketPriceCents,
+          // A graded post-harvest lot carries an engine-owned register price
+          // that includes the packhouse premium: its book value is a cost
+          // basis, and the elevator must not cap it at the raw market quote.
+          marketPriceCentsPerUnit:
+            gradedRegisterPrice === undefined
+              ? marketPriceCents
+              : Math.max(marketPriceCents, gradedRegisterPrice),
           counterpartyPriceMultiplier: standing.priceMultiplier,
           includePriceBreakdown: true,
           // The ranked buyer quote (market + premium + basis) is the price
           // authority; the lot's pre-sale book value is a cost basis only, so
           // it cannot clip the premium the ranking advertised into cash.
-          ...(realized.buyerId === undefined
+          ...(realized.buyerId === undefined &&
+          gradedRegisterPrice === undefined
             ? {}
             : { bookValueIsCostBasisOnly: true }),
           ...lotQualityPricingInputs(
@@ -2604,7 +2742,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         });
         if (settledPricing.refusal !== undefined) {
           return {
-            state,
+            state: withSaleRefusalPersisted(
+              state,
+              lot.id,
+              settledPricing.refusal,
+            ),
             code: settledPricing.refusal.code,
             data: {
               lotId: lot.id,
@@ -2627,7 +2769,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // different terms multiplier into cash (1.05 x 1.1).
         let price = flooredPriceCentsPerUnit;
         const crackedDockage = crackedGrainDockageCents(
-          settlement.paidQuantityBu,
+          paidQuantityLotUnits,
           price,
           crackedPct,
         );
@@ -2744,13 +2886,13 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         );
         const certificationPremiumCents = Math.max(
           0,
-          Math.round(settlement.paidQuantityBu * price) -
-            Math.round(settlement.paidQuantityBu * priceBeforeCertification),
+          Math.round(paidQuantityLotUnits * price) -
+            Math.round(paidQuantityLotUnits * priceBeforeCertification),
         );
         // Bin-mixing dockage is a real cash dock, not just a grade step: the
         // preview `elevatorDockagePreview` advertises this same share.
         const mixingDockage = binMixingDockageCents(
-          settlement.paidQuantityBu,
+          paidQuantityLotUnits,
           price,
           moistureSpreadPts,
         );
@@ -2764,7 +2906,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // a back-solved gross.
         const priceChain = settledPricing.priceBreakdown;
         const quoteTotal = (unitCents: number): number =>
-          Math.round(unitCents * settlement.paidQuantityBu);
+          Math.round(unitCents * paidQuantityLotUnits);
         const rawQuoteTotalCents = quoteTotal(
           priceChain?.rawMarketCentsPerUnit ?? marketPriceCents,
         );
@@ -2812,8 +2954,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         );
         const cropDockCents = Math.max(0, deliveryTotalCents - dockTotalCents);
         const maltingAdjustmentCents =
-          Math.round(settlement.paidQuantityBu * priceBeforeCertification) -
-          dockTotalCents;
+          Math.round(
+            settlement.paidQuantityBu *
+              priceBeforeCertification *
+              (lbPerBushel ?? 1),
+          ) - dockTotalCents;
         const moisturePreview =
           moisturePct === null
             ? null
@@ -2834,7 +2979,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           price,
           state.clock,
           dryingFeeCents,
-          settlement.paidQuantityBu,
+          paidQuantityLotUnits,
           `Elevator settlement: ${lot.id}`,
           'cash',
           false,
@@ -2871,7 +3016,16 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           cashCents = accountBalanceCents(ledger, 'cash');
         }
         const reputedState = recordBuyerSale(sale.state, dest, finalRevenue);
-        const queueCostCents = receiving.idleCostCents;
+        // A haul completion already posted the elevator queue idle for this
+        // lot (its receiving record carries the posted cents). Settlement must
+        // not charge the same wait twice; disclose what was posted instead.
+        const haulReceiptRecord = (
+          state.elevator?.receivingDeliveries ?? []
+        ).find((record) => haulReceiptLotId(record.workOrderId) === lot.id);
+        const queueIdleAlreadyPostedCents =
+          haulReceiptRecord?.queueIdleCents ?? 0;
+        const queueCostCents =
+          queueIdleAlreadyPostedCents > 0 ? 0 : receiving.idleCostCents;
         if (queueCostCents > 0) {
           ledger = postLedgerEntry(
             ledger,
@@ -2900,7 +3054,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           quantityBu: settlement.grossQuantityBu,
           shrinkQuantityBu: settlement.shrinkQuantityBu,
           priceCentsPerBu:
-            priceChain?.rawMarketCentsPerUnit ?? marketPriceCents,
+            (priceChain?.rawMarketCentsPerUnit ?? marketPriceCents) *
+            (lbPerBushel ?? 1),
           certificationPremiumCents,
           dryingFeeCents,
           gradeDiscountCents: gradeHaircutCents,
@@ -2988,7 +3143,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             postDryingGrade,
             dryingFirstPriceGainCentsPerUnit: gainPerUnit,
             dryingFirstSavesCents: Math.round(
-              gainPerUnit * settlement.paidQuantityBu,
+              gainPerUnit * paidQuantityLotUnits,
             ),
             dryingFirstTool: 'manage_storage',
             dryingFirstAction: 'dry_batch',
@@ -3044,7 +3199,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             rankedNetRevenueCents: buyerOffer?.netRevenueCents ?? 0,
             flooredPriceCentsPerUnit,
             reputationTermsMultiplier: standing.termsMultiplier,
-            paidQuantity: settlement.paidQuantityBu,
+            paidQuantity: paidQuantityLotUnits,
             priceCentsPerUnit: price,
             ...(certificationOutcome.premiumPct > 0
               ? { certificationPremiumPct: certificationOutcome.premiumPct }
@@ -3134,11 +3289,29 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             npcBookedBu: receiving.npcBookedBu,
             queueWaitHours,
             queueCostCents,
+            queueIdleChargedAt:
+              queueIdleAlreadyPostedCents > 0
+                ? 'haul_completion'
+                : queueCostCents > 0
+                  ? 'settle_elevator'
+                  : 'none',
+            ...(queueIdleAlreadyPostedCents > 0
+              ? { queueIdleChargedCents: queueIdleAlreadyPostedCents }
+              : {}),
             revenueCents: finalRevenue,
             netRevenueCents: finalRevenue - queueCostCents,
             settlementCents,
             settlementTicket,
             ticketLines: settlementTicket.lines,
+            // The per-bushel handling fee is charged exactly once, when the
+            // haul work order completes (storage debit / cash credit). The
+            // settlement receipt therefore carries no handling line; this
+            // states the split so the receipt net is not mistaken for the
+            // total elevator cost.
+            handlingCentsPerBu: ELEVATOR_HANDLING_CENTS_PER_BU,
+            handlingFeePostedBy: 'haul_completion',
+            handlingFeeNote:
+              'Handling is posted once at haul completion (storage debit / cash credit); the settlement receipt net covers the sale cash only.',
           },
         };
       },
@@ -3152,7 +3325,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_disaster_aid_documents',
       phase: 'M/A/E',
       description:
-        'File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings. Pass kind=feed|grazing to file the kind-specific pair get_disaster_aid_status publishes; omit it to file the full union.',
+        "File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings. Pass kind=feed|grazing to file the kind-specific pair get_disaster_aid_status publishes; omit it to file the full union. Pass fieldId to cap acres at that field's persisted area.",
       invoke: (state, args) => {
         const input = asRecord(args);
         const eventId = stringArgAny(input, 'eventId', 'event_id');
@@ -3162,6 +3335,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'loss_day', state.clock.day),
         );
         const acres = numberArg(input, 'acres', 0);
+        const rawFieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const fieldId = rawFieldId === '' ? undefined : rawFieldId;
         const rawKind = stringArg(input, 'kind');
         if (
           rawKind.length > 0 &&
@@ -3198,11 +3373,29 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'VALIDATION_ERROR', data: { eventId } };
         }
-        if (acres > farmAcreageForAid(state)) {
+        if (
+          fieldId !== undefined &&
+          !state.fields.some((field) => field.id === fieldId)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { fieldId, reason: 'unknown field for disaster aid filing' },
+          };
+        }
+        const aidKind: DisasterAidKind = kind === '' ? 'feed' : kind;
+        const acreCeiling = aidAcreageCeilingFor(state, fieldId, aidKind);
+        if (acres > acreCeiling) {
           return {
             state,
             code: 'INVALID_ACRES',
-            data: { eventId, acres, maxAcres: farmAcreageForAid(state) },
+            data: {
+              eventId,
+              acres,
+              maxAcres: acreCeiling,
+              kind: aidKind,
+              ...(fieldId === undefined ? {} : { fieldId }),
+            },
           };
         }
         if (!disasterEventActiveOnDay(state, eventId, lossDay)) {
@@ -3228,12 +3421,49 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             data: { eventId, missing, requiredDocuments },
           };
         }
+        // Grazing documents are state-backed: the farm must hold persisted
+        // pasture acreage and a standing-forage record, not just caller ids.
+        if (aidKind === 'grazing') {
+          const evidence = aidEvidenceForKind(state, 'grazing', fieldId);
+          if (!evidence.pastureRecord || evidence.acres <= 0) {
+            return {
+              state,
+              code: 'UNVERIFIED_DOCUMENT',
+              data: {
+                eventId,
+                kind: aidKind,
+                pastureAcres: evidence.acres,
+                reason:
+                  'grazing aid requires persisted pasture acreage and a standing-forage record',
+                enablingTool: 'establish_paddock',
+              },
+            };
+          }
+        }
+        // The 30-day notice window is enforced where the filing is recorded, so
+        // a late filing is refused instead of surfacing only at claim time.
+        if (
+          !claimNoticeMet(lossDay, state.clock.day, DISASTER_AID_NOTICE_DAYS)
+        ) {
+          return {
+            state,
+            code: 'DEADLINE_PASSED',
+            data: {
+              eventId,
+              lossDay,
+              filedDay: state.clock.day,
+              noticeDays: DISASTER_AID_NOTICE_DAYS,
+              reason: 'the loss must be reported within 30 days',
+            },
+          };
+        }
         const next = recordAidFiling(state, {
           eventId,
           yearIndex: state.clock.yearIndex,
           lossDay,
           filedDay: state.clock.day,
           acres,
+          ...(fieldId === undefined ? {} : { fieldId }),
           documents,
         });
         if (next === state) {
@@ -3285,10 +3515,17 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         if (lot === undefined) {
           return { state, code: 'NOT_FOUND', data: { lotId } };
         }
+        const requestedQuantityBu = numberArg(input, 'quantityBu', 0);
         const quantity = Math.min(
           lot.quantity,
-          numberArg(input, 'quantityBu', lot.quantity),
+          requestedQuantityBu > 0
+            ? lbPerBushel === undefined
+              ? requestedQuantityBu
+              : Math.round(requestedQuantityBu * lbPerBushel)
+            : lot.quantity,
         );
+        const quantityBu =
+          lbPerBushel === undefined ? quantity : quantity / lbPerBushel;
         if (!Number.isFinite(quantity) || quantity <= 0) {
           return { state, code: 'VALIDATION_ERROR', data: { lotId, quantity } };
         }

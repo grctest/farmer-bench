@@ -233,6 +233,9 @@ describe('F5 termination releases leased pasture', () => {
     expect(leased.code).toBe('OK');
     const fieldId = (leased.data as { fieldId: string }).fieldId;
     const leaseId = (leased.data as { leaseId: string }).leaseId;
+    expect(
+      (await invokeTool(sess, 'give_lease_notice', { lease_id: leaseId })).code,
+    ).toBe('OK');
     const terminated = await invokeTool(sess, 'terminate_lease', {
       lease_id: leaseId,
     });

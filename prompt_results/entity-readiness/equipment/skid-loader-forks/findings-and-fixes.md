@@ -44,3 +44,29 @@ Method: source verification only (no runtime probe); every finding is
 No fixed-seed dispatcher probe was executed for this pass. Each finding is a
 source-level defect or an unreachable path; none is claimed to have been
 observed in a live run.
+
+## Implementation status (2026-01-02)
+
+| Id | Status | Files changed | Test evidence |
+|---|---|---|---|
+| F-SLF-01 | IMPLEMENTED (already in tree; verified) | none this pass — `src/farmbench/engine/infrastructure-assets.ts#structureConstructConditionGainPct` + `#applyStructureConstruction`, `src/farmbench/engine/crop-operations.ts` acre pricing | `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — EQ-C1 positive/negative pass |
+| F-SLF-02 | IMPLEMENTED (already in tree; verified) | none this pass — `src/farmbench/tools/registry/machinery-configure.ts`, `src/farmbench/tools/registry-work-orders.ts`, `src/farmbench/engine/machinery-system.ts` | schema probe: `configure_machine` exposes `subTask`/`actualLoadT`/`misuseOverride`; implementation test BLF-H1/BLF-02 pass |
+| F-SLF-03 | IMPLEMENTED | `src/farmbench/engine/observe-views.ts#projectInfrastructureView` — added `attachmentId`, `configure`, shared `serviceHours`, and precise `enablingTool` (`repair_machine`, `schedule_maintenance`, `unlay_machine`, `refuel`) | forks test file F-SLF-03 positive/negative pass |
+| F-SLF-04 | IMPLEMENTED | `src/farmbench/tools/registry/machinery.ts#loaderFuelStamp` — `skid_loader_forks` (catalog `fuel_capacity_l: null`, mounted attachment) no longer gets the default 70 L tank; bucket/base loader tank unchanged | forks test file F-SLF-04 positive/negative pass; `equipment-skid-loader-bucket.test.ts` SLB-L2 still passes |
+| F-SLF-05 | IMPLEMENTED | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` — emits coded `CONSTRUCT_ALREADY_APPLIED_THIS_YEAR` / `STRUCTURE_ALREADY_SOUND` notice (`enablingTool: 'end_day'`) when a construct is applied:false | forks test file F-SLF-05 positive/negative pass |
+| F-SLF-06 | IMPLEMENTED | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` — publishes `fuelBurnLPerHour`; `pumpRateLPerHour` only for `kind: 'irrigation'` | forks test file F-SLF-06 positive/negative pass |
+| F-SLF-07 | IMPLEMENTED | `src/farmbench/engine/application-constraints.ts#constructAttachmentGate` now accepts catalog `suitableConstructTasks`; `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/tools/registry/machinery-configure.ts`, `src/farmbench/tools/registry-work-order-activation.ts`, `src/farmbench/engine/scheduler/machine-capability.ts` pass the catalog row through | forks test file F-SLF-07 positive/negative pass |
+| F-SLF-08 | IMPLEMENTED | `src/farmbench/tools/input-schema-fallbacks.ts#handlerExtraArgKeysFor` exported and folded into `handlerArgSurfaceFor(..., {strict:true})`, so `mutationToolArgKeys` keeps `recommendationId` in the closed `buy_machine` schema | forks test file F-SLF-08 positive/negative pass; schema probe `buy_machine recommendationId=true` |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/equipment-skid-loader-forks-implementation.test.ts` — 12 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — 23 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-skid-loader-bucket.test.ts` — 8 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-skid-loader.test.ts` — 41 pass / 3 fail (pre-existing/unrelated: `SL-002` repair_structure precondition x2 and `SL-007` used-unit resale basis; not touched by this report).
+- `bun test tests/harvest-context.test.ts` — 5 pass / 1 fail (unrelated weed-charge ledger balance assertion, not touched by this report).
+
+### Blockers
+
+None for skid-loader-forks findings. Two unrelated pre-existing failures in
+neighbouring test files are recorded above and not fixed here.

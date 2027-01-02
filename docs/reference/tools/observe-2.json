@@ -697,6 +697,19 @@
         "zone_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "description": "Optional crop override for the catalog N reference and guidance.",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },

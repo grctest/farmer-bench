@@ -65,13 +65,19 @@ import {
 import { COOP_PATRONAGE_CENTS_PER_BU, retainedMarginCents } from './coop.ts';
 import { coopStatusView } from './coop-status.ts';
 import { coopDefaultExposure } from './coop-system.ts';
+import type { MechanicalResistanceView } from './crop-operations.ts';
 import {
+  derivedRootCellarClimateForLot,
   produceHoldingAlerts,
   ROOT_FROST_THRESHOLD_C,
   rootFrostExposurePreview,
   rootHoldingAlerts,
 } from './crop-quality.ts';
-import { bulkTankObservation } from './dairy-operations.ts';
+import {
+  bulkTankCapacityLFor,
+  bulkTankObservation,
+  bulkTankOccupancyLitres,
+} from './dairy-operations.ts';
 import {
   AGRITOURISM_OFFERINGS,
   DIGESTATE_KG_PER_HEAD_PER_SEASON,
@@ -90,6 +96,8 @@ import {
   ENERGY_SETTLEMENT_DAYS,
   ENERGY_TECHNOLOGIES,
   ENERGY_WIND_REFERENCE_MS,
+  energyCapacityFactor,
+  energyConversionBlockCode,
   energyConversionQuote,
 } from './diversified-enterprises.ts';
 import {
@@ -117,6 +125,13 @@ import {
   forageForecastDays,
   projectForageWindrows,
 } from './forage.ts';
+import {
+  elevatorPumpPremiumCentsPerL,
+  type FuelPricingCatalogView,
+  fuelBulkDiscountTiers,
+  fuelDeliveryFeeCentsPerL,
+  tankLeakLossLitres,
+} from './fuel-pricing.ts';
 import { droughtForageFactor } from './grazing.ts';
 import { FORAGE_EARLY_PREMIUM, foragePriceFactor } from './harvest.ts';
 import { herdWorkFor, herdWorkGuidance, vaccineEfficacy } from './herd-work.ts';
@@ -131,6 +146,7 @@ import {
   seededBriefingRumours,
 } from './info-network.ts';
 import {
+  activeSensors,
   marketSensorMultiplier,
   SENSOR_CATALOG,
   sensorServiceStateFor,
@@ -152,11 +168,16 @@ import {
   subscriptionNoiseMultiplier,
 } from './info-subscriptions.ts';
 import {
+  failedStorageSpoilageFactor,
   flowerCoolerLoadBunches,
-  flowerCoolerSpoilageFactor,
   flowerCoolerStructures,
+  flowerCoolingGate,
 } from './infrastructure-assets.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
+import {
+  type InputMarketObservation,
+  inputMarketObservation,
+} from './input-market.ts';
 import {
   claimDocumentsFiledForCrop,
   preventedPlantingAcresKey,
@@ -177,6 +198,7 @@ import {
   COLLATERAL_PLEDGE_PREFIX,
   COVENANT_CHECK_DAY,
   collateralPledgedAt,
+  collateralSecuredLoanId,
   eligibleCollateralFromState,
   hasLienPayoff,
   hasLienRelease,
@@ -184,6 +206,7 @@ import {
   isCollateralPledged,
   lenderCureByDay,
   lienReleasedAt,
+  lienSaleStatusForLot,
   OPERATING_LINE_DUE_DAY,
   openCovenantBreaches,
   resolveCollateralValueCents,
@@ -199,12 +222,6 @@ import {
   YARD_TANK_CAPACITY_L,
 } from './machinery.ts';
 import {
-  elevatorPumpPremiumCentsPerL,
-  type FuelPricingCatalogView,
-  fuelBulkDiscountTiers,
-  fuelDeliveryFeeCentsPerL,
-} from './fuel-pricing.ts';
-import {
   machineFuelRateLPerHour,
   workOrderFuelBurnL,
 } from './machinery-system.ts';
@@ -217,6 +234,7 @@ import {
   MANURE_STORAGE_KINDS,
   manureStorageFor,
   mmpCadenceView,
+  mmpOverduePenaltyCents,
 } from './manure-storage.ts';
 import {
   ADVICE_OWNER_HOURS_PER_DAY,
@@ -241,6 +259,7 @@ import {
 } from './perennial-blocks.ts';
 import { pestIncidentAdvisory } from './pests.ts';
 import { poultryNextActions } from './poultry.ts';
+import { powerExportQuoteCents } from './power-system.ts';
 import {
   activeDomainLeverIds,
   opportunityAvailabilityReport,
@@ -274,6 +293,7 @@ import {
   pollutionRiderPremiumCents,
   WASTE_DUTY_KINDS,
   wasteDutyCostCents,
+  wasteDutySummary,
 } from './waste-system.ts';
 import {
   assertForecastNotSettlementInput,
@@ -291,6 +311,8 @@ import {
   WILDLIFE_CONTROLS,
   WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
   WILDLIFE_PROFILES,
+  wildlifeBandEndDay,
+  wildlifeBandStartDay,
   wildlifeFlockPhase,
 } from './wildlife.ts';
 import { zoneFlowerCutReadout } from './zone-observability.ts';
@@ -496,11 +518,25 @@ function v6ObservationViews(
     supplyShocks: state.supplyShocks,
     market: state.market,
   });
+  const fuelTankStructure = state.structures.find(
+    (structure) => structure.id === 'fuel_tank',
+  );
   const fuel = {
     yardDieselL: state.inventory
       .filter((lot) => lot.productId === 'diesel')
       .reduce((sum, lot) => sum + lot.quantity, 0),
-    yardCapacityL: YARD_TANK_CAPACITY_L,
+    yardCapacityL: fuelTankStructure?.capacity ?? YARD_TANK_CAPACITY_L,
+    fuelTank:
+      fuelTankStructure === undefined
+        ? null
+        : {
+            structureId: fuelTankStructure.id,
+            condition: fuelTankStructure.condition,
+            capacityL: fuelTankStructure.capacity,
+            leakLitresPerNight: tankLeakLossLitres(fuelTankStructure.condition),
+            enablingTool:
+              fuelTankStructure.condition < 100 ? 'repair_structure' : null,
+          },
     machines: fuelReserveByMachine,
     lowReserveCount: fuelReserveByMachine.filter((row) => row.lowReserve)
       .length,
@@ -646,12 +682,29 @@ function v6ObservationViews(
     (herd) => herd.speciesId === 'dairy_cow',
   );
   const bulkTank = bulkTankObservation(dairyHerds);
+  const bulkTankBoundHerd = dairyHerds.find(
+    (herd) => herd.tankMachineId !== undefined,
+  );
+  const bulkTankCapacityL = bulkTankCapacityLFor(
+    state.machinery.machines,
+    bulkTankBoundHerd?.tankMachineId,
+  );
+  const bulkTankUsedL = bulkTankOccupancyLitres({
+    lots: state.inventory,
+    herds: state.livestock,
+  });
   const quality = {
     dairyTanks: dairyHerds
       .filter((herd) => herd.tankTempC !== undefined)
       .map((herd) => ({
         herdId: herd.id,
         tankTempC: bulkTank.tankTempC,
+        bulkTankUsedL,
+        bulkTankCapacityL,
+        headroomL: Math.max(
+          0,
+          Math.round((bulkTankCapacityL - bulkTankUsedL) * 100) / 100,
+        ),
         enablingTool: 'manage_dairy',
       })),
     apiaryGrades: state.apiary.map((colony) => ({
@@ -939,6 +992,15 @@ function v6ObservationViews(
       0,
       (clock.yearIndex - storedYear) * 365 + clock.day - storedDay,
     );
+    const latentCuringDays =
+      lot.productId === 'potato' ? (storageQuality.curingDays ?? 0) : 0;
+    const derivedCellar = derivedRootCellarClimateForLot(
+      lot,
+      state,
+      clock,
+      state.structures,
+      clampDays < latentCuringDays,
+    );
     return [
       {
         id: lot.id,
@@ -955,9 +1017,10 @@ function v6ObservationViews(
           ? {}
           : { clampHoldDays: storageQuality.clampHoldDays }),
         clampCondition: storageQuality.clampCondition ?? null,
-        holdingTempC: storageQuality.holdingTempC ?? null,
-        holdingRhPct: storageQuality.holdingRhPct ?? null,
-        ventilationOn: storageQuality.ventilationOn ?? null,
+        holdingTempC: derivedCellar.temperatureC,
+        holdingRhPct: derivedCellar.relativeHumidityPct,
+        climateSource: derivedCellar.source,
+        ventilationOn: storageQuality.ventilationOn ?? true,
         frostProtected: storageQuality.clampCondition === 'protected',
         storageLossPct: (storageQuality.storageLossPct ?? 0) * 100,
         ...(rootStorageTool.ok ? { enablingTool: rootStorageTool.tool } : {}),
@@ -1226,6 +1289,8 @@ function v6ObservationViews(
       spreadDays: profile.spreadDays,
       vulnerableFromDay: profile.vulnerableFromDay,
       vulnerableToDay: profile.vulnerableToDay,
+      bandStartDay: wildlifeBandStartDay(profile),
+      bandEndDay: wildlifeBandEndDay(profile),
       damagePerAnimalDay: profile.damagePerAnimalDay,
       economicThreshold: economicThresholdForSpecies(profile.id),
       flockPhase: wildlifeFlockPhase(profile, state.clock.day),
@@ -1583,6 +1648,7 @@ import {
 import { FINANCE_NIGHT_PASS_IDS } from './finance-system.ts';
 import { LABOR_NIGHT_PASS_IDS } from './labor-system.ts';
 import {
+  fatigueCapacityMultiplier,
   type GoverningConstraint,
   ownerHoursForState,
 } from './scheduler/capacity.ts';
@@ -1887,6 +1953,8 @@ export interface FieldObservation {
       readonly ratio: number;
       readonly status: 'above' | 'near' | 'below';
     };
+    /** Persisted mechanical weed-resistance stamp, when the field has one. */
+    readonly mechanicalResistance?: MechanicalResistanceView;
   };
   /** Organic matter percent behind decay and hydraulic reads. */
   readonly organicMatterPct?: number;
@@ -2002,7 +2070,21 @@ export interface FieldObservation {
     };
     readonly enablingTool: string;
   };
-  readonly soilWaterMm: number;
+  /**
+   * Exact hidden soil moisture. Never published by the field projection: the
+   * observation carries `soilWaterBandMm` and `irrigationAdvice` instead, so a
+   * soil probe is what narrows an irrigation decision. Kept optional for
+   * legacy/external observation payloads.
+   */
+  readonly soilWaterMm?: number;
+  /** Sensor-informed band around the noisy moisture reading; never truth. */
+  readonly soilWaterBandMm?: {
+    readonly minMm: number;
+    readonly maxMm: number;
+    readonly errorMm: number;
+    readonly noiseMultiplier: number;
+    readonly sensorDerived: boolean;
+  } | null;
   readonly soilTemperatureC: number;
   readonly gddAccrued: number;
   readonly dayLengthHours?: number;
@@ -2087,10 +2169,18 @@ export interface FieldObservation {
     };
     /** Catalogue year offset applied to the harvest window. */
     readonly yearOffset?: number;
+    /** Offset-adjusted absolute run-day window (year offset + planting year). */
+    readonly runDays?: { readonly startDay: number; readonly endDay: number };
     readonly enablingTool: string;
   };
   /** Catalogue year offset applied to the harvest window (root copy). */
   readonly yearOffset?: number;
+  /** Published when the harvest window falls beyond a 365-day run. */
+  readonly harvestHorizonNotice?: {
+    readonly code: string;
+    readonly requiredAbsoluteDay: number;
+    readonly enablingTool: string;
+  };
   /** Cover-mix stand truth used for termination timing (biomass/N/deadline). */
   readonly coverMix?: {
     readonly forageKgHa: number;
@@ -2313,7 +2403,14 @@ export interface FieldObservation {
     readonly establishmentCostCentsPerAcre: number;
     /** Bearing-year gross revenue per acre at profile yield and price, cents. */
     readonly bearingGrossRevenueCentsPerAcre: number;
-    /** Years of bearing-year gross revenue to repay establishment cost. */
+    /** Per-acre annual care cost (prune + thin) from the crop profile, cents. */
+    readonly annualCareCostCentsPerAcre?: number;
+    /** Bearing-year gross revenue per acre less annual care, cents. */
+    readonly bearingNetRevenueCentsPerAcre?: number;
+    /**
+     * Crop years from establishment to repay establishment cost, including
+     * the juvenile years and annual care.
+     */
     readonly paybackYears: number;
     /** Whether payback lands after the scored run horizon. */
     readonly paybackBeyondHorizon: boolean;
@@ -2501,6 +2598,15 @@ export interface FieldObservation {
     readonly expectedCutsPerYear: number;
     readonly gddToNextCut: number;
     readonly enablingTool: string;
+    /** Per-cut hand-labour estimate so the decision does not depend on a status call. */
+    readonly perCutLabour?: {
+      readonly crewSize: number;
+      readonly crewHours: number;
+      readonly perHandHours: number;
+      readonly costCentsPerAcre: number;
+      readonly costCents: number;
+      readonly enablingTool: string;
+    };
   };
   /**
    * Advisory flower stem/grade outlook for a standing ornamental stand:
@@ -2544,6 +2650,16 @@ export interface FieldObservation {
     readonly totalTons: number;
     readonly expectedPh: number;
     readonly expectedPhDelta: number;
+    /** Expected step if the pass is booked with `incorporationPlanned: true`. */
+    readonly incorporatedExpectedPh: number;
+    readonly incorporatedExpectedPhDelta: number;
+    /** A default surface pass is credited only 30%; incorporation finishes it. */
+    readonly incorporationRequired: boolean;
+    /** Owned machine/kit the booking needs, named before the first refusal. */
+    readonly requires: readonly string[];
+    readonly prerequisiteMissing?: string;
+    readonly prerequisiteEnablingTool?: string;
+    readonly prerequisiteHint?: string;
     readonly recommendation: 'apply' | 'none';
     readonly basis: 'advisory-projection';
     readonly settlementInput: false;
@@ -2757,6 +2873,10 @@ export type HerdObservation = Simplify<
       readonly tankSafeMaxC?: number;
       readonly tankFullDumpC?: number;
       readonly dumpShare?: number;
+      /** Live bulk-tank fill and headroom (litres), shared by the commingled tank. */
+      readonly bulkTankUsedL?: number;
+      readonly bulkTankCapacityL?: number;
+      readonly tankHeadroomL?: number;
       /**
        * Predicted component/SCC settlement for the herd's next milk load, from
        * the same `milkComponentPricing`/`milkGrade` authority collect and sale
@@ -3414,6 +3534,12 @@ export interface CrewReadinessObservation {
   readonly nextAttemptDay: number | null;
   readonly spendLimitCents: number | null;
   readonly qualifiedOperations: readonly WorkOrderOperation[];
+  /**
+   * True when this hand's specialty and skill qualify it for an ornamental
+   * flower cut (a crop-scoped `harvest` order). Work-order operations carry no
+   * crop, so this flag discloses the crop-affine cut qualification.
+   */
+  readonly flowerCutQualified?: boolean;
   /** Herd chores this hand's skill and specialty qualify them to bind. */
   readonly qualifiedCareTasks?: readonly string[];
   /** Standing manager from the org tree; the owner supervises by default. */
@@ -3462,6 +3588,10 @@ export interface CrewReadinessObservation {
   /** Hours already booked to this operator on the current day's work orders. */
   readonly hoursUsedToday?: number;
   readonly shiftHours?: number;
+  /** Approved leave days remaining on the worker's time-off clock. */
+  readonly timeOffDays?: number;
+  /** True when fatigue, illness, injury and leave leave the hand assignable. */
+  readonly available?: boolean;
   /** Multiple paid for hours above the hand's shift (chore overtime band). */
   readonly overtimeMultiplier?: number;
   /** Active injury that currently removes this hand from the schedule. */
@@ -3475,6 +3605,9 @@ export interface CrewReadinessObservation {
     readonly weightLb: number;
     readonly dest: string;
     readonly usableFuelL?: number;
+    /** Quoted elevator queue wait and idle cost carried by this load. */
+    readonly queueWaitHours?: number;
+    readonly queueIdleCostCents?: number;
   } | null;
   /** Queued/proposed haul orders bound to this operator. */
   readonly queuedHauls?: readonly {
@@ -3794,6 +3927,11 @@ export type WorkOrderObservation = Pick<
   readonly governingConstraint?: GoverningConstraint | null;
   /** Rated field capacity from the order's physics plan, in acres per hour. */
   readonly areaRateAcH?: number;
+  /**
+   * Condition-scaled effective field capacity the order will actually run at
+   * (nameplate `areaRateAcH` × bound machine and attachment rate factors).
+   */
+  readonly effectiveAreaRateAcH?: number;
   /** Field hours charged on the last progress tick and the tick itself. */
   readonly lastProgressHours?: number;
   readonly lastProgressTick?: number | null;
@@ -4405,7 +4543,8 @@ export interface SalesObservation {
       readonly expiresDay: number | null;
       readonly enablingTool:
         | 'get_negotiation_status'
-        | 'settle_negotiated_sale';
+        | 'settle_negotiated_sale'
+        | 'settle_negotiated_input';
     }[];
     readonly statusTool: 'get_negotiation_status';
     readonly settlementTool: 'settle_negotiated_sale';
@@ -4574,6 +4713,8 @@ export interface SalesObservation {
       readonly deliveryStanding: number | null;
       readonly settlementLagDays: number;
       readonly blacklisted: boolean;
+      readonly blacklistCause: 'band' | 'list' | null;
+      readonly nextEnablingTool: string;
     };
     readonly quotes: readonly {
       readonly herdId: string;
@@ -5306,6 +5447,7 @@ export interface Observation {
     readonly capacityBunches: number;
     readonly heldBunches: number;
     readonly remainingBunches: number;
+    readonly nightsHeld: number;
     readonly holdingTempC: number | null;
     readonly holdingRhPct: number | null;
     readonly spoilageFactor: number;
@@ -5503,6 +5645,13 @@ export interface Observation {
     readonly statusTool?: string;
     readonly orderTool?: string;
   }[];
+  /**
+   * Input-market slice: prepaid cash in transit, scheduled input orders and
+   * seed-shortage alerts. Optional for hand-built observations; `buildObservation`
+   * always populates it so an agent sees an in-transit seed order or a seed
+   * short plant order without calling `get_input_market`.
+   */
+  readonly inputMarket?: InputMarketObservation;
   readonly finance: {
     readonly cashCents: number;
     readonly debtCents: number;
@@ -5526,6 +5675,15 @@ export interface Observation {
     readonly bankruptcyReason?: string | null;
     /** Emergency micro-credit terms, distress reason and open loans. */
     readonly emergencyLoan?: EmergencyMicroCreditObservation;
+    /** Total outstanding term-loan balance (principal plus capitalized interest). */
+    readonly termLoanBalanceCents?: number;
+    /** Earliest outstanding term-loan maturity, when a loan exists. */
+    readonly termLoanNextDue?: {
+      readonly loanId: string;
+      readonly dueYearIndex: number;
+      readonly dueDay: number;
+      readonly balanceCents: number;
+    };
   };
   /**
    * Bounded NAV projection from the canonical snapshot: both bases, the
@@ -5972,8 +6130,12 @@ export interface Observation {
       readonly requiredActions: readonly string[];
       readonly enrollmentPrerequisite: string;
       readonly enablingTool: string;
+      readonly measurement: string;
+      readonly verification: string;
       readonly seasonContractYears: number;
       readonly seasonEnablingTool: string;
+      readonly permanenceYears: number;
+      readonly earlyExitClawbackMultiplier: number;
     }[];
   };
   /** Wildlife control catalogue: costs, targets and efficacy from WILDLIFE_CONTROLS. */
@@ -5995,6 +6157,8 @@ export interface Observation {
       readonly spreadDays: number;
       readonly vulnerableFromDay: number;
       readonly vulnerableToDay: number;
+      readonly bandStartDay?: number;
+      readonly bandEndDay?: number;
       readonly damagePerAnimalDay: number;
       readonly economicThreshold: number;
       /** Which part of its season the species is in on this run day. */
@@ -6048,12 +6212,39 @@ export interface Observation {
       readonly fieldId: string;
       readonly technology: string;
       readonly financing: string;
+      readonly condition: number;
+      readonly capacityKw: number;
+      readonly performanceRatio: number;
+      readonly conditionFactor: number;
+      readonly contractedFloorShare: number;
+      readonly gridExportShare: number;
+      readonly settlementDueDay: number;
       readonly lastSettledYearIndex: number | null;
       readonly lastSettledSolarMjTotal: number | null;
       readonly lastSettledWindMultiplier: number | null;
       readonly lastSettledKwhGenerated: number | null;
+      readonly lastSettledConditionFactor: number | null;
+      readonly prospectiveWindMultiplier?: number | null;
+      readonly settledThisYear?: boolean;
       readonly decommissionLiabilityCents: number;
+      readonly enablingTool: string | null;
     }[];
+    /** EN-WIN-03: unsettled annual energy contracts waiting on day 365. */
+    readonly energySettlementDue?: {
+      readonly siteIds: readonly string[];
+      readonly settlementDueDay: number;
+      readonly daysUntilDue: number;
+      readonly dueNow: boolean;
+      readonly enablingTool: 'settle_energy_contracts';
+    };
+    /** EN-WIN-04: an export-meter receivable the agent can claim once. */
+    readonly powerExportDue?: {
+      readonly exportMeterKwh: number;
+      readonly tariffCentsPerKwh: number;
+      readonly creditCents: number;
+      readonly gridDown: boolean;
+      readonly enablingTool: 'sell_power_export' | 'get_power_status';
+    };
     /** Published conversion quotes per field and technology (bounded). */
     readonly energyQuotes?: readonly {
       readonly fieldId: string;
@@ -6275,6 +6466,8 @@ export interface Observation {
       readonly deadlineDay: number;
       readonly dueCount: number;
       readonly burstCostEstimateCents: number;
+      /** Days a burst irrigation system stays out of service before repair. */
+      readonly burstRepairWindowDays: number;
       /** Coldest field-local overnight minimum from the burst rule's field weather. */
       readonly forecastMinC: number;
       /** True when an active frost or a sub-zero field forecast can burst a pipe. */
@@ -6305,6 +6498,52 @@ export interface Observation {
       readonly neighbourCount: number;
       readonly donationCount?: number;
       readonly intakeRemainingUnits?: number | null;
+      readonly complaintKinds?: readonly string[];
+      readonly standingEconomics?: {
+        readonly neutralStanding: number;
+        readonly navCentsPerPoint: number;
+        readonly saleMultiplierPerPoint: number;
+        readonly termsMultiplierPerPoint: number;
+        readonly leaseBidMultiplierPerPoint: number;
+      };
+      readonly coopPremium?: {
+        readonly band: string;
+        readonly minStanding: number;
+        readonly currentStanding: number | null;
+        readonly eligible: boolean;
+      };
+      readonly donationRules?: {
+        readonly kinds: readonly string[];
+        readonly townMaxDistanceKm: number;
+      };
+      readonly donationEnablingTool?: string;
+      readonly intake?: {
+        readonly dailyCapUnits: number;
+        readonly remainingUnits: number;
+        readonly resetYearIndex: number;
+        readonly resetDay: number;
+      } | null;
+      readonly equipmentLoans?: readonly {
+        readonly id: string;
+        readonly machineId: string;
+        readonly neighbourId: string;
+        readonly direction: 'lend' | 'borrow';
+        readonly condition: number;
+        readonly dueDay: number;
+        readonly yearIndex: number;
+        readonly status: 'on_loan' | 'returned';
+      }[];
+      readonly standingLedger?: readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly kind: string;
+        readonly standing: number;
+        readonly pricedStanding: number;
+        readonly donatedPoints: number;
+        readonly band: string;
+        readonly complaints: number;
+        readonly distanceKm: number;
+      }[];
       readonly complaintChain: readonly {
         readonly id: string;
         readonly code: string;
@@ -6314,6 +6553,8 @@ export interface Observation {
         readonly day: number;
         readonly yearIndex: number;
         readonly standingDelta: number;
+        readonly reportedText?: string | null;
+        readonly evidenceBand?: 'low' | 'medium' | 'high' | null;
       }[];
     };
     readonly ecosystemCredits: number;
@@ -6329,8 +6570,11 @@ export interface Observation {
       readonly distanceKm?: number;
       readonly bearing?: string;
       readonly sensitiveCrop?: boolean;
+      readonly waterBody?: boolean;
       readonly standing?: number;
+      readonly band?: string;
       readonly complaints?: number;
+      readonly nextEnablingTool?: string;
       readonly lastInteractionDay?: number | undefined;
       readonly donations?: number;
       readonly donationHistory?: readonly {
@@ -6527,6 +6771,10 @@ export interface Observation {
   };
   /** Delegation gates disclosed before an agent names a chore or work order. */
   readonly foremanAllowlist?: readonly string[];
+  /** Chore kinds a foreman may assign via assign_task (scoped label). */
+  readonly foremanChoreAllowlist?: readonly string[];
+  /** Work-order operations a foreman may delegate (complement of the blocklist). */
+  readonly foremanAllowedOperations?: readonly string[];
   readonly foremanBlockedOperations?: readonly string[];
   readonly taskKindMinSkill?: Readonly<Record<string, number>>;
   /** Critical delegated work still awaiting a manager review. */
@@ -7063,6 +7311,10 @@ export interface LenderObservation {
     readonly warehouseReceipt: boolean;
     readonly payoffReady: boolean;
     readonly lienReleased: boolean;
+    /** Next tool that advances this pledged lot's lien lifecycle. */
+    readonly enablingTool?: 'pay_off_lien' | 'release_lien';
+    /** Debt principal that must be paid before the release is authorised. */
+    readonly payoffCents: number;
     /** Crop day the pledge was recorded, when the marker carries a date. */
     readonly pledgedAt?: { readonly yearIndex: number; readonly day: number };
     /** Crop day the lien was released, when the marker carries a date. */
@@ -7382,7 +7634,7 @@ function manureReadinessObservation(
       planFiled: cadence.planFiled,
       annualUpdateDue: cadence.annualUpdateDue,
       annualUpdateOverdue: cadence.annualUpdateOverdue,
-      overduePenaltyCents: cadence.overduePenaltyCents,
+      overduePenaltyCents: mmpOverduePenaltyCents(state),
       recordCount: records.length,
       thresholdAu: MMP_ANIMAL_UNIT_THRESHOLD,
       ...(mmpTool.ok ? { enablingTool: mmpTool.tool } : {}),
@@ -7392,9 +7644,11 @@ function manureReadinessObservation(
       return {
         active: rider.riderActive,
         capCents: rider.riderCapCents,
+        remainingCapCents: rider.remainingCapCents,
         premiumCents: pollutionRiderPremiumCents(rider.riderCapCents),
       };
     })(),
+    wasteDuty: wasteDutySummary(state),
     storageKinds: Object.entries(MANURE_STORAGE_KINDS).map(([kind, entry]) => ({
       kind,
       label: entry.label,
@@ -7481,7 +7735,12 @@ function lenderObservation(state: FarmState): LenderObservation | undefined {
     collateralIds.length === 0 &&
     breaches.length === 0 &&
     state.finance.defaultedLoanId == null &&
-    eligibleCollateralFromState(state).grainWithReceiptsCents === 0
+    eligibleCollateralFromState(state).grainWithReceiptsCents === 0 &&
+    // A borrower carrying operating-line or term debt keeps the lender block
+    // so the due day, days remaining and headroom are disclosed without a
+    // pledge, breach or default being present.
+    state.finance.debtCents <= 0 &&
+    !(state.finance.termLoans ?? []).some((loan) => loan.balanceCents > 0)
   ) {
     return undefined;
   }
@@ -7491,27 +7750,57 @@ function lenderObservation(state: FarmState): LenderObservation | undefined {
     isCollateralPledged(applications, id),
   );
   const collateral = eligibleCollateralFromState(state);
+  // A sold or otherwise gone asset keeps its marker; never publish a phantom
+  // pledge entry that resolves to a null value.
+  const liveCollateralIds = collateralIds.filter(
+    (id) => resolveCollateralValueCents(state, id) !== null,
+  );
+  const livePledgedIds = pledgedIds.filter((id) =>
+    liveCollateralIds.includes(id),
+  );
   return {
-    pledgedCollateralIds: pledgedIds,
-    payoffReadyIds: collateralIds.filter((id) =>
+    pledgedCollateralIds: livePledgedIds,
+    payoffReadyIds: liveCollateralIds.filter((id) =>
       hasLienPayoff(applications, id),
     ),
-    releasedLienIds: collateralIds.filter((id) =>
+    releasedLienIds: liveCollateralIds.filter((id) =>
       hasLienRelease(applications, id),
     ),
-    pledgedLots: pledgedIds.map((lotId) => ({
-      lotId,
-      valueCents: resolveCollateralValueCents(state, lotId) ?? 0,
-      warehouseReceipt: hasWarehouseReceipt(applications, lotId),
-      payoffReady: hasLienPayoff(applications, lotId),
-      lienReleased: hasLienRelease(applications, lotId),
-      ...(collateralPledgedAt(applications, lotId) === null
-        ? {}
-        : { pledgedAt: collateralPledgedAt(applications, lotId) }),
-      ...(lienReleasedAt(applications, lotId) === null
-        ? {}
-        : { releasedAt: lienReleasedAt(applications, lotId) }),
-    })),
+    pledgedLots: livePledgedIds.map((lotId) => {
+      const status = lienSaleStatusForLot(state, lotId);
+      const payoffReady = hasLienPayoff(applications, lotId);
+      const securedLoanId = collateralSecuredLoanId(applications, lotId);
+      const securedLoan =
+        securedLoanId === null
+          ? undefined
+          : (state.finance.termLoans ?? []).find(
+              (loan) =>
+                loan.id === securedLoanId ||
+                loan.id.startsWith(`${securedLoanId}-refi-`),
+            );
+      const payoffCents = payoffReady
+        ? 0
+        : securedLoan !== undefined && securedLoan.balanceCents > 0
+          ? securedLoan.balanceCents
+          : accountBalanceCents(state.ledger, 'operating_loan');
+      return {
+        lotId,
+        valueCents: resolveCollateralValueCents(state, lotId) ?? 0,
+        warehouseReceipt: hasWarehouseReceipt(applications, lotId),
+        payoffReady,
+        lienReleased: hasLienRelease(applications, lotId),
+        ...(status.enablingTool === undefined
+          ? {}
+          : { enablingTool: status.enablingTool }),
+        payoffCents,
+        ...(collateralPledgedAt(applications, lotId) === null
+          ? {}
+          : { pledgedAt: collateralPledgedAt(applications, lotId) }),
+        ...(lienReleasedAt(applications, lotId) === null
+          ? {}
+          : { releasedAt: lienReleasedAt(applications, lotId) }),
+      };
+    }),
     receiptedGrainCents: collateral.grainWithReceiptsCents,
     advanceCents: borrowingBaseFromState(state),
     enforcementActive:
@@ -7832,10 +8121,27 @@ export function buildObservation(
     })),
     enablingTool: 'mix_tmr',
   };
+  const currentOrdinal = state.clock.yearIndex * 365 + state.clock.day;
   const flowerCooler = flowerCoolerStructures(state).map((structure) => {
     const heldBunches = flowerCoolerLoadBunches(state, structure.id);
     const capacityBunches = structure.bunchCapacity ?? 0;
-    const failed = structure.condition <= STRUCTURE_FAILED_CONDITION_PCT;
+    // Serviceability is the cooler gate's answer (structure condition OR a
+    // failed linked infrastructure asset), so the observation cannot advertise
+    // `manage_storage` while `hold_flowers` refuses with COOLING_REQUIRED.
+    const cooling = flowerCoolingGate(state, structure.id);
+    const failed = !cooling.ok;
+    const nightsHeld = state.inventory.reduce((max, lot) => {
+      if (lot.storageStructureId !== structure.id) return max;
+      const quality = lot.storageQuality;
+      if (
+        quality?.storedYearIndex === undefined ||
+        quality.storedDay === undefined
+      ) {
+        return max;
+      }
+      const storedOrdinal = quality.storedYearIndex * 365 + quality.storedDay;
+      return Math.max(max, Math.max(0, currentOrdinal - storedOrdinal));
+    }, 0);
     return {
       structureId: structure.id,
       assetId: structure.infrastructureAssetId ?? structure.id,
@@ -7844,10 +8150,11 @@ export function buildObservation(
       capacityBunches,
       heldBunches,
       remainingBunches: Math.max(0, capacityBunches - heldBunches),
+      nightsHeld,
       holdingTempC: structure.holdingTempC ?? null,
       holdingRhPct: structure.holdingRhPct ?? null,
-      spoilageFactor: flowerCoolerSpoilageFactor(structure),
-      enablingTool: failed ? 'repair_structure' : 'manage_storage',
+      spoilageFactor: failedStorageSpoilageFactor(state, structure.id),
+      enablingTool: failed ? cooling.data.enablingTool : 'manage_storage',
     };
   });
   const {
@@ -7865,6 +8172,8 @@ export function buildObservation(
     workOrders,
     recentlyCompletedWorkOrders,
     foremanAllowlist,
+    foremanChoreAllowlist,
+    foremanAllowedOperations,
     foremanBlockedOperations,
     taskKindMinSkill,
   } = context;
@@ -7968,26 +8277,31 @@ export function buildObservation(
         return { expiring, expired };
       })(),
       // Which hardware tightened the read, and by how much: coverage is
-      // per source kind, never one blended number.
+      // per source kind, never one blended number. Only live hardware counts;
+      // an expired install no longer covers the farm.
       sensorCoverage: {
-        installedCount: (infoNetwork.sensors ?? []).length,
+        installedCount: activeSensors(infoNetwork.sensors, current).length,
         marketNoiseMultiplier: marketSensorMultiplier(
           infoNetwork.sensors,
           current,
+          state.sensors,
         ),
         weatherNoiseMultiplier: weatherSensorMultiplier(
           infoNetwork.sensors,
           current,
+          state.sensors,
         ),
-        sensors: (infoNetwork.sensors ?? []).slice(0, 8).map((sensor) => ({
-          id: sensor.id,
-          sensorId: sensor.sensorId,
-          kind: sensor.kind,
-          fieldId: sensor.fieldId,
-          coverageAcres: sensor.coverageAcres,
-          noiseMultiplier: sensor.noiseMultiplier,
-          ...sensorServiceStateFor(state.sensors, sensor),
-        })),
+        sensors: activeSensors(infoNetwork.sensors, current)
+          .slice(0, 8)
+          .map((sensor) => ({
+            id: sensor.id,
+            sensorId: sensor.sensorId,
+            kind: sensor.kind,
+            fieldId: sensor.fieldId,
+            coverageAcres: sensor.coverageAcres,
+            noiseMultiplier: sensor.noiseMultiplier,
+            ...sensorServiceStateFor(state.sensors, sensor),
+          })),
       },
       coveredSourceIds: [
         ...new Set(active.flatMap((item) => item.coveredSourceIds)),
@@ -8337,6 +8651,22 @@ export function buildObservation(
     }
   }
   const emergencyLoan = emergencyMicroCreditObservation(state);
+  const termLoans = state.finance.termLoans ?? [];
+  const termLoanBalanceCents = termLoans.reduce(
+    (total, loan) => total + loan.balanceCents,
+    0,
+  );
+  const nextTermLoan =
+    termLoans.length === 0
+      ? undefined
+      : [...termLoans].sort(
+          (left, right) =>
+            (left.nextInstallmentYearIndex ?? left.dueYearIndex) * 365 +
+              (left.nextInstallmentDay ?? left.dueDay) -
+              ((right.nextInstallmentYearIndex ?? right.dueYearIndex) * 365 +
+                (right.nextInstallmentDay ?? right.dueDay)) ||
+            left.id.localeCompare(right.id),
+        )[0];
   const channelRows = (options.catalog?.markets ??
     marketsCatalog) as unknown as {
     readonly channels?: readonly {
@@ -8605,6 +8935,7 @@ export function buildObservation(
     schedulerFairness,
     cashFlow,
     pendingInputs,
+    inputMarket: inputMarketObservation(state),
     finance: {
       cashCents: state.finance.cashCents,
       ledgerCashCents,
@@ -8623,6 +8954,23 @@ export function buildObservation(
       navCents: options.navCents ?? navProjection.totalCents,
       bankruptcyReason: terminalReason,
       ...(emergencyLoan === undefined ? {} : { emergencyLoan }),
+      ...(termLoans.length === 0
+        ? {}
+        : {
+            termLoanBalanceCents,
+            termLoanNextDue:
+              nextTermLoan === undefined
+                ? undefined
+                : {
+                    loanId: nextTermLoan.id,
+                    dueYearIndex:
+                      nextTermLoan.nextInstallmentYearIndex ??
+                      nextTermLoan.dueYearIndex,
+                    dueDay:
+                      nextTermLoan.nextInstallmentDay ?? nextTermLoan.dueDay,
+                    balanceCents: nextTermLoan.balanceCents,
+                  },
+          }),
     },
     nav: {
       basis: navProjection.basis,
@@ -8807,9 +9155,9 @@ export function buildObservation(
                 ...(zone.cropStand === undefined
                   ? {}
                   : { cropId: zone.cropStand.cropId }),
-                ...(zone.soilWaterMm === undefined
-                  ? {}
-                  : { soilWaterMm: zone.soilWaterMm }),
+                // Exact zone moisture is hidden truth: the field-level
+                // `irrigationAdvice` and `soilWaterBandMm` carry the
+                // sensor-informed reading instead.
                 ...(source.zoneSoils?.[zone.id] === undefined
                   ? {}
                   : (() => {
@@ -8867,6 +9215,9 @@ export function buildObservation(
                 ...(zone.standStatus === undefined
                   ? {}
                   : { status: zone.standStatus }),
+                ...(zone.trafficable === undefined
+                  ? {}
+                  : { trafficable: zone.trafficable }),
                 ...(source.zoneHistories?.[zone.id] === undefined
                   ? {}
                   : {
@@ -9173,19 +9524,79 @@ export function buildObservation(
       })(),
       energySiteStatus: (diversified?.energySites ?? [])
         .slice(0, 8)
-        .map((site) => ({
-          id: site.id,
-          fieldId: site.fieldId,
-          technology: site.technology,
-          financing: site.financing ?? 'own',
-          lastSettledYearIndex: site.lastSettledYearIndex ?? null,
-          lastSettledSolarMjTotal: site.lastSettledSolarMjTotal ?? null,
-          lastSettledWindMultiplier: site.lastSettledWindMultiplier ?? null,
-          lastSettledKwhGenerated: site.lastSettledKwhGenerated ?? null,
-          decommissionLiabilityCents: site.decommissionLiabilityCents,
-        })),
+        .map((site) => {
+          const structure = state.structures.find(
+            (candidate) => candidate.id === site.id,
+          );
+          const condition = structure?.condition ?? 100;
+          return {
+            id: site.id,
+            fieldId: site.fieldId,
+            technology: site.technology,
+            financing: site.financing ?? 'own',
+            condition,
+            capacityKw:
+              site.capacityKw ??
+              site.acres *
+                ENERGY_METER_PROFILES[site.technology].capacityKwPerAcre,
+            performanceRatio:
+              site.performanceRatio ??
+              ENERGY_METER_PROFILES[site.technology].performanceRatio,
+            conditionFactor: energyCapacityFactor(condition),
+            contractedFloorShare: ENERGY_CONTRACTED_FLOOR_SHARE,
+            gridExportShare: ENERGY_GRID_EXPORT_SHARE,
+            settlementDueDay: ENERGY_SETTLEMENT_DAYS,
+            lastSettledYearIndex: site.lastSettledYearIndex ?? null,
+            lastSettledSolarMjTotal: site.lastSettledSolarMjTotal ?? null,
+            lastSettledWindMultiplier: site.lastSettledWindMultiplier ?? null,
+            lastSettledKwhGenerated: site.lastSettledKwhGenerated ?? null,
+            lastSettledConditionFactor: site.lastSettledConditionFactor ?? null,
+            settledThisYear:
+              site.lastSettledYearIndex === state.clock.yearIndex,
+            decommissionLiabilityCents: site.decommissionLiabilityCents,
+            enablingTool:
+              site.lastSettledYearIndex === state.clock.yearIndex
+                ? null
+                : 'settle_energy_contracts',
+          };
+        }),
+      ...(() => {
+        const due = (diversified?.energySites ?? []).filter(
+          (site) => site.lastSettledYearIndex !== state.clock.yearIndex,
+        );
+        return due.length === 0
+          ? {}
+          : {
+              energySettlementDue: {
+                siteIds: due.map((site) => site.id),
+                settlementDueDay: ENERGY_SETTLEMENT_DAYS,
+                daysUntilDue: Math.max(
+                  0,
+                  ENERGY_SETTLEMENT_DAYS - state.clock.day,
+                ),
+                dueNow: state.clock.day >= ENERGY_SETTLEMENT_DAYS,
+                enablingTool: 'settle_energy_contracts' as const,
+              },
+            };
+      })(),
+      ...(() => {
+        const quote = powerExportQuoteCents(state);
+        return quote.exportableKwh <= 0
+          ? {}
+          : {
+              powerExportDue: {
+                exportMeterKwh: quote.exportableKwh,
+                tariffCentsPerKwh: quote.tariffCentsPerKwh,
+                creditCents: quote.creditCents,
+                gridDown: quote.gridDown,
+                enablingTool: quote.gridDown
+                  ? ('get_power_status' as const)
+                  : ('sell_power_export' as const),
+              },
+            };
+      })(),
       energyQuotes: state.fields
-        .filter((field) => field.energyUse === undefined)
+        .filter((field) => energyConversionBlockCode(state, field.id) === null)
         .slice(0, 8)
         .flatMap((field) =>
           ENERGY_TECHNOLOGIES.map((technology) => {
@@ -9354,6 +9765,8 @@ export function buildObservation(
       })(),
     },
     foremanAllowlist,
+    foremanChoreAllowlist,
+    foremanAllowedOperations,
     foremanBlockedOperations,
     taskKindMinSkill,
     ...(criticalUnreviewed.length === 0
@@ -9386,6 +9799,9 @@ export function buildObservation(
       return {
         ...ownerStatus,
         ...hours,
+        capacityMultiplier: fatigueCapacityMultiplier(
+          state.extendedSystems?.wellbeing,
+        ),
         directReports,
         spanUsed: directReports,
         spanLimit: OWNER_SPAN_OF_CONTROL,

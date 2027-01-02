@@ -112,3 +112,39 @@ all exist and were read for this audit; no unresolved path was found.
   dispatcher call succeeds, that a 365-day run reaches a terminal state, or that the
   opening-to-year-end hash is stable.
 - No committed artifact was used to establish today's status.
+
+## Implementation pass (targeted commands)
+
+Run after the OL-11 … OL-19 fixes. All commands were scoped to the touched files; no
+whole-repo check, build or golden regeneration was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/finance-operating-line.test.ts` | 17 pass, 0 fail (new regression file) |
+| `bun test tests/credit-authority.test.ts` | 21 pass, 0 fail (line-rate expectations updated to the charged formula) |
+| `bun test tests/unit/backlog-agent2.test.ts` | 25 pass, 0 fail |
+| `bun test tests/collateral-receipt.test.ts tests/warehouse-receipt-implementation.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` | 22 pass, 0 fail |
+| `bunx tsc --noEmit -p <scoped tsconfig>` | exit 0, no diagnostics |
+| `bunx biome check <touched files>` | no errors (2 pre-existing warnings) |
+
+### Fresh source-derived numbers
+
+- `operatingLineRateBps` on the standard opening: `A` 831 bps, `B` 850 bps, `C` 875 bps
+  (previously a flat 875 for every rating); a `lender_spread_step_up_pts: 1` state is
+  strictly higher than the unstepped baseline and is capped at `crisisMaxRatePct` 1075 bps.
+- `borrow_operating_line` at rating `D`: `NO_NEW_CREDIT`, `enablingTool: get_credit_status`,
+  state object unchanged. At rating `C`: `OK`, `debtCents` +100,000¢.
+- `repay_operating_line`: no debt → `NOTHING_TO_REPAY`; zero cash with a live line →
+  `INSUFFICIENT_FUNDS` (`cashCents`, `requiredCents`, `shortfallCents`,
+  `enablingTool: sell_spot`); capped payment → `OK` with `partial: true`.
+- `buildObservation(drawn).lender.operatingLineDueDay` is `275` for a plain borrower;
+  `buildObservation(base).lender` stays `undefined` when no debt is carried.
+
+### Not re-run
+
+- No fixed-seed 365-day or second-year run (structural invariance only; `OL-05` stays an
+  evidence note).
+- No `bun run types` (whole-repo) — a scoped `tsc --noEmit` covered the touched files.
+- No golden/reference regeneration.

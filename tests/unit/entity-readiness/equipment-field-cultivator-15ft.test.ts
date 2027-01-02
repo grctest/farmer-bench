@@ -11,15 +11,25 @@ import {
 import { plantingSeedbedFactor } from '../../../src/farmbench/engine/crop-interventions.ts';
 import {
   applyFieldOperationCompletion,
+  machinePhysicsForOrder,
   tillPassQuality,
   tillWeedMultiplier,
 } from '../../../src/farmbench/engine/crop-operations.ts';
+import { buyMachine } from '../../../src/farmbench/engine/equipment-acquisition.ts';
 import { machineryLeaseNight } from '../../../src/farmbench/engine/finance/obligations-night.ts';
 import {
+  dayOrdinal,
   machineHoursUntilService,
   machineServiceOverdue,
+  USED_MACHINE_CONDITION,
+  USED_MACHINE_ENGINE_HOURS,
+  usedMarketFullConditionBasisCents,
 } from '../../../src/farmbench/engine/machinery.ts';
-import { planOperation } from '../../../src/farmbench/engine/physics.ts';
+import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
+import {
+  areaRateAcHFor,
+  planOperation,
+} from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
 import {
@@ -281,7 +291,7 @@ describe('FC-02 depth, pass count, seedbed state and depth calibration', () => {
 });
 
 describe('FC-03 the catalog resale anchor is the engine basis', () => {
-  test('positive: the opening cultivator reports the 600,000c anchor once', () => {
+  test('positive: the opening cultivator reports the anchor and the haircut appraisal', () => {
     const state = baseState();
     const status = invoke('get_machinery_status', state, {});
     expect(status.code).toBe('OK');
@@ -291,7 +301,8 @@ describe('FC-03 the catalog resale anchor is the engine basis', () => {
     >[];
     const cultivator = machines.find((m) => m['equipmentId'] === CULTIVATOR);
     expect(cultivator?.['catalogResaleAnchorCents']).toBe(600_000);
-    expect(cultivator?.['resaleValueCents']).toBe(600_000);
+    // 1,000,000 full-condition basis × 60 % condition × (1 − 25 % haircut).
+    expect(cultivator?.['resaleValueCents']).toBe(450_000);
     expect(cultivator?.['fullConditionValueCents']).toBe(1_000_000);
     expect(
       (cultivator?.['saleQuoteCents'] as number) ?? Number.MAX_SAFE_INTEGER,
@@ -698,5 +709,191 @@ describe('work-order effect contract', () => {
       passes: 1,
     };
     expect(effect.kind).toBe('till_soil');
+  });
+});
+
+describe('finding FC-01 cultivator depth calibration reaches the tractor tank draw', () => {
+  test('an overdue cultivator_depth stamp raises the tank draw by the shared 3 percent', () => {
+    const state = baseState();
+    const tractor = machineFor(state, TRACTOR_150);
+    const cultivator = machineFor(state, CULTIVATOR);
+    const base = {
+      ...state,
+      clock: { ...state.clock, yearIndex: 1, day: 10 },
+    };
+    const order: WorkOrderState = {
+      ...tillOrder(base),
+      machineId: tractor.machineId,
+      operatorId: 'W-owner',
+      status: 'active',
+      lastProgressTick: base.clock.ticks,
+      lastProgressHours: 10,
+      configuredAttachmentId: CULTIVATOR,
+    };
+    const ordinal = dayOrdinal(base.clock.yearIndex, base.clock.day);
+    const withStamp = (stamp: number): State => ({
+      ...base,
+      machinery: {
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === cultivator.machineId
+            ? { ...machine, calibrationDays: { cultivator_depth: stamp } }
+            : machine,
+        ),
+      },
+      workOrders: [order],
+    });
+    const run = (stamp: number): State =>
+      createMachinerySystem().run(withStamp(stamp), {
+        completedClock: base.clock,
+        seed: 'fc-01-depth',
+      }) as State;
+    const fresh = run(ordinal);
+    const overdue = run(0);
+    const before = tractor.fuelTankL ?? 0;
+    const freshDrop = before - (machineFor(fresh, TRACTOR_150).fuelTankL ?? 0);
+    const overdueDrop =
+      before - (machineFor(overdue, TRACTOR_150).fuelTankL ?? 0);
+    expect(freshDrop).toBeGreaterThan(0);
+    expect(overdueDrop / freshDrop).toBeGreaterThan(1.025);
+    expect(overdueDrop / freshDrop).toBeLessThan(1.035);
+  });
+});
+
+describe('finding FC-02 used purchase books the used listing as its appraisal basis', () => {
+  test('the used cultivator does not take a same-day >50 % write-down', () => {
+    const state = baseState();
+    const withoutCultivator = {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.filter(
+          (machine) => machine.equipmentId !== CULTIVATOR,
+        ),
+      },
+    };
+    const purchased = invoke('buy_machine', withoutCultivator, {
+      equipmentId: CULTIVATOR,
+      used: true,
+    });
+    expect(purchased.code).toBe('OK');
+    const cultivatorMachine = purchased.state.machinery.machines.find(
+      (candidate) => candidate.equipmentId === CULTIVATOR,
+    );
+    expect(cultivatorMachine?.condition).toBe(USED_MACHINE_CONDITION);
+    expect(cultivatorMachine?.fullConditionValueCents).toBe(
+      usedMarketFullConditionBasisCents(
+        630_000,
+        USED_MACHINE_CONDITION,
+        USED_MACHINE_ENGINE_HOURS,
+        0,
+      ),
+    );
+    expect(cultivatorMachine?.resaleValueCents).toBe(472_500);
+    expect(cultivatorMachine?.resaleValueCents).toBeGreaterThanOrEqual(
+      0.5 * 630_000,
+    );
+  });
+});
+
+describe('finding FC-03 status publishes the cultivator speed and derived rate', () => {
+  test('workingSpeedKph and acresPerHour match the capacity plan', () => {
+    const state = baseState();
+    const status = invoke('get_machinery_status', state, {});
+    expect(status.code).toBe('OK');
+    const rows = dataOf(status)['equipmentCatalog'] as Record<
+      string,
+      unknown
+    >[];
+    const cultivator = rows.find((row) => row['equipmentId'] === CULTIVATOR);
+    expect(cultivator?.['workingSpeedKph']).toBe(6);
+    expect(cultivator?.['acresPerHour']).toBeCloseTo(areaRateAcHFor(4.6, 6), 6);
+    const field = fieldOf(state);
+    const created = createOperationWorkOrder(
+      state,
+      'till',
+      {
+        fieldId: field.id,
+        attachmentId: CULTIVATOR,
+      },
+      undefined,
+      { equipment: catalog.equipment },
+    );
+    expect(created.code).toBe('OK');
+    expect(cultivator?.['acresPerHour']).toBeCloseTo(
+      dataOf(created)['areaRateAcH'] as number,
+      6,
+    );
+  });
+});
+
+describe('finding FC-04 engine buyMachine enforces duplicate and tier guards', () => {
+  test('a second cultivator and an unqualified T2 purchase are refused', () => {
+    const state = baseState();
+    const cultivator = machineFor(state, CULTIVATOR);
+    const machineCount = state.machinery.machines.length;
+    expect(() =>
+      buyMachine(
+        state,
+        { ...cultivator, machineId: 'M-DUP-CULTIVATOR' },
+        1000,
+        { cashAlreadyPosted: true },
+      ),
+    ).toThrow('duplicate equipment');
+    expect(state.machinery.machines).toHaveLength(machineCount);
+    expect(() =>
+      buyMachine(
+        state,
+        {
+          machineId: 'M-T2-PLANTER',
+          equipmentId: 'planter_16row',
+          condition: 100,
+          engineHours: 0,
+          resaleValueCents: 0,
+        },
+        1000,
+        { cashAlreadyPosted: true },
+      ),
+    ).toThrow('tier not qualified');
+  });
+});
+
+describe('finding FC-05 no dead legacy auction age curve remains', () => {
+  test('legacy 4 %/yr constants are gone and the single appraisal rate is live', () => {
+    const machinery = source('engine/machinery.ts');
+    expect(machinery).not.toContain('AUCTION_HOURS_SCALE');
+    expect(machinery).not.toContain('AUCTION_AGE_DEPRECIATION_PER_YEAR');
+    expect(machinery).not.toContain('AUCTION_MIN_AGE_FACTOR');
+    const friction = source('engine/transaction-friction.ts');
+    expect(friction).toContain('APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT');
+    expect(friction).toContain(
+      'APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT = 0.05',
+    );
+  });
+});
+
+describe('finding FC-07 catalog implement weight is a till compaction floor', () => {
+  test('a till order with no configure weight uses the catalog 2400 kg floor', () => {
+    const state = baseState();
+    const order: WorkOrderState = {
+      ...tillOrder(state),
+      configuredAttachmentId: CULTIVATOR,
+    };
+    const catalogOnly = machinePhysicsForOrder(state, order);
+    expect(catalogOnly.implementWeightKg).toBe(2400);
+    const withConfigure = (weightKg: number) =>
+      machinePhysicsForOrder(
+        {
+          ...state,
+          machinery: {
+            machines: state.machinery.machines.map((machine) =>
+              machine.equipmentId === CULTIVATOR
+                ? { ...machine, configure: { implementWeightKg: weightKg } }
+                : machine,
+            ),
+          },
+        },
+        order,
+      );
+    expect(withConfigure(0).implementWeightKg).toBe(2400);
+    expect(withConfigure(4000).implementWeightKg).toBe(4000);
   });
 });

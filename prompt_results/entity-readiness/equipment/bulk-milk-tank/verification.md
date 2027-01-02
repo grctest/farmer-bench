@@ -108,3 +108,50 @@ claims above are `source-verified`; no `runtime-probed` claim is made.
 - Unresolved lat.md references: 0
 - Findings: 1 High, 5 Medium, 3 Low
 - Overall verdict: **Partially functional**
+
+## Post-implementation verification (2026-01-01)
+
+The audit above (2026-12-29) was source-only. After implementing the fixes the
+following targeted checks were run in the current tree. All passed; no test was
+weakened and no guard/threshold was relaxed.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts` | 44 pass, 0 fail (35 existing acceptance tests incl. 1 stale-assertion repair + 9 new F-TANK-01..09 regression tests) |
+| `bun test tests/unit/engine/livestock-tank-gate.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/w6-livestock-environment.test.ts tests/unit/equipfixes-dairy.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/engine/invariants-wave10-livestock.test.ts tests/unit/engine/dairy-consequences.test.ts` | 35 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-milking-parlor.test.ts` | 26 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-tmr-mixer.test.ts tests/unit/entity-readiness/equipment-irrigation-pivot.test.ts` | 43 pass, 0 fail |
+| `bun test tests/unit/enabling-tool-integrity.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-milk-component-scc-farmer.test.ts` | 20 pass, 0 fail |
+| `bunx biome format --write <files touched>` / `bunx biome check --write --formatter-enabled=false --linter-enabled=false <files touched>` | clean formatting / import order on the touched files |
+| `timeout 240 bunx tsc --noEmit --skipLibCheck -p tsconfig.bulktank-check.json` | environment-limited: the scoped type check did not finish inside the timeout (exit 124) on this machine, nothing emitted |
+
+### Scoped type check
+
+A temporary `tsconfig.bulktank-check.json` pinned only the touched files, but
+`tsc` never completed within the run budget on this box (killed at 240 s; the
+same happened with a 600 s timeout). The changed source paths are all exercised
+by the `bun test` runs above, which compile every touched module. Re-run
+`bun run types` in an unconstrained environment before release.
+
+### New regression tests
+
+`tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts` now contains
+`describe('Entity-readiness implementation regressions (F-TANK-01..09)')`:
+
+- F-TANK-01: bought/leased tank carries a thermostat stamp and full cooler capacity after delivery.
+- F-TANK-02: tank overflow emits `TANK_FULL` with `sell_product` and posts a loss; capped volume holds.
+- F-TANK-04: `unbind_tank` clears the binding, `sell_machine` then succeeds; unbinding an unbound herd is refused without mutation; lease expiry clears the herd binding.
+- F-TANK-05: bound tank accrues cooling hours at Night, unbound tank accrues none, and crossing 100 h lets the Night service run.
+- F-TANK-06: `buildObservation`, `get_dairy_status` and `get_machinery_status` publish live used/capacity/headroom, and emptying the bucket decreases reported used litres.
+- F-TANK-07: a dumped load posts one once-keyed `losses` debit with no offsetting `livestock_sales` credit.
+- F-TANK-08: a −10 °C ambient tick clamps the stored temperature at the 0 °C freeze floor.
+- F-TANK-09: the catalog `milk_capacity_l` equals the published constant and a resized catalog capacity moves the status/observation capacity.
+
+### Verification claims kept honest
+
+- No fixed-seed 365-day dispatcher run was executed, so no economic-viability
+  claim is made. The economic verdict remains "not re-probed".
+- No golden/reference artifacts were regenerated.

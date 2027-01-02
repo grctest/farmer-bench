@@ -333,3 +333,59 @@ fuel rate is outside the published band.
 - Invariants run on post-invoke state from the dispatcher.
 - `applyMachineOdometer` runs in every ruleset.
 - `estimateDrying` and `dryerBatchFuelGallons` are live at engine/drying.ts.
+
+---
+
+## Implementation status (2026-01-02)
+
+All original audit evidence above is preserved. Every finding below is now
+implemented and verified by a targeted regression test or probe.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| GD-01 | High | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` (`DRYER_BUILD_SPEC`); `src/farmbench/tools/registry/storage.ts` (`buildDryer`, `setDryingTemp`, `refuelDryer`, `repairDryer`, `MANAGE_STORAGE_ACTIONS`, dry-batch data); `src/farmbench/tools/input-schema-fallbacks.ts` (`amountCents`) | `equipment-grain-dryer-gd.test.ts` "build_dryer debits once..." and "set_drying_temp refuses without a dryer..." |
+| GD-02 | High | Implemented and verified | `src/farmbench/tools/registry/storage.ts` (`sellDryer`); `src/farmbench/engine/scoring.ts` (`dryer` NAV bucket, `NavBreakdown.dryer`, `dryerResaleValueCents`) | `equipment-grain-dryer-gd.test.ts` "sell_dryer posts net once..." and "farm NAV includes the dryer resale basis" |
+| GD-03 | High | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` (`applyDryerRuntimeWear`, `DRYER_WEAR_PCT_PER_HOUR`, `DRYER_CONDITION_WARNING_PCT`, `serviceDryer` clears `breakdownEventId`); `src/farmbench/tools/registry/storage.ts` (wear in `dryBatch`); `src/farmbench/engine/automation-effects.ts` (Night wear); `src/farmbench/engine/observe-alerts.ts` (`dryerConditionAlert`) | `equipment-grain-dryer-gd.test.ts` "a 10h batch lowers condition..." and "a worn dryer publishes a pre-failure condition alert" |
+| GD-04 | High | Implemented and verified (pre-existing overCeiling opt-in) | `src/farmbench/engine/drying.ts` (`setDryingAirTempC` `allowOverCeiling`), `src/farmbench/tools/registry/storage.ts` (`setDryingTemp`) | `ambient-humidity-aeration-farmer.test.ts` over-ceiling suite; `equipment-grain-dryer.test.ts` DRYER-006 |
+| GD-05 | High | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` (`applyStructureWeatherDamage`, `protectAssetsFromFlood`, `applyFloodAssetExposure`); `src/farmbench/engine/state/types.ts` (`DryerAssetState` storm/flood fields) | `equipment-grain-dryer-gd.test.ts` "storm damage lowers dryer condition and flood protection spares it" |
+| GD-06 | Medium | Implemented and verified | `src/farmbench/engine/drying.ts` (`dryingFuelRateBand`); `src/farmbench/tools/registry/storage.ts` (dry-batch + estimate payloads); `src/farmbench/engine/observe-views-slices.ts` (drying rows + dryer block); `src/farmbench/tools/registry/observability.ts` (`get_storage_status` band + source) | `equipment-grain-dryer-gd.test.ts` "estimate publishes the band..."; `bun -e` probe printed `fuelRateBand` 0.018–0.022 and `fuelRateSource: calibrated_midpoint` |
+| GD-07 | Medium | Implemented and verified | `src/farmbench/engine/drying.ts` (`dryingRiskSnapshot` in `dryGrainLot`, `ownMycotoxinRiskIndexForCoStorage`); `src/farmbench/engine/state/storage-state.ts` (`dryingRiskSnapshot`) | `equipment-grain-dryer-gd.test.ts` "a badly wet lot remains sample after drying; a clean lot does not" |
+| GD-08 | Medium | Implemented and verified (pre-existing) | `src/farmbench/tools/registry/storage.ts` (`PROVISIONAL_DRYER_FUEL_LITRES_PER_BU = 0.0757`); `src/farmbench/engine/infrastructure-assets.ts` (`dryerProvisionalFuelLitresPerBu`) | `equipment-grain-dryer.test.ts` DRYER-003; `enh-drying-fuel.test.ts` |
+| GD-09 | Medium | Implemented and verified | `src/farmbench/tools/registry/storage.ts` (`dryBatch` owner-hours charge + `OWNER_HOURS_EXCEEDED` gate) | `equipment-grain-dryer-gd.test.ts` "a 10h batch consumes owner hours and an over-cap batch is refused" |
+| GD-10 | Medium | Implemented and verified | `src/farmbench/tools/registry/storage.ts` (`CAPACITY_EXCEEDED` + estimate publish `commercialDryingFeeCents`, `commercialDryingAlternative`) | `equipment-grain-dryer-gd.test.ts` "overflow quotes the commercial fee" |
+| GD-11 | Medium | Implemented and verified | `src/farmbench/engine/automation-profiles.ts` (`grain_dryer_controller.minScale` 60 → 40); controller readiness test updated for the 40 ac opening | `equipment-grain-dryer-gd.test.ts` "the opening 40 ac farm meets the controller scale gate"; `grain-dryer-controller-readiness.test.ts` GDC-F2 |
+| GD-12 | Low | Implemented and verified | `src/farmbench/tools/registry/storage.ts` (`refuelDryer`/`repairDryer` name `enablingAction: 'build_dryer'`) | `equipment-grain-dryer-gd.test.ts` "refuel without a dryer names build_dryer" |
+| GD-13 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts` (`DRYER_FUEL_LITRES_BAND`, `assertDryerAssetState`) | `equipment-grain-dryer-gd.test.ts` "accepts a calibrated rate and rejects an impossible one" |
+
+### Intentional behaviour changes
+
+- `state.dryer` is no longer minted for free by `set_drying_temp`; the opening
+  farm must call `manage_storage action=build_dryer` (1,200,000 c, 8 owner
+  hours, stamps 1,000,000 c full-condition resale basis). `dry_batch` still
+  runs the implicit provisional profile with `dryerSource:
+  'provisional_implicit'` when no asset exists.
+- `refuel_dryer` now requires the acquired dryer; the previous free
+  provisional provisioning was removed.
+- `grain_dryer_controller.minScale` lowered from 60 to 40 acres so the opening
+  farm can buy it once.
+- Dryer purchase and sale post to the `equipment` ledger account; the sale
+  removes the linked `grain_dryer_controller` automation asset in the same
+  write.
+- Dryer fuel calibration is published, not caller-settable: the invariant
+  rejects an out-of-band persisted fuel rate, while `dry_batch` continues to
+  echo caller fuel/capacity keys in `ignoredArgs`.
+- A persisted pre-paid fuel tank (`fuelGallonsAvailable`) remains expensed at
+  purchase, so it is not re-valued as an inventory asset on NAV; the NAV line
+  is the condition-scaled dryer resale basis.
+
+### Verification commands run (2026-01-02)
+
+- `bun test tests/unit/entity-readiness/equipment-grain-dryer-gd.test.ts` — 14 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-grain-dryer.test.ts` — 24 pass, 0 fail.
+- `bun test tests/unit/engine/grain-dryer-controller-readiness.test.ts` — 13 pass, 0 fail.
+- `bun test tests/unit/ambient-humidity-aeration-farmer.test.ts` — 9 pass; 2 pre-existing failures unrelated to the dryer (aeration stamp 41 vs 39, sell_spot DELIVERY_REQUIRED).
+- `bun test tests/unit/engine/enh-drying-fuel.test.ts tests/unit/engine/enh-dryer-night.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/wire-canonical-helpers.test.ts tests/unit/engine/automation-effects-model.test.ts` — 18 pass, 0 fail.
+- `bun test tests/unit/v6-markets-storage.test.ts` — 13 pass, 0 fail.
+- `bunx biome check` on all touched files — no errors in the changed files (pre-existing warnings remain).
+- `bun -e` probe: `get_storage_status` returns `fuelRateBand` 0.018–0.022 and `fuelRateSource: calibrated_midpoint`.

@@ -35,6 +35,14 @@
           "type": "string",
           "maxLength": 65536
         },
+        "bookingId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "booking_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "boomHeight": {
           "type": "number"
         },
@@ -75,6 +83,14 @@
           "maxLength": 65536
         },
         "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractorBookingId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractor_booking_id": {
           "type": "string",
           "maxLength": 65536
         },

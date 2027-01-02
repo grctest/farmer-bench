@@ -163,7 +163,9 @@ describe('F-06 already-held parcels are not advertised', () => {
   test('get_land_auctions omits the starting-lease parcel', async () => {
     const lots = await lotsAt(await sessionAtDay('f06-held', 255));
     expect(lots.some((lot) => lot.parcelId === 'home_place_40')).toBe(false);
-    expect(lots.length).toBe(5);
+    // Every other catalog parcel now has its own rent lot, so the held
+    // starting parcel is the only one missing from the six advertised lots.
+    expect(lots.length).toBe(6);
   });
 });
 

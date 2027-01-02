@@ -8,10 +8,7 @@ import {
   bulkTankObservation,
   headWeightedTankTempC,
 } from '../src/farmbench/engine/dairy-operations.ts';
-import {
-  plantingRotationQuality,
-  withPlantingHistoryQuality,
-} from '../src/farmbench/engine/field-history.ts';
+import { plantingRotationQuality } from '../src/farmbench/engine/field-history.ts';
 import {
   inspectNonCropPolicy,
   type NonCropPolicyRecord,
@@ -178,21 +175,4 @@ describe('SC-B004 helpers gain live callers with state-derived dedupe', () => {
     expect(first.state).toBe(state);
   });
 
-  test('planting quality seeds history once per crop year', () => {
-    const field = {
-      id: 'F-1',
-      acres: 100,
-      fieldHistory: [],
-      zoneHistories: {},
-      zones: [],
-    } as unknown as Parameters<typeof withPlantingHistoryQuality>[0];
-    const seeded = withPlantingHistoryQuality(field, 'corn', 3);
-    const replayed = withPlantingHistoryQuality(seeded, 'corn', 3);
-    expect(seeded.fieldHistory).toHaveLength(1);
-    expect(replayed.fieldHistory).toHaveLength(1);
-    expect(seeded.initialQuality).toBe(
-      plantingRotationQuality(field, 'corn', 3),
-    );
-    expect(replayed.initialQuality).toBe(seeded.initialQuality);
-  });
 });

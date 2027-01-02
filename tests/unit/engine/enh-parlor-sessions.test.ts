@@ -57,7 +57,9 @@ function herd(overrides: Partial<HerdState> = {}): HerdState {
     lactationDay: 150,
     scc: 100,
     mastitis: 0,
-    milkingsPerDay: 2,
+    // Three rounds of six in one day is a 3x cadence; the cadence cap now
+    // refuses a fourth round on the same day.
+    milkingsPerDay: 3,
     housing: 'confined',
     individuals: cowIds(HERD_HEAD).map((id) => ({ id, herdId: HERD_ID })),
     ...overrides,
@@ -206,7 +208,7 @@ describe('NEW-01 parlor session release', () => {
   test('negative: an out-of-service or laid-up parlor still refuses', () => {
     const cases: readonly Partial<MachineState>[] = [
       { outOfService: true },
-      { laidUp: true },
+      { laidUp: true, layUpYearIndex: 0 },
       { condition: 10 },
     ];
     for (const overrides of cases) {

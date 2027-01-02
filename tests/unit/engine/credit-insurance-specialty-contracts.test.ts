@@ -1,6 +1,8 @@
 /** Credit products, non-crop insurance, specialty contracts and seed intellectual-property terms. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { COMPLIANCE_FILING_REQUIREMENTS } from '../../../src/farmbench/engine/compliance-system.ts';
 import {
   applyRatingEvent,
   creditDecision,
@@ -16,14 +18,11 @@ import {
   requiresCommercialDenial,
   requiresRatingB,
 } from '../../../src/farmbench/engine/credit.ts';
-import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { COMPLIANCE_FILING_REQUIREMENTS } from '../../../src/farmbench/engine/compliance-system.ts';
 import {
   coverageVoidForFilings,
   insuranceAppealDecision,
-  recordedCropLossDay,
   RMA_INSURANCE_DEADLINES,
+  recordedCropLossDay,
 } from '../../../src/farmbench/engine/insurance-engine.ts';
 import {
   assetCovered,
@@ -38,6 +37,7 @@ import {
   renewalPremiumCents,
   underwriterInspection,
 } from '../../../src/farmbench/engine/non-crop-insurance.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   cleanoutComplete,
   cleanoutHoursRequired,
@@ -111,6 +111,8 @@ describe('credit products', () => {
     expect(
       creditProductAvailable('government_direct', 'C', {
         commercialDenialOnRecord: true,
+        cashFlowProjectionFiled: true,
+        farmPlanFiled: true,
       }),
     ).toMatchObject({ available: true, lagDays: 60 });
     expect(creditProductAvailable('equipment_term', 'C')).toMatchObject({
@@ -232,25 +234,21 @@ describe('non-crop insurance', () => {
     const requirement = COMPLIANCE_FILING_REQUIREMENTS.find(
       (candidate) => candidate.id === 'insurance_sales_closing',
     );
-    expect(requirement?.dueDay).toBe(
-      RMA_INSURANCE_DEADLINES.salesClosingDay,
-    );
+    expect(requirement?.dueDay).toBe(RMA_INSURANCE_DEADLINES.salesClosingDay);
     // The RMA sales-closing date is Jan-based and converts to a run day; the
     // filing deadline, enrollment cutoff and void check all read that value.
     const dueDay = RMA_INSURANCE_DEADLINES.salesClosingDay;
     expect(
-      coverageVoidForFilings([
-        `filed:insurance_sales_closing:${dueDay}`,
-      ]).reasons,
+      coverageVoidForFilings([`filed:insurance_sales_closing:${dueDay}`])
+        .reasons,
     ).not.toContain('insurance_sales_closing');
     // Missing or late is still a void, and the reason is named.
     expect(coverageVoidForFilings([]).reasons).toContain(
       'insurance_sales_closing',
     );
     expect(
-      coverageVoidForFilings([
-        `filed:insurance_sales_closing:${dueDay + 1}`,
-      ]).reasons,
+      coverageVoidForFilings([`filed:insurance_sales_closing:${dueDay + 1}`])
+        .reasons,
     ).toContain('insurance_sales_closing');
   });
 

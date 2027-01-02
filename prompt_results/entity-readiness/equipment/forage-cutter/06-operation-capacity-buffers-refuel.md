@@ -40,3 +40,7 @@ There is no grain tank, so the forage inventory and storage capacity are the buf
 ## Findings
 
 - **F-02 (Medium)** — full storage blocks bale intake but not the mow/rake order; see [findings-and-fixes.md](findings-and-fixes.md).
+
+## Implementation status (2026-01-02)
+
+**Fully functional.** F-02 is implemented: `manage_forage` schedule now refuses `mow_forage`/`rake_forage` with `STORAGE_FULL` (projected bale kg vs available storage, with `nextStorage` or `enablingTool`) before creating a work order, and `get_storage_status` intake rules report that mowing/raking are capacity-gated. Verified by the F-02 regressions in `tests/unit/entity-readiness/equipment-forage-cutter.test.ts` and `tests/unit/tools/enh-storage-intake-assumptions.test.ts`.

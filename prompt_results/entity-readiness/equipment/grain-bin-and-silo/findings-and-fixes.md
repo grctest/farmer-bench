@@ -30,3 +30,40 @@ Severity: **Critical** (core-loop blocker / state corruption / money mint),
   failed-structure multipliers, `repairStructureToolEntries`) were re-checked
   and now have live callers except the two named in F-08/F-10.
 - Runtime behaviour was not re-probed; every claim above is `source-verified`.
+
+## Implementation status (2027-01-02)
+
+All ten findings were re-checked against the current tree and closed. The
+working tree already carried earlier fixes for F-03, F-05, F-06, F-08 and F-10
+(added by parallel remediation); this pass implemented F-01, F-02, F-04 and F-07
+and added regression coverage in
+`tests/unit/entity-readiness/equipment-grain-bin-and-silo.test.ts`.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/engine/scenario.ts#STRUCTURES` (new `silo` 2,000 bu / condition 70 / 1,600,000 c, `infrastructureAssetId: 'silo'`); `src/farmbench/engine/infrastructure-assets.ts#buildGrainBinStructure` (optional `assetKind`); `src/farmbench/tools/registry/structures.ts#structuresToolEntries` (`build_structure` `structureKind` enum gains `silo`, shared bushel branch allocates the next free `silo_N` id and links a `silo` asset) | `F-01 the silo is a first-class bushel storage structure` (3 tests): `store_grain` into `silo` OK, `storage.structures` view shows 2,000 bu/used 500; full silo → `UNSAFE_STORAGE` + `capacityShortfallBu: 900` with unchanged state; `build_structure silo` → `silo_2` + `silo-2` asset |
+| F-02 | High | **Implemented and verified** | follows F-01 (silo structure resolves the opening `silo` asset through `failedStorageSpoilageFactor`) | `F-02 a failed silo asset prices the grain stored in it` (2 tests): failed `silo` asset → factor > 1 and `store_grain` → `STRUCTURE_FAILED`; healthy silo factor 1 |
+| F-03 | Medium | **Implemented and verified** | `src/farmbench/engine/scheduler/work-orders.ts#NON_EXECUTABLE_WORK_ORDER_OPERATIONS` + `src/farmbench/tools/registry-work-orders.ts` (a `start_work_order` for `store_grain`/`draw_grain` is refused with `VALIDATION_ERROR` and `enablingTool: 'manage_storage'`; capacity blocks stay `queued: false` + `enablingTool: 'build_structure'`) | `GB-08 storage fill/draw capacity blocks are explicit and actionable` (3 tests, including the new `start_work_order` refusal test) and a direct probe returning `VALIDATION_ERROR {operation: store_grain, enablingTool: manage_storage}` |
+| F-04 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/machinery-repair.ts#repair_structure` (removed the `constructReady` precondition for the bounded, basis-priced repair; storm-damaged repairs stay `NO_CREW` when no worker is hired) and the repaired tool description | `F-04 opening structures repair without a prior construct order` (2 tests): a condition-50 storm-damaged opening bin repairs directly, `stormDamagePct` only reaches 0 at condition 100, and a full-condition repair returns `STRUCTURE_AT_FULL_CONDITION` with the identical state object. `equipment-barn-and-machine-shed.test.ts` (49 pass) and `weather-damage-to-panels-farmer.test.ts` still pass |
+| F-05 | Medium | **Implemented and verified** | `src/farmbench/engine/food-safety.ts#lotBinTemperatureC` + `PROVISIONAL_GRAIN_TEMPERATURE_C = 20` (persisted `binTemperatureC`/`grainTemperatureC` reading is authoritative; the shared 20 °C provisional replaces the old 25 °C literal and every surface reads it) | `GB-04 silo heating prices real bushel loss` (3 tests): a 25 °C / 22 % / 60 h lot fires `SILO_HEATING` and shrinks more than an otherwise identical cool lot; a dry lot takes no heating loss; an unmeasured lot uses the 20 °C provisional and does not fire. `agent-readiness-v6-bin-silo-steward.test.ts#F-06` still passes (provisional source label) |
+| F-06 | Medium | **Implemented and verified** | `src/farmbench/engine/observe-views.ts` `sales.assetSales.structures[]` publishes `saleGrossCents`, `commissionCents`, `transportCents`, `estimatedProceedsCents` | `F-06 the observation publishes the net cash realisation` (2 tests): the hopper bin row is 800,000 gross → 24,000 commission → 15,000 transport → 761,000 net |
+| F-07 | Medium | **Implemented and verified** (documented single outlet, option A of the finding) | `lat.md/tool-plumbing.md` (`sell_structure` is the only outlet; no structure auction ring, because `auctionRealisedGrossCents` and the machine auction tools are machinery-only); observation rows carry `saleGrossCents`/`estimatedProceedsCents` so the net realisation is the auction value at condition | `F-06 ... > negative: the machinery auction ring does not price a structure id` (`list_machine_auction` on `grain_bin_hopper` → `UNKNOWN_MACHINE`) |
+| F-08 | Low | **Implemented and verified** | `src/farmbench/engine/scenario.ts` now exports `STRUCTURES`; `repairStructureToolEntries` stays a derived, test-visible projection of the live `repairToolEntries` set (registry entry unchanged) | `tests/unit/entity-readiness/equipment-greenhouse.test.ts` / `equipment-corn-header-8row.test.ts` use the exported projection; the live registry still resolves `repair_structure` |
+| F-09 | Low | **Implemented and verified** (documented gate-then-price ordering) | `lat.md/crop-operations.md` records the 2-pt `binMixingDecision` gate before the Night `binMixingSpoilageShare` pricing | `tests/unit/w3-storage.test.ts` (20 pass) plus the storage/crop-protection mixing tests |
+| F-10 | Low | **Implemented and verified** | `src/farmbench/engine/events.ts` calls `siloHeatingRiskLots` each Night to emit the `silo_heating` event, `observe-alerts.ts` and `infrastructure-assets.ts` call it too; the catalog row `silo_heating` exists (`catalog/data/events/events.json`) | `GB-04` heating notice test; `events.ts` code path review |
+
+### Intentional behaviour changes and stale artifacts
+
+- The opening scenario now carries a `silo` bushel structure, which increases
+  opening `structures` book value and `owner_equity` by the silo's
+  condition-scaled value (1,600,000 c). `tests/golden/canary-hashes.ts`
+  (`NOOP_GOLDEN_INITIAL_STATE_HASH`, `NOOP_GOLDEN_CANARY_HASHES`) and any
+  stored state hash / reference snapshot derived from `buildStartingState` are
+  now stale (they were already stale from parallel remediation —
+  `tests/golden/noop-run.test.ts` already fails on the catalog hash change).
+  They were not regenerated (out of scope for this worker).
+- `repair_structure` no longer requires a completed construct work order for a
+  bounded condition-basis repair; the 25-point cap, full-condition basis pricing
+  and storm crew gate are unchanged.
+- `build_structure` now accepts `structureKind: 'silo'` (defaults to 2,000 bu,
+  800,000 c per 1,000 bu) and allocates the next free `silo_N`/`silo-N` ids.

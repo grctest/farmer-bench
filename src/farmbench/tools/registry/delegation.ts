@@ -74,7 +74,7 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       available: (state) =>
         state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
-        'Review a delegated lifecycle task as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.',
+        'Review a delegated lifecycle task or a bound work order (haul, harvest, till, spray, plant, irrigate_run, ...) as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const taskId =
@@ -295,7 +295,7 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
         externalLaborAllowed(state) &&
         (state.labour?.workers.some((worker) => worker.employed) ?? false),
       description:
-        'Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED with rest guidance, while illness returns OPERATOR_EXHAUSTED with reassignment guidance. An order whose estimated cost exceeds the hand or manager authority returns APPROVAL_REQUIRED with enablingTool manage_workforce action=spend_limit. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.',
+        'Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. A foreman may delegate every published work-order operation except the foreman blocklist (spray, harvest); those need the owner and return FOREMAN_NOT_AUTHORISED with ownerMustDelegate. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED with rest guidance, while illness returns OPERATOR_EXHAUSTED with reassignment guidance. An order whose estimated cost exceeds the hand or manager authority returns APPROVAL_REQUIRED with enablingTool manage_workforce action=spend_limit. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const orderId = stringArgAny(input, 'workOrderId', 'work_order_id');

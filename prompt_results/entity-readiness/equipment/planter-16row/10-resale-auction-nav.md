@@ -34,3 +34,7 @@
 Resale, auction netting, relist cost, NAV inclusion, lease return and
 once-only posting are all live. The dead constants and the used-basis NAV are
 drift, not a broken disposal loop.
+
+## Implementation update (2026-12-30)
+
+All findings tied to this stage are implemented and verified; see the "Implementation status" table in findings-and-fixes.md.

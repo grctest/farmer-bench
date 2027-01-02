@@ -9,6 +9,20 @@ Static, source-first audit for `prompts/plan-prompt/crops-09-pumpkin.md`, re-der
 - Technical support: substantial, with material gaps. The 13-stage trace finds 0 Critical, 1 High, 5 Medium and 2 Low findings.
 - Economic result: **not re-probed**. Source arithmetic suggests the reference 25,000 lb/ac × 4¢/lb ≈ $1,000/ac gross vs. the ~$600/ac contract estimate is a reference illustration only; realised revenue is cut by grade, pollination, frost and holding. No fixed-seed 365-day run was executed, so no profitability claim is made.
 
+### Post-remediation verdict (2027-01-02)
+
+**Fully functional for the flagged findings — implemented and verified.** Every
+finding raised by the 2026-12-29 audit is now fixed in source and covered by
+regression tests: H-01 (one strict-contract authority for pumpkin), M-01 (Oct
+1–20 harvest window enforced), M-02 (pumpkin powdery-mildew profile drives
+infection pressure and the scout-before-spray gate), M-03 (produce moisture
+preview skipped), M-04 (pollination reaches harvested pounds via the stand's
+accumulated biological yield), M-05 (fresh-pumpkin stewardship documents are
+state-derived), L-01 (dead helpers wired or documented) and L-02 (prompt
+caveats refreshed). See `findings-and-fixes.md#implementation-status` for the
+file/symbol/test evidence per finding. The economic result remains **not
+re-probed**; no fixed-seed 365-day run was executed.
+
 ## Evidence classes used
 
 - `source-verified` — read from current `src/` and `lat.md/`. Every claim in this report is this class unless stated.

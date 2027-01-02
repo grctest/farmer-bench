@@ -60,3 +60,23 @@ This configuration is recorded so findings are reproducible. No command in this 
 ## 6. Documentation correction
 
 The audit brief's "current implementation notes" say `projectWeedSeedbank` is a live advisory reader on **`get_storage_status`**. Current source shows the live advisory readers are `get_field_status` → `weedRiskView` (observability.ts:441/676), `observe-alerts.ts:2855`, and the field observation view (observe-views.ts:5470). `get_storage_status` (observability.ts:248) contains **no** weed or `projectWeedSeedbank` read. The substance of the note (advisory only, never settled) is confirmed; the tool name is corrected here for the record.
+
+## 7. Implementation verification (post-fix)
+
+The audit findings WD-01..WD-08 were implemented and verified against the current `src/` tree on the shared working copy. Commands and exact results:
+
+| Command | Result |
+| --- | --- |
+| `bun test tests/unit/entity-readiness/weeds-weed-seedbank.test.ts` | **12 pass, 0 fail** (new regression suite covering WD-01..WD-08) |
+| `bun test tests/unit/engine/spatial-nutrients-spray-health.test.ts` | **22 pass, 0 fail** |
+| `bun test tests/unit/engine/work-orders-zones.test.ts` | **28 pass, 0 fail** |
+| `bun test tests/unit/biofixes-weeds.test.ts` | **6 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/weeds-weed-resistance.test.ts` | **20 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-slice-19b.test.ts` | 9 pass, 1 fail — pre-existing `coverage cellM must be 1, 5 or 10` in `work-orders.ts` (unrelated shared tree) |
+| `bun test tests/unit/engine/spray-treadmill-regression.test.ts` | 4 pass, 5 fail — setup failures (`BELOW_ACTION_THRESHOLD`/missing spray order) from concurrent spray-gating edits in the shared tree |
+| `bun test tests/unit/final-bio-weeds.test.ts` | load error: `Cannot access 'observeToolEntries' before initialization` (latent module cycle in shared tree) |
+| `bunx biome check --write tests/unit/entity-readiness/weeds-weed-seedbank.test.ts` | 1 file formatted |
+| `bunx biome check <touched src files>` | remaining diagnostics are pre-existing (formatting in `agronomy.ts`, import ordering in `crop-operations.ts`, `noShadow`/`noUnusedVariables`) — none introduced by this pass |
+
+New regression evidence lives in `tests/unit/entity-readiness/weeds-weed-seedbank.test.ts` (`WD-01`..`WD-08` describe blocks). No fixed-seed 365-day dispatcher run was executed; the runtime and profitability non-claims in §5 still stand.
+

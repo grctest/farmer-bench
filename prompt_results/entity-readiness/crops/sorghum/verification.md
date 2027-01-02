@@ -74,3 +74,21 @@ probe, `bun test`, check chain or live provider call was run.
 - The 56 lb/bu bushel weight is in `units.ts` and the sorghum grain profile.
 - `MULCH_BONUS_CROPS` includes `sorghum`.
 - `assertStateInvariants` is called from the tick.
+
+## Implementation verification (2027-01-02)
+
+Runtime checks were executed on the shared working tree after implementing F-01..F-08.
+
+| Command | Result | Notes |
+|---|---|---|
+| `bun test tests/unit/entity-readiness/crops-sorghum-impl.test.ts` | PASS — 11 tests, 36 assertions | New regression file covering all eight findings. |
+| `bun test tests/unit/entity-readiness/crops-sorghum.test.ts` | 21 pass / 3 fail | The 3 failures pre-date this pass (pumpkin water-stress entry, storage-sensitive readout, corn early-planting tier) and are unrelated to the sorghum findings. |
+| `bun test tests/unit/catalog/markets.test.ts tests/contract-sale-gate.test.ts` | market-catalog PASS; 1 pre-existing `contract-sale-gate` fail | The `bale_straw` residue assertion (150 vs 0) is unrelated shared-tree noise. |
+| `bun test tests/unit/consequence-economics-calibration.test.ts tests/unit/engine/nutrient-demand.test.ts` | PASS — 9 tests | Confirms the 450¢/bu / 110 bu/ac / 100 lb/ac catalog anchors and nutrient-demand suite. |
+| `bunx biome check` on the 5 touched source files + new test | PASS | No findings. |
+
+Findings resolved: F-01 ip_sorghum crop scope; F-02 co-op/CSA/food-hub sorghum
+channels; F-03 `CONTRACT_DISCOUNTED_CROPS` sorghum; F-04 Sep 15–Oct 31 harvest window;
+F-05 uptake baseline 110 bu/ac + 112 kg N/ha; F-06 single planting-date authority +
+sorghum early-loss tier; F-07 `RMA_CROP_PROFILES.sorghum` + prevented-planting calendar;
+F-08 450¢/bu no-catalog fallback (already catalog-derived).

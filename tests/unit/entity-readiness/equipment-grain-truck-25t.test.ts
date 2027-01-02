@@ -4,11 +4,20 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  applyHaulWorkOrder,
+  haulBushelWeightLbForCrop,
+  haulLoadGate,
+  haulQueueIdleOnceKey,
+} from '../../../src/farmbench/engine/crop-haul.ts';
+import {
   accumulateMachineOdometerKm,
+  auctionRealisedGrossCents,
   FUEL_TANK_RESERVE_L,
   fuelBurnAgainstReserve,
+  fullConditionValueCents,
   lowFuelReserveObservation,
   machineServiceOverdue,
+  realisticResaleValueCents,
   resolveFactoryOptions,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { workOrderFuelBurnL } from '../../../src/farmbench/engine/machinery-system.ts';
@@ -26,6 +35,7 @@ import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/wor
 import { haulDistanceKmForDest } from '../../../src/farmbench/engine/task-assignments.ts';
 import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 import { CANONICAL_TOOL_ERROR_CODES } from '../../../src/farmbench/tools/tool-codes.ts';
 
 const catalog = await loadCatalogBundle();
@@ -184,8 +194,22 @@ describe('GT-002 GVW, spring axle and payload are live haul gates', () => {
         catalogView,
       ),
     ).toMatchObject({ ok: false, code: 'AXLE_FROST_LIMIT' });
+    // A high-payload rig isolates the 80,000 lb GVW law (grain + 30,000 lb
+    // tare) from the 25-short-ton payload cap.
+    const highPayloadView = {
+      machines: catalog.equipment.machines.map((machine) =>
+        machine.id === 'grain_truck_25t'
+          ? { ...machine, payload_tons: 100 }
+          : machine,
+      ),
+    };
     expect(
-      haulComplianceVerdict(state, haulOrder(state, 1600), unit, catalogView),
+      haulComplianceVerdict(
+        state,
+        haulOrder(state, 1600),
+        unit,
+        highPayloadView,
+      ),
     ).toMatchObject({ ok: false, code: 'GVW_BREACH' });
     expect(
       haulComplianceVerdict(state, haulOrder(state, 950), unit, catalogView),
@@ -240,7 +264,7 @@ describe('GT-005 failed work-order creation keeps the delivery booking', () => {
   });
 });
 
-describe('GT-006 contractor hauling is recorded-only and moves no grain', () => {
+describe('GT-006 contractor hauling is a real grain-moving fallback when a lot is named', () => {
   test('a contractor haul with no lot books recorded capacity and moves nothing', () => {
     const state = baseState();
     const tool = findTool('hire_contractor');
@@ -256,7 +280,7 @@ describe('GT-006 contractor hauling is recorded-only and moves no grain', () => 
     expect(result.state.inventory).toEqual(state.inventory);
   });
 
-  test('a booked contractor lot stays put and mints no elevator ticket', () => {
+  test('a named lot moves to the destination once and mints the receipt lot', () => {
     const state = baseState();
     const lot = {
       id: 'L-GT-CONTRACT',
@@ -264,7 +288,7 @@ describe('GT-006 contractor hauling is recorded-only and moves no grain', () => 
       quantity: 500,
       unit: 'bu',
       valueCents: 500_000,
-      storageStructureId: 'BIN-1',
+      storageStructureId: 'grain_bin_hopper',
     };
     const staged = { ...state, inventory: [...state.inventory, lot] };
     const tool = findTool('hire_contractor');
@@ -282,19 +306,23 @@ describe('GT-006 contractor hauling is recorded-only and moves no grain', () => 
       { catalog },
     );
     expect(result.code).toBe('OK');
-    expect(dataOf(result)['effect']).toBe('recorded');
-    expect(
-      result.state.inventory.find(
-        (candidate) => candidate.id === 'L-WO-CONTRACTOR-HAUL-ELEV',
-      ),
-    ).toBeUndefined();
-    expect(result.state.elevator?.tickets ?? 0).toBe(
-      staged.elevator?.tickets ?? 0,
+    expect(dataOf(result)['effect']).toBe('haul_delivered');
+    expect(dataOf(result)['recordedOnly']).toBe(false);
+    expect(dataOf(result)['deliveredBushels']).toBe(400);
+    const receiptLotId = dataOf(result)['receiptLotId'];
+    expect(typeof receiptLotId).toBe('string');
+    const receipt = result.state.inventory.find(
+      (candidate) => candidate.id === receiptLotId,
     );
+    expect(receipt?.quantity).toBe(400);
+    expect(receipt?.storageStructureId).toBe('elevator');
     expect(
       result.state.inventory.find((candidate) => candidate.id === lot.id)
         ?.quantity,
-    ).toBe(500);
+    ).toBe(100);
+    expect(result.state.elevator?.tickets ?? 0).toBe(
+      (staged.elevator?.tickets ?? 0) + 1,
+    );
   });
 });
 
@@ -436,4 +464,262 @@ describe('GT-011 buy/lease factory options are admitted by schemas', () => {
 test('GT-013 haul orders keep the persisted distance seam typed', () => {
   const order: WorkOrderState = haulOrder(baseState(), 100);
   expect(order.totalDistanceKm).toBe(100);
+});
+
+// @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
+describe('GT-014 live haul fuel uses the destination road distance', () => {
+  test('a live haul order burns 0.35 L/km x destination km, not the field plan', () => {
+    const state = baseState();
+    const order = {
+      ...haulOrder(state, 893),
+      lastProgressTick: state.clock.ticks,
+      lastProgressHours: 1,
+    };
+    const withOrder = { ...state, workOrders: [...state.workOrders, order] };
+    const burn = workOrderFuelBurnL({
+      state: withOrder,
+      machineId: truck(state).machineId,
+      operation: 'haul',
+      hours: 1,
+      clock: state.clock,
+      fieldId: null,
+      effectData: order.effectData,
+      equipment: catalog.equipment,
+    });
+    const distanceBurn = haulDistanceKmForDest('processor') * 0.35;
+    expect(burn).toBeGreaterThan(0);
+    expect(burn).toBeLessThanOrEqual(distanceBurn * 1.06);
+    expect(burn).toBeGreaterThanOrEqual(distanceBurn * 0.94);
+    // Widening the field plan must not change the road-haul burn.
+    const wide = {
+      ...withOrder,
+      workOrders: [
+        ...state.workOrders,
+        { ...order, totalDistanceKm: 400, remainingDistanceKm: 400 },
+      ],
+    };
+    expect(
+      workOrderFuelBurnL({
+        state: wide,
+        machineId: truck(state).machineId,
+        operation: 'haul',
+        hours: 1,
+        clock: state.clock,
+        fieldId: null,
+        effectData: order.effectData,
+        equipment: catalog.equipment,
+      }),
+    ).toBe(burn);
+  });
+});
+
+describe('GT-015 truck unload_grain executes on the cargo bed', () => {
+  test('an empty truck is not a validation error and a loaded bed moves into a bin', () => {
+    const state = baseState();
+    const unit = truck(state);
+    const bin = state.structures.find(
+      (structure) => structure.capacityUnit === 'bu',
+    );
+    if (bin === undefined) throw new Error('missing bin');
+    const tool = findTool('unload_grain');
+    if (tool === undefined) throw new Error('unload_grain missing');
+    const empty = tool.invoke(
+      state,
+      { machineId: unit.machineId, structureId: bin.id },
+      { catalog },
+    );
+    expect(empty.code).toBe('GRAIN_TANK_EMPTY');
+    const cargo = {
+      id: 'L-GT-TRUCK-CARGO',
+      productId: 'corn',
+      quantity: 300,
+      unit: 'bu',
+      valueCents: 600_000,
+      truckLoadMachineId: unit.machineId,
+    };
+    const loaded = { ...state, inventory: [...state.inventory, cargo] };
+    const moved = tool.invoke(
+      loaded,
+      { machineId: unit.machineId, structureId: bin.id },
+      { catalog },
+    );
+    expect(moved.code).toBe('OK');
+    const binned = moved.state.inventory.find((lot) => lot.id === cargo.id);
+    expect(binned?.storageStructureId).toBe(bin.id);
+    expect(binned?.truckLoadMachineId).toBeUndefined();
+  });
+});
+
+describe('GT-016 payload compliance weighs the crop test weight', () => {
+  test('850 bu of 60 lb/bu soybeans is refused while 800 bu passes', () => {
+    const state = baseState();
+    const unit = truck(state);
+    const soybeanWeight = haulBushelWeightLbForCrop('soybean');
+    expect(soybeanWeight).toBe(60);
+    expect(
+      haulLoadGate(unit, 850, 180, catalog.equipment, soybeanWeight).code,
+    ).toBe('PAYLOAD_EXCEEDED');
+    expect(
+      haulLoadGate(unit, 800, 180, catalog.equipment, soybeanWeight).ok,
+    ).toBe(true);
+    // Corn keeps the legacy 56 lb/bu band.
+    expect(haulLoadGate(unit, 892, 180, catalog.equipment, 56).ok).toBe(true);
+  });
+});
+
+describe('GT-017 the 150-mile CDL gate is reachable from the public surface', () => {
+  test('a 420 km export-terminal haul is refused REGULATORY_BLOCK; a local haul is OK', () => {
+    const state = baseState();
+    const unit = truck(state);
+    const lot = {
+      id: 'L-GT-CDL',
+      productId: 'corn',
+      quantity: 800,
+      unit: 'bu',
+      valueCents: 800_000,
+      storageStructureId: 'grain_bin_hopper',
+    };
+    const order = {
+      ...haulOrder(state, 800),
+      id: 'WO-GT-CDL',
+      status: 'proposed' as const,
+      machineId: null,
+      operatorId: null,
+      effectData: {
+        kind: 'haul_grain' as const,
+        lotId: lot.id,
+        bushels: 800,
+        dest: 'export_terminal',
+      },
+    };
+    const staged = {
+      ...state,
+      inventory: [...state.inventory, lot],
+      workOrders: [...state.workOrders, order],
+    };
+    const refused = activateOperationWorkOrder(
+      staged,
+      { id: order.id, machineId: unit.machineId, operatorId: 'W-owner' },
+      undefined,
+      { equipment: catalog.equipment },
+    );
+    expect(refused.code).toBe('REGULATORY_BLOCK');
+    const data = refused.data as Record<string, unknown>;
+    expect(data['distanceKm']).toBe(420);
+    expect(data['exemptMiles']).toBe(150);
+    expect(Array.isArray(data['reasons'])).toBe(true);
+    expect(haulDistanceKmForDest('export_terminal')).toBeGreaterThan(241);
+  });
+});
+
+describe('GT-018 elevator queue idle posts once at haul completion', () => {
+  test('a queued haul posts the idle debit once and a replay does nothing', () => {
+    const state = baseState();
+    const unit = truck(state);
+    const lot = {
+      id: 'L-GT-QUEUE',
+      productId: 'corn',
+      quantity: 500,
+      unit: 'bu',
+      valueCents: 500_000,
+      storageStructureId: 'grain_bin_hopper',
+    };
+    const order = {
+      ...haulOrder(state, 400),
+      id: 'WO-GT-QUEUE',
+      machineId: unit.machineId,
+      effectData: {
+        kind: 'haul_grain' as const,
+        lotId: lot.id,
+        bushels: 400,
+        dest: 'spot_elevator',
+        queueWaitHours: 2,
+        queueIdleCents: 9000,
+      },
+    };
+    const staged = {
+      ...state,
+      inventory: [...state.inventory, lot],
+      workOrders: [...state.workOrders, order],
+    };
+    const after = applyHaulWorkOrder(
+      staged,
+      order,
+      order.effectData,
+      staged.clock,
+    );
+    const queuePostings = after.ledger.postings.filter(
+      (posting) => posting.onceKey === haulQueueIdleOnceKey('WO-GT-QUEUE'),
+    );
+    expect(queuePostings).toHaveLength(1);
+    const replay = applyHaulWorkOrder(
+      after,
+      order,
+      order.effectData,
+      staged.clock,
+    );
+    expect(replay).toBe(after);
+  });
+});
+
+describe('GT-019 configure_machine stamps a persisted trailer configuration', () => {
+  test('a valid trailer is published and an unknown one is refused', () => {
+    const state = baseState();
+    const unit = truck(state);
+    const tool = findTool('configure_machine');
+    if (tool === undefined) throw new Error('configure_machine missing');
+    expect(
+      validateToolArgs(tool, { machineId: unit.machineId, trailer: 'flatbed' })
+        .ok,
+    ).toBe(true);
+    const ok = tool.invoke(
+      state,
+      { machineId: unit.machineId, trailer: 'flatbed' },
+      { catalog },
+    );
+    expect(ok.code).toBe('OK');
+    expect(
+      ok.state.machinery.machines.find(
+        (machine) => machine.machineId === unit.machineId,
+      )?.configure?.trailer,
+    ).toMatchObject({ trailerType: 'flatbed', axles: 2 });
+    const bad = tool.invoke(
+      state,
+      { machineId: unit.machineId, trailer: 'banana' },
+      { catalog },
+    );
+    expect(bad.code).toBe('VALIDATION_ERROR');
+    expect(bad.state).toBe(state);
+  });
+});
+
+describe('GT-020 unstamped appraisal age is neutral, matching the auction basis', () => {
+  test('an unstamped 6500-hour truck quote equals the auction valuation before noise', () => {
+    const state = baseState();
+    const unit = truck(state);
+    const unstamped = {
+      ...unit,
+      acquisitionYearIndex: undefined,
+      acquisitionDay: undefined,
+    };
+    const quote = realisticResaleValueCents(
+      unstamped,
+      unstamped.condition,
+      state.clock,
+    );
+    const auction = auctionRealisedGrossCents({
+      bookCents: fullConditionValueCents(unstamped),
+      condition: unstamped.condition,
+      engineHours: unstamped.engineHours,
+      seed: 'gt-auction',
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      machineId: unstamped.machineId,
+    });
+    expect(Math.round(auction.grossCents / (1 + auction.noisePct))).toBe(quote);
+    // The stamped opening truck still ages on the calendar.
+    expect(
+      realisticResaleValueCents(unit, unit.condition, state.clock),
+    ).toBeLessThan(quote);
+  });
 });

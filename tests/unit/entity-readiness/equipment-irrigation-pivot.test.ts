@@ -3,12 +3,21 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { etWaterQualityFactor } from '../../../src/farmbench/engine/agronomy.ts';
 import {
   CALIBRATION_INTERVAL_DAYS,
   CALIBRATION_KINDS,
   calibrationDue,
 } from '../../../src/farmbench/engine/calibration.ts';
-import { fuelCapacityFor } from '../../../src/farmbench/engine/machinery-system.ts';
+import {
+  machineRepairQuote,
+  machineServiceOverdue,
+} from '../../../src/farmbench/engine/machinery.ts';
+import {
+  createMachinerySystem,
+  fuelCapacityFor,
+  MACHINE_LAY_UP_COST_CENTS,
+} from '../../../src/farmbench/engine/machinery-system.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
@@ -24,6 +33,8 @@ import {
   checkIrrigationFeasibility,
   clearBurstFromField,
   pipeBurstIrrigationGate,
+  WINTERISATION_COST_CENTS,
+  WINTERISATION_DEADLINE_DAY,
 } from '../../../src/farmbench/engine/water-rights.ts';
 import { infrastructureToolEntries } from '../../../src/farmbench/tools/registry/infrastructure.ts';
 import { configureMachineToolEntry } from '../../../src/farmbench/tools/registry/machinery-configure.ts';
@@ -153,7 +164,7 @@ function tool(name: string) {
 describe('IP-01 irrigation capability gates the bound machine', () => {
   test('positive: a pivot passes an irrigate_run / winterise_irrigation binding', () => {
     const state = baseState();
-    const pivot = pivotMachine(state);
+    const pivot = { ...pivotMachine(state), installedFieldId: fieldId(state) };
     for (const operation of ['irrigate_run', 'winterise_irrigation'] as const) {
       const verdict = machineCapabilityVerdict(
         state,
@@ -567,6 +578,371 @@ describe('IP-10 financed re-buy uses a monotonic issued-id ledger', () => {
     expect(codes).toContain("'DUPLICATE_FINANCING'");
     expect(source('tools/tool-codes.ts')).not.toContain(
       "code: 'HARNESS_ERROR' /* loan collision */",
+    );
+  });
+});
+
+/** Opening irrigation field plus a small capacity well for a known-mm pass. */
+function fieldWithWell() {
+  const state = baseState();
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing field');
+  const water = {
+    rights: [
+      {
+        id: `WR-${field.id}`,
+        sourceType: 'well' as const,
+        acres: field.acres,
+        annualLimitMl: 100,
+        usedMl: 0,
+      },
+    ],
+    wells: [
+      {
+        id: `WELL-${field.id}`,
+        capacityLpm: 500_000,
+        pumpEfficiency: 0.65,
+      },
+    ],
+    irrigationEvents: [],
+  };
+  return { state: { ...state, water }, field };
+}
+
+describe('F-01 contractor irrigation fallback', () => {
+  test('positive: an irrigation hire settles the shared water balance without an owned pivot', async () => {
+    const { findTool } = await import(
+      '../../../src/farmbench/tools/registry.ts'
+    );
+    const hire = findTool('hire_contractor');
+    if (hire === undefined) throw new Error('missing hire_contractor');
+    const { state, field } = fieldWithWell();
+    const beforeCash = state.finance.cashCents;
+    const result = hire.invoke(
+      state,
+      { service: 'irrigation', fieldId: field.id, mm: 10 },
+      { catalog },
+    );
+    expect(result.code).toBe('OK');
+    const afterField = result.state.fields.find(
+      (candidate) => candidate.id === field.id,
+    );
+    expect(afterField?.soil.waterMm).toBeGreaterThan(field.soil.waterMm);
+    const event = (result.state.water?.irrigationEvents ?? []).find(
+      (candidate) =>
+        candidate.id ===
+        (result.data as Record<string, unknown>)['irrigationEventId'],
+    );
+    expect(event).toBeDefined();
+    expect(event?.volumeMl).toBeCloseTo(
+      (10 * field.acres * 4046.8564224) / 1_000_000,
+      6,
+    );
+    expect(result.state.finance.cashCents).toBeLessThan(beforeCash);
+  });
+
+  test('negative: a burst field refuses PIPE_BURST_ACTIVE with state untouched', async () => {
+    const { findTool } = await import(
+      '../../../src/farmbench/tools/registry.ts'
+    );
+    const hire = findTool('hire_contractor');
+    if (hire === undefined) throw new Error('missing hire_contractor');
+    const { state, field } = fieldWithWell();
+    const burstState = {
+      ...state,
+      fields: [
+        { ...field, burstUntilDay: state.clock.day + 5 },
+        ...state.fields.slice(1),
+      ],
+    };
+    const result = hire.invoke(
+      burstState,
+      { service: 'irrigation', fieldId: field.id, mm: 10 },
+      { catalog },
+    );
+    expect(result.code).toBe('PIPE_BURST_ACTIVE');
+    expect((result.data as Record<string, unknown>)['enablingTool']).toBe(
+      'repair_burst_pipe',
+    );
+    expect(result.state).toBe(burstState);
+  });
+});
+
+describe('F-02 irrigation requires an installed field binding', () => {
+  test('negative: an uninstalled pivot is refused before it can irrigate', () => {
+    const state = baseState();
+    const pivot = pivotMachine(state);
+    const verdict = machineCapabilityVerdict(
+      state,
+      irrigationOrder(state, fieldId(state)),
+      pivot,
+      catalogView,
+    );
+    expect(verdict.ok).toBe(false);
+    expect(verdict.code).toBe('IRRIGATION_NOT_INSTALLED');
+    expect(verdict.data.enablingTool).toBe('configure_machine');
+  });
+
+  test('positive: install binds the field, re-install blocks the old one', () => {
+    const base = stateWithSecondField();
+    const state = {
+      ...base,
+      machinery: {
+        ...base.machinery,
+        machines: [...base.machinery.machines, pivotMachine(base)],
+      },
+    };
+    const id = fieldId(state);
+    const other = state.fields.find((field) => field.id !== id);
+    if (other === undefined) throw new Error('need a second field');
+    const machineId = pivotMachine(state).machineId;
+    const installed = configureMachineToolEntry.tool.invoke(
+      state,
+      { machineId, fieldId: id },
+      { catalog },
+    );
+    expect(installed.code).toBe('OK');
+    const pivot = installed.state.machinery.machines.find(
+      (machine) => machine.machineId === machineId,
+    );
+    if (pivot === undefined) throw new Error('missing pivot');
+    expect(
+      machineCapabilityVerdict(
+        installed.state,
+        irrigationOrder(state, id),
+        pivot,
+        catalogView,
+      ).ok,
+    ).toBe(true);
+    const moved = configureMachineToolEntry.tool.invoke(
+      installed.state,
+      { machineId, fieldId: other.id },
+      { catalog },
+    );
+    expect(moved.code).toBe('OK');
+    const movedPivot = moved.state.machinery.machines.find(
+      (machine) => machine.machineId === machineId,
+    );
+    if (movedPivot === undefined) throw new Error('missing moved pivot');
+    const verdict = machineCapabilityVerdict(
+      moved.state,
+      irrigationOrder(state, id),
+      movedPivot,
+      catalogView,
+    );
+    expect(verdict.ok).toBe(false);
+    expect(verdict.code).toBe('WRONG_FIELD');
+  });
+});
+
+describe('F-03 stationary pivot does not accrue road odometer km', () => {
+  test('positive: 60 irrigation hours leave the pivot odometer at 0 and service not overdue', () => {
+    const state = stateWithPivot();
+    const pivotId = pivotMachine(state).machineId;
+    const order = {
+      ...irrigationOrder(state, fieldId(state)),
+      status: 'complete' as const,
+      machineId: pivotId,
+      lastMachineId: pivotId,
+      lastProgressTick: state.clock.ticks,
+      lastProgressHours: 60,
+    };
+    const runState = { ...state, workOrders: [...state.workOrders, order] };
+    const next = createMachinerySystem().run(runState, {
+      completedClock: runState.clock,
+      seed: 'cf',
+    });
+    const after = next.machinery.machines.find(
+      (machine) => machine.machineId === pivotId,
+    );
+    if (after === undefined) throw new Error('missing pivot');
+    expect(after.odometerKm ?? 0).toBe(0);
+    expect(machineServiceOverdue(after)).toBe(false);
+  });
+
+  test('negative: a grain truck still reaches 500 km at 50 road hours', () => {
+    const state = baseState();
+    const truck = state.machinery.machines.find(
+      (machine) => machine.equipmentId === 'grain_truck_25t',
+    );
+    if (truck === undefined) throw new Error('missing truck');
+    const order = {
+      ...irrigationOrder(state, fieldId(state)),
+      status: 'complete' as const,
+      machineId: truck.machineId,
+      lastMachineId: truck.machineId,
+      lastProgressTick: state.clock.ticks,
+      lastProgressHours: 50,
+    };
+    const runState = { ...state, workOrders: [...state.workOrders, order] };
+    const next = createMachinerySystem().run(runState, {
+      completedClock: runState.clock,
+      seed: 'cf',
+    });
+    const after = next.machinery.machines.find(
+      (machine) => machine.machineId === truck.machineId,
+    );
+    if (after === undefined) throw new Error('missing truck after');
+    expect(after.odometerKm).toBe(500);
+    expect(machineServiceOverdue(after)).toBe(true);
+  });
+});
+
+describe('F-04 winterisation binds to an installed pivot', () => {
+  test('positive: winterising stamps the installed pivot and field date', async () => {
+    const { findTool } = await import(
+      '../../../src/farmbench/tools/registry.ts'
+    );
+    const winterise = findTool('winterise_irrigation');
+    if (winterise === undefined)
+      throw new Error('missing winterise_irrigation');
+    const state = stateWithPivot();
+    const id = fieldId(state);
+    const machineId = pivotMachine(state).machineId;
+    const installed = configureMachineToolEntry.tool.invoke(
+      state,
+      { machineId, fieldId: id },
+      { catalog },
+    );
+    expect(installed.code).toBe('OK');
+    const result = winterise.invoke(
+      installed.state,
+      { fieldId: id },
+      { catalog },
+    );
+    expect(result.code).toBe('OK');
+    const field = result.state.fields.find((candidate) => candidate.id === id);
+    expect(field?.winterisedYearIndex).toBe(installed.state.clock.yearIndex);
+    expect(field?.winterisedMachineId).toBe(machineId);
+    expect(() => assertStateInvariants(result.state)).not.toThrow();
+  });
+
+  test('negative: a broken installed pivot refuses winterisation', async () => {
+    const { findTool } = await import(
+      '../../../src/farmbench/tools/registry.ts'
+    );
+    const winterise = findTool('winterise_irrigation');
+    if (winterise === undefined)
+      throw new Error('missing winterise_irrigation');
+    const state = stateWithPivot();
+    const id = fieldId(state);
+    const machineId = pivotMachine(state).machineId;
+    const broken = {
+      ...state,
+      machinery: {
+        ...state.machinery,
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === machineId
+            ? { ...machine, installedFieldId: id, outOfService: true }
+            : machine,
+        ),
+      },
+    };
+    const result = winterise.invoke(broken, { fieldId: id }, { catalog });
+    expect(result.code).toBe('MACHINE_OUT_OF_SERVICE');
+    expect(result.state).toBe(broken);
+  });
+
+  test('negative: a dangling winterisedMachineId fails state invariants', () => {
+    const state = baseState();
+    const bad = {
+      ...state,
+      fields: state.fields.map((field) => ({
+        ...field,
+        winterisedMachineId: 'M-MISSING-PIVOT',
+      })),
+    };
+    expect(() => assertStateInvariants(bad)).toThrow();
+  });
+});
+
+describe('F-07 winterisation and lay-up are separate authorities', () => {
+  test('winterisation is 6,000 cents utilities; lay-up is 8,500 cents repairs', () => {
+    expect(WINTERISATION_COST_CENTS).toBe(6_000);
+    expect(MACHINE_LAY_UP_COST_CENTS).toBe(8_500);
+    expect(WINTERISATION_DEADLINE_DAY).toBe(280);
+  });
+});
+
+describe('F-08 breakdown repair restores condition', () => {
+  test('positive: readyTick completion charges once and applies the 20-point gain', () => {
+    const state = baseState();
+    const truck = state.machinery.machines.find(
+      (machine) => machine.equipmentId === 'grain_truck_25t',
+    );
+    if (truck === undefined) throw new Error('missing truck');
+    const broken = {
+      ...state,
+      machinery: {
+        ...state.machinery,
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === truck.machineId
+            ? {
+                ...machine,
+                condition: 30,
+                outOfService: true,
+                readyTick: state.clock.ticks,
+                workshopJobId: 'WS-F08',
+                breakdownRepairCents: 5_000,
+                repairTimeDays: 2,
+                repairVendor: 'dealer' as const,
+                repairResumeWorkOrderIds: [],
+              }
+            : machine,
+        ),
+      },
+    };
+    const next = createMachinerySystem().run(broken, {
+      completedClock: broken.clock,
+      seed: 'cf',
+    });
+    const after = next.machinery.machines.find(
+      (machine) => machine.machineId === truck.machineId,
+    );
+    if (after === undefined) throw new Error('missing truck after');
+    expect(after.outOfService).toBe(false);
+    expect(after.condition).toBe(50);
+    expect(after.breakdownRepairCents).toBeUndefined();
+    const repairDebits = next.ledger.postings.filter((posting) =>
+      posting.memo.startsWith('Breakdown repair'),
+    );
+    expect(repairDebits.length).toBe(1);
+  });
+
+  test('negative: a breakdown at condition 15 carries 5 days dealer downtime', () => {
+    const quote = machineRepairQuote({
+      machine: {
+        machineId: 'M-F08',
+        condition: 15,
+        engineHours: 100,
+        resaleValueCents: 1_000_000,
+        fullConditionValueCents: 1_000_000,
+      },
+      conditionGain: 20,
+      express: false,
+      partsInStock: true,
+      peakSeason: false,
+      vendor: 'dealer',
+      breakdown: true,
+    });
+    expect(quote.days).toBe(5);
+  });
+});
+
+describe('F-09 yield response is ET-driven, not a binary irrigation flag', () => {
+  test('positive: irrigated uses the same calibrated Ky curve as rainfed', () => {
+    const base = {
+      cropId: 'corn',
+      stage: 'flowering',
+      legacyWaterQuality: 1,
+      etActualMm: 100,
+      etPotentialMm: 200,
+    };
+    expect(
+      etWaterQualityFactor({ ...base, irrigated: true, legacyBinds: false }),
+    ).toBeCloseTo(
+      etWaterQualityFactor({ ...base, irrigated: false, legacyBinds: false }),
+      6,
     );
   });
 });

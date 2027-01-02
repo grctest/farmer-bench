@@ -1,7 +1,10 @@
 /** A government guarantee is a term, never extra principal. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { CREDIT_RATING_PREFIX } from '../../../src/farmbench/engine/credit.ts';
+import {
+  COMMERCIAL_DENIAL_PREFIX,
+  CREDIT_RATING_PREFIX,
+} from '../../../src/farmbench/engine/credit.ts';
 import { LENDER_FILED_DOC_PREFIX } from '../../../src/farmbench/engine/lender.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -37,11 +40,18 @@ function invoke(
 
 describe('government guarantee principal', () => {
   test('the disbursed principal equals the request, with the guarantee as a term', () => {
-    const state = stateWith([
+    const seeded = stateWith([
       `${CREDIT_RATING_PREFIX}A`,
-      `${LENDER_FILED_DOC_PREFIX}cash_flow_projection:artifact-1`,
-      `${LENDER_FILED_DOC_PREFIX}crop_plan`,
+      `${COMMERCIAL_DENIAL_PREFIX}equipment_term`,
+      `${LENDER_FILED_DOC_PREFIX}0:cash_flow_projection:artifact-1`,
+      `${LENDER_FILED_DOC_PREFIX}0:crop_plan`,
     ]);
+    // A leveraged farm fails the calibrated commercial screen, which is the
+    // documented prerequisite for the FSA guaranteed fallback.
+    const state: FarmState = {
+      ...seeded,
+      finance: { ...seeded.finance, debtCents: 10_000_000 },
+    };
     const requested = 10_000_000;
     const result = invoke('request_credit', state, {
       product: 'government_guaranteed',

@@ -675,7 +675,27 @@ describe('chore delegation through assign_task', () => {
       { catalog },
     );
     expect(specialised.code).toBe('OK');
-    return { state: specialised.state, workerId };
+    // Night stock chores require installed working lights.
+    const lit: FarmState = {
+      ...specialised.state,
+      extendedSystems: {
+        ...specialised.state.extendedSystems,
+        security: {
+          controls: [
+            {
+              id: 'SEC-yard-lighting',
+              siteId: 'yard',
+              controlId: 'lighting',
+              installedYearIndex: specialised.state.clock.yearIndex,
+              installedDay: specialised.state.clock.day,
+              conditionPct: 100,
+            },
+          ],
+          alarms: [],
+        },
+      },
+    };
+    return { state: lit, workerId };
   }
 
   test('lambing-watch and night checks bind hours, pay and audit', () => {

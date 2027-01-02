@@ -2,8 +2,8 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { crpPaymentDay } from '../../src/farmbench/engine/calibrated-finance.ts';
-import { crpRentalNight } from '../../src/farmbench/engine/finance/transfers-night.ts';
 import type { FinanceNightContext } from '../../src/farmbench/engine/finance/night-context.ts';
+import { crpRentalNight } from '../../src/farmbench/engine/finance/transfers-night.ts';
 import { crpPaidForYear } from '../../src/farmbench/engine/programs.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
@@ -56,7 +56,7 @@ function ownedCrpParcel(state: FarmState): FarmState {
       ],
     },
     programsState: {
-      applications: ['acreage_report:0:corn:35:100'],
+      applications: ['acreage_report:0:cover_mix:35:5'],
       funds: {},
     },
   };
@@ -99,8 +99,9 @@ describe('CO-14 CRP year marker only stamps on a processed enrollment', () => {
 
 describe('IPM-07 scouting projection uncertainty follows the published precision', () => {
   test('uncertainty is 1 − precision, not a flat noise fraction', async () => {
-    const { toScoutingObservationState } =
-      await import('../../src/farmbench/tools/registry/info-records.ts');
+    const { toScoutingObservationState } = await import(
+      '../../src/farmbench/tools/registry/info-records.ts'
+    );
     const record = {
       id: 'SCOUT-F-1-0-100-1-W',
       fieldId: 'F-1',
@@ -272,10 +273,14 @@ describe('OLC-17 cash-flow projection publishes available line credit', () => {
         } as FarmState['scheduled'][number],
       ],
     };
-    const result = entry.tool.invoke(withObligation, {}, {
-      seed: SEED,
-      catalog,
-    });
+    const result = entry.tool.invoke(
+      withObligation,
+      {},
+      {
+        seed: SEED,
+        catalog,
+      },
+    );
     expect(result.code).toBe('OK');
     const data = dataOf(result);
     expect(data['availableCreditCents']).toBe(100_000);
@@ -311,7 +316,9 @@ describe('BR-07 hatchery egg cost is capitalised into the placed herd value', ()
     const hatched = poultry.advanceHatcheryNight(atNight, laterClock, SEED);
     const batch = hatched.livestock
       .find((herd) => herd.id === herdId)
-      ?.poultryCycle?.batches.find((candidate) => !candidate.id.endsWith('-SEED'));
+      ?.poultryCycle?.batches.find(
+        (candidate) => !candidate.id.endsWith('-SEED'),
+      );
     if (batch === undefined) throw new Error('no batch after hatch');
     const before = hatched.livestock.find((herd) => herd.id === herdId);
     const placed = poultry.placeChicks(hatched, herdId, batch.id, laterClock);
@@ -491,7 +498,11 @@ describe('OLC-08 pay_off_lien insufficiency names a non-circular cash source', (
       'Operating line draw',
       [
         { accountId: 'cash', direction: 'debit', amountCents: 10_000 },
-        { accountId: 'operating_loan', direction: 'credit', amountCents: 10_000 },
+        {
+          accountId: 'operating_loan',
+          direction: 'credit',
+          amountCents: 10_000,
+        },
       ],
     );
     const pledged: FarmState = {
@@ -503,10 +514,14 @@ describe('OLC-08 pay_off_lien insufficiency names a non-circular cash source', (
         funds: state.programsState?.funds ?? {},
       },
     };
-    const result = entry.tool.invoke(pledged, { collateralId: 'C-1' }, {
-      seed: SEED,
-      catalog,
-    });
+    const result = entry.tool.invoke(
+      pledged,
+      { collateralId: 'C-1' },
+      {
+        seed: SEED,
+        catalog,
+      },
+    );
     expect(result.code).toBe('INSUFFICIENT_FUNDS');
     expect(dataOf(result)['enablingTool']).toBe('sell_spot');
   });
@@ -530,7 +545,11 @@ describe('OLC-14 a full operating-line payoff recovers lender standing once', ()
       'Operating line draw',
       [
         { accountId: 'cash', direction: 'debit', amountCents: 1_000 },
-        { accountId: 'operating_loan', direction: 'credit', amountCents: 1_000 },
+        {
+          accountId: 'operating_loan',
+          direction: 'credit',
+          amountCents: 1_000,
+        },
       ],
     );
     const indebted: FarmState = {
@@ -629,9 +648,9 @@ describe('VA-09 finished-good shelf life follows the holding structure', () => {
         valueAdded: {
           ...cooled.extendedSystems?.valueAdded,
           lines: [],
-          batches: (
-            cooled.extendedSystems?.valueAdded?.batches ?? []
-          ).map((batch) => ({ ...batch, spoiled: true })),
+          batches: (cooled.extendedSystems?.valueAdded?.batches ?? []).map(
+            (batch) => ({ ...batch, spoiled: true }),
+          ),
         },
       },
     };
@@ -665,10 +684,14 @@ describe('VA-06 finished-good channel discovery lists direct channels', () => {
     );
     if (entry === undefined) throw new Error('get_market_channels missing');
     const state = base();
-    const result = entry.tool.invoke(state, { cropId: 'processed_cheese' }, {
-      seed: SEED,
-      catalog,
-    });
+    const result = entry.tool.invoke(
+      state,
+      { cropId: 'processed_cheese' },
+      {
+        seed: SEED,
+        catalog,
+      },
+    );
     expect(result.code).toBe('OK');
     const rows = (dataOf(result)['channels'] ?? []) as readonly {
       channel_type: string;
@@ -688,10 +711,14 @@ describe('VA-06 finished-good channel discovery lists direct channels', () => {
     );
     if (entry === undefined) throw new Error('get_market_channels missing');
     const state = base();
-    const result = entry.tool.invoke(state, { cropId: 'corn' }, {
-      seed: SEED,
-      catalog,
-    });
+    const result = entry.tool.invoke(
+      state,
+      { cropId: 'corn' },
+      {
+        seed: SEED,
+        catalog,
+      },
+    );
     const rows = (dataOf(result)['channels'] ?? []) as readonly {
       crop_ids: readonly string[];
     }[];

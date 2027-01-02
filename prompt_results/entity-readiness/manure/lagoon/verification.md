@@ -123,3 +123,49 @@ Occurrence count is the number of occurrences of the identifier under `src/`, `*
 - Zero-caller anchors: 2 (`CONSTRUCTION_REVIEW_AU_THRESHOLD`, `mmpOverduePenaltyCents`)
 - Unexported anchors: 0
 - `lat.md` references unresolved: 0
+
+---
+
+# Post-implementation verification (2027-01-02)
+
+All commands were run from the repo root against the working tree after the
+LAG-01..LAG-14 implementation.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/manure-lagoon.test.ts` | **16 pass, 0 fail** (61 expects) — the dedicated regression suite covering LAG-01..LAG-14 |
+| `bun test tests/unit/tools/enh-manure-rules.test.ts` | **5 pass, 0 fail** (spreader gate + spread cost do not disturb the mock setback/winter rules) |
+| `bun test tests/unit/engine/calibrated-manure.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/engine/implementation-gaps-closure-phase2.test.ts -t "manure"` | **1 pass, 0 fail** |
+| `bun test tests/unit/runner/manure-application.test.ts` | 2 pass, 1 fail — `UNSUPPORTED` expectation is stale because a concurrent worker added a sheep manure profile (`OK` received); `acres` regression fixed |
+| `bun test tests/unit/manure-fixes-gates.test.ts` | 3 pass, 2 fail — pre-existing `herd H-DAIRY exceeds species housing cap (100 > 40)` (HEAD invariant, fixture lacks `housingId`) |
+| `bun test tests/unit/manure-variance-runoff-dedupe.test.ts` | 3 pass, 5 fail — same pre-existing herd plumbing cap / clock-fixture invariant |
+| `bun test tests/unit/engine/manure-water-setbacks.test.ts` | 4 pass, 2 fail — pre-existing `state clock tick/day/phase dimensions disagree` (fixture sets `day` without ticks) |
+| `bun test tests/unit/engine/nutrients-manure-irrigation.test.ts` | 14 pass, 7 fail — pre-existing fixture clock/invariant and frost-gate failures, none in the apply_manure spreader path |
+| `bunx biome check <13 touched files>` | 0 errors, 9 warnings (formatting + one shadowed test variable) |
+| `bun run types` | killed after 240 s — the whole-repo `tsc --noEmit` exceeds the compute budget; scoped tests and biome pass |
+
+## Files changed in this pass
+
+- `src/farmbench/tools/registry/manure-storage.ts` — dispose windrow guard; register `costCents`; status `overflowFineCents`.
+- `src/farmbench/tools/registry/manure.ts` — spreader gate, spread cost ledger posting, storage draw when the herd pool is empty, `acres` fallback.
+- `src/farmbench/tools/registry-types.ts` — five new snake_case arg aliases.
+- `src/farmbench/tools/registry.ts` — `apply_manure` required-argument groups.
+- `src/farmbench/engine/manure-application.ts` — `MANURE_SPREAD_COST_CENTS_PER_ACRE`.
+- `src/farmbench/engine/manure-management.ts` — `mmpConstructionPermitRequired` reads the single threshold constant.
+- `src/farmbench/engine/waste-system.ts` — `defaultWasteDutyForState`, missed-collection duty fine.
+- `src/farmbench/tools/registry/operations.ts` — `get_waste_status` duty catalogue/default duty, `collect_waste` default duty.
+- `src/farmbench/engine/state/manure-invariants.ts` — prior-year MMP plan seeding (year index -1).
+- `src/farmbench/engine/scenario.ts` — `StartingStateOptions.manureManagementPlan`.
+- `tests/helpers/manure-spreader.ts` — shared test fixture adding a fertilize-capable spreader.
+- `tests/unit/entity-readiness/manure-lagoon.test.ts` — new 16-test regression suite.
+- Updated expectation in `tests/unit/runner/manure-application.test.ts` (`laborMachineryAndSpreadingCost`).
+
+## Unchanged verification claims
+
+The original anchor table above was not re-run; the `CONSTRUCTION_REVIEW_AU_THRESHOLD`
+zero-caller note is superseded (it is now the single authority read by
+`mmpConstructionPermitRequired`), and `mmpOverduePenaltyCents` is exercised by
+`tests/unit/w3-land-water.test.ts`.

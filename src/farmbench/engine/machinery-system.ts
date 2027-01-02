@@ -5,18 +5,21 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   balerCalibrationLossPct,
+  CALIBRATION_INTERVAL_DAYS,
   type CalibrationKind,
   calibrationFuelUpliftPct,
   calibrationOverdue,
   machineWinterisationDue,
   mowerCutQualityLossPct,
-  overlapWastePct,
+  mulcherCalibrationLossPct,
   partsLeadTimeExposure,
   planterSeedErrorPct,
+  sprayerOverlapWastePct,
   sprayerOverapplyPct,
   unevenEmergencePenaltyPct,
 } from './calibration.ts';
 import type { SimClock } from './clock.ts';
+import { haulBushelWeightLbForCrop } from './crop-haul.ts';
 import {
   cleanDairyProductSpill,
   createDairyProductSpill,
@@ -42,6 +45,7 @@ import {
   applyMachineFireDamage,
   applyMachineWear,
   applyStructureConditionWrite,
+  BREAKDOWN_REPAIR_CONDITION_GAIN,
   breakdownHazard,
   COLD_WEAR_MULTIPLIER,
   cleanMachineSpill,
@@ -83,6 +87,7 @@ import {
   machineSpillReportable,
   machineSpillSpreadShare,
   machineWeightFuelUpliftPct,
+  operatorSkillBreakdownMultiplier,
   readyTickAfterDays,
   recordMachineDistanceKm,
   recordMachineSpill,
@@ -95,6 +100,10 @@ import {
   withRecomputedResale,
 } from './machinery.ts';
 import { returnExpiredLeasedMachines } from './machinery-lease.ts';
+import {
+  applyParlorCalibrationConsequence,
+  parlorCalibrationOverdue,
+} from './milking-parlor.ts';
 import {
   applyResumeCancel,
   autoResumeDecision,
@@ -152,7 +161,10 @@ export interface MachineryEquipmentView {
     readonly tier: string;
     readonly fuel_l_per_hour: number | null;
     readonly fuel_l_per_km: number | null;
+    readonly working_speed_kph?: number | null;
     readonly fuel_capacity_l: number | null;
+    /** Published loader lift rating read by the construct overload wear uplift. */
+    readonly ratedLoadT?: number | null;
   }[];
 }
 
@@ -177,8 +189,18 @@ function registerEquipmentView(
   activeEquipmentView = equipment;
 }
 
-/** Fallback burn rates (L/h) by equipment kind when the catalog is silent. */
-const FALLBACK_BURN_L_PER_H: Readonly<Record<string, number>> = {
+/** Classifies a sprayer by its catalog `kind` rather than an id substring. */
+function isSprayerMachine(
+  machine: FarmState['machinery']['machines'][number],
+): boolean {
+  const row = activeEquipmentView?.machines.find(
+    (entry) => entry.id === machine.equipmentId,
+  );
+  if (row !== undefined) return row.kind === 'sprayer';
+  return machine.equipmentId?.includes('sprayer') === true;
+}
+
+/** Fallback burn rates (L/h) by equipment kind when the catalog is silent. */const FALLBACK_BURN_L_PER_H: Readonly<Record<string, number>> = {
   tractor: 14,
   combine: 32,
   sprayer: 12,
@@ -326,6 +348,7 @@ export function createMachinerySystem(
       for (const order of next.workOrders) {
         if (
           order.status !== 'active' ||
+          order.operation === 'construct' ||
           order.lastProgressTick !== clock.ticks ||
           (order.lastProgressHours ?? 0) <= 0 ||
           order.fieldId.length === 0
@@ -478,6 +501,8 @@ export function createMachinerySystem(
             operatingOrder.operation,
             operatingOrder,
             terrainUplift,
+            undefined,
+            next,
           );
           const tillageFactor = tillageFuelMultiplierFor(
             next,
@@ -505,10 +530,21 @@ export function createMachinerySystem(
         }
         // Issued PPE discounts breakdown probability through the same hazard as the
         // global injury roll, without a new constant. Headers roll their own curve on the same hours.
+        // The bound operator's persisted skill scales the same hazard: a seasoned
+        // hand runs the unit more kindly than one barely at the specialty floor.
+        const operatorSkill =
+          operatingOrder === undefined || operatingOrder.operatorId === null
+            ? undefined
+            : next.labour?.workers.find(
+                (worker) => worker.id === operatingOrder.operatorId,
+              )?.skill;
+        const skillBreakdown = operatorSkillBreakdownMultiplier(operatorSkill);
         const probability = machineBreakdownProbability(
-          isHeaderMachine(machine)
-            ? headerBreakageHazard(machine, hours) * ppeHazardFactor(next)
-            : breakdownHazard(machine, hours) * ppeHazardFactor(next),
+          (isHeaderMachine(machine)
+            ? headerBreakageHazard(machine, hours)
+            : breakdownHazard(machine, hours)) *
+            ppeHazardFactor(next) *
+            skillBreakdown,
           {
             inRegime,
             neglectUplift: inRegime
@@ -550,6 +586,30 @@ export function createMachinerySystem(
           (freezing ? COLD_WEAR_MULTIPLIER : 0.5) *
           (1 + fuelQualityUpliftPct(machine)) *
           (1 + foulingUplift);
+        // Loader construct overload wear: the booked load and the bound
+        // attachment's published rating feed the shared wear uplift so a
+        // legal-but-heavy lift grinds the machine.
+        const constructLoadT =
+          operatingOrder?.operation === 'construct'
+            ? operatingOrder.actualLoadT
+            : undefined;
+        const loaderRatedLoadT =
+          constructLoadT === undefined
+            ? undefined
+            : (() => {
+                const attachmentId =
+                  operatingOrder?.configuredAttachmentId ??
+                  machine.attachmentId ??
+                  machine.configure?.attachmentId ??
+                  machine.equipmentId;
+                if (attachmentId === undefined) return undefined;
+                const rated = activeEquipmentView?.machines.find(
+                  (entry) => entry.id === attachmentId,
+                )?.ratedLoadT;
+                return rated === null || rated === undefined
+                  ? undefined
+                  : rated;
+              })();
         // A tillage frame carries its own Night structural-break curve, keyed
         // by the implement id so a deep-rip shank failure is not absorbed into
         // the tractor's engine-hour breakdown roll. Headers keep their own
@@ -592,11 +652,12 @@ export function createMachinerySystem(
           const partsInStock = hasSpareParts(next);
           const repairQuote = machineRepairQuote({
             machine,
-            conditionGain: 20,
+            conditionGain: BREAKDOWN_REPAIR_CONDITION_GAIN,
             express: false,
             partsInStock,
             peakSeason: isPeakRepairSeason(clock.day),
             vendor: 'dealer',
+            breakdown: true,
           });
           // A breakdown can also release a bounded spill. Deterministic and
           // seeded so replay reproduces it; one active spill per machine is
@@ -653,6 +714,12 @@ export function createMachinerySystem(
               hours,
               wearFactor,
               weather: wearWeather,
+              ...(constructLoadT === undefined
+                ? {}
+                : { loadT: constructLoadT }),
+              ...(loaderRatedLoadT === undefined
+                ? {}
+                : { ratedLoadT: loaderRatedLoadT }),
             }),
             ...(coldStartRisk > 0
               ? { coldStartRiskPct: coldStartRisk * 100 }
@@ -684,6 +751,10 @@ export function createMachinerySystem(
           hours,
           wearFactor,
           weather: wearWeather,
+          ...(constructLoadT === undefined ? {} : { loadT: constructLoadT }),
+          ...(loaderRatedLoadT === undefined
+            ? {}
+            : { ratedLoadT: loaderRatedLoadT }),
         });
         if (coldStartRisk > 0) {
           worn = { ...worn, coldStartRiskPct: coldStartRisk * 100 };
@@ -872,6 +943,7 @@ export function createMachinerySystem(
       // phase, not only Night (daytime work is the bulk of the distance).
       next = applyMachineOdometer(next, clock);
       if (next.clock.phase === 'night') {
+        next = applyBulkTankCoolingHours(next, clock, seed);
         next = runScheduledMaintenance(next);
       }
       // T8 lay-up (night pass always on).
@@ -1004,33 +1076,66 @@ function roadHaulBurnL(
   operation: string,
   order: WorkOrderState | undefined,
   terrainUplift: number,
+  effectData?: WorkOrderEffectData,
+  state?: FarmState,
 ): number | null {
   if (operation !== 'haul' && operation !== 'transport_machine') return null;
   const catalog = equipment?.machines.find(
     (item) => item.id === machine.equipmentId,
   );
   const rate = catalog?.fuel_l_per_km;
-  if (
-    rate === null ||
-    rate === undefined ||
-    !Number.isFinite(rate) ||
-    rate <= 0
-  ) {
+  // A catalog row with no distance rate (tractors publish a 30 kph travel
+  // rating and an hourly burn) still has a road basis: the hourly rate over the
+  // published travel speed. Derive the per-km rate from that rating instead of
+  // silently dropping the road distance and falling back to field-hour burn.
+  const catalogHourly = catalog?.fuel_l_per_hour;
+  const catalogSpeed = catalog?.working_speed_kph;
+  const roadRateLPerKm =
+    typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+      ? rate
+      : typeof catalogHourly === 'number' &&
+          Number.isFinite(catalogHourly) &&
+          catalogHourly > 0 &&
+          typeof catalogSpeed === 'number' &&
+          Number.isFinite(catalogSpeed) &&
+          catalogSpeed > 0
+        ? catalogHourly / catalogSpeed
+        : null;
+  if (roadRateLPerKm === null) {
     return null;
   }
-  const effectData = order?.effectData;
-  const dest = effectData?.kind === 'haul_grain' ? effectData.dest : 'elevator';
+  // A haul_grain order carries its own destination and tonnage, so both the
+  // road distance and the load count come from the persisted effect rather
+  // than the field-geometry plan; the effect on the live order wins, with the
+  // caller's copy covering the pre-order/observation seam.
+  const persistedEffect = order?.effectData;
+  const haulEffect =
+    persistedEffect?.kind === 'haul_grain'
+      ? persistedEffect
+      : effectData?.kind === 'haul_grain'
+        ? effectData
+        : undefined;
+  const dest = haulEffect?.dest ?? 'elevator';
+  const haulLot =
+    state === undefined || haulEffect === undefined
+      ? undefined
+      : state.inventory.find((lot) => lot.id === haulEffect.lotId);
   const loads =
-    effectData?.kind === 'haul_grain'
-      ? truckLoadsForBushels(effectData.bushels)
-      : 1;
+    haulEffect === undefined
+      ? 1
+      : truckLoadsForBushels(
+          haulEffect.bushels,
+          haulBushelWeightLbForCrop(haulLot?.productId),
+        );
   if (loads <= 0) return 0;
   const distanceKm =
-    order === undefined ? haulDistanceKmForDest(dest) : chargedRoadKm(order);
+    order === undefined || haulEffect !== undefined
+      ? haulDistanceKmForDest(dest)
+      : chargedRoadKm(order);
   if (distanceKm <= 0) return 0;
   return (
     Math.round(
-      distanceKm * rate * loads * (1 + Math.max(0, terrainUplift)) * 100,
+      distanceKm * roadRateLPerKm * loads * (1 + Math.max(0, terrainUplift)) * 100,
     ) / 100
   );
 }
@@ -1121,6 +1226,8 @@ export function workOrderFuelBurnL(input: WorkOrderBurnInput): number {
     operation,
     progressedOrder,
     terrainUplift,
+    input.effectData,
+    state,
   );
   if (roadBurnL !== null) return roadBurnL;
   const implementId =
@@ -1295,15 +1402,26 @@ function regimeFuelUplift(
   });
   // Configured weight pulls harder: option/ballast mass moves fuel burn
   // through the same draw (planting compaction shape reused, not forked).
-  // Contaminated on-board fuel burns extra through the persisted quality
-  // stamp, read here so burn, wear (mapping fold) and quotes agree.
+  // A mounted header is extra load too (CH-06).
+  const headerMounted =
+    operation === 'harvest' &&
+    ((effectData as { readonly headerId?: string } | undefined)?.headerId !==
+      undefined ||
+      machine.headerId !== undefined ||
+      machine.configure?.headerId !== undefined);
+  // A bound implement's stamped weight (e.g. a no-till coulter on the planter)
+  // is the working load and wins over the power unit's own configure.
+  const implementWeightKg =
+    implement?.configure?.implementWeightKg ??
+    machine.configure?.implementWeightKg;
   const weight = machineWeightFuelUpliftPct({
-    ...(machine.configure?.implementWeightKg !== undefined
-      ? { implementWeightKg: machine.configure.implementWeightKg }
+    ...(implementWeightKg !== undefined
+      ? { implementWeightKg }
       : {}),
     ...(machine.configure?.ballastKg !== undefined
       ? { ballastKg: machine.configure.ballastKg }
       : {}),
+    ...(headerMounted ? { headerMounted: true } : {}),
   });
   const quality = fuelQualityUpliftPct(machine);
   return (
@@ -1408,9 +1526,17 @@ function completeReadyRepairs(
       repairTimeDays: _repairDays,
       repairVendor: _repairVendor,
       repairResumeWorkOrderIds: _resume,
+      breakdownRepairCents: _breakdownCents,
       ...rest
     } = machine;
-    return { ...rest, outOfService: false };
+    // The quoted breakdown repair restores the condition gain it was priced
+    // for, so returning to service at readyTick is a real repair rather than a
+    // free downtime (F-08).
+    const returned =
+      breakdownRepairCents > 0
+        ? repairMachine(rest, BREAKDOWN_REPAIR_CONDITION_GAIN, 0).machine
+        : rest;
+    return { ...returned, outOfService: false };
   });
   if (!changed) return state;
   const baseState: FarmState = {
@@ -1534,6 +1660,15 @@ function deliverDueFuel(state: FarmState): FarmState {
       };
       continue;
     }
+    // A diesel delivery settles into the persisted `fuel_tank` structure. If the
+    // tank has been sold/removed, defer the order instead of minting a lot that
+    // references a missing storage structure (which trips the state invariant).
+    if (
+      order.productId === 'diesel' &&
+      !next.structures.some((structure) => structure.id === 'fuel_tank')
+    ) {
+      continue;
+    }
     const ledger = applyEffects(next, [
       {
         type: 'post',
@@ -1593,7 +1728,7 @@ function deliverDueFuel(state: FarmState): FarmState {
  * uncalibrated planters seed with population error (notice + emergence
  * penalty), and soft tyres raise burn (applied in the fuel draw above).
  */
-function applyCalibrationConsequences(
+export function applyCalibrationConsequences(
   state: FarmState,
   clock: SimClock,
   seed: string,
@@ -1626,6 +1761,8 @@ function applyCalibrationConsequences(
       (machine.calibrationDays === undefined &&
         order.operation !== 'plant' &&
         order.operation !== 'till' &&
+        order.operation !== 'mulch' &&
+        order.operation !== 'spray' &&
         order.operation !== 'bale_forage' &&
         order.operation !== 'bale_straw')
     ) {
@@ -1637,34 +1774,52 @@ function applyCalibrationConsequences(
       calibrationOverdue(kind, machine.calibrationDays?.[kind], now);
     if (
       order.operation === 'spray' &&
-      order.effectData?.kind === 'spray_field' &&
-      overdue('sprayer')
+      order.effectData?.kind === 'spray_field'
     ) {
-      const errorPct = sprayerOverapplyPct(true);
+      const uncalibrated = overdue('sprayer');
       const rtkInstalled =
         machine.configure?.installedOptions?.includes('guidance_rtk_kit') ===
         true;
-      const overlap = overlapWastePct(!rtkInstalled);
-      efficacyStamps.set(order.id, {
-        overapplyPct: errorPct,
-        overlapPct: overlap,
-      });
-      const extraL =
+      // Guidance strength, not kit presence alone, sets the overlap waste: a
+      // fresh RTK kit eliminates it, an overdue sprayer calibration lapses the
+      // signal and recovers only half the benefit, and an unguided sprayer
+      // keeps the published 7.5% waste.
+      const lastSprayerCalibration = machine.calibrationDays?.['sprayer'];
+      const rtkLapsedDays =
+        machine.rtkLapsedDays ??
+        (lastSprayerCalibration === undefined
+          ? now
+          : Math.max(
+              0,
+              now - lastSprayerCalibration - CALIBRATION_INTERVAL_DAYS.sprayer,
+            ));
+      const overlap = sprayerOverlapWastePct({ rtkInstalled, rtkLapsedDays });
+      const errorPct = uncalibrated ? sprayerOverapplyPct(true) : 0;
+      if (uncalibrated || overlap > 0) {
+        efficacyStamps.set(order.id, {
+          overapplyPct: errorPct,
+          overlapPct: overlap,
+        });
+      }
+      // Over-application is physically applied and consumed from inventory at
+      // completion; only the overlap wasted outside the swath is priced here
+      // so the same litres are never charged twice.
+      const wastedL =
         (order.lastProgressHours ?? 0) *
         order.areaRateAcH *
         order.effectData.rateLPerAcre *
-        (errorPct + overlap);
+        overlap;
       const unitCents = unitValueCents(next, order.effectData.productId, 'L');
       const noticeId = `NOTICE-SPRAY-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`;
       const alreadyPosted = next.notices.some(
         (notice) => notice.id === noticeId,
       );
-      if (extraL > 0 && unitCents !== null && !alreadyPosted) {
-        const wasteCents = Math.max(1, Math.round(extraL * unitCents));
+      if (uncalibrated && wastedL > 0 && unitCents !== null && !alreadyPosted) {
+        const wasteCents = Math.max(1, Math.round(wastedL * unitCents));
         next = applyEffects(next, [
           {
             type: 'post',
-            memo: `Sprayer over-application waste (${order.id})`,
+            memo: `Sprayer overlap waste (${order.id})`,
             entries: [
               {
                 accountId: 'crop_protection',
@@ -1680,16 +1835,18 @@ function applyCalibrationConsequences(
           },
         ]);
       }
-      next = addNoticeOnce(next, {
-        id: noticeId,
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code: 'SPRAYER_UNCALIBRATED',
-        message:
-          `Uncalibrated sprayer over-applies by ${(errorPct * 100).toFixed(0)}% ` +
-          `with ${(overlap * 100).toFixed(1)}% overlap waste`,
-      });
+      if (uncalibrated) {
+        next = addNoticeOnce(next, {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'SPRAYER_UNCALIBRATED',
+          message:
+            `Uncalibrated sprayer over-applies by ${(errorPct * 100).toFixed(0)}% ` +
+            `with ${(overlap * 100).toFixed(1)}% overlap waste`,
+        });
+      }
     }
     if (order.operation === 'plant' && overdue('planter')) {
       const errorPct = planterSeedErrorPct(true);
@@ -1784,6 +1941,34 @@ function applyCalibrationConsequences(
           'from out-of-tolerance cutting height/conditioner setup; calibrate_equipment with kind mower',
       });
     }
+    if (order.operation === 'mulch' && overdue('mulcher')) {
+      // The mulcher calibration debit is the bounded residue-incorporation
+      // loss published by `mulcherCalibrationLossPct`: an overdue setting
+      // leaves more residue on the surface (MULCHER-M-01).
+      const lossPct = mulcherCalibrationLossPct(true);
+      const fieldIndex = next.fields.findIndex(
+        (field) => field.id === order.fieldId,
+      );
+      const field = next.fields[fieldIndex];
+      if (field !== undefined && lossPct > 0) {
+        const fields = [...next.fields];
+        fields[fieldIndex] = {
+          ...field,
+          residueKgHa: (field.residueKgHa ?? 0) * (1 - lossPct / 100),
+        };
+        next = { ...next, fields };
+      }
+      next = addNoticeOnce(next, {
+        id: `NOTICE-MULCHER-CALIBRATION-${clock.yearIndex}-${clock.day}-${order.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'MULCHER_UNCALIBRATED',
+        message:
+          `Uncalibrated mulcher left ${lossPct.toFixed(1)}% more residue on the ` +
+          'surface than a calibrated pass; calibrate_equipment with kind mulcher',
+      });
+    }
     if (
       (order.operation === 'bale_forage' || order.operation === 'bale_straw') &&
       overdue('baler')
@@ -1816,6 +2001,27 @@ function applyCalibrationConsequences(
           'Soft/wrong-pressure tyres raise fuel burn and compaction risk',
       });
     }
+  }
+  // Parlor calibration advisory: the parlor is not work-order machine, so its
+  // overdue vacuum/liner stamp is settled here through the same shared
+  // consequence the collect path applies (SCC +120, components ×0.9).
+  for (const machine of next.machinery.machines) {
+    if (machine.equipmentId !== 'milking_parlor') continue;
+    if (!parlorCalibrationOverdue(machine, now)) continue;
+    const consequence = applyParlorCalibrationConsequence({
+      overdue: true,
+      scc: 0,
+    });
+    next = addNoticeOnce(next, {
+      id: `NOTICE-PARLOR-CALIBRATION-NIGHT-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'PARLOR_UNCALIBRATED',
+      message:
+        `Parlor calibration overdue: SCC +${consequence.scc} and component multiplier ` +
+        `${consequence.multiplier} at collect; calibrate_equipment {kind:'milking_parlor'}`,
+    });
   }
   if (efficacyStamps.size > 0) {
     next = {
@@ -2520,8 +2726,8 @@ function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
       phase: clock.phase,
       code: 'FUEL_TANK_LEAK',
       message:
-        `Yard fuel tank leaked ${drawn} L overnight at condition ` +
-        `${tank.condition}; cleanup restored ${restored} L` +
+        `Yard fuel tank leak contained at condition ${tank.condition}: ` +
+        `${drawn} L drawn and ${restored} L restored by cleanup` +
         (priced.posted ? ` (${pricedCents}c containment/cleanup posted)` : ''),
     },
   );
@@ -2532,7 +2738,7 @@ function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
  * Night tick. Arrival itself stays predicate-based (`machineDelivered`
  * gates activation); the Night tick is where the yard learns about it.
  */
-function applyDeliveryNotices(state: FarmState, clock: SimClock): FarmState {
+export function applyDeliveryNotices(state: FarmState, clock: SimClock): FarmState {
   const today = dayOrdinal(clock.yearIndex, clock.day);
   let next = state;
   for (const machine of next.machinery.machines) {
@@ -2658,12 +2864,113 @@ function machineryLedgerDebtPoints(state: FarmState): number {
  * cold-soak damage below.
  */
 export const MACHINE_LAY_UP_COST_CENTS = 8_500;
+/**
+ * Cooling hours a bound bulk tank accrues per Night tick. Purpose: the tank is
+ * not a work-order machine, so without this accumulator its 100 h service
+ * interval and breakdown hazard could never be reached. Owner: machinery
+ * system. Sync: the service interval stays `MACHINE_SERVICE_INTERVAL_HOURS`.
+ */
+export const BULK_TANK_COOLING_HOURS_PER_DAY = 1;
 // @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
 /** Shared machine lay up notice constant used across machinery system calculations. */
 export const MACHINE_LAY_UP_NOTICE = 'MACHINE_LAID_UP';
 
-function applyMachineOdometer(state: FarmState, clock: SimClock): FarmState {
+/**
+ * Accrues the bulk tank's cooling hours, applies the same weather wear as other
+ * operating machines and rolls the bounded breakdown hazard once per Night while
+ * a dairy herd is bound and the tank is working. An unbound, laid-up or
+ * out-of-service tank accrues nothing.
+ */
+function applyBulkTankCoolingHours(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  const boundTankIds = new Set(
+    state.livestock
+      .filter(
+        (herd) =>
+          herd.speciesId === 'dairy_cow' && herd.tankMachineId !== undefined,
+      )
+      .map((herd) => herd.tankMachineId as string),
+  );
+  if (boundTankIds.size === 0) return state;
+  const freezing = isFreezingSeason(clock.day);
+  const hours = BULK_TANK_COOLING_HOURS_PER_DAY;
+  let broken: { machineId: string; readyTick: number } | undefined;
   const machines = state.machinery.machines.map((machine) => {
+    if (
+      machine.equipmentId !== 'bulk_tank' ||
+      !boundTankIds.has(machine.machineId) ||
+      machine.outOfService === true ||
+      layUpProtectionActive(machine, clock.yearIndex)
+    ) {
+      return machine;
+    }
+    const worn = applyMachineWear(machine, {
+      hours,
+      wearFactor: freezing ? COLD_WEAR_MULTIPLIER : 0.5,
+    });
+    const hazard = breakdownHazard(worn, hours);
+    const broke = rollBreakdown(
+      seed,
+      clock.day,
+      clock.phase,
+      worn.machineId,
+      hazard,
+      clock.yearIndex,
+    );
+    if (!broke) return worn;
+    const readyTick = readyTickAfterDays(clock.ticks, 2);
+    broken = { machineId: worn.machineId, readyTick };
+    return {
+      ...worn,
+      outOfService: true,
+      readyTick,
+      repairTimeDays: 2,
+      repairVendor: 'dealer',
+    };
+  });
+  const next = { ...state, machinery: { machines } };
+  if (broken === undefined) return next;
+  return addNoticeOnce(next, {
+    id: `NOTICE-BREAKDOWN-${clock.yearIndex}-${clock.day}-${broken.machineId}`,
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code: 'MACHINE_BREAKDOWN',
+    enablingTool: 'repair_machine',
+    message:
+      `Bulk tank ${broken.machineId} broke down; out of service until tick ` +
+      `${broken.readyTick}. Use repair_machine or wait for the workshop.`,
+  });
+}
+
+/**
+ * True when the machine never leaves its field, so field-work hours must not
+ * accrue road kilometres on the 500 km service clock. Purpose: a stationary
+ * irrigation pivot cannot halve its 100 h service interval through odometer
+ * accrual. Owner: machinery system. Sync: catalog `kind: 'irrigation'` and the
+ * catalog-less pivot id both resolve to a stationary machine.
+ */
+function machineIsStationaryIrrigation(
+  machine: FarmState['machinery']['machines'][number],
+): boolean {
+  if (machine.equipmentId === 'irrigation_pivot') return true;
+  if (machine.equipmentId === undefined) return false;
+  return (
+    activeEquipmentView?.machines.find(
+      (entry) => entry.id === machine.equipmentId,
+    )?.kind === 'irrigation'
+  );
+}
+
+export function applyMachineOdometer(state: FarmState, clock: SimClock): FarmState {
+  const machines = state.machinery.machines.map((machine) => {
+    // A stationary pivot earns engine-hours, not road kilometres; the 500 km
+    // service seam would otherwise fire at 50 field hours (F-03).
+    if (machineIsStationaryIrrigation(machine)) return machine;
     const order = state.workOrders.find((candidate) => {
       if (
         candidate.lastProgressTick !== clock.ticks ||
@@ -2704,10 +3011,10 @@ function layUpProtectionActive(
 
 /**
  * Cold exposure only spares a machine whose referenced shed still stands.
- * Purpose: cover is a service of a real structure, so a failed or sold shed
- * resumes cold soak. Owner: machinery system. Sync: legacy lay-ups with no
- * structure id keep their existing behaviour; the threshold is the published
- * structure failure threshold.
+ * Purpose: cover is a service of a real structure, so a failed, sold or
+ * unreferenced shed resumes cold soak. Owner: machinery system. Sync: a
+ * legacy lay-up with no structure id is treated as uncovered, and the
+ * threshold is the published structure failure threshold.
  */
 export function layUpCoverActive(
   state: FarmState,
@@ -2715,10 +3022,9 @@ export function layUpCoverActive(
   yearIndex: number,
 ): boolean {
   if (!layUpProtectionActive(machine, yearIndex)) return false;
-  if (machine.layUpStructureId === undefined) return true;
-  const shed = state.structures.find(
-    (structure) => structure.id === machine.layUpStructureId,
-  );
+  const shedId = machine.layUpStructureId;
+  if (shedId === undefined) return false;
+  const shed = state.structures.find((structure) => structure.id === shedId);
   return shed !== undefined && shed.condition > STRUCTURE_FAILED_CONDITION_PCT;
 }
 
@@ -2732,15 +3038,21 @@ export interface CoveredMachineShed {
 /**
  * Every structure that can provide covered machine storage (any intact or
  * damaged `sq_ft` structure), with free floor area. Purpose: storage must not
- * depend on a single hard-coded catalog id. Owner: machinery system.
+ * depend on a single hard-coded catalog id. Owner: machinery system. Sync: only
+ * lay-ups whose cover is still live this crop year occupy floor area, so an
+ * expired `laidUp` stamp cannot block the shed forever.
  */
-export function coveredMachineSheds(state: FarmState): CoveredMachineShed[] {
+export function coveredMachineSheds(
+  state: FarmState,
+  yearIndex: number = state.clock.yearIndex,
+): CoveredMachineShed[] {
   return state.structures
     .filter((structure) => structure.capacityUnit === 'sq_ft')
     .map((shed) => {
       const occupied = state.machinery.machines.filter(
         (machine) =>
-          machine.layUpStructureId === shed.id && machine.laidUp === true,
+          machine.layUpStructureId === shed.id &&
+          machine.layUpYearIndex === yearIndex,
       ).length;
       return {
         shed,
@@ -2759,8 +3071,9 @@ export function coveredMachineSheds(state: FarmState): CoveredMachineShed[] {
 export function resolveCoveredMachineShed(
   state: FarmState,
   requestedId = '',
+  yearIndex: number = state.clock.yearIndex,
 ): CoveredMachineShed | null {
-  const sheds = coveredMachineSheds(state);
+  const sheds = coveredMachineSheds(state, yearIndex);
   if (requestedId.length > 0) {
     return sheds.find((entry) => entry.shed.id === requestedId) ?? null;
   }
@@ -2776,8 +3089,11 @@ export function resolveCoveredMachineShed(
   );
 }
 
-function autoCoveredShedId(state: FarmState): string | null {
-  const candidate = coveredMachineSheds(state).find(
+function autoCoveredShedId(
+  state: FarmState,
+  yearIndex: number = state.clock.yearIndex,
+): string | null {
+  const candidate = coveredMachineSheds(state, yearIndex).find(
     (entry) => !entry.failed && entry.freeSqFt >= SHED_SQ_FT_PER_IMPLEMENT,
   );
   return candidate?.shed.id ?? null;
@@ -2829,7 +3145,11 @@ export function applyMachineLayUp(
       data: { machineId, layUpYearIndex: machine.layUpYearIndex },
     };
   }
-  const covered = resolveCoveredMachineShed(state, options.structureId ?? '');
+  const covered = resolveCoveredMachineShed(
+    state,
+    options.structureId ?? '',
+    clock.yearIndex,
+  );
   if (covered === null) {
     return {
       state,
@@ -2904,7 +3224,7 @@ export function applyMachineLayUp(
     };
   }
   const carriedResidue =
-    machine.equipmentId?.includes('sprayer') === true &&
+    isSprayerMachine(machine) &&
     (hygieneFor(state)?.machines ?? []).some(
       (record) =>
         record.machineId === machineId && record.residueProductId !== undefined,
@@ -2935,7 +3255,7 @@ export function applyMachineLayUp(
     layUpYearIndex: clock.yearIndex,
     layUpThroughYearIndex: clock.yearIndex + 1,
     layUpDay: clock.day,
-    ...(machine.equipmentId?.includes('sprayer') === true
+    ...(isSprayerMachine(machine)
       ? {
           sprayerLayUp: {
             tankDrained: true,
@@ -3049,9 +3369,14 @@ function applyAutomaticMachineLayUp(
     ) {
       continue;
     }
-    if (layUpProtectionActive(machine, clock.yearIndex)) continue;
+    if (layUpProtectionActive(machine, clock.yearIndex)) {
+      // Only a lay-up paid for the current winter protects it. The through-year
+      // stamp from last winter keeps the machine sheltered, but a new freezing
+      // season must pay its own storage-prep charge.
+      if (machine.layUpYearIndex === clock.yearIndex) continue;
+    }
     if (machine.outOfService === true) continue;
-    if (autoCoveredShedId(next) === null) {
+    if (autoCoveredShedId(next, clock.yearIndex) === null) {
       if (!noCoverNotified) {
         noCoverNotified = true;
         next = addNoticeOnce(next, {
@@ -3060,6 +3385,7 @@ function applyAutomaticMachineLayUp(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'NO_COVERED_SHED',
+          enablingTool: 'draw_machine_from_layup',
           message:
             'Winter lay-up needs a covered, intact machine shed with free floor space; no machine was laid up',
         });
@@ -3205,7 +3531,7 @@ function applyMachineColdExposure(
 }
 
 /** Run scheduled maintenance. */
-function runScheduledMaintenance(state: FarmState): FarmState {
+export function runScheduledMaintenance(state: FarmState): FarmState {
   let next = state;
   // An explicit booking or a crossed 100-hour/500-km interval both owe the
   // published service at Night. The alert threshold is therefore a live

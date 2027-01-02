@@ -66,13 +66,34 @@ export interface CounterpartyReputationState {
   readonly lastSaleGainDay?: number;
   /** Sale-reputation points already granted on that day (capped). */
   readonly lastSaleGainPoints?: number;
+  /**
+   * Accumulated welfare head-band units (ten units = one standing point), so
+   * splitting a delivery into many one-head tickets cannot farm the trust band.
+   */
+  readonly welfareGainUnits?: number;
+  /** Absolute day on which the daily welfare-reputation cap was last applied. */
+  readonly lastWelfareGainYearIndex?: number;
+  readonly lastWelfareGainDay?: number;
+  /** Welfare-reputation points already granted on that day (capped). */
+  readonly lastWelfareGainPoints?: number;
   /** Bounded newest-first per-event standing history. */
   readonly events?: readonly ReputationEvent[];
+}
+
+/** One per-day regulator violation hit, keyed by violation kind. */
+export interface ViolationHitMark {
+  readonly day: number;
+  readonly hit: number;
 }
 
 /** Reputation graph keyed by a stable counterparty id. */
 export interface ReputationState {
   readonly counterparties: Record<string, CounterpartyReputationState>;
+  /**
+   * Per-day regulator violation marks keyed by kind, so the second writer of
+   * one missed obligation cannot apply a second hit on the same run day.
+   */
+  readonly violationMarks?: Readonly<Record<string, ViolationHitMark>>;
 }
 
 /**
@@ -112,12 +133,46 @@ export interface DonationRecord {
  * Food-bank intake capacity, replay-safe receipts and the donation NAV neutralizer
  * in persisted state: `remainingUnits` resets each Night while transfer history and
  * lot hold stamps survive, and every gift re-checks the consumption gate.
+ *
+ * `donations` keeps only the most recent `FOOD_BANK_RECEIPT_WINDOW` receipts (the
+ * replay window). `donationCount` is the lifetime high-water total so the bounded
+ * history could never look like the whole of the farm's giving.
  */
 export interface FoodBankIntakeState {
   readonly dailyCapUnits: number;
   readonly remainingUnits: number;
+  /**
+   * Per-outlet remaining units for the day, keyed by neighbour id. Each
+   * donation counterparty (the food bank, the town) has its own allowance, so
+   * one outlet exhausting its window cannot close another. Absent keys (and an
+   * absent map) mean the outlet still has the full daily cap.
+   */
+  readonly remainingUnitsByNeighbour?: Readonly<Record<string, number>>;
   readonly resetYearIndex: number;
   readonly resetDay: number;
   readonly donationStandingPoints: Readonly<Record<string, number>>;
   readonly donations: readonly DonationRecord[];
+  readonly donationCount?: number;
 }
+
+/** Most recent donation receipts kept in state for replay detection. */
+export const FOOD_BANK_RECEIPT_WINDOW = 500;
+
+/**
+ * One persisted advance notice a neighbour received before a spray pass.
+ * Purpose: a reliable pre-spray notification is a real relationship record
+ * that discounts drift-complaint odds, not a caller-supplied flag.
+ * Owner: community state. Sync: written by `notify_neighbour`, read by the
+ * spray drift complaint loop and the drift-risk readout.
+ */
+export interface NeighbourNotificationState {
+  readonly id: string;
+  readonly neighbourId: string;
+  readonly fieldId?: string;
+  readonly cropId?: string;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+/** Days after the notice day that a neighbour remains notified for a spray. */
+export const NEIGHBOUR_NOTIFICATION_WINDOW_DAYS = 7;

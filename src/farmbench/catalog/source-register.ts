@@ -1588,6 +1588,21 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     owner: 'beneficials',
   },
   {
+    constantId: 'beneficial-bacillus-subtilis-release-band',
+    source: 'internal_provisional_band',
+    citation:
+      'BENEFICIAL_PROFILES.bacillus_subtilis; provisional efficacy band',
+    tolerancePct: 25,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'fraction; cents/acre; days',
+    edition: 'catalog review (2026-12-29); no field efficacy trial supplied',
+    applicableRange: 'potato late blight releases, central Iowa',
+    testId: 'biofixes-provisional-provenance',
+    owner: 'beneficials',
+  },
+  {
     constantId: 'EXCHANGE_FEE_BPS',
     source: 'internal_engine_constant',
     citation: 'src/farmbench/engine/markets.ts#EXCHANGE_FEE_BPS',
@@ -1626,6 +1641,20 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     edition: 'engine constant inventory (review 2026-12-19)',
     applicableRange: 'malting premium over the feed barley quote',
     owner: 'marketing',
+  },
+  {
+    constantId: 'NITROGEN_INHIBITOR_CENTS_PER_ACRE',
+    source: 'internal_engine_constant',
+    citation:
+      'src/farmbench/engine/nutrient-timing.ts#NITROGEN_INHIBITOR_CENTS_PER_ACRE',
+    tolerancePct: null,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'cents/acre',
+    edition: 'engine constant inventory (review 2026-12-29)',
+    applicableRange: 'nitrogen stabiliser charge on the treated acres',
+    owner: 'nutrients',
   },
   {
     constantId: 'soil_class_yield_mult_A_plus',
@@ -1724,6 +1753,35 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     testId: 'market-seasonal-calibration-band',
     owner: 'markets',
   })),
+  {
+    constantId: 'pest:potato_pvy',
+    source: 'internal_parametric_model',
+    citation: 'src/farmbench/engine/pests.ts#PEST_PROFILES.potato_pvy',
+    tolerancePct: 25,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'fraction; cents/acre; C-day',
+    edition: 'provisional profile inventory (review 2026-12-29)',
+    applicableRange: 'potato PVY advisory and settlement band, central Iowa',
+    testId: 'pests-potato-provisional-diseases',
+    owner: 'pests',
+  },
+  {
+    constantId: 'pest:potato_blackleg',
+    source: 'internal_parametric_model',
+    citation: 'src/farmbench/engine/pests.ts#PEST_PROFILES.potato_blackleg',
+    tolerancePct: 25,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'fraction; cents/acre; C-day',
+    edition: 'provisional profile inventory (review 2026-12-29)',
+    applicableRange:
+      'potato blackleg advisory and settlement band, central Iowa',
+    testId: 'pests-potato-provisional-diseases',
+    owner: 'pests',
+  },
 ];
 
 // @lat: [[marketing-channels#Marketing channels#Fish price catalog authority]]
@@ -1988,6 +2046,11 @@ export const NON_REQUIRED_SOURCE_CONSTANTS: readonly NonRequiredSourceConstant[]
         'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
     },
     {
+      constantId: 'beneficial-bacillus-subtilis-release-band',
+      reason:
+        'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
+    },
+    {
       constantId: 'EXCHANGE_FEE_BPS',
       reason:
         'Engine settlement fee registered from the constant inventory; the inventory binding check covers it, no calibration band applies.',
@@ -2001,6 +2064,11 @@ export const NON_REQUIRED_SOURCE_CONSTANTS: readonly NonRequiredSourceConstant[]
       constantId: 'MALTING_PREMIUM_CENTS_PER_BU',
       reason:
         'Engine malting premium registered from the constant inventory; the inventory binding check covers it, no calibration band applies.',
+    },
+    {
+      constantId: 'NITROGEN_INHIBITOR_CENTS_PER_ACRE',
+      reason:
+        'Engine nitrogen stabiliser charge registered from the constant inventory; the inventory binding check covers it, no calibration band applies.',
     },
     {
       constantId: 'soil_class_yield_mult_A_plus',
@@ -2026,6 +2094,16 @@ export const NON_REQUIRED_SOURCE_CONSTANTS: readonly NonRequiredSourceConstant[]
       constantId: 'soil_class_yield_mult_C',
       reason:
         'Provisional soil-class yield table entry pending external M9-09 calibration; exposed as provisional provenance, no calibrated band yet.',
+    },
+    {
+      constantId: 'pest:potato_pvy',
+      reason:
+        'Provisional potato PVY profile pending extension-service calibration; exposed as provisional provenance, no calibrated band yet.',
+    },
+    {
+      constantId: 'pest:potato_blackleg',
+      reason:
+        'Provisional potato blackleg profile pending extension-service calibration; exposed as provisional provenance, no calibrated band yet.',
     },
   ];
 

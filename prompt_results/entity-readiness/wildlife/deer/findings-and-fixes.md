@@ -15,7 +15,7 @@ No Critical finding was established. The two High findings are DEER-01 (economic
 
 ## DEER-01 — High: threshold/payback prices a loss the live damage path never approaches
 
-**Status:** open. **Evidence:** `source-verified` + `source-derived arithmetic`.
+**Status:** resolved (implemented; see Implementation status). **Evidence:** `source-verified` + `source-derived arithmetic`.
 
 **Symptom.** `economicThresholdForSpecies` (`wildlife.ts:411`) prices the threshold from `maxYieldLossPct = min(0.18, damagePerAnimalDay × wildlifeExposureDaysForSpecies(id))` — for deer `min(0.18, 0.045 × 120) = 0.18`. `wildlifeTreatmentDecision` (`wildlife.ts:434`) then reports `preventableLossCentsPerAcre = cropValue × 0.18 × efficacy` (6,840¢ for repellent; 14,040¢ for deer fence on 100,000¢/acre). The live `wildlifeFieldFactor` (`wildlife.ts:595`) instead uses `pressure × damagePerAnimalDay × remaining` as a **one-day** multiplicative quality factor. That factor enters `fieldPestQuality` → `advanceFieldCrop` → `seasonQualityIndex`, which averages the daily pest-quality category and raises it to the crop's sensitivity exponent (`phenology.ts:1078-1110`; corn 0.15, `CROP_STRESS_WEIGHTS`, `phenology.ts:927-949`). At `p = 1.0` every day, the maximum corn yield loss is `1 − 0.955^0.15 = 0.69%`, not 18%; at `p = 0.50` it is 0.34%. The cap `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` only caps the instantaneous per-tick sum and is never binding in the settled seasonal quality. The public status surface advertises the resulting false positive net benefits, and the install guard enforces a threshold derived from that false loss model.
 
@@ -35,7 +35,7 @@ No Critical finding was established. The two High findings are DEER-01 (economic
 
 ## DEER-02 — High: public status/observation/install paths leak hidden seeded pressure and exact damage
 
-**Status:** open. **Evidence:** `source-verified`.
+**Status:** resolved (implemented; see Implementation status). **Evidence:** `source-verified`.
 
 **Symptom.**
 1. `get_wildlife_status` (`src/farmbench/tools/registry/wildlife.ts:203-224`) sets:
@@ -60,7 +60,7 @@ The noisy scouting contract (`wildlifeObservation`) is honest; these three sibli
 
 ## DEER-03 — Medium: live spatial grid pest quality omits wildlife
 
-**Status:** open. **Evidence:** `source-verified`.
+**Status:** resolved (implemented; see Implementation status). **Evidence:** `source-verified`.
 
 **Symptom.** Every opening has `zones` + `gridRef` (`scenario.ts:723-733`), so `gridTickEnabled` is true and the grid quality is live. In `src/farmbench/engine/spatial/grid-tick.ts:975-985`, `fieldPestQuality` is computed solely from `pestQuality(pestPressure)`; `wildlifeFieldFactor` is not imported or multiplied. `gridQualityFactorFor` then multiplies harvest `cumulativeQuality` and `biologicalYieldPerAcre` by `qDay` (`crop-completion-harvest.ts:735-744`; `crop-completion.ts:1434-1448`), and the observation `harvestExplainView` applies the same grid factor. The scalar path does include wildlife (`agronomy.ts:1700`/`:2198`), so the damage is not lost, but the grid channel and grid-based observation disagree with the scalar pest-quality truth and can double-count other pests through the two channels.
 
@@ -74,7 +74,7 @@ The noisy scouting contract (`wildlifeObservation`) is honest; these three sibli
 
 ## DEER-04 — Low: `enforcePayback` / `enforce_payback` is admitted but ignored
 
-**Status:** open. **Evidence:** `source-verified`.
+**Status:** resolved (implemented; see Implementation status). **Evidence:** `source-verified`.
 
 **Symptom.** The provider schema for `install_wildlife_control` accepts `enforcePayback` and `enforce_payback` (via `TOOL_ARG_KEYS_BY_NAME`/`CROSSFIX_HANDLER_ARG_KEYS`, `input-schema-fallbacks.ts:113-118`; `schemaWithExtraArgs`). The handler reads only `advisoryOnly`: `requireEconomicPayback: input['advisoryOnly'] !== true` (`registry/wildlife.ts:154`). A caller sending `enforcePayback: false` therefore still receives enforcement and gets no warning, violating the ignored-argument policy.
 
@@ -88,7 +88,7 @@ The noisy scouting contract (`wildlifeObservation`) is honest; these three sibli
 
 ## DEER-05 — Low: install result overwrites the product `controlId` with the record id
 
-**Status:** open. **Evidence:** `source-verified`.
+**Status:** resolved (implemented; see Implementation status). **Evidence:** `source-verified`.
 
 **Symptom.** `installWildlifeControl` returns `data: { controlId: control.id, … }`, where `control.id` is the `WC-*` record id (`wildlife.ts:828-846`). The registry handler builds `{ fieldId, controlId, costCents, targets, ...(result.data ?? {}) }` (`registry/wildlife.ts:163-176`); the later spread overwrites the product id with the record id. A caller that feeds the returned `controlId` back into a follow-up call gets `UNKNOWN_PRODUCT`, and the field name no longer means the same thing as the input.
 
@@ -102,7 +102,7 @@ The noisy scouting contract (`wildlifeObservation`) is honest; these three sibli
 
 ## DEER-06 — Low: misleading `enablingTool` and missing required-argument alternatives
 
-**Status:** open. **Evidence:** `source-verified`.
+**Status:** resolved (implemented; see Implementation status). **Evidence:** `source-verified`.
 
 **Symptom.** On an all-zero unseamed sighting, `scout_wildlife` returns `enablingTool: 'plant_field'` (`registry/wildlife.ts:89-97`) even when the field already has a planted stand and the zero is because deer are out of season. `plant_field` cannot fix a seasonal absence. Separately, none of the three wildlife tools declares required argument alternatives (`REQUIRED_TOOL_ARGS` has no entry for them), so `scout_wildlife({})`, `install_wildlife_control({})` and `get_wildlife_status({})` pass schema validation and fall through to `UNKNOWN_FIELD`/`UNKNOWN_PRODUCT` handler exits instead of a named `VALIDATION_ERROR`.
 
@@ -116,7 +116,7 @@ The noisy scouting contract (`wildlifeObservation`) is honest; these three sibli
 
 ## DEER-07 — Low: partial observations overstate multi-target control loss
 
-**Status:** open. **Evidence:** `source-verified`.
+**Status:** resolved (implemented; see Implementation status). **Evidence:** `source-verified`.
 
 **Symptom.** In `wildlifeTreatmentDecision` (`wildlife.ts:456-462`), when `observations` is supplied but does not contain a target species, the missing target falls back to `effectivePressure` (the highest observed target), so a repellant targeting deer/rabbit/goose can sum the observed deer pressure three times into `maxLossPct`. The public `scout_wildlife` map includes all species (zeroes for absent), so the default path is mostly safe, but any partial internal/report caller can get an overstated loss and an incorrect `treat: true`.
 
@@ -146,3 +146,33 @@ The prompt's current implementation notes list resolved items; those are treated
 | DEER-05 | `controlId` is the profile id; `recordId` is separate. | Unknown product still rejected. |
 | DEER-06 | Empty args return `VALIDATION_ERROR`. | All-zero planted field does not point at `plant_field`. |
 | DEER-07 | Partial observations count only present species. | Bare-number overload preserves legacy math. |
+
+---
+
+## Implementation status (2026-01-02)
+
+All seven findings are implemented and verified. Earlier audit text above is preserved as the original evidence; the notes below record the implemented resolution. Several wildlife fixes were already present in the shared tree from prior parallel workers (DEER-01, DEER-02, DEER-04, DEER-05, and the `enablingTool` half of DEER-06); this pass verified them and implemented DEER-03, DEER-06 schema requirements, and DEER-07.
+
+| Finding | Severity | Status | Files / symbols | Test evidence |
+|---|---|---|---|---|
+| DEER-01 | High | Implemented and verified (already in tree) | `src/farmbench/engine/wildlife.ts`: `wildlifeMeanDailyDeficit`, `wildlifeSeasonLossShare`, `wildlifeProtectedSeasonShare`, `economicThresholdForSpecies`, `wildlifeTreatmentDecision`; `src/farmbench/tools/registry/wildlife.ts`: `get_wildlife_status` recommendations | `tests/unit/entity-readiness/wildlife-deer.test.ts` DEER-01; `tests/unit/entity-readiness/wildlife-crow.test.ts` WLD-CROW-01 |
+| DEER-02 | High | Implemented and verified (already in tree) | `src/farmbench/engine/wildlife.ts`: `wildlifeObservedDamageBreakdown`, `installWildlifeControl` (`SCOUT_REQUIRED`), `observedWildlifePressureStatus`; `src/farmbench/tools/registry/wildlife.ts`: `get_wildlife_status`; `src/farmbench/engine/observe-alerts.ts` fresh-only `fieldFactor` | DEER-02; `tests/unit/engine/wildlife.test.ts` stale/fresh sightings tests; WLD-CROW-02/03 |
+| DEER-03 | Medium | Implemented and verified (new) | `src/farmbench/engine/spatial/grid-tick.ts`: `updateDirtyChunks` now multiplies the scalar `wildlifeFieldFactor` into the grid `fieldPestQuality` channel | DEER-03; `tests/unit/engine/zone-commit-grid-delta.test.ts` |
+| DEER-04 | Low | Implemented and verified (already in tree) | `src/farmbench/tools/registry/wildlife.ts`: `install_wildlife_control` reads `enforcePayback`/`enforce_payback` via `booleanArgAny`; `advisoryOnly` takes precedence | DEER-04; WLD-CROW-10 |
+| DEER-05 | Low | Implemented and verified (already in tree) | `src/farmbench/engine/wildlife.ts`: `installWildlifeControl` returns `recordId`; `src/farmbench/tools/registry/wildlife.ts` keeps `controlId` as the product id | DEER-05 |
+| DEER-06 | Low | Implemented and verified | `src/farmbench/engine/wildlife.ts`: `scout_wildlife` `enablingTool` is `scout_wildlife` when planted; `src/farmbench/tools/registry.ts`: new `REQUIRED_TOOL_ARGS` entries for `scout_wildlife`, `get_wildlife_status`, `install_wildlife_control` | DEER-06; WLD-CROW-09 |
+| DEER-07 | Low | Implemented and verified (new) | `src/farmbench/engine/wildlife.ts`: `wildlifeTreatmentDecision` prices missing species in a partial observation map at `0`, not the highest observed target | DEER-07 |
+
+### Verification commands and results
+
+- `bun test tests/unit/entity-readiness/wildlife-deer.test.ts` — 7 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/wildlife-crow.test.ts tests/unit/engine/wildlife-scout-noop.test.ts` — 13 pass / 0 fail.
+- `bun test tests/unit/engine/wildlife.test.ts` — 18 pass / 0 fail.
+- `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` — 6 pass / 0 fail.
+- `bunx biome check src/farmbench/engine/wildlife.ts src/farmbench/engine/spatial/grid-tick.ts src/farmbench/tools/registry.ts tests/unit/entity-readiness/wildlife-deer.test.ts` — exit 0 (only pre-existing warnings).
+
+### Intentional behavior changes
+
+- DEER-03: the grid `pest` quality channel now shares the scalar `wildlifeFieldFactor`, so `gridQuality.fields[id].qDay` reflects wildlife damage consistently with `fieldPestQuality`; the field-level harvest grid factor stays 1 (no double count), and zone-level residual factors are unchanged because a field-wide wildlife factor cancels.
+- DEER-06: empty calls to the three wildlife tools now fail at the boundary with `VALIDATION_ERROR` instead of reaching handler `UNKNOWN_FIELD`/`UNKNOWN_PRODUCT` exits.
+- DEER-07: partial observation maps no longer overstate multi-target control loss by substituting the highest observed pressure for absent species.

@@ -23,7 +23,13 @@ use (and which every source-derived example below assumes):
 
 ## Overall verdict
 
-**Partially functional** (source-verified; runtime not probed).
+**Fully functional at source after remediation; runtime not probed.**
+
+All six open findings from the original audit (SO-02, SO-03, SO-04, SO-05,
+SO-06, SO-07) are now implemented and verified by targeted regression tests
+(see `findings-and-fixes.md#implementation-status-post-audit-remediation` and
+`verification.md`). The original audit verdict was **partially functional**; its
+evidence is preserved below for continuity.
 
 The complete solar-array loop is present and wired end to end at source:
 `convert_field_to_energy` → metered generation by `solarMj` and
@@ -32,17 +38,19 @@ and catalog 8¢/kWh buy tariff) → 50% export meter credit → `sell_power_expo
 structure resale/decommission NAV → year-end Night auto-settlement → observation.
 The prior Critical (SO-01, decommission discharge) and several prior Mediums
 (occupied-field conversion, ownership-time proration, export meter settlement
-prompt) are resolved in current source. Remaining open defects are Medium/Low
-(see `findings-and-fixes.md`) and one Medium is a real recoverability gap
-(`SO-04`, same-day retire → reconvert).
+prompt) are resolved in current source. The original audit's remaining
+Medium/Low defects (SO-02, SO-03, SO-04, SO-05, SO-06, SO-07) have all been
+implemented and verified since the audit (see
+`findings-and-fixes.md#implementation-status-post-audit-remediation`).
 
 ### Technical support (separate)
 
-**Partially functional (source-verified).** All 10 stages have a real public
-tool, handler, engine mutation, persisted state, invariant, observation or
-settlement path. Three source-visible gaps remain: staged conversion blocks the
-whole field (`SO-03`), same-day retire → reconvert is refused (`SO-04`), and
-energy-site observation is thin (`SO-06`). No fixed-seed dispatcher probe was
+**Fully functional at source (source-verified; runtime not probed).** All 10
+stages have a real public tool, handler, engine mutation, persisted state,
+invariant, observation or settlement path. The three original source-visible
+gaps were closed: conversion is whole-field (`SO-03`), same-day retire →
+reconvert issues a fresh site id (`SO-04`), and observation publishes per-site
+status plus a settlement-due alert (`SO-06`). No fixed-seed dispatcher probe was
 run, so no stage is claimed `runtime-probed`.
 
 ### Economic result (separate)

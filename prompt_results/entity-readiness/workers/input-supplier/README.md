@@ -6,17 +6,22 @@ counterparty / reputation counterparty (`COUNTERPARTY.inputSupplier = 'input_sup
 
 ## Verdict
 
-**Partially functional (source-verified; runtime not re-probed).**
+**Implemented and verified (source-verified + unit tests, 2027-01-02).** All seven
+findings from the 2026-12-30 audit are fixed and covered by regression tests; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) and
+[verification.md](verification.md). The original audit evidence is retained below.
 
 - **Technical support:** the loop is exposed, reachable, wired and persisted. The
   supplier key is seeded in the reputation graph, the catalog carries real supplier
   policy ids, `order_input`/`cancel_input_order`/`get_input_market`/`get_reputation`
   are registered and phase-valid, the quote and the order both consume the persisted
   score through `reputationServiceFeeMultiplier`, and the invariants bound the score.
-- **Economic result:** **not viable as published.** Standing is farmable at zero net
-  cost (NEW-01 place→cancel mint; SSH-02 one-cent order grind), cross-supplier activity
-  is double-counted into a shared key (INS-02), and no supplier-specific standing
-  view or band is published (INS-01).
+- **Economic result (after fixes):** standing is earned at delivery, not placement
+  (NEW-01), scaled by settled value so 1-cent orders earn nothing (SSH-02), per-supplier
+  keys are independent (INS-02), the quote publishes score/band/next tool (INS-01),
+  accepted supplier negotiations settle into real input orders (NEG-01), standing moves
+  the COD term (INS-03), and a standing-driven `STOCK_OUT` names the band and enabling
+  tool (INS-04).
 
 ## Probe configuration recorded for this pass
 

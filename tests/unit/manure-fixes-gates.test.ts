@@ -25,6 +25,7 @@ import {
   createSession,
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../helpers/manure-spreader.ts';
 
 // @lat: [[unit-engine#Engine unit tests#Manure fix acceptance]]
 const catalog = await loadCatalogBundle();
@@ -52,7 +53,7 @@ async function winterSession(seed: string, withVariance: boolean) {
   const state = session.run.state;
   session.run = {
     ...session.run,
-    state: {
+    state: withManureSpreader({
       ...state,
       clock: clockAtTick((0 * 365 + 350 - 1) * 4),
       livestock: [dairyHerd()],
@@ -94,7 +95,7 @@ async function winterSession(seed: string, withVariance: boolean) {
             }
           : {}),
       },
-    },
+    }),
   };
   return session;
 }

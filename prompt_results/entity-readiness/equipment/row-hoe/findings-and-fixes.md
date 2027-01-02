@@ -35,3 +35,35 @@ only — runtime behaviour was not re-probed.
 - Prior report contents were replaced: findings re-derived from the current tree.
 - No fixed-seed dispatcher probe was executed.
 
+
+## Implementation status (2026-12-29 re-implementation pass)
+
+All five findings are now IMPLEMENTED and verified by targeted tests in
+`tests/unit/entity-readiness/equipment-row-hoe-fixes.test.ts`
+(`bun test` → 11 pass / 0 fail).
+
+| Id | Status | Files changed | Verification |
+|---|---|---|---|
+| F-01 | IMPLEMENTED | `src/farmbench/engine/workforce.ts` (`SPECIALTY_FOR_OPERATION.weed = 'machine_operator'`) | Test `F-01 weed requires the machine-operator specialty`: map resolves `machine_operator`; qualified hand passes, unspecialized hand fails `operatorQualifiedForOperation` and activation returns `SPECIALTY_REQUIRED` (2 pass). |
+| F-02 | IMPLEMENTED (already present in tree, re-verified) | `src/farmbench/tools/registry-work-order-activation.ts` (`resolveMachineBinding` falls back to `order.configuredAttachmentId`) | Test `F-02 configured tool charges the attach switch on activation`: tool-only order activates with `switchHoursPending ≈ 0.5` and `totalDistanceKm +15` (0.5 h × 30 kph published tractor travel speed); an already-stamped hoe adds 0 km/0 h (2 pass). |
+| F-03 | IMPLEMENTED | `src/farmbench/engine/state/foundation-seams.ts` (`MachineConfigureState.rowSpacingM` / `workingDepthM`), `src/farmbench/tools/registry/machinery-configure.ts` (validate + stamp + echo), `src/farmbench/tools/input-schema-fallbacks.ts` (admit new arg keys), `src/farmbench/engine/application-constraints.ts` (`WeedPassTiming.workingDepthM`, `HOE_SAFE_WORKING_DEPTH_M`, `tooDeep` injury), `src/farmbench/tools/registry-work-order-activation.ts` (`ROW_SPACING_MISMATCH` configured-vs-field, `ROW_WIDTH_MISMATCH` 6.1 m width vs row spacing, `HOE_DEPTH_TOO_DEEP`), `src/farmbench/engine/crop-operations.ts` (feed bound depth into completion timing) | Tests: 0.75 m spacing + 0.03 m depth binds the 0.75 m field (`OK`); 0.45 m spacing is refused `ROW_WIDTH_MISMATCH`; 0.25 m field stays `ROW_SPACING_MISMATCH`; depth above `HOE_SAFE_WORKING_DEPTH_M` returns `HOE_DEPTH_TOO_DEEP` and `weedPassTimingOutcome` reports `tooDeep` (3 pass). |
+| F-04 | IMPLEMENTED (already present in tree, re-verified) | `src/farmbench/tools/registry/machinery.ts` (every `buy_machine`/`lease_machine` stamps `acquisitionYearIndex`/`acquisitionDay`), `src/farmbench/engine/machinery.ts` (`appraisalAgeYearsAt` / `auctionRealisedGrossCents` age basis; legacy 4 %/yr auction constants removed) | Test `F-04 acquisition age drives the auction valuation`: bought hoe carries year/day stamps, `machineAgeYearsAt` = 2 at year 2, aged auction gross < unaged gross, missing acquisition date keeps age 0 (2 pass). |
+| F-05 | IMPLEMENTED (already present in tree, re-verified) | `src/farmbench/engine/observe-views.ts` (weed block defaults `field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK`) | Test `F-05 weed decision band is always disclosed`: opening observation prints `weedStage: 'small'`, `weedPressure: 0.25`, `weedControl.nextEnablingTool: 'start_work_order'`, never the raw seedbank; no-crop-stand field still reports the block (2 pass). |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/equipment-row-hoe-fixes.test.ts` → 11 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` → 40 pass / 0 fail (F-01 regression check).
+- `bun test tests/unit/entity-readiness/weeds-weed-seedbank.test.ts` → 12 pass / 0 fail.
+
+### Pre-existing failures observed in shared files (not caused by this pass)
+
+- `tests/unit/entity-readiness/equipment-row-hoe.test.ts`: 5 pre-existing failures
+  (RH-001 positive calibration, RH-002 positive, RH-011 positive/negative
+  observation GDD `RangeError`, RH-014 options schema) reproduced before this
+  pass; related to concurrent edits in other audit findings.
+- `tests/unit/tools/schema-handler-parity.test.ts`: 3 pre-existing failures
+  (`spray_field.windMs`, `repair_tile.repairCostCents`, handler-key vocabulary)
+  from concurrent shared-tree edits.
+- `tests/unit/engine/machinery-configuration-uptime.test.ts`: 2 pre-existing
+  failures (calibration worker hours, dry-tank resume) unrelated to the hoe.

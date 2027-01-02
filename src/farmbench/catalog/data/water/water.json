@@ -7,7 +7,7 @@
       "source_type": "well",
       "max_flow_lpm": 150,
       "annual_limit_ml": 25,
-      "energy_kwh_per_ml": 1.8,
+      "energy_kwh_per_ml": 30,
       "energy_cost_cents_per_kwh": 12,
       "reliability_pct": 92,
       "provenance": { "source": "estimate", "confidence": "low" }
@@ -18,9 +18,20 @@
       "source_type": "surface",
       "max_flow_lpm": 420,
       "annual_limit_ml": 80,
-      "energy_kwh_per_ml": 0.9,
+      "energy_kwh_per_ml": 9,
       "energy_cost_cents_per_kwh": 11,
       "reliability_pct": 75,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "reclaimed_effluent",
+      "name": "Reclaimed effluent supply",
+      "source_type": "reclaimed",
+      "max_flow_lpm": 120,
+      "annual_limit_ml": 8,
+      "energy_kwh_per_ml": 10,
+      "energy_cost_cents_per_kwh": 12,
+      "reliability_pct": 88,
       "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]

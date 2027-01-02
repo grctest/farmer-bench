@@ -15,7 +15,32 @@ were run.
 | Opening scenario | `buildStartingState(catalog)` (standard opening; opening infrastructure assets are `grain_bin` and `silo` only, so a `gate` must be registered via `register_infrastructure_asset`; fixture registers id `gate-audit` on field `F-001`) |
 | Horizon | 365 days (yearIndex 0, day 1–365, 4 phases/day, 1460 ticks) |
 
-## Verdict
+## Current verdict (post-implementation, 2027-01-02)
+
+**Implemented and verified.**
+
+- **Technical support: complete.** All 16 findings (GATE-01..GATE-16) are
+  closed and verified by the targeted gate regression suite
+  (`tests/unit/gate-entity-readiness.test.ts`, 20 tests passing). The annual
+  overdue clock is year-aware (`GATE-01`); a healthy gate earns a 0.2 theft
+  deterrence share (`GATE-02`); monthly passive wear gives an unattended gate a
+  non-zero inspection risk (`GATE-03`); `daysUntilDue` is year-aware on every
+  read (`GATE-04`); completed construct work orders apply their gain (`GATE-05`)
+  and the construct path is disclosed (`GATE-06`); the persisted field service
+  factor has a live reader (`GATE-07`); a failed field-scoped gate pauses crop
+  work (`GATE-08`); re-inspection of a failed gate reports failed (`GATE-09`);
+  pasture refusals name the failed asset (`GATE-10`); dispose re-applies derates
+  (`GATE-11`); notice codes are registered (`GATE-12`); observation asset rows
+  expose the full status fields (`GATE-13`); the inspection RNG is year-scoped
+  (`GATE-14`); the theft-uplift docs match the realized math (`GATE-15`); and
+  flood exposure caps at 15% (`GATE-16`).
+- **Economic result: positive for a registered gate.** A healthy gate reduces
+  the realized theft factor through `THEFT_DETERRENCE_BY_ASSET` (0.2 share, worth
+  ≈10,000c/yr expected avoided loss at the reference exposure), while a failed
+  gate loses the share and adds the 0.06 exposure uplift.
+- **Blocked:** none.
+
+## Original audit verdict (2026-12-29)
 
 **Partially functional.**
 

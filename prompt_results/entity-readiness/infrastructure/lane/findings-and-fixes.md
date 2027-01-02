@@ -170,3 +170,37 @@ Prior audit IDs (CULVERT-01…14, DITCH-01…14) were used only as pointers; eve
 
 - No source, test, catalog, config or `lat.md/` file was modified by this audit.
 - No fixed-seed dispatcher run exists for the `lane` entity; economic conclusions above are source-derived, not runtime-probed.
+
+---
+
+## Implementation status (2026-12-29 re-implementation pass)
+
+Every finding is now implemented and verified by targeted unit tests in
+`tests/unit/lane-entity-readiness.test.ts` (20 tests) plus the shared
+`tests/unit/engine/enh-asset-watch-list.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| LANE-01 | High | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts#infrastructureDueOrigin`, `#infrastructureOverdueDays` | `LANE-01` tests: inspected lane is 0 overdue on next-year due day, 1 on day+1; never-inspected grows 365/year. |
+| LANE-02 | High | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight` (`INFRASTRUCTURE_MONTHLY_WEAR_PCT` monthly wear plus `lastWearYearIndex/lastWearDay` idempotency stamp), `#assertInfrastructureState` wear-date bounds | `LANE-02` tests: 12 monthly Night passes lower condition; same-day re-run is idempotent. |
+| LANE-03 | High | Implemented and verified | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` → `applyInfrastructureConstruction` | `LANE-03` test: complete construct order at 80 → 90, `INFRASTRUCTURE_CONSTRUCTED`, re-apply is a no-op. |
+| LANE-04 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/index.ts#orderBlockedByInfrastructure` (exempts the bound construct target; a different failed asset still pauses) | `LANE-04` tests: own failed lane does not pause construct; a second failed lane on the same field does; till still pauses. |
+| LANE-05 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`, `#applyInfrastructureServiceDerates`; reader `src/farmbench/engine/agronomy.ts` physical-quality fold | `LANE-05` test: healthy lane 1.05, failed lane 0.75 persisted on the field. |
+| LANE-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts` `get_infrastructure_status` (`daysUntilDue: infrastructureDaysUntilDue(...)`) | `LANE-06` test: day 1 year 1 after day-160-year-0 inspection → 149/0; day 151 → -1/1. |
+| LANE-07 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` (`failed: asset.failed === true`, `newlyFailed`) | `LANE-07` test: re-inspection of failed lane reports failed:true and keeps condition. |
+| LANE-08 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (`assetWriteDownCents`) | `LANE-08` test: hail on lane reports non-zero infrastructure asset write-down in the notice. |
+| LANE-09 | Low | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction` (`withoutNoticeStamps`) | `LANE-09` test: construct repair clears `lastFailureNoticeYearIndex`. |
+| LANE-10 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts` `dispose_infrastructure_asset` wraps `applyInfrastructureServiceDerates` | `LANE-10` test: dispose restores field factor to 1 in the same call. |
+| LANE-11 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts` and `src/farmbench/engine/observe-views.ts` (`enablingTool` points at `repair_infrastructure_asset` when `conditionPct < 100`) | `LANE-11` test: worn lane advice is `repair_infrastructure_asset` in status and observation; healthy lane is null. |
+| LANE-12 | Low | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` draw label `infrastructure:${yearIndex}:${assetId}` | `LANE-12` test: year-scoped draws differ for same day. |
+| LANE-13 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts` `register_infrastructure_asset` `inputSchema` (closed `assetId`/`kind` enum/`fieldId`) | `LANE-13` tests: exported schema has no `conditionPct`/`dueDay`/`repairCostCents`; validation refuses `conditionPct` as unsupported. |
+| LANE-14 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` `projectInfrastructureView` asset rows (`overdueDays`, `lastInspected*`, `serviceFactor`, `enablingTool`) | `LANE-14` test: overdue lane observation row carries `overdueDays`, `serviceFactor`, `lastInspectedYearIndex`. |
+| LANE-15 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` `ASSET_WATCH_AFFECTS_BY_KIND.lane = ['field_access', 'drainage']`; stale assertion updated in `tests/unit/engine/enh-asset-watch-list.test.ts` | `LANE-15` test: failed lane watch lists both affects. |
+| LANE-16 | Medium (economic) | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts#FIELD_INFRASTRUCTURE_SERVICE_UPLIFT` (positive healthy-drainage uplift persisted on the field, read by agronomy) | `LANE-16` test: healthy lane raises field service factor above the no-asset baseline. |
+
+### Intentional behaviour changes
+
+- `register_infrastructure_asset` now advertises a hand-written closed schema, so the previously-ignored `conditionPct`/`dueDay`/`repairCostCents` args are refused by schema validation instead of silently echoed in `ignoredArgs`.
+- A healthy drainage-scoped lane raises `field.infrastructureServiceFactor` to 1.05 (positive service uplift) instead of the no-asset baseline of 1.0.
+- The lane asset-watch row now reports `affects: ['field_access', 'drainage']`.
+- Monthly condition wear writes `lastWearYearIndex`/`lastWearDay` on the asset (canonical-state hash changes for runs that pass a 30-day Night boundary).

@@ -227,3 +227,53 @@ friction), Low (localized schema/document/helper drift).
 No dispatcher run, fixed-seed 365-day loop, or second-season replay was
 executed. All findings are source-derived; the runtime status of the full
 purchase→apply→harvest loop remains unverified.
+
+## Implementation status (2026-01-01)
+
+All eleven findings were re-verified against the current source, fixed at the
+root cause and covered by a new end-to-end regression file
+`tests/unit/entity-readiness/inputs-lime.test.ts` (20 assertions groups, all
+passing). No finding is blocked.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| L-01 | High | Implemented and verified | `src/farmbench/engine/soil-variable-rate.ts#limePhResponse` (returns `ph` unchanged at/above `LIME_NEUTRAL_PH`), `#LIME_SATURATION_TONS_PER_ACRE`; re-exported from `src/farmbench/engine/soil.ts` | `inputs-lime.test.ts` "L-01 applyLime never acidifies a soil at or above the neutral target"; probe: `limePhResponse(6.9,1)=6.9`, `limePhResponse(5.5,2)=6.8` |
+| L-02 | High | Implemented and verified | `soil-variable-rate.ts#limeRecommendationTonsPerAcre` (capped at the saturation rate), `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` (over-application warning above 2 t/ac) | `inputs-lime.test.ts` "L-02 the recommendation never exceeds the pH saturation rate"; probe: `rec(5.5->6.8)=2` reaches 6.8 |
+| L-03 | High | Implemented and verified | `src/farmbench/engine/state/foundation-seams.ts#LimeIncorporationState.pendingTonsPerAcre`, `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`, `#applyFieldOperationCompletion` till branch (re-applies the booked rate), `src/farmbench/engine/crop-zone-commit.ts#settleZonedLime`, `src/farmbench/engine/state/invariants-foundation.ts` (validates the new field) | `inputs-lime.test.ts` "L-03 surface pass plus tillage reaches the neutral target" (pH 5.0 + 2 t/ac surface → 5.54 pending → tillage → 6.8, status `incorporated`) |
+| L-04 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` `limeAdvice` (surface-default `expectedPh`/`expectedPhDelta` plus `incorporatedExpectedPh`/`incorporatedExpectedPhDelta`/`incorporationRequired`), `src/farmbench/engine/observe.ts` field projection type | `inputs-lime.test.ts` "L-04 observation expected pH matches the default surface booking"; `tests/unit/engine/lime-advice-observation.test.ts` updated to the new contract and passing |
+| L-05 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts#activateCropWorkOrderCore` drops the proposed order on every capability/power refusal (`IMPLEMENT_INCOMPATIBLE`, `NO_CAPABLE_EQUIPMENT`, `CROP_SCOPE_MISMATCH`, `UNCLEANED_CHANGEOVER`, `SPRAYER_REQUIRED`) | `inputs-lime.test.ts` "L-05 an activation refusal does not leave a reserving lime order" |
+| L-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/inputs.ts` `order_input` reads `product`, `item`, `productId`, `product_id` | `inputs-lime.test.ts` "L-06 order_input accepts productId and product_id" (both aliases OK, unknown id still `UNKNOWN_ID` with the supplied id) |
+| L-07 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` fertilize branch (pairs tractor + spreader via `attachmentId`, prefers `effectData.spreaderId`, queues as `no_capable_equipment`), `registry-work-order-lime.ts#createLimeWorkOrder` omitted-`spreaderId` refusal names the owned kitted spreader (`enablingTool: 'apply_lime'`, `enablingArgs.spreaderId`) | `inputs-lime.test.ts` "L-07 apply_lime binds the owned kitted spreader"; `equipment-lime-capable-spreader.test.ts` still 22/22 |
+| L-08 | Low | Implemented and verified | `soil-variable-rate.ts` `LIME_TON_LB = 2000`, `LIME_TON_KG = 907.18474`; `catalog/data/products/soil_amendment.json#lime.notes` resolves the unit to a US short ton; `createLimeWorkOrder` response publishes `tonDefinition` | `inputs-lime.test.ts` "L-08 the lime ton conversion is published and consumed" (1 t/ac × 40 ac consumes 40 t; `compost` refused `VALIDATION_ERROR`) |
+| L-09 | Low | Implemented and verified | `registry/inputs.ts` `ORDER_INPUT_PRICE_ARG_KEYS` + `ignoredArgs`/`priceAuthority` echo in the accepted `order_input` returns | `inputs-lime.test.ts` "L-09 order_input echoes supplied price keys" |
+| L-10 | Low | Implemented and verified | `registry-work-order-lime.ts` `INSUFFICIENT_INVENTORY` now carries `enablingTool: 'order_input'`; `src/farmbench/engine/input-market.ts#placeInputOrder` `INSUFFICIENT_FUNDS` carries `enablingTool: 'borrow_operating_line'` | `inputs-lime.test.ts` "L-10 recoverable refusals name the enabling tool" |
+| L-11 | Low | Implemented and verified | `observe-alerts.ts` `limeAdvice.requires` (`lime_capable_spreader:lime_spreader_kit`) plus `prerequisiteMissing`/`prerequisiteEnablingTool`/`prerequisiteHint` when no kitted spreader is owned | `inputs-lime.test.ts` "L-11 the observation discloses the spreader prerequisite" |
+
+### Intentional behaviour changes
+
+- `limePhResponse` is now flat at or above `LIME_NEUTRAL_PH` (6.8): pH 6.8–7.0
+  applications are still bookable (the agronomic window stays at 7.0) but are
+  a wasted no-op instead of an acidification.
+- `limeRecommendationTonsPerAcre` is capped at the 2 t/ac saturation rate; the
+  buffer factor (1..2) still applies below the cap, so a mid-band target may
+  overshoot toward 6.8 while never recommending tonnage that buys no response.
+- `apply_lime` above 2 t/ac now emits an `over-application` warning naming the
+  saturation rate and the wasted tonnage (it is not a refusal, matching the
+  advisory-only policy of the sufficiency and staleness warnings).
+- `apply_lime` with an omitted `spreaderId` is refused (unchanged) but the
+  refusal now names the owned kitted spreader and returns
+  `enablingTool: 'apply_lime'` + `enablingArgs.spreaderId` instead of telling
+  the farm to buy a machine it already owns.
+- Observation `limeAdvice.expectedPh`/`expectedPhDelta` describe the default
+  30% surface pass; `incorporatedExpectedPhDelta` carries the full booked step.
+- `expectedPhDelta` in the observation still includes the 0.05 t/ac floor the
+  booking preview applies (`applyLime(field.soil, max(0.05, rate*0.3))`).
+
+### Documentation
+
+- `lat.md/crops.md` — lime response never moves pH down at/above the neutral
+  target; tillage completes the booked surface rate.
+- `lat.md/precision-agronomy.md` — recommendation capped at
+  `LIME_SATURATION_TONS_PER_ACRE`.
+- `lat check` was run: 324 pre-existing errors in the shared tree, none in
+  `lat.md/crops.md` or `lat.md/precision-agronomy.md`.

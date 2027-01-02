@@ -4,6 +4,7 @@ import {
   type ConstructSubTask,
 } from '../../engine/application-constraints.ts';
 import { BALE_DENSITY_BOUNDS_KG_M3 } from '../../engine/calibration.ts';
+import { TRAILER_CONFIGURATIONS } from '../../engine/crop-haul.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import {
@@ -22,6 +23,7 @@ import {
   travelSpeedKphFor,
   withRecomputedResale,
 } from '../../engine/machinery.ts';
+import { operatorQualifiedForOperation } from '../../engine/scheduler/index.ts';
 import { MAX_SWITCH_HOURS_PENDING } from '../../engine/scheduler/work-orders.ts';
 import {
   COMBINE_BOUNDS,
@@ -251,6 +253,31 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           },
         };
       }
+      // Trailer / load-securement configuration for a haul truck: the label
+      // must name a published trailer, never be trusted verbatim.
+      const trailerArgRaw = stringArgAny(
+        input,
+        'trailer',
+        'trailerConfig',
+        'trailer_config',
+      );
+      const trailerArg = trailerArgRaw.length > 0 ? trailerArgRaw : undefined;
+      const trailerConfig =
+        trailerArg === undefined
+          ? undefined
+          : TRAILER_CONFIGURATIONS[trailerArg];
+      if (trailerArg !== undefined && trailerConfig === undefined) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'trailer',
+            trailer: trailerArg,
+            validTrailers: Object.keys(TRAILER_CONFIGURATIONS),
+            reason: 'unknown trailer configuration',
+          },
+        };
+      }
 
       let attachmentEquipmentId: string | undefined;
       let attachmentRec: CatalogMachine | undefined;
@@ -413,6 +440,12 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         headerMount: headerRec?.mount,
         powerUnitKind: boundEquip?.kind,
         subTask,
+        ...(effectiveAttachmentRec?.suitableConstructTasks === undefined
+          ? {}
+          : {
+              suitableConstructTasks:
+                effectiveAttachmentRec.suitableConstructTasks as readonly ConstructSubTask[],
+            }),
         actualLoadT,
         ...(typeof (
           effectiveAttachmentRec?.ratedLoadT ?? boundEquip?.ratedLoadT
@@ -597,6 +630,45 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           data: {
             field: 'tyrePressureKpa',
             reason: `tyre pressure must be within ${MACHINE_PHYSICS_BOUNDS.minTyrePressureKpa}..${MACHINE_PHYSICS_BOUNDS.maxTyrePressureKpa} kPa`,
+          },
+        };
+      }
+
+      const rowSpacingRaw =
+        input['rowSpacingM'] ?? input['row_spacing_m'] ?? input['rowSpacing'];
+      if (
+        rowSpacingRaw !== undefined &&
+        (typeof rowSpacingRaw !== 'number' ||
+          !Number.isFinite(rowSpacingRaw) ||
+          rowSpacingRaw < 0.1 ||
+          rowSpacingRaw > 2.0)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'rowSpacingM',
+            reason: 'row spacing must be within 0.1..2.0 m',
+          },
+        };
+      }
+      const workingDepthRaw =
+        input['workingDepthM'] ??
+        input['working_depth_m'] ??
+        input['workingDepth'];
+      if (
+        workingDepthRaw !== undefined &&
+        (typeof workingDepthRaw !== 'number' ||
+          !Number.isFinite(workingDepthRaw) ||
+          workingDepthRaw < 0.005 ||
+          workingDepthRaw > 0.2)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'workingDepthM',
+            reason: 'working depth must be within 0.005..0.2 m',
           },
         };
       }
@@ -815,6 +887,13 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
             ? { implementWeightKg: stampedWeightKg }
             : {}),
           ...(hasBaleSettings ? { baleSettings } : {}),
+          ...(trailerConfig === undefined ? {} : { trailer: trailerConfig }),
+          ...(typeof rowSpacingRaw === 'number'
+            ? { rowSpacingM: rowSpacingRaw }
+            : {}),
+          ...(typeof workingDepthRaw === 'number'
+            ? { workingDepthM: workingDepthRaw }
+            : {}),
         },
       };
       const machines = [...state.machinery.machines];
@@ -854,6 +933,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       let labour = priced.labour;
       let chargedWorkerId: string | null = null;
       let chargedPayCents = 0;
+      let ownerSwitchHours = 0;
       if (check.switchKm > 0) {
         const boundOrderIndex = workOrders.findIndex(
           (order) =>
@@ -882,6 +962,34 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
                 : order,
             );
             const operatorId = boundOrder.operatorId;
+            // A bound order's owner must still pass the scheduler's
+            // qualification gate before the switch is charged: fatigue and the
+            // published daily band apply exactly as they do to dispatch.
+            if (
+              operatorId === 'W-owner' &&
+              check.switchHours > 0 &&
+              !operatorQualifiedForOperation(
+                state,
+                'W-owner',
+                boundOrder.operation,
+                boundOrder,
+              )
+            ) {
+              return {
+                state,
+                code: 'OPERATOR_EXHAUSTED',
+                data: {
+                  operatorId,
+                  id: boundOrder.id,
+                  enablingTool: 'advance_one_day',
+                },
+              };
+            }
+            if (operatorId === 'W-owner' && check.switchHours > 0) {
+              ownerSwitchHours = check.switchHours;
+              chargedWorkerId = 'W-owner';
+              chargedPayCents = 0;
+            }
             const workerIndex =
               labour === undefined || operatorId === null
                 ? -1
@@ -915,9 +1023,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         weightUpliftPct: quote.weightUpliftPct,
         optionsPriceCents: optionsAdjust.priceCents,
         optionsWeightKg: optionsAdjust.weightKg,
-        burnPer100BaseL: quotedBurnWithWeightL(100, {
-          configure: stamped.configure,
-        }),
+        burnPer100BaseL: quotedBurnWithWeightL(100, stamped),
         repairQuoteCents: quote.totalCents,
         enablingTool: 'configure_machine',
         calibrationEnablingTool: 'calibrate_equipment',
@@ -928,6 +1034,22 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           ...(labour === undefined ? {} : { labour }),
           machinery: { machines },
           workOrders,
+          ...(ownerSwitchHours > 0 &&
+          priced.extendedSystems?.wellbeing !== undefined
+            ? {
+                extendedSystems: {
+                  ...priced.extendedSystems,
+                  wellbeing: {
+                    ...priced.extendedSystems.wellbeing,
+                    workedHoursToday: Math.min(
+                      24,
+                      (priced.extendedSystems.wellbeing.workedHoursToday ?? 0) +
+                        ownerSwitchHours,
+                    ),
+                  },
+                },
+              }
+            : {}),
         },
         code: 'OK',
         data: {
@@ -954,6 +1076,12 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
             : {}),
           ...(stampedWeightKg !== undefined
             ? { implementWeightKg: stampedWeightKg }
+            : {}),
+          ...(typeof rowSpacingRaw === 'number'
+            ? { rowSpacingM: rowSpacingRaw }
+            : {}),
+          ...(typeof workingDepthRaw === 'number'
+            ? { workingDepthM: workingDepthRaw }
             : {}),
           ...(hasCombineSettings ? { combineSettings } : {}),
           ...(rockTrapEngaged === undefined ? {} : { rockTrapEngaged }),

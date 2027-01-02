@@ -22,3 +22,34 @@ Re-derived from current source on 2026-12-29. Evidence class: `source-verified` 
 - `store_root_crop` refuses grain (`NON_ROOT_CROP`), wrong unit (`INVALID_ROOT_UNIT`), over-capacity (`CAPACITY_EXCEEDED` with `storageOverflowBu`), and ignores caller `frostProtection` / `clampCondition: "protected"` (paid `protect_clamp` required); `clampHoldDays` 10–30 enforced (`INVALID_CLAMP_HOLD_DAYS`).
 - `advanceStoredCropQuality` applies storability 0.45–0.95 → 1–12 % per 30 days to real cwt and `valueCents`, regrades with `regradedRootGrade`, and decays sugar-beet sucrose/tare.
 - `build_root_storage` debits `structures`/credits `cash` and charges 4 owner hours; duplicate ids refused (`DUPLICATE_ID`); `sell_structure` refuses an occupied store; `sell_spot`/`sell_direct` route through `settledLotPriceCents` with `rootStorageSettlementDock`; `assertStateInvariants` runs on post-invoke state (`runner/dispatcher.ts:1660`) and enforces assignment/unit/capacity.
+
+## Implementation status (2026-12-29 audit, implemented 2027-01-02)
+
+| Id | Status | Change | Test evidence |
+|---|---|---|---|
+| RC-01 | IMPLEMENTED | `deriveRootCellarClimate` / `derivedRootCellarClimateForLot` in `engine/crop-quality.ts`; `advanceStoredCropQuality` reads the derived climate when state is available; `store_root_crop` / `configure_root_store` no longer persist caller temperature/RH and report `climateSource: "derived"`; observation reports the derived reading. | `bun test tests/unit/entity-readiness/equipment-root-storage-cellar-impl.test.ts` (RC-01 cases) |
+| RC-02 | IMPLEMENTED (verified in tree) | `potatoCureBand()` 13–16 °C / 90–95 % RH / 10–14 d drives the `curing` branch of `rootCellarConditionMultiplier`; cure clock (`cureElapsedDays`/`curedAtOrdinal`) persisted by the Night pass. | same file (RC-02 case) |
+| RC-03 | IMPLEMENTED | `store_root_crop` refuses `!structureProvidesService` with `STRUCTURE_FAILED` + `enablingTool: repair_structure`; auto-create skips failed cellars; storage slice reports `failed` at `condition <= 20`, adds a `STORAGE_STRUCTURE_FAILED` repair alert and no longer marks a root cellar `watch` for missing bin prep. | same file (RC-03 cases) |
+| RC-04 | IMPLEMENTED | `rootHoldingWindowStatus` compares `elapsedDays > maxDays` and publishes `windowDays = maxDays` with both bounds. | same file (RC-04 case) |
+| RC-05 | IMPLEMENTED | `store_root_crop` restamps `storedYearIndex`/`storedDay` from the clock on fresh entry and keeps `harvestYearIndex`/`harvestDay`; already-stored lots keep their clock. | same file (RC-05 case) |
+| RC-06 | IMPLEMENTED (verified in tree) | `repair_structure` condition-basis repair no longer requires `constructReady`/construct work order for non-storm damage; storm repairs stay crew-gated. | same file (RC-06 case) |
+| RC-07 | IMPLEMENTED | Both root-store creation paths stamp `costBasisCents` and `fullResaleValueCents`; a fresh sale computes `gainCents = 0`. | same file (RC-07 case) |
+| RC-08 | IMPLEMENTED | `rootStorageHandlingCostCents` (1 c/cwt, 500 c min) + `ROOT_STORE_LOAD_OWNER_HOURS` (0.5 h) charged on fresh `store_root_crop` as `labor`/`cash` plus owner hours; repeat call for the same lot is free. Also exposes `structureId` on the `build_root_storage` provider schema. | same file (RC-08 case) + `tests/unit/runner/root-storage-tools.test.ts` |
+| RC-09 | IMPLEMENTED | `protect_clamp` refuses an unstored lot with `PRECONDITION_FAILED` and no charge. | same file (RC-09 case) + `tests/unit/engine/enh-slice-05.test.ts` |
+| RC-10 | IMPLEMENTED | `rootQuantityCwt` rounds tonne conversion once to whole cwt. | same file (RC-10 case) + `tests/unit/engine/enh-slice-05b.test.ts` |
+| RC-11 | IMPLEMENTED (verified in tree) | Night pass triggers `applyRootFrostExposure` when `weather.tMinC < 0` regardless of the frost event. | `tests/unit/engine/root-cellar-frost.test.ts` |
+| RC-12 | IMPLEMENTED (documentation) | `structures.ts` documents that structures price from the canonical direct-sale quote while machine auctions use `auctionRealisedGrossCents`. | source-only |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/equipment-root-storage-cellar-impl.test.ts` — 13 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-root-storage-cellar.test.ts` — 21 pass / 0 fail.
+- `bun test tests/unit/runner/root-storage-tools.test.ts` — 2 pass / 0 fail.
+- `bun test tests/unit/engine/root-cellar-frost.test.ts` — 5 pass / 0 fail.
+- `bun test tests/unit/engine/enh-slice-05.test.ts -t protect_clamp` — 1 pass / 0 fail.
+- `bun test tests/unit/engine/enh-slice-05b.test.ts` — 15 pass / 3 unrelated pre-existing failures in the aeration exchange-rate cases (unchanged by this work).
+
+### Notes / blockers
+
+- `tests/unit/engine/enh-slice-05b.test.ts` aeration exchange-rate cases (`PRECONDITION_FAILED`) and `bin dust/fire` case are pre-existing in the shared tree and outside the root-storage-cellar scope; left untouched.
+

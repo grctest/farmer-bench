@@ -103,4 +103,25 @@ export interface MachineState {
   readonly layUpYearIndex?: number;
   readonly layUpThroughYearIndex?: number;
   readonly layUpDay?: number;
+  /**
+   * Milking-parlor winterisation seam: the crop-year/day the water line was
+   * drained and heat-traced. A freezing-day collect is refused with
+   * `WATER_FROZEN` until this matches the current crop year; the winter-grade
+   * cold-start readiness is carried by the existing `winterDiesel` flag.
+   */
+  readonly winterisedYearIndex?: number;
+  readonly winterisedDay?: number;
+  /**
+   * Latched cold-start refusal stamp so the failed start stays observable
+   * until the caller clears it with `manage_dairy action=winterise_parlor`.
+   */
+  readonly coldStartFailedYearIndex?: number;
+  readonly coldStartFailedDay?: number;
+  /**
+   * Days the fitted RTK guidance signal has been lapsed. Purpose: lets the
+   * sprayer overlap charge read guidance strength rather than kit presence
+   * alone. Owner: calibration. Sync: sprayer calibration clears it; absent
+   * means fresh (or no kit).
+   */
+  readonly rtkLapsedDays?: number;
 }

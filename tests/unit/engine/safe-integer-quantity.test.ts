@@ -32,9 +32,9 @@ function withLot(state: FarmState, lot: InventoryLotState): FarmState {
 }
 
 describe('safe integer quantity contract', () => {
-  test('invariant hub rejects fractional mass and volume lot quantities', () => {
+  test('invariant hub rejects fractional count and volume lot quantities but allows continuous mass', () => {
     const state = base();
-    for (const unit of ['kg', 'lb', 'cwt', 'short_ton', 'tonne', 'L']) {
+    for (const unit of ['bu', 'bunch', 'L']) {
       const lot: InventoryLotState = {
         id: 'L-FRAC',
         productId: unit === 'L' ? 'diesel' : 'potato',
@@ -45,6 +45,16 @@ describe('safe integer quantity contract', () => {
       expect(() => assertStateInvariants(withLot(state, lot))).toThrow(
         /negative or unsafe quantity/,
       );
+    }
+    for (const unit of ['kg', 'lb', 'cwt', 'short_ton', 'tonne', 't']) {
+      const lot: InventoryLotState = {
+        id: 'L-FRAC-MASS',
+        productId: 'potato',
+        quantity: 0.5,
+        unit,
+        valueCents: 100,
+      };
+      expect(() => assertStateInvariants(withLot(state, lot))).not.toThrow();
     }
     const wholeGrace = withLot(state, {
       id: 'L-WHOLE',

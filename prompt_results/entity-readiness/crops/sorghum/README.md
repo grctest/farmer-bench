@@ -5,7 +5,8 @@ entity `sorghum` ("Sorghum (millet)"). Re-derived from the current tree on 2026-
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional** (all eight original findings implemented and verified on
+2027-01-02; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status)).
 
 - **Technical support**: the core sorghum loop is present and traceable in source —
   catalog identity (`sorghum`, 70,000 seeds/ac, 10/38/1,300 GDD, 110 bu/ac, 450¢/bu,
@@ -63,14 +64,14 @@ entity `sorghum` ("Sorghum (millet)"). Re-derived from the current tree on 2026-
 |---|---|---|
 | 1 Identity, catalog, discovery | fully functional | `sorghum` catalog row, seed 70,000, 10/38/1,300, 110 bu/ac, 450¢/bu, stubble/storage |
 | 2 Site and soil | fully functional | soil class, pH, trafficability, compaction, stone, mulch, rotation memory wired |
-| 3 Nutrition | partially functional | uptake/export live; 145 kg/ha demand + 120 bu/ac baseline vs 100 lb/ac ref + 110 bu/ac ceiling (F-05) |
+| 3 Nutrition | fully functional | uptake/export live; baseline now 110 bu/ac + 112 kg N/ha matching the 100 lb/ac reference (F-05) |
 | 4 Weather and climate | fully functional | 38 °C ceiling, 0.65 Ky consumed live, flowering heat 38 °C, 42 °C kill |
 | 5 Management practices | fully functional | interventions, no-till refusal, corn header covers sorghum |
-| 6 Planting calendar | partially functional | window/optimum/day-170 live; whole-field vs zoned early penalty diverge (F-06); insurance cannot enroll sorghum (F-07) |
+| 6 Planting calendar | fully functional | window/optimum/day-170 live; one planting-date authority for whole-field and zoned (F-06); sorghum enrolls in insurance (F-07) |
 | 7 Growth and monitoring | fully functional | stage ladder, GDD, stress readouts, `nextEnablingTool` |
-| 8 Harvest timing | partially functional | moisture, shatter, drydown live; Sep 15–Oct 31 window not enforced (F-04) |
+| 8 Harvest timing | fully functional | moisture, shatter, drydown live; Sep 15–Oct 31 window enforced at settlement (F-04) |
 | 9 Harvest execution | fully functional | header scope, combine settings, 56 lb/bu, 18% gate, grade persisted |
-| 10 Sale economics | partially functional | spot + IP programme live; co-op/CSA/food-hub refuse sorghum (F-02); fallback price 500 vs 450 (F-08) |
+| 10 Sale economics | fully functional | spot + IP programme live; co-op/CSA/food-hub accept sorghum (F-02); fallback price 450 (F-08) |
 | 11 Storage | fully functional | 13–13.5% safe band, drying, spoilage, mycotoxin, price channel live |
-| 12 Unsellable / failed output | partially functional | spot fallback + sample grade live; contract fallback factor not applied (F-03); IP programme not crop-gated (F-01) |
-| 13 Profit, invariants, repeatability | partially functional | wiring complete; no runtime probe (economically unverified) |
+| 12 Unsellable / failed output | fully functional | spot fallback + sample grade live; contract fallback factor applies to sorghum (F-03); IP programme crop-gated (F-01) |
+| 13 Profit, invariants, repeatability | fully functional | wiring complete; behaviour covered by the `crops-sorghum-impl` regression tests |

@@ -44,3 +44,5 @@
 
 - **CE-06 (High)** — partial enrollment is not enforced in production planting/harvest paths.
 - **CE-04 (High)** — enrollment does not refuse a field with a standing crop; harvest is not gated on enrollment.
+
+**Post-implementation note (2027-01-01):** Stage verdict is now **Pass**. `planPlantFanout`/`planHarvestFanout` receive `croppingAcresField`, `createPlantingWorkOrder` books croppable acres, `createHarvestWorkOrder` refuses an `enterpriseUse` field, `croppingFractionForField` has production callers in `agronomy.ts`, and enrollment refuses a field with a standing crop or live crop work order (`FIELD_CROP_IN_PROGRESS`) (CE-04, CE-06 closed). Evidence: `tests/unit/engine/v6-conservation-lease-fixes.test.ts` (CF-01, CF-05), `tests/land-enterprise-gates.test.ts`, and the live probe (`plant_field`/`harvest_field` both `PRECONDITION_FAILED` with `enablingTool: terminate_land_enterprise`).

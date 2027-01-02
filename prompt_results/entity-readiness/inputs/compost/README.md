@@ -14,7 +14,7 @@ operational loop, executed against the current `src/` and `lat.md/` tree on
 | Horizon | 365 days / 1,460 ticks (default run horizon) |
 | Runtime probe | **not performed** (no operator authorization); all findings are source-verified or committed-artifact |
 
-## Overall verdict: **Partially functional**
+## Overall verdict: **Partially functional** (original audit, 2026-12-29)
 
 - **Technical support: partially functional (source-verified).** The tool
   surface, catalog identity, purchase/delivery, ledger posting, amendment
@@ -26,6 +26,24 @@ operational loop, executed against the current `src/` and `lat.md/` tree on
   and no cashflow reconciliation was performed; see
   [stage-08](stage-08-profit-repeatability.md). Compost's yield/quality return
   is therefore unproven for this repository state.
+
+## Current status after implementation (2027-01-01): **functional (technical)**
+
+All nine findings (C-1, H-1, C-2, C-3, C-5, M-2, L-1, L-2, L-3) are now
+implemented and verified in the working tree: out-of-window refusals are
+registered domain rejections with a recovery tool, zoned stands receive the
+compost uptake/water factors and the zone-soil nitrogen credit, expired records
+are pruned so the six-record cap clears, the catalog is the single price
+authority, partial inventory fuses with cash, the stage window and enabling
+tools are disclosed, `MISSING_INVENTORY` is reachable, unmodelled price/rate
+keys are refused instead of silently dropped, and on-farm windrow compost is
+charged its home-grown cost rather than the retail acre price. See the
+Implementation status section of [findings-and-fixes.md](findings-and-fixes.md)
+and [verification.md](verification.md) for the commands and evidence.
+
+The economic question from the original audit (payback/profitability over a
+fixed-seed 365-day run) is not a code defect and was not runtime-probed here;
+the technical loop is complete.
 
 ## Findings at a glance
 

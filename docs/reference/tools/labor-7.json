@@ -1,14 +1,85 @@
 [
   {
+    "name": "reinstruct_task",
+    "description": "Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.",
+    "domain": "labor",
+    "action": "reinstruct_task",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "reinstruct_taskInput",
+      "description": "Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "instruction": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "instructionText": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "manager_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "task": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "task_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "reinstruct_taskOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "delegate_work_order",
-    "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED with rest guidance, while illness returns OPERATOR_EXHAUSTED with reassignment guidance. An order whose estimated cost exceeds the hand or manager authority returns APPROVAL_REQUIRED with enablingTool manage_workforce action=spend_limit. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
+    "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. A foreman may delegate every published work-order operation except the foreman blocklist (spray, harvest); those need the owner and return FOREMAN_NOT_AUTHORISED with ownerMustDelegate. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED with rest guidance, while illness returns OPERATOR_EXHAUSTED with reassignment guidance. An order whose estimated cost exceeds the hand or manager authority returns APPROVAL_REQUIRED with enablingTool manage_workforce action=spend_limit. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
     "domain": "labor",
     "action": "delegate_work_order",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "delegate_work_orderInput",
-      "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED with rest guidance, while illness returns OPERATOR_EXHAUSTED with reassignment guidance. An order whose estimated cost exceeds the hand or manager authority returns APPROVAL_REQUIRED with enablingTool manage_workforce action=spend_limit. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
+      "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. A foreman may delegate every published work-order operation except the foreman blocklist (spray, harvest); those need the owner and return FOREMAN_NOT_AUTHORISED with ownerMustDelegate. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED with rest guidance, while illness returns OPERATOR_EXHAUSTED with reassignment guidance. An order whose estimated cost exceeds the hand or manager authority returns APPROVAL_REQUIRED with enablingTool manage_workforce action=spend_limit. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -74,6 +145,9 @@
             "maxLength": 65536
           },
           "maxItems": 256
+        },
+        "spray_now_override": {
+          "type": "boolean"
         },
         "verb": {
           "type": "string",

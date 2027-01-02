@@ -1,26 +1,22 @@
 [
   {
-    "name": "buy_water_right",
-    "description": "Acquire a whole-field catalog water right/allocation. sourceId, fieldId and optional years; posts the purchase cost.",
+    "name": "test_well",
+    "description": "Test a well/pump once per crop year, record the test date and improve condition. wellId or fieldId; posts a service fee.",
     "domain": "water",
-    "action": "buy_water_right",
+    "action": "test_well",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "buy_water_rightInput",
-      "description": "Acquire a whole-field catalog water right/allocation. sourceId, fieldId and optional years; posts the purchase cost.",
+      "title": "test_wellInput",
+      "description": "Test a well/pump once per crop year, record the test date and improve condition. wellId or fieldId; posts a service fee.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "well_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "field_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "source_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "source": {
           "type": "string",
           "maxLength": 65536
         },
@@ -47,7 +43,7 @@
         "airflowHours": {
           "type": "number"
         },
-        "allow_capacity_regression": {
+        "allowCapacityRegression": {
           "type": "boolean"
         },
         "amend": {
@@ -1567,9 +1563,6 @@
         "year_index": {
           "type": "number"
         },
-        "years": {
-          "type": "number"
-        },
         "yieldScore": {
           "type": "number"
         },
@@ -1581,6 +1574,28 @@
       "allOf": [
         {
           "anyOf": [
+            {
+              "required": [
+                "wellId"
+              ],
+              "properties": {
+                "wellId": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
+            {
+              "required": [
+                "well_id"
+              ],
+              "properties": {
+                "well_id": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
             {
               "required": [
                 "fieldId"
@@ -1604,48 +1619,11 @@
               }
             }
           ]
-        },
-        {
-          "anyOf": [
-            {
-              "required": [
-                "sourceId"
-              ],
-              "properties": {
-                "sourceId": {
-                  "type": "string",
-                  "maxLength": 65536
-                }
-              }
-            },
-            {
-              "required": [
-                "source_id"
-              ],
-              "properties": {
-                "source_id": {
-                  "type": "string",
-                  "maxLength": 65536
-                }
-              }
-            },
-            {
-              "required": [
-                "source"
-              ],
-              "properties": {
-                "source": {
-                  "type": "string",
-                  "maxLength": 65536
-                }
-              }
-            }
-          ]
         }
       ]
     },
     "outputSchema": {
-      "title": "buy_water_rightOutput",
+      "title": "test_wellOutput",
       "type": "object",
       "properties": {
         "ok": {

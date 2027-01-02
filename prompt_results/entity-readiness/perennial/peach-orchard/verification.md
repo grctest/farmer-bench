@@ -94,3 +94,54 @@ full check chain, no live model provider.
 - Cited `lat.md` files: all present and readable.
 - Runtime probes performed: 0.
 - Overall verdict: **Partially functional** (technical support partial; economic viability multi-year only).
+
+---
+
+# Post-implementation verification (2026-01-02)
+
+All six findings implemented; the checks below were run against the fixed tree.
+
+## New / repaired tests
+
+- `tests/unit/entity-readiness/perennial-peach-orchard.test.ts` — new, 11 tests
+  covering F-01..F-06 end to end (engine + dispatcher).
+- `tests/unit/engine/perennial-blocks.test.ts` — updated stale payback
+  (`2` → `6` for apple, plus care/net fields) and same-year removal / NAV-basis
+  assertions.
+- `tests/unit/backlog-r50-agent1.test.ts` — updated to the carried-NAV
+  `navBasisCents` contract.
+- `tests/unit/entity-readiness/perennial-apple-orchard.test.ts`,
+  `tests/unit/entity-readiness/perennial-cherry-orchard.test.ts` — removed in a
+  later crop year so the new 5 % same-year removal charge does not apply.
+
+## Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/perennial-peach-orchard.test.ts` | **pass** — 11 pass, 0 fail (70 expect calls) |
+| `bun test --preload /tmp/preload-lender.ts tests/unit/entity-readiness/perennial-peach-orchard.test.ts` | **pass** — 11/11 (used after the shared `credit.ts` ↔ `lender.ts` cycle appeared; see note) |
+| `bun test tests/unit/engine/perennial-blocks.test.ts tests/unit/backlog-r50-agent1.test.ts` | **pass** — 16 pass, 0 fail |
+| `bun test tests/unit/engine/perennial-blocks.test.ts tests/unit/engine/enh-perennial-block-sale.test.ts` | **pass** — 20 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/perennial-apple-orchard.test.ts tests/unit/entity-readiness/perennial-cherry-orchard.test.ts` | **pass** — 26 pass, 0 fail |
+| `bun test tests/unit/asset-fixes-perennial.test.ts tests/unit/tools/perennial-block-schemas.test.ts` | **pass** — 8 pass, 0 fail |
+| `bun test tests/unit/outlet-grading-parity.test.ts` | **pass** — 11 pass, 0 fail |
+| `bun test --preload /tmp/preload-lender.ts tests/unit/engine/postharvest-don-sample-grade.test.ts` | **pass** — 6 pass, 0 fail |
+| `bunx biome check <touched files>` | no errors introduced (2 remaining format errors are in untouched regions of `observe.ts:8498` and `community.ts:829` from other workers) |
+| `bunx tsc --noEmit` | **pass** — 0 errors (whole repo) |
+| `bun /tmp/peach_probe.ts` (ad-hoc probe) | sample peach harvest → `grade: sample` → `sell_perennial_fruit` `QUALITY_REFUSED`; after `wash_pack` → `grade: A`, `preProcessingGrade: sample` → still `QUALITY_REFUSED`; sound block → `US No. 1` sells OK |
+
+## Shared-tree note (environment only)
+
+While verifying, an unrelated worker's in-flight edit to
+`src/farmbench/engine/credit.ts` imported `guaranteePricingCents` from
+`./lender.ts` while `lender.ts` imports `COLLATERAL_ADVANCE_PCT` from
+`credit.ts`, creating a transient TDZ (`Cannot access 'COLLATERAL_ADVANCE_PCT'
+before initialization` at `lender.ts:69`) for tests that loaded `credit.ts`
+first. That edit was subsequently reworked by its owner; the final re-runs
+listed above all passed un-preloaded. Nothing in the peach work depends on it.
+
+## Updated verdict
+
+**Fully functional for the exposed peach-block loop; capital/NAV play only.**
+All findings F-01..F-06 are implemented and verified; the in-year bearing
+horizon limit is the documented design, not a defect.

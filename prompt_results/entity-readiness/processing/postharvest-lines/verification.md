@@ -83,3 +83,26 @@ Re-derived on 2026-12-29 from current `src/` and `lat.md/` for the post-harvest 
 - Economic result: source-verified negative unit margin on every published field/produce crop; no runtime profitability tested.
 - Runtime probe: not performed; no runtime-probed claim.
 
+
+## Implementation verification (post-remediation)
+
+Run on the remediated tree after implementing F-01–F-11. These are the exact commands and outcomes; the original audit's source-only evidence above is preserved.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/processing-postharvest-lines.test.ts` | **11 pass, 0 fail** (new regression file: PH-01..PH-11) |
+| `bun test tests/unit/processing-fixes-idempotence.test.ts` | **8 pass, 0 fail** (includes updated duplicate post-harvest build + cap test) |
+| `bun test tests/unit/engine/processing-labour-rate-unit.test.ts` | **3 pass, 0 fail** (updated post-harvest labour band) |
+| `bun test tests/unit/engine/decommission-lines.test.ts` | **2 pass, 0 fail** |
+| `bun test tests/unit/engine/structure-line-lifecycle.test.ts` | **7 pass, 0 fail** (VA-01 rebuild + negative duplicate id) |
+| `bun test tests/unit/entity-readiness/processing-flower-grading-line.test.ts` | **10 pass, 0 fail** |
+| `bun test tests/unit/processing-fixes-gates.test.ts` | **10 pass, 2 fail** — both failures are pre-existing `sell_direct` `UNIT_MISMATCH` on `kg` potato lots vs a channel that expects another unit; the unit-gate lives in `HEAD` (`market-channels.ts`), not in this finding's change. Re-ran once with the same result; recorded as a shared-tree blocker. The renamed `gradedRegisterPriceCentsPerUnit` assertion was not reached in that test. |
+| `bunx biome check` on all touched source/test files | pass after formatting (1 test-file `noUnsafeOptionalChaining` fixed); no errors |
+| `bunx tsc --noEmit` | environment-limited: killed at the 180 s timeout (`exit 124`); module import smoke check (`bun -e` importing `markets-specialty.ts`, `logistics.ts`, `market-channels.ts`, `markets-tool-sell-spot.ts`) succeeded |
+| `lat check` | passed (`exit 0`); `lat.md/crop-operations.md` was updated for the repeat-kind removal and the renamed `gradedLotPriceCentsPerUnit` helper |
+
+### Finding coverage summary
+
+- **F-01, F-04, F-05:** verified already fixed in current HEAD and covered by the new regression file / existing suites.
+- **F-02, F-03, F-06, F-07, F-08, F-09, F-10, F-11:** implemented in this pass and verified by targeted tests above.
+- **Runtime dispatcher probe:** still not executed (no authorisation in this pass); no runtime-probed claim is made.

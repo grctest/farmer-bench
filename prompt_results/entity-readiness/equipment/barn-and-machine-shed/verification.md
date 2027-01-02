@@ -101,3 +101,47 @@ Source-first re-verification on 2026-12-29 against the current `src/` and `lat.m
 - Zero-production-caller anchors: 1 (`repairStructureToolEntries`, test seam)
 - Invariant gaps: 1 (`housings[].capacityHead` not bounded against the barn)
 - Runtime-probed claims: 0
+
+## Post-remediation verification
+
+All findings were re-derived against the live tree and fixed at the source. The commands below are the
+**exact** checks run for this remediation (narrow, targeted; no full suite, no golden regeneration).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` | **49 pass / 0 fail** (180 expect). Includes the 27 pre-existing BMS-01..13 tests plus 22 new `F-BMS-01`..`F-BMS-11` regression tests. |
+| `bun test tests/unit/engine/enh-slice-14b.test.ts` | **34 pass / 1 fail** — the updated `structure sale book basis` test passes; the single failure is an unrelated pre-existing perennial-block hint (`end_day` vs `advance_one_day`) outside this report's scope. |
+| `bun test tests/unit/engine/structure-line-lifecycle.test.ts tests/unit/engine/decommission-lines.test.ts` | **9 pass / 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts` | **17 pass / 0 fail** |
+| `bun test tests/unit/engine/enh-energy-structure-sale.test.ts` | **3 pass / 0 fail** |
+| `bunx biome check <16 touched files>` | **0 errors** (pre-existing `noShadow` warnings only; the one new warning was fixed) |
+| scoped `bun x tsc --noEmit -p tsconfig.bms-check.json` (touched files + import graph) | **0 errors** |
+| `bun run scripts/check-lat-coverage.ts` | exit 0 (only pre-existing duplicate-target notices) |
+
+### In-process probing
+
+Deterministic in-process probes were run against `buildStartingState(catalog)` before and after each fix:
+
+- `create_housing` + `move_herd` + `sell_structure('barn')` — before: `OK` (2 410 000c); after:
+  `PRECONDITION_FAILED { enablingTool: 'move_herd', reason: 'structure houses a herd in housing HSG-BARN' }`;
+  after vacating and selling, `move_herd` back into the pen returns `HOUSING_FULL { capacityHead: 0 }`.
+- Opening sale — before: `gainCents 2 410 000`, `bookValueCents 0`; after: `bookValueCents 2 500 000`,
+  `gainCents 0`, `lossCents 90 000` (commission 75 000 + transport 15 000), `structures` account
+  6 500 000 → 4 000 000 → 2 000 000.
+- Construct restoration — before: second construct order same crop year `applied: false`; after: four
+  10-point orders apply (40 total), a fifth is refused, `repair_structure` still caps at 25.
+- Year-boundary lay-up — before: expired `laidUp` stamp occupies 200 sq_ft forever; after:
+  `coveredMachineSheds(state, 2).freeSqFt === 3000`.
+
+### Behaviour changes worth noting
+
+- The opening ledger now carries the farm's structures as capital (`structures` debit, `owner_equity`
+  credit, 6 500 000c). Any golden/reference artifact that hashes the opening ledger will differ —
+  **not regenerated here** (per instructions); comparability impact: opening `structures` account
+  balance 0 → 6 500 000 and one extra opening posting.
+- `STRUCTURE_BUILD_SPECS.barn.fullResaleValueCents` 2 500 000 → 3 571 429 and
+  `machine_shed` 2 000 000 → 2 857 143 (the opening full-condition basis).
+- A rebuilt structure now reports the same `resaleValueCents`/NAV basis as an opening one at the same
+  condition, while its `costBasisCents` still caps what a sale pays.

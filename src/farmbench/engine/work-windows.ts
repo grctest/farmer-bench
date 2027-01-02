@@ -497,6 +497,17 @@ export function workWindowGate(
   };
 }
 
+/**
+ * Whether the farm has working lights for night work, read from the installed
+ * `lighting` security control; a control worn to zero condition gives no light.
+ */
+export function nightLightsForState(state: FarmState): boolean {
+  const controls = state.extendedSystems?.security?.controls ?? [];
+  return controls.some(
+    (control) => control.controlId === 'lighting' && control.conditionPct > 0,
+  );
+}
+
 export function workWindowOperationForOrder(
   operation: string | undefined,
 ): 'spray' | 'harvest' | 'outdoor' {
@@ -513,6 +524,18 @@ export function workWindowGateForOrder(
   options?: WorkWindowOptions | boolean | readonly EventState[],
   positionalCompletedTick?: number,
 ): ReturnType<typeof workWindowGate> {
+  const normalised = (operation ?? '').trim().toLowerCase();
+  // Night stock chores need installed, working lights; smoke/lightning still
+  // apply on top once the farm is lit.
+  if (normalised === 'night_work' && !nightLightsForState(state)) {
+    const today = state.extendedSystems?.workWindow?.today;
+    return {
+      code: 'NIGHT_LIGHTS_REQUIRED',
+      enablingTool: 'install_security_control',
+      day: today?.day ?? state.clock.day,
+      restartDelayHours: 0,
+    };
+  }
   return workWindowGate(
     state,
     workWindowOperationForOrder(operation),

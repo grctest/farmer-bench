@@ -136,6 +136,21 @@
         "source": "provisional beneficial-input register; pirate-bug release band",
         "confidence": "low"
       }
+    },
+    {
+      "id": "beneficial:bacillus_subtilis",
+      "name": "Bacillus subtilis biofungicide (release)",
+      "category": "bee_supply",
+      "base_price": {
+        "amount_cents": 2600,
+        "unit": "each"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "provisional beneficial-input register; bacillus-subtilis release band",
+        "confidence": "low"
+      }
     }
   ]
 }

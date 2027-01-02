@@ -3,6 +3,7 @@
  * lifecycles); each is a strict one-liner over its domain helper. */
 import {
   applyCommunityComplaintEvents,
+  applyOverdueEquipmentLoanEvents,
   resetFoodBankIntake,
 } from '../community.ts';
 import { advanceFinancialLifecycles } from '../financial-lifecycle.ts';
@@ -17,11 +18,15 @@ export function communityComplaintsNight(
   ctx: FinanceNightContext,
 ): FarmState {
   const withComplaints = applyCommunityComplaintEvents(state, ctx.clock);
+  const withLoanSweep = applyOverdueEquipmentLoanEvents(
+    withComplaints,
+    ctx.clock,
+  );
   return {
-    ...withComplaints,
+    ...withLoanSweep,
     extendedSystems: {
-      ...withComplaints.extendedSystems,
-      foodBank: resetFoodBankIntake(withComplaints, ctx.clock),
+      ...withLoanSweep.extendedSystems,
+      foodBank: resetFoodBankIntake(withLoanSweep, ctx.clock),
     },
   };
 }

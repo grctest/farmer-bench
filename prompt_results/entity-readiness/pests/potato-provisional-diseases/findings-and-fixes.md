@@ -169,3 +169,100 @@ compliance gap) · **Medium** (partial mechanic, hidden state or material agent 
 
 All findings above are `source-verified`. No `runtime-probed` claim is made; no negative or positive
 runtime scenario was executed.
+
+## Implementation status
+
+Implemented and verified on 2027-01-02. All eight open findings are closed; the provisional
+profiles are now reachable, persisted, priced and settled, and their provenance is disclosed.
+
+### F-01 — Critical — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/crop-zones.ts#cropWeatherStress` (profile selection now
+  opts into provisional profiles with weather ranking), `src/farmbench/engine/agronomy.ts`
+  (`settledProfile` selection and `settledPestProfileId` stamping, including a persisted provisional
+  disease id), `src/farmbench/engine/crop-completion-harvest.ts` (potato provisional branch using
+  `diseaseSeverityYieldFactor` and the profile's own `maxYieldLossPct`), and
+  `src/farmbench/engine/crop-zone-commit.ts` (zoned potato provisional branch).
+- **Tests / evidence:** `tests/unit/entity-readiness/pests-potato-provisional-diseases.test.ts`
+  — "F-01 harvest settles a provisional disease loss" (PVY lowers lot value vs clean; zero pressure
+  creates no phantom loss). Probe `/tmp/probe-potato.ts` shows `cropWeatherStress` accumulates
+  infection pressure at emergence (0.21) and `profileForCropState` selects `potato_blackleg`.
+- **Intentional change:** a provisional potato disease selected during emergence now persists a
+  settled disease loss through harvest instead of being advisory-only.
+
+### F-02 — High — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/pests.ts#profileForCropState` now accepts
+  `degreeDays` and `leafWetnessHours` and breaks equal-pressure ties by a weather suitability score
+  (degree-day share × wetness against each profile's own threshold) before insertion order.
+  Callers in `crop-zones.ts`, `agronomy.ts`, `field-work.ts`, `info-economy.ts`,
+  `field-work-advisory.ts` pass the stand's accumulated degree-days and leaf wetness.
+- **Tests / evidence:** "F-02 provisional potato profiles are deterministically ranked by weather"
+  — blackleg wins at 360 DD / 14 h wetness; PVY wins at 420 DD.
+- **Intentional change:** `potato_blackleg` is now selectable by a real weather ranking.
+- **Golden note:** any golden/reference fixture that assumes the old insertion-order provisional
+  tie-break (or that early-emergence potato infection pressure stays zero) may need regeneration;
+  regeneration was not run per instructions.
+
+### F-03 — High — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/tools/registry-work-orders.ts` spray booking pre-check now
+  resolves a scouted/settled disease profile through `persistedProfileIdForGuild` and passed
+  `settledProfileId`/`stage` into `treatmentProfileForGuild`; `agronomy.ts#weedCompletionCharges`
+  already passes `settledPestProfileId`.
+- **Tests / evidence:** "F-03 treatment pricing uses the settled provisional profile" — PVY prices a
+  fungicide pass at 3800/acre; without a provisional settled id the fallback remains late blight at
+  4200/acre.
+- **Intentional change:** a scouted PVY/blackleg pass is booked and charged at its own published
+  cost instead of late blight's.
+
+### F-04 — High — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/pests.ts#pestObservationAlerts` now evaluates
+  provisional profiles when a scouting record names them and adds `provisional`/`label` disclosure
+  (`pestProfileDisclosure`, `PROVISIONAL_PEST_LABEL`).
+- **Tests / evidence:** "F-04 observation alerts fire for scouted provisional profiles" — alert
+  `pest:threshold:<field>:potato_pvy` with `enablingTool: 'spray_field'` and provisional disclosure;
+  below-threshold scout emits no alert.
+
+### F-05 — Medium — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`
+  now spreads `pestProfileDisclosure(profile)` for provisional profiles.
+- **Tests / evidence:** "F-05/F-06 scouting epidemiology discloses provisional stage and tool" —
+  PVY at emergence returns `provisional: true`, `label: 'provisional-advisory'`; a non-provisional
+  profile (corn rootworm) has no `provisional` key.
+
+### F-06 — Medium — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`
+  returns `susceptibleStages`, `stageSusceptible`, `stageEligible`, `stageWindowOpen` and a
+  `nextAction`/`enablingTool` pair (`spray_field` when treatable, `scout_field` otherwise).
+- **Tests / evidence:** PVY at emergence reports `susceptibleStages: ['emergence','vegetative']`,
+  `stageEligible: true`, `enablingTool: 'spray_field'`; at flowering `stageEligible: false`,
+  `enablingTool: 'scout_field'`.
+
+### F-07 — Medium — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`
+  returns `advisoryDailyGrowth` from `pestDailyGrowth`; the helper is therefore live on the scouting
+  advisory path and remains advisory-only.
+- **Tests / evidence:** "F-07 pestDailyGrowth is a live advisory helper" — 0 outside susceptible
+  stage, bounded positive value inside.
+- **Note:** the wiring pre-existed in the current shared tree; this task added the regression test.
+
+### F-08 — Low — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` and
+  `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` (plus `NON_REQUIRED_SOURCE_CONSTANTS`)
+  now carry `pest:potato_pvy` and `pest:potato_blackleg` rows with owner `pests` and issue tags.
+- **Tests / evidence:** "F-08 provisional pest profiles are registered" — both rows present and
+  `evidenceStatusFor(...)` returns `provisional`.

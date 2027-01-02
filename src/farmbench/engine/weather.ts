@@ -44,6 +44,7 @@ import {
   wetProbability,
 } from './calibrated-weather.ts';
 import type { SimClock } from './clock.ts';
+import { frostHardinessForCrop, isFrostTenderCrop } from './frost-hardiness.ts';
 import { variableRegimeEnabledFor } from './run-config.ts';
 import type {
   ClimateRegimeState,
@@ -56,67 +57,16 @@ import { enableWorkWindows } from './work-windows.ts';
 
 // @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
 /**
- * Single frost-hardiness authority (°C): the coldest settled minimum each crop
- * tolerates. Extend this table instead of adding a per-crop switch; water-rights
- * re-exports it with the tender list and provisional flags.
+ * Single frost-hardiness authority (°C): re-exported from `frost-hardiness.ts`
+ * (a leaf module) so `weather` and `water-rights` share one table without a
+ * circular import. Extend that table instead of adding a per-crop switch.
  */
-export const FROST_CROP_HARDINESS_C: Readonly<Record<string, number>> = {
-  pumpkin: 2,
-  dry_bean: 2,
-  potato: 2,
-  // Field corn and the early hybrid share one hardiness: the frost-escape
-  // hybrid must not be more tender than full-season corn (the former inversion
-  // killed `corn_early` at -1 C while `corn` survived a graded hit).
-  corn: 2,
-  corn_early: 2,
-  // Sorghum is a frost-tender tropical grass like corn; it must not silently
-  // fall back to the 0 C default and escape the kill/harvest frost gates.
-  sorghum: 2,
-  // Soybean is a tender row crop; an explicit 0 C row keeps the previous
-  // default kill threshold while wiring it into the planting, harvest and
-  // protection gates (it was the only catalog crop missing from this table).
-  soybean: 0,
-  sugar_beet: 2,
-  // Oilseed sunflower: its ornamental sibling is listed, so the oilseed crop
-  // shares the same audit row; 0 C keeps the stand-kill default it had before
-  // this table owned it.
-  sunflower: 0,
-  // Hardy small grains and winter-hardy forages, carried unchanged from the
-  // former kill-path switch so consolidating changes no threshold.
-  winter_wheat: -5,
-  canola: -5,
-  oats: -5,
-  barley: -5,
-  alfalfa: -8,
-  cover_mix: -8,
-  // Provisional frost-bloom entries (estimate/low): annual ornamentals share the
-  // tender-annual +2 C gate; orchard, vineyard and strawberry bloom sit between
-  // tender annuals and hardy grains until variety trials calibrate them. Listed in water-rights' FROST_HARDINESS_PROVISIONAL_CROP_IDS, never as catalog.
-  cut_flowers: 2,
-  sunflower_flowers: 2,
-  apple: -2,
-  grape: -2,
-  peach: -2,
-  cherry: -2,
-  strawberry: -1,
-};
-
-/** Hardiness (°C) assumed for a crop the published table does not list. */
-export const DEFAULT_FROST_HARDINESS_C = 0;
-
-/**
- * Hardiness (°C) for one crop from the single published table. This is the
- * shared read every frost gate uses; a crop missing from the table keeps the
- * documented `DEFAULT_FROST_HARDINESS_C` (0 C) instead of a per-caller guess.
- */
-export function frostHardinessForCrop(cropId: string): number {
-  return FROST_CROP_HARDINESS_C[cropId] ?? DEFAULT_FROST_HARDINESS_C;
-}
-
-/** True when the published table carries a hardiness entry for the crop. */
-export function isFrostTenderCrop(cropId: string): boolean {
-  return Object.hasOwn(FROST_CROP_HARDINESS_C, cropId);
-}
+export {
+  DEFAULT_FROST_HARDINESS_C,
+  FROST_CROP_HARDINESS_C,
+  frostHardinessForCrop,
+  isFrostTenderCrop,
+} from './frost-hardiness.ts';
 
 /**
  * Dormant-wood hardiness (°C) for orchard/vine/strawberry crops outside their
@@ -161,7 +111,11 @@ export interface DailyWeather {
   readonly et0Mm: number;
   readonly solarMj: number;
   readonly windMs: number;
-  /** Direction the wind blows toward, degrees clockwise from north (0=N). */
+  /**
+   * Direction the wind comes from (meteorological "from" bearing), degrees
+   * clockwise from north (0=N). Every drift authority reads the downwind
+   * bearing through `downwindBearingDeg`, never this value directly.
+   */
   readonly windDirectionDeg: number;
   /**
    * Daily-mean relative humidity in percent (0..100). Deterministic
@@ -1199,6 +1153,91 @@ export function fieldWeather(
   };
 }
 
+/** Bounded per-zone weather drift limits; a zone can never leave the field envelope. */
+export const ZONE_WEATHER_TEMP_OFFSET_LIMIT_C = 0.6;
+export const ZONE_WEATHER_FROST_OFFSET_LIMIT_C = 0.5;
+export const ZONE_WEATHER_PRECIP_FACTOR_LIMIT = 0.15;
+
+/** Deterministic FNV-1a hash of a zone id (stable across ticks and runs). */
+function zoneWeatherHash(zoneId: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < zoneId.length; index += 1) {
+    hash = Math.imul(hash ^ zoneId.charCodeAt(index), 16777619) >>> 0;
+  }
+  return hash;
+}
+
+export interface ZoneWeatherOffset {
+  readonly tMinOffsetC: number;
+  readonly tMaxOffsetC: number;
+  /** Extra frost-pocket shift (negative = colder pocket) applied to the frost floor. */
+  readonly frostOffsetC: number;
+  readonly precipFactor: number;
+}
+
+/**
+ * Bounded deterministic per-zone microclimate offset. Purpose: two zones on
+ * one field sit on different ground, so the same regional day can land as a
+ * frost pocket on one strip and a mild knoll on its neighbour. Owner:
+ * engine/weather.ts. Sync: derived only from `zone.id`; nowhere outside the
+ * published limits so a zone cannot invent weather the field never had.
+ */
+export function zoneWeatherOffsetForZone(zoneId: string): ZoneWeatherOffset {
+  // Avalanche the FNV hash so adjacent ids (Z-01 / Z-02) draw different
+  // offsets instead of colliding in the low bits.
+  let hash = zoneWeatherHash(zoneId);
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d) >>> 0;
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x846ca68b) >>> 0;
+  hash ^= hash >>> 16;
+  const tempDraw = (hash & 0xffff) / 0xffff;
+  const frostDraw = ((hash >>> 16) & 0xff) / 0xff;
+  const precipDraw = ((hash >>> 8) & 0xff) / 0xff;
+  const tempOffset = (tempDraw * 2 - 1) * ZONE_WEATHER_TEMP_OFFSET_LIMIT_C;
+  const frostOffset = (frostDraw * 2 - 1) * ZONE_WEATHER_FROST_OFFSET_LIMIT_C;
+  const precipFactor =
+    1 + (precipDraw * 2 - 1) * ZONE_WEATHER_PRECIP_FACTOR_LIMIT;
+  return {
+    tMinOffsetC: roundToTenth(tempOffset + frostOffset),
+    tMaxOffsetC: roundToTenth(tempOffset - frostOffset),
+    frostOffsetC: roundToTenth(frostOffset),
+    precipFactor: Math.round(precipFactor * 100) / 100,
+  };
+}
+
+function roundToTenth(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Per-zone weather seam: offsets a field's settled daily weather to one zone.
+ * Purpose: the zone loop must not hand every zone the identical field reading.
+ * Owner: engine/weather.ts. Sync: offsets are bounded by the published limits
+ * and deterministic from the zone id.
+ */
+export function zoneWeatherForZone(
+  fieldWeatherValue: DailyWeather,
+  zoneId: string,
+): DailyWeather {
+  const offset = zoneWeatherOffsetForZone(zoneId);
+  const tMinC = roundToTenth(fieldWeatherValue.tMinC + offset.tMinOffsetC);
+  const tMaxC = roundToTenth(
+    Math.max(tMinC, fieldWeatherValue.tMaxC + offset.tMaxOffsetC),
+  );
+  const precipMm = Math.max(
+    0,
+    Math.round(fieldWeatherValue.precipMm * offset.precipFactor * 10) / 10,
+  );
+  return {
+    ...fieldWeatherValue,
+    tMinC,
+    tMaxC,
+    precipMm,
+    isWetDay: precipMm > 0,
+  };
+}
+
 /** Resolves a field's persisted microclimate profile with neutral defaults. */
 export function fieldWeatherProfileForField(
   field: Pick<FieldState, 'id' | 'microclimate'>,
@@ -1726,41 +1765,38 @@ export function applyClimateRegime(
   let et0Mm = weather.et0Mm;
   let solarMj = weather.solarMj;
   let windMs = weather.windMs;
+  // EN-WIN-10: the pre-persisted regime applier reads the same published
+  // `REGIME_SOLAR_WIND` / `REGIME_ET0_MULTIPLIER` tables as the persisted
+  // state applier, so a heat year can never silently skip the wind derate.
+  const regimeSolarWind = REGIME_SOLAR_WIND[regime];
+  const regimeEt0 = REGIME_ET0_MULTIPLIER[regime];
   switch (regime) {
     case 'drought':
       tMinC += 0.75;
       tMaxC += 1.5;
       precipMm *= 0.7;
-      et0Mm *= REGIME_ET0_MULTIPLIER.drought;
-      solarMj *= 1.15;
-      windMs *= 1.05;
       break;
     case 'wet':
       tMinC += 0.5;
       tMaxC -= 1;
       precipMm *= 1.45;
-      et0Mm *= REGIME_ET0_MULTIPLIER.wet;
-      solarMj *= 0.7;
-      windMs *= 1.2;
       break;
     case 'heat':
       tMinC += 2;
       tMaxC += 4;
       precipMm *= 0.8;
-      et0Mm *= REGIME_ET0_MULTIPLIER.heat;
-      solarMj *= 1.1;
       break;
     case 'cool':
       tMinC -= 2;
       tMaxC -= 3;
       precipMm *= 1.1;
-      et0Mm *= REGIME_ET0_MULTIPLIER.cool;
-      solarMj *= 0.85;
-      windMs *= 1.15;
       break;
     case 'neutral':
       break;
   }
+  et0Mm *= regimeEt0;
+  solarMj *= regimeSolarWind.solarMultiplier;
+  windMs *= regimeSolarWind.windMultiplier;
   const spiked = applySeededHeatSpike(
     { ...weather, tMinC, tMaxC, precipMm },
     seed,
@@ -1795,6 +1831,8 @@ export function frostHarvestGate(input: {
   readonly forecastMinC?: number;
   readonly override?: boolean;
   readonly protectedBufferC?: number;
+  /** Season-scoped hardiness override (dormant-wood vs bloom threshold). */
+  readonly hardinessC?: number;
 }): FrostHarvestGate {
   if (!isFrostTenderCrop(input.cropId)) {
     return {
@@ -1809,7 +1847,7 @@ export function frostHarvestGate(input: {
     throw new RangeError('forecast minimum temperature must be finite');
   }
   const effectiveForecast = forecast + Math.max(0, input.protectedBufferC ?? 0);
-  const thresholdC = frostHardinessForCrop(input.cropId);
+  const thresholdC = input.hardinessC ?? frostHardinessForCrop(input.cropId);
   if (effectiveForecast > thresholdC) {
     return {
       gated: false,
@@ -1854,6 +1892,7 @@ export function assertFrostHarvestGateParity(
     readonly forecastMinC?: number;
     readonly override?: boolean;
     readonly protectedBufferC?: number;
+    readonly hardinessC?: number;
   },
 ): void {
   const canonical = frostHarvestGate(input);

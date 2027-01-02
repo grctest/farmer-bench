@@ -143,8 +143,15 @@ describe('asset fixes: infrastructure weather damage', () => {
 
   test('F-03 asset NAV basis is written down from persisted condition', () => {
     const asset = assetOf(seeded(100, false));
-    expect(infrastructureAssetNavCents(asset)).toBeGreaterThan(0);
-    expect(infrastructureAssetNavCents({ ...asset, failed: true })).toBe(0);
+    // Full-condition basis is the published registration quote; a failed asset
+    // carries exactly one repair-cost write-down (not a full write-off).
+    expect(infrastructureAssetNavCents(asset)).toBe(100_000);
+    expect(infrastructureAssetNavCents({ ...asset, conditionPct: 50 })).toBe(
+      50_000,
+    );
+    expect(infrastructureAssetNavCents({ ...asset, failed: true })).toBe(
+      100_000 - asset.repairCostCents,
+    );
   });
 });
 

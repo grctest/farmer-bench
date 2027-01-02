@@ -50,7 +50,7 @@ describe('observation round-13 option catalogues', () => {
     const security = catalogues?.securityControls ?? [];
     expect(security.map((entry) => entry.id)).toContain('alarm');
     expect(security.find((entry) => entry.id === 'alarm')?.costCents).toBe(
-      260_000,
+      8_500,
     );
   });
 

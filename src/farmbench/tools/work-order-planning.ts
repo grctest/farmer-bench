@@ -15,6 +15,7 @@ import {
 import {
   communityStandingMultiplier,
   nearestSensitiveNeighbour,
+  sensitiveNeighbourForSpray,
 } from '../engine/community.ts';
 import {
   ELEVATOR_OPERATING_HOURS_PER_DAY,
@@ -589,8 +590,19 @@ export function sprayLegalContextWithBuffer(
  * Standing multiplier applied to a priced spray after a community complaint.
  * One accessor keeps the gate and the price on the same neighbour standing.
  */
-export function pricedSprayStandingMultiplier(state: FarmState): number {
-  const neighbour = nearestSensitiveNeighbour(state);
+export function pricedSprayStandingMultiplier(
+  state: FarmState,
+  fieldId?: string,
+): number {
+  const field =
+    fieldId === undefined
+      ? undefined
+      : state.fields.find((candidate) => candidate.id === fieldId);
+  const neighbour = sensitiveNeighbourForSpray(state, {
+    ...(field?.cropStand?.cropId === undefined
+      ? {}
+      : { sprayedCropId: field.cropStand.cropId }),
+  });
   if (neighbour === undefined) return 1;
   return communityStandingMultiplier(neighbour.standing ?? 50);
 }

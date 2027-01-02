@@ -4,11 +4,11 @@ Static audit report for `prompts/plan-prompt/workers-08-stockperson.md`. Re-deri
 
 ## Verdict
 
-**Partially functional** (source-only).
+**Functional (findings implemented; targeted tests pass)** — re-verified 2027-01-02.
 
-Technical support: **Partially functional** — the `stockperson` specialty exists with the published label and `minSkill 0.5`, assignment through `manage_workforce` persists on the worker seam, the care/standing-duty/chore/performance/payroll machinery is wired end to end, and herd diagnostics, BCS tracking, drench, quarantine, deadstock compounding and payroll settle through real state. However (a) Night standing-duty rounds bypass the care-task cost and cash gate (STK-01), (b) several health-sensitive direct tools and the mustered herd-work path do not enforce the stockperson specialty (STK-02, STK-03), and (c) a failed Night duty prerequisite still stamps the duty complete (STK-04).
+Technical support: **Functional** — all 11 findings are either implemented in `src/` or verified as already fixed, each covered by a focused regression in `tests/unit/entity-readiness/workers-stockperson-fixes.test.ts` (13 pass). STK-01/09/11 were already fixed in the shared tree (Night duty cash gate, derived action vocabulary, PPE gate on care tasks); STK-02..08 and STK-10 were implemented: `manage_livestock` health actions are stockperson-gated, `manage_herd_work` resolves the bound work-order operator, Night prerequisite failures record `no_show` without stamping `lastDone`, direct drench shares the mustered settlement, stock care outcomes are skill-scaled, a `quarantine_check` care task exists, Night duty hours respect the 1.5× shift cap, and `DUTY_UNAVAILABLE` notices carry a structured `enablingTool`.
 
-Economic result: **Not probed.** The source shows a free-care economic hole (STK-01) and two divergent drench economies (STK-05); no fixed-seed 365-day run was executed, so no profitability claim is made.
+Economic result: **Not probed.** No fixed-seed 365-day dispatcher run was executed; no profitability claim is made (the free-care loop hole is closed by the Night cost gate).
 
 ## Evidence summary
 
@@ -37,7 +37,7 @@ Evidence classes used: `source-verified` only (no `runtime-probed`, no new `comm
 - **STK-09 (Low):** `MANAGE_LIVESTOCK_ACTIONS` is a zero-caller export and omits the parasite actions (`fec_test`, `drench`); tool description omits them too.
 - **STK-10 (Low):** `DUTY_UNAVAILABLE` notices carry the enabling tool only in free text, not as a structured field.
 
-Full detail, exact file/symbol fixes and regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
+Full detail, exact file/symbol fixes, regression scenarios and the 2027-01-02 implementation status table are in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Report contents
 
@@ -59,7 +59,8 @@ Full detail, exact file/symbol fixes and regression scenarios are in [findings-a
 
 ## Scope and limits
 
-- Docs read from `lat.md/` non-test Markdown plus root `README.md`/`CHANGELOG.md`.
-- No source, test, catalog, config or `lat.md/` file was modified.
-- No `bun test`, full check chain, or live model provider was run.
-- Evidence class: `source-verified` throughout. Prior report contents in the 7 original `NN-*.md` files were replaced by pointers to the new stage documents; `prior/` and `probes/` were not created or touched.
+- Original derived docs read from `lat.md/` non-test Markdown plus root `README.md`/`CHANGELOG.md`.
+- Implementation pass (2027-01-02) edited shared `src/` files and added `tests/unit/entity-readiness/workers-stockperson-fixes.test.ts`.
+- Targeted `bun test` runs only: the new regression file passes 13/13; related suites pass except four pre-existing failures in shared files owned by other workers (listed in [findings-and-fixes.md](findings-and-fixes.md)).
+- No whole-repo `tsc`, full test suite, build, golden regeneration or 365-day dispatcher probe was run.
+- Prior report contents in the 7 original `NN-*.md` files remain pointers to the stage documents.

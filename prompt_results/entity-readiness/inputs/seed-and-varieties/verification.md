@@ -152,3 +152,37 @@ Every referenced document was read (non-test files directly under `lat.md/`); th
 - Runtime probes: none (not authorised)
 - Evidence class for every claim in this report: `source-verified` unless explicitly marked `committed-artifact` / `historical`
 
+
+---
+
+## Implementation pass (2027-01-01)
+
+Runtime checks executed against the fixed tree (single file at a time, no full suite, no golden
+recomputation).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/seed-lot-quality-consumption.test.ts` | **10 pass / 0 fail** (8 new regression suites: consumed-lot factor, auto-selected lot, healthy/saved pure helper, settlement recovery, zoned factor, per-acre seed price, catalog variety traits, realism seed counts, market variety quote, legacy `populationFactor` echo) |
+| `bun test tests/unit/agent-readiness-v6-seed-supply-refuge-farmer.test.ts` | **27 pass / 0 fail** after updating the stale SSR-11 exact-cost expectation (was 26/1 fail: it asserted `baseCost + 6000`, i.e. 6% of 100,000 one-cent seeds) |
+| `bun test tests/unit/w4-inputs.test.ts` | 14 pass / 2 fail — both pre-existing shared-tree failures unrelated to this entity (a refuge attestation gate returning `REFUGE_REQUIRED`, and a potato `sell_direct` `NO_CONTRACT`) |
+| `bunx biome check <12 touched files>` | no errors (warnings only, pre-existing) |
+| `bunx lat check` | no errors reported for the two edited files (`lat.md/catalog-loaders.md`, `lat.md/catalog-domains.md`); the repo-wide run carries 327 pre-existing errors from other workers' edits |
+| probe `/tmp/f2b.ts` | `seed-soybean` 140k seeds = 7,245c (indicator 8,050c, gross 80,500c); corn 33,500 seeds = 9,108c (indicator 10,120c, gross 101,200c) — the 28× winter-wheat impossibility is gone |
+| probe `/tmp/f4c.ts` | `get_crop_guide.catalog.varieties`: potato 2, alfalfa 1, cut_flowers 2, sunflower_flowers 2, corn_early 2, corn 5 |
+| probe `/tmp/f6.ts` | `seedCountMetadataFor('alfalfa')` → `{ seedsPerPound: 200000, source: 'realism:seed_skus' }`; `seedRateSeedsPerAcre('alfalfa', {17.5,'lb/ac'})` = 3,500,000 |
+| inline `bun -e` probe | `get_input_market({ variety: 'corn_full_110rm' })` → `varietyQuote { seedCostPremiumPct: 6, availabilityDiscountPct: 4, effectivePremiumPct: 2, priceBasis: 'acre', priceBasisCentsPerAcre: 10322, priceBasisSeedsPerAcre: 33500 }`; unknown variety → `UNKNOWN_ID` |
+
+### Behaviour changes verified
+
+- A fully consumed seed lot keeps its establishment factor at completion (book snapshot →
+  settlement → live lot, in that order).
+- Floor-priced seed SKUs (`seed-corn`, `seed-corn_early`, `seed-soybean`, `seed-sorghum`,
+  `seed-sunflower`, `seed-dry_bean`, `seed-sugar_beet`) are quoted per acre of seed rate; the
+  ledger debit is never above the catalog indicator and never above gross revenue.
+- Variety traits settle from the run's loaded variety catalog.
+- The realism `seed_skus` rows are the seeds-per-pound authority for count-based crops.
+- `get_input_market` publishes the variety-adjusted seed quote before ordering.
+
+### Not run (deliberately)
+
+Full test suite, `bun run types`, golden/reference regeneration, 365/730-day sweeps.

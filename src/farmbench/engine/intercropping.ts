@@ -225,6 +225,15 @@ export function plantIntercrop(
   if (fishPondForField(state, fieldId) !== undefined) {
     return { ok: false, code: 'FIELD_UNAVAILABLE' };
   }
+  // A field carrying a perennial block is being managed as an orchard; a
+  // companion crop cannot co-occupy it.
+  if (field.perennialBlock !== undefined) {
+    return {
+      ok: false,
+      code: 'FIELD_OCCUPIED',
+      enablingTool: 'remove_perennial_block',
+    };
+  }
   // The companion seam is field work too: a companion cannot be interseeded
   // into an untrafficable field any more than a sole crop can.
   if (field.trafficable === false) {

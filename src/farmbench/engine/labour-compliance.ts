@@ -229,6 +229,19 @@ export function flowerCutPPEStocked(state: FarmState): boolean {
   );
 }
 
+/**
+ * True when stocked PPE covers a named item for at least one employed hand.
+ * Purpose: livestock health/disposal chores gate on real stock instead of a
+ * caller-declared claim. Owner: engine/labour-compliance. Sync: `ppeId` must
+ * be a `PPE_PROFILES` key.
+ */
+export function ppeItemStocked(state: FarmState, ppeId: string): boolean {
+  const stock = state.extendedSystems?.labourCompliance?.ppe ?? [];
+  return stock.some(
+    (line) => line.ppeId === ppeId && usablePPEQuantity(state, line) >= 1,
+  );
+}
+
 /** Agent-visible PPE allocation and hazard summary. */
 export function ppeStatus(state: FarmState): {
   readonly eligibleWorkers: number;

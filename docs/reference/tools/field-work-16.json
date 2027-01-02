@@ -1,5 +1,674 @@
 [
   {
+    "name": "install_wildlife_control",
+    "description": "Buy and install one physical or deterrent wildlife control on a field. Installing alone never activates vertebrate damage on an unscouted field; scout_wildlife is the opt-in that records a sighting and activates the damage model. The economic payback threshold is enforced by default against a fresh scout_wildlife sighting priced at the field crop catalog value (cropValueCentsPerAcre; cropValueBasis=provisional_flat_proxy falls back to 100000): with no fresh sighting the install is refused as SCOUT_REQUIRED, and a below-threshold purchase is refused before cash moves. Pass advisoryOnly=true (or advisory_only) for research to record the control without enforcement, or enforcePayback=false (or enforce_payback); the effective flag is echoed back. Returns cost, the requested controlId, the recordId and the crop value basis; efficacy decays and controls expire.",
+    "domain": "field_work",
+    "action": "install_wildlife_control",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "install_wildlife_controlInput",
+      "description": "Buy and install one physical or deterrent wildlife control on a field. Installing alone never activates vertebrate damage on an unscouted field; scout_wildlife is the opt-in that records a sighting and activates the damage model. The economic payback threshold is enforced by default against a fresh scout_wildlife sighting priced at the field crop catalog value (cropValueCentsPerAcre; cropValueBasis=provisional_flat_proxy falls back to 100000): with no fresh sighting the install is refused as SCOUT_REQUIRED, and a below-threshold purchase is refused before cash moves. Pass advisoryOnly=true (or advisory_only) for research to record the control without enforcement, or enforcePayback=false (or enforce_payback); the effective flag is echoed back. Returns cost, the requested controlId, the recordId and the crop value basis; efficacy decays and controls expire.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "advisory_only": {
+          "type": "boolean"
+        },
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "controlId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "control_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "enforcePayback": {
+          "type": "boolean"
+        },
+        "enforce_payback": {
+          "type": "boolean"
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "controlId"
+              ],
+              "properties": {
+                "controlId": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
+            {
+              "required": [
+                "control_id"
+              ],
+              "properties": {
+                "control_id": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "install_wildlife_controlOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_wildlife_status",
+    "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field, plus the sighting-derived damage factor and per-species damage share (the share names which species drives the loss; expired controls stay readable with expired: true). With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control priced at the field crop catalog value (cropValueCentsPerAcre); a stale or missing sighting omits recommendations and names scout_wildlife. Read-only; returns nulls when the field has never been scouted or protected.",
+    "domain": "field_work",
+    "action": "get_wildlife_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_wildlife_statusInput",
+      "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field, plus the sighting-derived damage factor and per-species damage share (the share names which species drives the loss; expired controls stay readable with expired: true). With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control priced at the field crop catalog value (cropValueCentsPerAcre); a stale or missing sighting omits recommendations and names scout_wildlife. Read-only; returns nulls when the field has never been scouted or protected.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "speciesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "get_wildlife_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_sprayer",
+    "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
+    "domain": "field_work",
+    "action": "manage_sprayer",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_sprayerInput",
+      "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "apiary_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "chemical": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "extraStorageKg": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "hailRiskMultiplier": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "legal": {
+          "type": "boolean"
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "moldRisk": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantityL": {
+          "type": "number"
+        },
+        "shelfLifeDays": {
+          "type": "number"
+        },
+        "storageBookedLb": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_sprayerOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_greenhouse",
+    "description": "Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.",
+    "domain": "field_work",
+    "action": "manage_greenhouse",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_greenhouseInput",
+      "description": "Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "enable",
+            "disable",
+            "service",
+            "climate",
+            "scout",
+            "beneficials",
+            "status"
+          ],
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "enum": [
+            "enable",
+            "disable",
+            "service",
+            "climate",
+            "scout",
+            "beneficials",
+            "status"
+          ],
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "vent",
+            "heat",
+            "closed"
+          ],
+          "maxLength": 65536
+        },
+        "setpointC": {
+          "type": "number",
+          "minimum": 2,
+          "maximum": 40
+        },
+        "targetHumidityPct": {
+          "type": "number",
+          "minimum": 30,
+          "maximum": 95
+        },
+        "beneficialId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "beneficial": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "beneficial_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_greenhouseOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "manage_harvest",
     "description": "Harvest logistics: assign a state-derived grain cart to a live harvest order (starvation is priced at settlement), release a cart, book/cancel a priced non-overlapping custom crew, set post-harvest straw fate (bale/chop/graze), or read the harvest-logistics status including the bounded per-field/crop-year harvest summaries (the year recap that survives rollover).",
     "domain": "field_work",
@@ -165,708 +834,6 @@
     },
     "outputSchema": {
       "title": "manage_harvestOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "build_postharvest_line",
-    "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
-    "domain": "field_work",
-    "action": "build_postharvest_line",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "build_postharvest_lineInput",
-      "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "allowCapacityRegression": {
-          "type": "boolean"
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "kind": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lineId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lineKind": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "verb": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_postharvest_lineOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "process_harvest_lot",
-    "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium. A lot reserved for a crop-share settlement must be settled first.",
-    "domain": "field_work",
-    "action": "process_harvest_lot",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "process_harvest_lotInput",
-      "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium. A lot reserved for a crop-share settlement must be settled first.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "allowCapacityRegression": {
-          "type": "boolean"
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "bonusSharePct": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "crop": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "maxItems": 256
-        },
-        "grainLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "inventoryCents": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "line_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "mineralLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "neighbouringCrop": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "payForSandbags": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "premiumChannel": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "proteinLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "seed_lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "shares": {
-          "type": "number"
-        },
-        "sourceLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "verb": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "process_harvest_lotOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_postharvest_status",
-    "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
-    "domain": "field_work",
-    "action": "get_postharvest_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_postharvest_statusInput",
-      "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "crop": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "days": {
-          "type": "number"
-        },
-        "eventId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "lineId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "mode": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "stop_rule": {
-          "anyOf": [
-            {
-              "type": "string",
-              "maxLength": 65536
-            },
-            {
-              "type": "object",
-              "properties": {
-                "windKphMax": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "rainRisk": {
-                  "type": "number",
-                  "minimum": 0
-                }
-              },
-              "additionalProperties": true
-            }
-          ]
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_postharvest_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "build_protected_structure",
-    "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality. Pass acres to cover a larger block of the field; the legacy one-acre profile is the default and additional blocks accumulate up to the field acreage.",
-    "domain": "field_work",
-    "action": "build_protected_structure",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "build_protected_structureInput",
-      "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality. Pass acres to cover a larger block of the field; the legacy one-acre profile is the default and additional blocks accumulate up to the field acreage.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "acres": {
-          "type": "number"
-        },
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "type": "number"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "field_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "filed_acres": {
-          "type": "number"
-        },
-        "insuredAcres": {
-          "type": "number"
-        },
-        "kind": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "pasture_acres": {
-          "type": "number"
-        },
-        "snow_cover_cm": {
-          "type": "number"
-        },
-        "structureKind": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "structure_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "unitStructure": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "verb": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_protected_structureOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "build_processing_line",
-    "description": "Buy a cheese, butter, canning, freezing, curing, bouquet, wreath or dried-flower line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.",
-    "domain": "field_work",
-    "action": "build_processing_line",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "build_processing_lineInput",
-      "description": "Buy a cheese, butter, canning, freezing, curing, bouquet, wreath or dried-flower line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "allowCapacityRegression": {
-          "type": "boolean"
-        },
-        "animal_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "contract_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "crop_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cursor": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "field_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "implement_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "inventoryLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "kind": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "limit": {
-          "type": "number"
-        },
-        "lineId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lineKind": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "loan_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "machine_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "operator_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "policy_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "premises_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "product_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "program_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "structure_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "supplier_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "unitStructure": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "verb": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "work_order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "worker_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_processing_lineOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_protected_structure_status",
-    "description": "Report installed protected structures and their published yield and energy effects.",
-    "domain": "field_work",
-    "action": "get_protected_structure_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_protected_structure_statusInput",
-      "description": "Report installed protected structures and their published yield and energy effects.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "crop": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "days": {
-          "type": "number"
-        },
-        "eventId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "stop_rule": {
-          "anyOf": [
-            {
-              "type": "string",
-              "maxLength": 65536
-            },
-            {
-              "type": "object",
-              "properties": {
-                "windKphMax": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "rainRisk": {
-                  "type": "number",
-                  "minimum": 0
-                }
-              },
-              "additionalProperties": true
-            }
-          ]
-        },
-        "structure_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_protected_structure_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

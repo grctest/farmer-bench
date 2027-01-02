@@ -49,6 +49,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { advanceManureStorageNight } from './manure-storage.ts';
 import { advanceAdviceNight } from './market-advice.ts';
 import { advanceMarketRhythmNight } from './market-rhythm.ts';
+import { settleSoilTestNitrateCredits } from './soil-test.ts';
 import type { FarmState } from './state/types.ts';
 import { settleStripTrialsNight } from './strip-trials.ts';
 import { systemSeed } from './system-seed.ts';
@@ -261,6 +262,10 @@ export const FINANCE_NIGHT_PASSES: readonly FinanceNightPass[] = [
   {
     id: 'inventoryCarry',
     run: (state, context) => inventoryCarryChargeNight(state, context.night),
+  },
+  {
+    id: 'soilTests',
+    run: (state) => settleSoilTestNitrateCredits(state),
   },
   {
     id: 'stripTrials',

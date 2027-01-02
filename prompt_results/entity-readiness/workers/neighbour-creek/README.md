@@ -17,10 +17,11 @@ Prior committed artifacts (tests) are labelled **committed-artifact** where used
 
 ## Verdict
 
-**Partially functional** (source-only; runtime behavior not re-probed).
+**Fully functional** (post-implementation; every originally flagged finding is implemented and
+covered by targeted regression tests; a live provider run was not executed).
 
-- **Technical support:** entity is a real catalog id, discoverable through public status tools, persisted in `state.neighbours` and pre-seeded in the reputation graph as `neighbour:neighbour-creek`; its persisted standing is honoured by drift geometry, complaint filing/mitigation, NAV conduct pricing and invariants — but the dedicated 30 m water-setback gate is advisory-only and is shadowed by a field-level parcel-catalog distance.
-- **Economic result:** in a default rule set a water body has no priced sale/lease interaction (`trade_with_neighbour`/`donate` are kind-closed); its standing moves only the NAV conduct bucket (±400 cents per point) and the community average. The priced spray-ticket multiplier derived from the nearest sensitive neighbour exists but is opt-in (`--spray-standing-pricing`). Not runtime-probed.
+- **Technical support:** entity is a real catalog id, discoverable through public status tools, persisted in `state.neighbours` and pre-seeded in the reputation graph as `neighbour:neighbour-creek`; its persisted standing is honoured by drift geometry, complaint filing/mitigation, NAV conduct pricing and invariants. The 30 m water-setback gate is now enforced on `spray_field` (refusal) and on manure/irrigation breaches (runoff complaint against the water body); the gate takes the water body's catalog distance and is no longer shadowed by a field-level placeholder (`NC-H1`, `NC-M1`). Bare `get_reputation('neighbour-creek')` resolves the persisted standing (`NC-M3`), every standing write mirrors the reputation graph (`NC-M4`), and observation rows publish `waterBody` (`NC-M5`).
+- **Economic result:** in a default rule set a water body has no priced sale/lease interaction (`trade_with_neighbour`/`donate` are kind-closed by design); its standing moves the NAV conduct bucket (±400 cents per point) and the community average. The priced spray-ticket multiplier derived from the nearest sensitive neighbour is opt-in (`--spray-standing-pricing`), now documented explicitly in `lat.md/community-welfare.md` (`NC-M2`).
 
 ## Evidence summary
 
@@ -31,10 +32,11 @@ Prior committed artifacts (tests) are labelled **committed-artifact** where used
 | Public discovery tools (`get_community`, `get_reputation`, `get_drift_risk`, observation) | exposed, ungated, phase-appropriate | source-verified |
 | Complaint → standing → reputation chain | wired (`recordNeighbourComplaint` → `recordCommunityReputation`) | source-verified, committed-artifact (tests) |
 | Drift geometry uses `distanceKm`/`bearing` | yes (`sprayDriftGeometryForField`, `applySprayDriftComplaints`) | source-verified |
-| 30 m water setback gate enforced on spray / manure | **no** — advisory only (`NC-H1`) | source-verified |
-| Field distance vs water-body catalog distance | **shadowed** once a field setback is recorded (`NC-M1`) | source-verified |
-| Standing → default price/terms for the water body | **no** — opt-in spray pricing only (`NC-M2`) | source-verified |
-| Bare `neighbour-creek` reputation read | **fabricated neutral 50** (`NC-M3`) | source-verified |
+| 30 m water setback gate enforced on spray / manure | **yes** — `spray_field` refuses with `WATER_SETBACK_VIOLATION`; manure/irrigation breach files a runoff complaint (`NC-H1`) | source-verified + committed-artifact (regression tests) |
+| Field distance vs water-body catalog distance | **catalog authoritative**; a field distance only overrides when itself inside the 30 m gate (`NC-M1`) | source-verified + committed-artifact (regression tests) |
+| Standing → default price/terms for the water body | **no** — NAV/conduct-only by design; opt-in spray pricing (`NC-M2`, documented in `lat.md/community-welfare.md`) | source-verified |
+| Bare `neighbour-creek` reputation read | **resolves persisted standing** via `resolvedId: neighbour:neighbour-creek` (`NC-M3`) | source-verified + committed-artifact (regression tests) |
+| Observation `waterBody` flag | **present** on `externalities.neighbours[]` (`NC-M5`) | source-verified + committed-artifact (regression tests) |
 | Repeat/second-season persistence | source-verified (standing not reset by tick) | source-verified |
 | Runtime dispatcher probe | not performed | — |
 
@@ -69,8 +71,8 @@ Prior committed artifacts (tests) are labelled **committed-artifact** where used
 |---|---|---|
 | Exposed | **pass** | one registry entry per tool, correct phase/domain, provider-visible, schemas admit handler args |
 | Reachable | **pass** | `get_community`/`get_reputation`/`get_drift_risk` ungated; complaints reachable via spray settlement/`file_complaint` |
-| Executed | **pass (source)** | handlers mutate persisted `state.neighbours` and `state.reputation.counterparties['neighbour:…']` |
-| Effective | **partial (fail on setbacks)** | drift geometry and complaint chain effective; 30 m water-setback gate advisory-only (`NC-H1`) and shadowed (`NC-M1`) |
-| Observable and recoverable | **partial** | observations/status expose standing, distance, band; `get_reputation` bare id fabricates (`NC-M3`), `waterBody` flag absent from observation neighbour rows (`NC-M5`) |
+| Executed | **pass (source)** | handlers mutate persisted `state.neighbours` and `state.reputation.counterparties['neighbour:…']`; every standing write mirrors the graph |
+| Effective | **pass** | drift geometry and complaint chain effective; 30 m water-setback gate enforced on spray and manure/irrigation (`NC-H1`) with catalog-authoritative distance (`NC-M1`) |
+| Observable and recoverable | **pass** | observations/status expose standing, distance, band and `waterBody`; bare `get_reputation` resolves the persisted row (`NC-M3`, `NC-M5`) |
 | Settled and durable | **pass (source)** | NAV conduct bucket reads persisted standing; invariants validate; tick does not reset standing |
-| Repeatable and economical | **not runtime-probed** | second-season standing persistence is source-derived; economics not probed |
+| Repeatable and economical | **pass on repeatability; economics source-derived** | second-season standing persistence is source-derived; fixed-seed runtime probe not executed |

@@ -10,7 +10,17 @@ read as leads only and not as evidence of current status.
 
 ## Overall verdict
 
-**Partially functional**
+**Functional — every audited finding implemented and verified (2026-01-02)**
+
+The audit-time gaps recorded below (CH-02..CH-15) have all been implemented at
+the root cause and covered by targeted regressions in
+`tests/unit/entity-readiness/perennial-cherry-orchard.test.ts`; see
+"Implementation status" in [findings-and-fixes.md](findings-and-fixes.md).
+The original audit evidence is kept intact below for provenance. The one
+remaining caveat is by design: CH-01 (five-year bearing gate, no
+single-365-day monetization).
+
+### Original audit verdict (2026-12-29, retained as evidence)
 
 - **Technical support:** the cherry block is exposed once and the core
   mechanics exist in source: catalogue exclusion, establishment with a

@@ -86,11 +86,17 @@ describe('ledger-cash observation surface', () => {
 
   test('request_credit reports the post-down-payment cash balance', async () => {
     const run = await createRun({ seed: 'ledger-cash-credit' });
+    const machineId = run.state.machinery?.machines?.[0]?.machineId;
+    if (machineId === undefined) throw new Error('no starting machine');
     const result = invokeToolFrom(
       financeToolEntries,
       run.state,
       'request_credit',
-      { product: 'equipment_term', amountCents: 1_000_000 },
+      {
+        product: 'equipment_term',
+        amountCents: 1_000_000,
+        collateralId: machineId,
+      },
     );
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;

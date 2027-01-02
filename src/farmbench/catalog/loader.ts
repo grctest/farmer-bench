@@ -53,7 +53,11 @@ import {
   type ProvisionalEstimate,
   provisionalNumericValue,
 } from './provisional.ts';
-import { assertSeedSkuCoverage, loadRealismCatalogs } from './realism.ts';
+import {
+  assertSeedSkuCoverage,
+  loadRealismCatalogs,
+  seedSkuSeedCounts,
+} from './realism.ts';
 import { loadRunModesCatalog } from './run-modes.ts';
 import {
   type AnimalCatalog,
@@ -83,6 +87,7 @@ import {
   type VarietyCatalog,
   type WaterCatalog,
 } from './schemas.ts';
+import { registerSeedSkuSeedCounts } from './seed-populations.ts';
 import { loadSensorCatalog } from './sensors.ts';
 import {
   aggregateCoverage,
@@ -496,6 +501,7 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     bundle.realism,
     bundle.products.products.map((product) => product.id),
   );
+  registerSeedSkuSeedCounts(seedSkuSeedCounts(bundle.realism));
   // The provisional register is part of the load contract, not just a release
   // script check: a scored run must not load with duplicate ids, empty values
   // or an uncovered low-confidence source row.

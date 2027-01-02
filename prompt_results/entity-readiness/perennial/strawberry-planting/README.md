@@ -5,13 +5,44 @@ dormancy window 340–60 wrap, thinning window 90–150, bearing age 1 year,
 600,000¢/acre establishment, 14,000 lb/acre at 110¢/lb) against
 `prompts/plan-prompt/perennial-05-strawberry-planting.md`.
 
-Audit date: 2026-12-29. Reference: current working tree, re-derived source-first
-(no prior report text reused). Anchor-only earlier report files in this folder
-were replaced by this audit.
+Audit date: 2026-12-29 (original audit). Implementation and re-verification
+date: 2027-01-02.
 
-## Overall verdict
+## Overall verdict (post-implementation, 2027-01-02)
 
-**Partially functional**
+**Functional.** Every defect and gap raised by the audit (F-01 … F-10) is now
+implemented and verified by regression tests, or (F-10) documented and pinned
+by an invariant test. No finding is open or blocked.
+
+- **Technical support:** the strawberry block is exposed once, reachable through
+  its tools, and its full lifecycle is code-wired: catalogue exclusion,
+  establishment (including a partial-acre block on the canonical opening),
+  NAV-bearing `PERENNIAL-<fieldId>` structure, training yield/cost factors,
+  windowed and annual prune/thin work with a real over-crop penalty for
+  unthinned years, a one-year bearing gate, a layered `perennialBlockFactor`
+  (incl. live disease and chill terms and the year-end skipped-year marker),
+  grading, book-value fruit settlement, quality/lien gates, a direct paid
+  disposal tool for refused fruit, NAV/removal and accurate prune/thin alerts.
+- **Refused fruit:** a `sample`-grade harvest now stamps
+  `refusalReason: 'fruit_sample_grade'`, carries zero realizable NAV, and is
+  cleared through `dispose_perennial_fruit` at the posted 2,500¢ cost (the
+  shared `dispose_refused_lot` path also works).
+- **Economic result (source-derived, not probed):** a 1-acre `open_center`
+  block's settled provisional book value matches the published readout
+  (≈ 705,833¢/ac before seed noise) against 600,000¢ establishment plus 30,000¢
+  prune/thin — a thin positive margin. The canonical opening can now establish
+  a 1-acre strawberry block (`acres` argument) without liquidating assets; a
+  whole-field 40-acre block is still honestly refused for cash. One seed cannot
+  establish profitability.
+
+**Runtime status:** regression-tested by the new dispatcher/engine test file
+`tests/unit/entity-readiness/perennial-strawberry-planting.test.ts` (15 tests,
+all passing). The original audit's source-only claims below were re-confirmed
+against the current tree during implementation.
+
+### Original audit snapshot (2026-12-29, superseded by the verdict above)
+
+**Partially functional** at audit time
 
 - **Technical support:** the strawberry block is exposed once, reachable through
   its tools, and its core loop is implemented in source: catalogue exclusion,

@@ -307,3 +307,40 @@ document that `availability` is for `equipment_term` unless `whatIf`.
   `NEW_STORAGE_REQUIRED` when no storage exists, while construction of the loan follows
   that product.
 - Negative: a plain read with no overrides keeps its existing `whatIf:false` shape.
+
+---
+
+## Implementation status (2027-01-02)
+
+All twelve findings in this report are resolved in the working tree and verified
+by targeted tests. The original audit evidence above is retained unchanged.
+The regression suite for this report is
+`tests/unit/entity-readiness/finance-term-loan.test.ts` (seed
+`term-loan-entity-readiness`), which exercises every finding end-to-end.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| TL-07 | High | Implemented and verified | `src/farmbench/engine/credit.ts` (`CREDIT_PRODUCT_AMORTIZATION`, `CREDIT_INSTALLMENT_INTERVAL_DAYS`, `creditLoanProductFromId`, `creditInstallmentCents`); `src/farmbench/engine/state/finance-state.ts` (`TermLoanState` schedule fields); `src/farmbench/engine/finance.ts` (`withTermLoanAmortization`, `issueTermLoan`, `serviceDueTermLoans`); `src/farmbench/engine/finance/obligations-night.ts`; `src/farmbench/engine/observe-alerts.ts`; `src/farmbench/tools/registry/finance.ts` (`get_credit_status`, `get_lender_status`) | `finance-term-loan.test.ts` TL-07 (3 tests): 60 monthly instalments for a 5-year `equipment_term`, 12 paid instalments lower the balance and advance the next date, a missed instalment defaults once without compounding, emergency micro keeps its 10-day bullet maturity |
+| TL-08 | High | Implemented and verified | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` (term-loan balances and pending credit disbursements already included in `hasLenderExposure`) | `finance-term-loan.test.ts` TL-08; existing `tests/unit/agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` LCF-02 |
+| TL-09 | High | Implemented and verified | `src/farmbench/engine/credit.ts` (`CreditPrerequisites.collateralOnOffer`, `creditDecision` `COLLATERAL_REQUIRED` for `equipment_term`); `src/farmbench/tools/registry/finance-credit.ts` (`request_credit` validates collateral before underwriting and returns `VALIDATION_ERROR` / `COLLATERAL_REQUIRED` with `enablingTool: 'record_collateral_pledge'`; pending pledge is recorded through `recordCollateralPledge` at settlement); `src/farmbench/tools/registry/finance.ts` (`get_lender_status` publishes the `blanketLien` state) | `finance-term-loan.test.ts` TL-09 (2 tests): missing collateral leaves state untouched and returns `COLLATERAL_REQUIRED`; a real machine id approves and records a pending pledge |
+| TL-10 | Medium | Implemented and verified | `src/farmbench/engine/credit.ts` (`SCREENED_COMMERCIAL_PRODUCTS`, `creditDecision`, `creditProductAvailable`) | `finance-term-loan.test.ts` TL-10; existing `tests/credit-authority.test.ts` GDC-02 |
+| TL-11 | Medium | Implemented and verified | `src/farmbench/engine/credit.ts` (`quotedCreditRateBps`); `src/farmbench/tools/registry/finance-credit.ts` (`request_credit` quotes the standing-adjusted rate while storing the pre-standing for disbursement); `src/farmbench/tools/registry/finance.ts` (`get_credit_status` `rateBps`/`productRateBps`/`recorded.rateBps`/`hypothetical.rateBps`, new `baseRateBps`) | `finance-term-loan.test.ts` TL-11 (2 tests): quoted rate includes the standing factor and matches `get_credit_status.rateBps` |
+| TL-12 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` (`lenderObservation` includes term loans; `Observation.finance.termLoanBalanceCents` and `termLoanNextDue`); `src/farmbench/engine/observe-alerts.ts` (next instalment deadline); `src/farmbench/engine/finance/obligations-night.ts` (next instalment, `installmentCents`, `nextPaymentDay`); `src/farmbench/tools/registry/finance.ts` (term-loan readout publishes instalment fields) | `finance-term-loan.test.ts` TL-12; existing `tests/unit/final-cross-observation.test.ts` named-deadline tests |
+| TL-13 | Medium | Implemented and verified | `src/farmbench/engine/scoring.ts#accruedLiabilitiesCents` (no longer subtracts a full year of already-capitalised term-loan interest) | `finance-term-loan.test.ts` TL-13 |
+| TL-14 | Medium | Implemented and verified | `src/farmbench/engine/finance.ts` (`termLoanDefaultSettled` exported); `src/farmbench/tools/registry/finance.ts` (`refinance_loan` refuses any default-settled loan) | `finance-term-loan.test.ts` TL-14 |
+| TL-15 | Low | Implemented and verified | `src/farmbench/engine/finance.ts` (`settleDueCreditDisbursements` persists `principalCents`); `src/farmbench/tools/registry/finance.ts` (`refinance_loan` carries `principalCents`) | `finance-term-loan.test.ts` TL-15 |
+| TL-16 | Low | Implemented and verified | `src/farmbench/engine/reputation.ts` (`COUNTERPARTY.lender`, `LENDER_REPUTATION_KEY = COUNTERPARTY.lender`) | `finance-term-loan.test.ts` TL-16 |
+| TL-17 | Low | Implemented and verified | `src/farmbench/engine/credit.ts#creditRatePct` (equipment-term rating spread positioned inside the published `6.75–7.75%` band) | `finance-term-loan.test.ts` TL-11/TL-17 (band, rating ordering); `tests/credit-authority.test.ts` updated band assertion |
+| TL-18 | Low | Implemented and verified | `src/farmbench/tools/registry/finance.ts` (`get_credit_status` top-level `availability`, `decision`, `rateBps`, `productRateBps`, `enablingTool`, and `hypothetical` describe the effective `whatIf` product/rating) | `finance-term-loan.test.ts` TL-18; existing whatIf wrapper tests |
+
+### Artifact / comparability notes
+
+- `COUNTERPARTY.lender` is now pre-seeded by `createReputationState`, so default
+  state and observation golden hashes that enumerate reputation counterparties
+  change. Golden/reference artifacts were **not** regenerated.
+- Amortising credit-product term loans now carry persisted instalment fields;
+  snapshots of `CREDIT-*` term loans change shape accordingly. No golden
+  regeneration was run.
+- No source change was made to the covenants or `pay_off_lien` paths; observed
+  failures in those unrelated areas while running broad targeted suites belong
+  to concurrent edits in the shared tree, not to this report.

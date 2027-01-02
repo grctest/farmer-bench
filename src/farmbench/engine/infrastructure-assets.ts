@@ -1,8 +1,8 @@
 /** Ditch, culvert, lane and field-entrance asset inventory and failure lifecycle. */
 
+import { absoluteRunDay } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
-import { absoluteRunDay } from '../core/calendar.ts';
 import type { SimClock } from './clock.ts';
 import {
   binEntryAllowed,
@@ -37,7 +37,11 @@ import {
   infrastructureServiceFactor,
   STRUCTURE_FAILED_CONDITION_PCT,
 } from './infrastructure-service.ts';
-import { powerAvailable, powerRecoveryToolForState } from './power-system.ts';
+import {
+  applyPowerAvailabilityBucket,
+  powerAvailable,
+  powerRecoveryToolForState,
+} from './power-system.ts';
 import { recordPurchaseBasis } from './tax.ts';
 
 export type { InfrastructureFieldGate };
@@ -81,6 +85,18 @@ import {
   hailSwathIntensity,
 } from './weather.ts';
 
+/**
+ * Finalises an infrastructure mutation: recomputes field service derates and
+ * refreshes the opt-in power-availability bucket from the new generator state.
+ * Purpose: the dispatcher validates `assertPowerAvailabilityParity` after every
+ * tool call, so a generator inspect/repair/storm/flood change must refresh the
+ * bucket in the same state replacement. Owner: infrastructure; sync: mirrors
+ * the `applyPowerAvailabilityBucket` call every power mutation already makes.
+ */
+function finalizeInfrastructureMutation(state: FarmState): FarmState {
+  return applyPowerAvailabilityBucket(applyInfrastructureServiceDerates(state));
+}
+
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly infrastructure?: InfrastructureState;
@@ -115,6 +131,8 @@ declare module './state/storage-state.ts' {
     readonly lastConstructMachineId?: string;
     readonly lastConstructWorkOrderId?: string;
     readonly constructYearIndex?: number;
+    /** Construct condition points already applied this crop year (bounded). */
+    readonly constructGainYearPct?: number;
     readonly constructDay?: number;
     readonly constructReady?: boolean;
     /** One-event storm / hail hardening stamp; halves storm damage. */
@@ -129,14 +147,54 @@ declare module './state/record-state.ts' {
   interface NoticeState {
     /** Failed asset ids behind a kind-specific infrastructure notice. */
     readonly failedAssetIds?: readonly string[];
+    /** Infrastructure asset ids damaged by a storm notice. */
+    readonly damagedAssetIds?: readonly string[];
     /** Repair tool that resolves a failed-asset notice. */
     readonly enablingTool?: string;
   }
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
-/** Default condition restored by a completed loader construct work order. */
+/**
+ * Legacy per-order ceiling on construct condition gain. Purpose: keeps the
+ * published `conditionGain` vocabulary stable for direct engine callers, while
+ * the live completion path prices gain from worked acres via
+ * `STRUCTURE_CONSTRUCT_GAIN_PCT_PER_ACRE`. Owner: infrastructure; sync:
+ * `structureConstructConditionGainPct` clamps one completed job to it.
+ */
 export const CONSTRUCT_CONDITION_GAIN_PCT = 10;
+
+/**
+ * Condition points restored per worked acre by one completed construct job.
+ * Purpose: the restore is priced from the work actually done, not a flat
+ * label; a 40-acre field pass restores 10 points and a 1-acre job restores
+ * 0.25. Owner: infrastructure; sync: `structureConstructConditionGainPct`.
+ */
+export const STRUCTURE_CONSTRUCT_GAIN_PCT_PER_ACRE = 0.25;
+
+/**
+ * Ceiling on construct condition gain per structure per crop year. Purpose: a
+ * failed barn must be restorable through repeated construct work orders inside
+ * one crop year instead of being throttled to a single 10-point gain, while a
+ * caller cannot loop one order into unbounded restoration. Owner:
+ * infrastructure; sync: `applyStructureConstruction` tracks the year total.
+ */
+export const STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT = 40;
+
+/**
+ * Condition points one completed construct job restores for the worked acres.
+ * Purpose: prices the structure-condition gain from the acres actually worked
+ * (never a flat constant), clamped to one order's published ceiling. Owner:
+ * infrastructure; sync: `applyStructureConstruction` and completed construct
+ * orders use the same rate.
+ */
+export function structureConstructConditionGainPct(acres: number): number {
+  const worked = Number.isFinite(acres) ? Math.max(0, acres) : 0;
+  const priced =
+    Math.round(worked * STRUCTURE_CONSTRUCT_GAIN_PCT_PER_ACRE * 10_000) /
+    10_000;
+  return Math.min(CONSTRUCT_CONDITION_GAIN_PCT, priced);
+}
 
 /**
  * Monthly condition wear on a healthy infrastructure asset. Purpose: the
@@ -280,6 +338,9 @@ export interface InfrastructureAssetState {
   readonly lastDueNoticeYearIndex?: number;
   /** Year a failure notice was last emitted for this asset; suppresses repeats. */
   readonly lastFailureNoticeYearIndex?: number;
+  /** Idempotency stamp for the monthly physical-wear step. */
+  readonly lastWearYearIndex?: number;
+  readonly lastWearDay?: number;
 }
 
 /** Bounded infrastructure inventory. */
@@ -434,7 +495,10 @@ export const STRUCTURE_BUILD_SPECS: Readonly<
     sqFt: 2_000,
     costCents: 2_000_000,
     ownerHours: 40,
-    fullResaleValueCents: 2_500_000,
+    // Full-condition value is the opening barn's own basis: 2 500 000c at
+    // condition 70 implies 3 571 429c at condition 100, so a rebuilt and an
+    // opening barn at the same condition carry the same resale and NAV basis.
+    fullResaleValueCents: 3_571_429,
     provenance: { source: 'estimate', confidence: 'low' },
   },
   machine_shed: {
@@ -442,7 +506,7 @@ export const STRUCTURE_BUILD_SPECS: Readonly<
     sqFt: 3_000,
     costCents: 1_600_000,
     ownerHours: 32,
-    fullResaleValueCents: 2_000_000,
+    fullResaleValueCents: 2_857_143,
     provenance: { source: 'estimate', confidence: 'low' },
   },
 };
@@ -521,14 +585,27 @@ export function flowerCoolingGate(
   const coolers = flowerCoolerStructures(state);
   if (structureId === undefined) {
     // No explicit cooler: any serviceable cooler satisfies the gate, so a
-    // second cooler keeps the enterprise live when the first fails.
+    // second cooler keeps the enterprise live when the first fails. Prefer
+    // the serviceable cooler with the most remaining bunch capacity so a
+    // full first cooler does not hide the room in a second one.
     let firstFailure: FlowerCoolingGate | undefined;
+    let best: FlowerCoolingGate | undefined;
+    let bestRemaining = -1;
     for (const cooler of coolers) {
       const gate = flowerCoolingGate(state, cooler.id);
-      if (gate.ok) return gate;
-      firstFailure = firstFailure ?? gate;
+      if (!gate.ok) {
+        firstFailure = firstFailure ?? gate;
+        continue;
+      }
+      const held = flowerCoolerLoadBunches(state, cooler.id);
+      const remaining = Math.max(0, gate.capacityBunches - held);
+      if (remaining > bestRemaining) {
+        bestRemaining = remaining;
+        best = gate;
+      }
     }
     return (
+      best ??
       firstFailure ?? {
         ok: false,
         code: COOLING_REQUIRED_CODE,
@@ -1013,6 +1090,94 @@ export function flowerCoolerOperatingCostCents(structure: StructureState): {
   };
 }
 
+/** Published ornamental holding band for a flower cooler setpoint. */
+export const FLOWER_COOLER_HOLDING_TEMP_BAND_C = { min: 1, max: 8 } as const;
+export const FLOWER_COOLER_HOLDING_RH_BAND_PCT = { min: 85, max: 98 } as const;
+
+export interface FlowerCoolerSetpointResult {
+  readonly state: FarmState;
+  readonly structureId: string;
+  readonly holdingTempC: number;
+  readonly holdingRhPct: number;
+  readonly cost: {
+    readonly energyCents: number;
+    readonly handlingCents: number;
+    readonly totalCents: number;
+  };
+  readonly changed: boolean;
+}
+
+/**
+ * Writes the persisted holding temperature/RH for one flower cooler. Purpose:
+ * the night decay curve (from linked setpoints) and the daily operating cost
+ * must be correctable by the agent instead of engine-fixed. Owner:
+ * infrastructure; Sync: `manage_storage action=set_cooler_setpoint` calls this
+ * and rejects out-of-band values before any mutation.
+ */
+export function setFlowerCoolerSetpoint(
+  state: FarmState,
+  input: {
+    readonly structureId: string;
+    readonly holdingTempC?: number;
+    readonly holdingRhPct?: number;
+    readonly clock: SimClock;
+  },
+): FlowerCoolerSetpointResult {
+  const structure = flowerCoolerStructures(state).find(
+    (candidate) => candidate.id === input.structureId,
+  );
+  if (structure === undefined) {
+    throw new RangeError(`unknown flower cooler ${input.structureId}`);
+  }
+  const currentTempC =
+    structure.holdingTempC ?? FLOWER_COOLER_BUILD_SPEC.holdingTempC;
+  const currentRhPct =
+    structure.holdingRhPct ?? FLOWER_COOLER_BUILD_SPEC.holdingRhPct;
+  const holdingTempC = input.holdingTempC ?? currentTempC;
+  const holdingRhPct = input.holdingRhPct ?? currentRhPct;
+  if (
+    !Number.isFinite(holdingTempC) ||
+    holdingTempC < FLOWER_COOLER_HOLDING_TEMP_BAND_C.min ||
+    holdingTempC > FLOWER_COOLER_HOLDING_TEMP_BAND_C.max
+  ) {
+    throw new RangeError(
+      `holdingTempC must be within ${FLOWER_COOLER_HOLDING_TEMP_BAND_C.min}..${FLOWER_COOLER_HOLDING_TEMP_BAND_C.max} C`,
+    );
+  }
+  if (
+    !Number.isFinite(holdingRhPct) ||
+    holdingRhPct < FLOWER_COOLER_HOLDING_RH_BAND_PCT.min ||
+    holdingRhPct > FLOWER_COOLER_HOLDING_RH_BAND_PCT.max
+  ) {
+    throw new RangeError(
+      `holdingRhPct must be within ${FLOWER_COOLER_HOLDING_RH_BAND_PCT.min}..${FLOWER_COOLER_HOLDING_RH_BAND_PCT.max} %`,
+    );
+  }
+  const updated: StructureState = {
+    ...structure,
+    holdingTempC,
+    holdingRhPct,
+  };
+  const changed =
+    holdingTempC !== structure.holdingTempC ||
+    holdingRhPct !== structure.holdingRhPct;
+  return {
+    state: changed
+      ? {
+          ...state,
+          structures: state.structures.map((candidate) =>
+            candidate.id === structure.id ? updated : candidate,
+          ),
+        }
+      : state,
+    structureId: structure.id,
+    holdingTempC,
+    holdingRhPct,
+    cost: flowerCoolerOperatingCostCents(updated),
+    changed,
+  };
+}
+
 function flowerCoolerOperatingOnceKey(
   structureId: string,
   clock: SimClock,
@@ -1020,16 +1185,27 @@ function flowerCoolerOperatingOnceKey(
   return `flower-cooler-operating:${structureId}:${clock.yearIndex}:${clock.day}`;
 }
 
+function flowerCoolersInService(state: FarmState): readonly StructureState[] {
+  // An idle or unserviceable cooler draws no energy: only a cool store that is
+  // actually holding bunches and can provide its service is billed.
+  return flowerCoolerStructures(state).filter(
+    (structure) =>
+      flowerCoolerLoadBunches(state, structure.id) > 0 &&
+      flowerCoolingGate(state, structure.id).ok,
+  );
+}
+
 export function postFlowerCoolerOperatingCost(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
+  const billed = flowerCoolersInService(state);
   // The cooler draws from the shared power budget: during an outage without a
   // generator that can carry it, the cost is skipped and a priced notice names
   // the recovery tool instead of billing silently.
   if (!powerAvailable(state)) {
     let notices = state.notices;
-    for (const structure of flowerCoolerStructures(state)) {
+    for (const structure of billed) {
       const noticeId = `NOTICE-FLOWER-COOLER-POWER-${structure.id}-${clock.yearIndex}-${clock.day}`;
       if (notices.some((notice) => notice.id === noticeId)) continue;
       const cost = flowerCoolerOperatingCostCents(structure);
@@ -1049,7 +1225,7 @@ export function postFlowerCoolerOperatingCost(
     return notices === state.notices ? state : { ...state, notices };
   }
   let ledger = state.ledger;
-  for (const structure of flowerCoolerStructures(state)) {
+  for (const structure of billed) {
     const onceKey = flowerCoolerOperatingOnceKey(structure.id, clock);
     if (ledger.postings.some((posting) => posting.onceKey === onceKey)) {
       continue;
@@ -1146,7 +1322,7 @@ export function addInfrastructureAsset(
     registeredYearIndex: state.clock.yearIndex,
     ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
   };
-  return applyInfrastructureServiceDerates({
+  return finalizeInfrastructureMutation({
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
@@ -1194,14 +1370,25 @@ export function buildFixedStructure(
     input.costCents,
     input.fullResaleValueCents,
   );
+  const fullBasis = Math.max(
+    0,
+    Math.round(
+      Number.isFinite(input.fullResaleValueCents)
+        ? input.fullResaleValueCents
+        : 0,
+    ),
+  );
   const structure: StructureState = {
     id: input.id,
     name: input.name,
     capacity: input.sqFt,
     capacityUnit: 'sq_ft',
     condition: 100,
-    resaleValueCents: basis,
-    fullResaleValueCents: basis,
+    // Market resale carries the full-condition basis so a rebuilt barn is
+    // worth what an opening barn at the same condition is worth; the recorded
+    // cost basis caps what a sale may pay, so a build→sell flip mints nothing.
+    resaleValueCents: fullBasis,
+    fullResaleValueCents: fullBasis,
     costBasisCents: basis,
   };
   return recordPurchaseBasis(
@@ -1220,11 +1407,12 @@ export function buildFixedStructure(
 }
 
 /**
- * Appends a bushel-capacity hopper bin and its linked `grain_bin` asset with a
- * single capital posting. Purpose: bin acquisition must create both the stored
- * structure and the failure-tracked asset in one paid, idempotence-safe write;
- * owner: infrastructure; sync: the structure's `infrastructureAssetId` is the
- * same link used by `failedStorageSpoilageFactor` and repairs.
+ * Appends a bushel-capacity grain structure (hopper bin or silo) and its linked
+ * `grain_bin`/`silo` asset with a single capital posting. Purpose: bin
+ * acquisition must create both the stored structure and the failure-tracked
+ * asset in one paid, idempotence-safe write; owner: infrastructure; sync: the
+ * structure's `infrastructureAssetId` is the same link used by
+ * `failedStorageSpoilageFactor` and repairs.
  */
 export function buildGrainBinStructure(
   state: FarmState,
@@ -1236,15 +1424,17 @@ export function buildGrainBinStructure(
     readonly fullResaleValueCents: number;
     readonly assetId: string;
     readonly clock: SimClock;
+    readonly assetKind?: 'grain_bin' | 'silo';
   },
 ): FarmState {
+  const assetKind = input.assetKind ?? 'grain_bin';
   if (state.structures.some((structure) => structure.id === input.id)) {
     throw new RangeError(`duplicate structure ${input.id}`);
   }
   const ledger = postLedgerEntry(
     state.ledger,
     input.clock,
-    `Build grain bin ${input.id}`,
+    `Build ${assetKind === 'silo' ? 'grain silo' : 'grain bin'} ${input.id}`,
     [
       {
         accountId: 'structures',
@@ -1268,7 +1458,7 @@ export function buildGrainBinStructure(
   };
   const withAsset = addInfrastructureAsset(funded, {
     id: input.assetId,
-    kind: 'grain_bin',
+    kind: assetKind,
     conditionPct: 100,
     repairCostCents: Math.max(1, Math.round(input.costCents * 0.15)),
     registrationCostCents: input.costCents,
@@ -1348,7 +1538,7 @@ export function inspectInfrastructureAsset(
   const updated = [...assets];
   updated[index] = asset;
   return {
-    state: applyInfrastructureServiceDerates({
+    state: finalizeInfrastructureMutation({
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
@@ -1391,7 +1581,7 @@ export function clearLinkedStorageFailure(
     lastInspectedYearIndex: clock.yearIndex,
     lastInspectedDay: clock.day,
   };
-  return applyInfrastructureServiceDerates({
+  return finalizeInfrastructureMutation({
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
@@ -1449,7 +1639,7 @@ export function repairInfrastructureAsset(
           ],
         )
       : state.ledger;
-  return applyInfrastructureServiceDerates({
+  return finalizeInfrastructureMutation({
     ...state,
     ledger,
     finance: {
@@ -1533,7 +1723,7 @@ export function applyInfrastructureConstruction(
       : { lastConstructMachineId: input.machineId }),
   };
   return {
-    state: applyInfrastructureServiceDerates({
+    state: finalizeInfrastructureMutation({
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
@@ -1563,7 +1753,6 @@ export function applyInfrastructureConstruction(
   };
 }
 
-/** True when a failed asset blocks field work on the given field. */
 /** Number of failed assets of a kind; drives consumer-side penalties. */
 export function failedInfrastructureCount(
   state: FarmState,
@@ -1667,6 +1856,7 @@ export function failedInfrastructureKinds(
     .map((asset) => asset.kind);
 }
 
+/** True when a failed drainage or field-scoped gate asset blocks crop work. */
 export function infrastructureBlocksField(
   state: FarmState,
   fieldId: string,
@@ -1674,8 +1864,9 @@ export function infrastructureBlocksField(
   return (state.extendedSystems?.infrastructure?.assets ?? []).some(
     (asset) =>
       asset.failed === true &&
-      DRAINAGE_ASSET_KINDS.some((kind) => kind === asset.kind) &&
-      (asset.fieldId === fieldId || asset.fieldId === undefined),
+      ((DRAINAGE_ASSET_KINDS.some((kind) => kind === asset.kind) &&
+        (asset.fieldId === fieldId || asset.fieldId === undefined)) ||
+        (asset.kind === 'gate' && asset.fieldId === fieldId)),
   );
 }
 
@@ -1846,7 +2037,12 @@ export function applyStructureWeatherDamage(
       ) {
         return asset;
       }
-    } else if (!assetTargets.has(asset.id)) {
+    } else if (
+      !assetTargets.has(asset.id) ||
+      (input.fieldId !== undefined &&
+        asset.fieldId !== undefined &&
+        asset.fieldId !== input.fieldId)
+    ) {
       return asset;
     }
     if (asset.lastStormDamageEventId === eventKey) return asset;
@@ -1878,13 +2074,61 @@ export function applyStructureWeatherDamage(
     );
     return damaged;
   });
+  // Persisted dryer fixed asset: storm exposure must reach it (GD-05). A
+  // flood-protected dryer is skipped, and the event key keeps a replay from
+  // double-charging the same storm. Damage reduces condition and takes the
+  // dryer out of service at zero, so DRYER_BROKEN becomes reachable in play.
+  const localDryer = state.dryer;
+  let stormedDryer = localDryer;
+  const dryerFloodProtected =
+    localDryer?.floodProtectedThroughDay !== undefined &&
+    localDryer.floodProtectedThroughDay >= input.clock.day &&
+    (localDryer.floodProtectedYearIndex === undefined ||
+      localDryer.floodProtectedYearIndex >= input.clock.yearIndex);
+  if (
+    localDryer !== undefined &&
+    localDryer.lastStormDamageEventId !== eventKey &&
+    !dryerFloodProtected
+  ) {
+    const damagePct = Math.round(
+      Math.min(
+        MAX_COMPOUND_STORM_DAMAGE_PCT,
+        severity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
+      ),
+    );
+    const priorCondition = localDryer.conditionPct ?? 100;
+    const conditionPct = Math.max(0, priorCondition - damagePct);
+    if (damagePct > 0 && conditionPct < priorCondition) {
+      damagedIds.push(localDryer.id);
+      stormedDryer = {
+        ...localDryer,
+        conditionPct,
+        stormDamagePct: accumulatedStormDamagePct(
+          localDryer.stormDamagePct,
+          damagePct,
+          100 - conditionPct,
+        ),
+        lastStormDamageDay: input.clock.day,
+        lastStormDamageEventId: eventKey,
+        cause: input.eventId,
+        ...(conditionPct <= 0 ? { outOfService: true } : {}),
+      };
+    }
+  }
   if (damagedIds.length === 0 && damagedAssetIds.length === 0) {
-    return { state, damagedIds, writeDownCents, damagedAssetIds, assetWriteDownCents };
+    return {
+      state,
+      damagedIds,
+      writeDownCents,
+      damagedAssetIds,
+      assetWriteDownCents,
+    };
   }
   return {
-    state: applyInfrastructureServiceDerates({
+    state: finalizeInfrastructureMutation({
       ...state,
       structures,
+      ...(stormedDryer === undefined ? {} : { dryer: stormedDryer }),
       ...(stormedAssets === undefined
         ? {}
         : {
@@ -1906,9 +2150,28 @@ export function applyStructureWeatherDamage(
           day: input.clock.day,
           yearIndex: input.clock.yearIndex,
           phase: input.clock.phase,
-          code: 'STRUCTURE_STORM_DAMAGE',
-          enablingTool: 'repair_structure',
-          message: `${input.eventId} damaged ${damagedIds.length} structure(s) and ${damagedAssetIds.length} infrastructure asset(s): ${writeDownCents}c structure write-down + ${assetWriteDownCents}c infrastructure asset write-down; use repair_structure (storm damage is directly repairable) or repair_infrastructure_asset`,
+          code:
+            damagedIds.length > 0
+              ? 'STRUCTURE_STORM_DAMAGE'
+              : 'INFRASTRUCTURE_STORM_DAMAGE',
+          enablingTool:
+            damagedIds.length > 0
+              ? 'repair_structure'
+              : 'repair_infrastructure_asset',
+          ...(damagedAssetIds.length === 0
+            ? {}
+            : { damagedAssetIds: [...damagedAssetIds] }),
+          message:
+            `${input.eventId} damaged ${damagedIds.length} structure(s) and ${damagedAssetIds.length} infrastructure asset(s): ` +
+            `${writeDownCents}c structure write-down + ${assetWriteDownCents}c infrastructure asset write-down` +
+            (damagedAssetIds.length === 0
+              ? ''
+              : `; damaged asset ids: ${damagedAssetIds
+                  .slice(0, 8)
+                  .join(
+                    ', ',
+                  )}${damagedAssetIds.length > 8 ? ` (+${damagedAssetIds.length - 8} more)` : ''}`) +
+            '; use repair_structure (storm damage is directly repairable) or repair_infrastructure_asset',
         },
       ],
     }),
@@ -1930,7 +2193,10 @@ function machineStormSheltered(
 ): boolean {
   if (machine.laidUp !== true) return false;
   const shedId = machine.layUpStructureId;
-  if (shedId === undefined) return true;
+  // A bare `laidUp` stamp with no shed reference is not cover: shelter is a
+  // service of a real, standing structure, so legacy/hand-edited stamps stay
+  // exposed instead of being spared storm loss for free.
+  if (shedId === undefined) return false;
   const coverCurrent =
     machine.layUpYearIndex === undefined ||
     machine.layUpYearIndex === yearIndex ||
@@ -2049,6 +2315,12 @@ export function applyStructureConstruction(
   input: {
     readonly structureId: string;
     readonly conditionGain: number;
+    /**
+     * Worked acres of the completed order. When supplied the gain is priced
+     * from the published per-acre rate instead of the legacy flat label, so a
+     * one-acre job cannot restore a whole structure.
+     */
+    readonly acres?: number;
     readonly machineId: string | null;
     readonly workOrderId: string;
     readonly clock: SimClock;
@@ -2058,6 +2330,7 @@ export function applyStructureConstruction(
   readonly applied: boolean;
   readonly conditionGainApplied: number;
   readonly resaleUpliftCents: number;
+  readonly constructionCostCents: number;
 } {
   const index = state.structures.findIndex(
     (structure) => structure.id === input.structureId,
@@ -2069,23 +2342,38 @@ export function applyStructureConstruction(
       applied: false,
       conditionGainApplied: 0,
       resaleUpliftCents: 0,
+      constructionCostCents: 0,
     };
   }
-  const gain = Math.max(0, Math.min(100, input.conditionGain));
-  if (
-    gain <= 0 ||
-    structure.condition >= 100 ||
-    structure.lastConstructWorkOrderId === input.workOrderId ||
+  const gain =
+    input.acres === undefined
+      ? Math.max(0, Math.min(100, input.conditionGain))
+      : structureConstructConditionGainPct(input.acres);
+  // Multiple construct orders may run in one crop year; the per-year total is
+  // bounded so restoration is not throttled to +10/yr and cannot loop forever.
+  const yearGainUsed =
     structure.constructYearIndex === input.clock.yearIndex
+      ? (structure.constructGainYearPct ?? 0)
+      : 0;
+  const allowedGain = Math.min(
+    gain,
+    Math.max(0, STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT - yearGainUsed),
+  );
+  if (
+    allowedGain <= 0 ||
+    structure.condition >= 100 ||
+    structure.lastConstructWorkOrderId === input.workOrderId
   ) {
     return {
       state,
       applied: false,
       conditionGainApplied: 0,
       resaleUpliftCents: 0,
+      constructionCostCents: 0,
     };
   }
-  const condition = Math.min(100, structure.condition + gain);
+  const condition = Math.min(100, structure.condition + allowedGain);
+  const gainApplied = condition - structure.condition;
   const basis =
     structure.fullResaleValueCents ??
     (structure.condition > 0
@@ -2111,10 +2399,38 @@ export function applyStructureConstruction(
       : { lastConstructMachineId: input.machineId }),
     lastConstructWorkOrderId: input.workOrderId,
     constructYearIndex: input.clock.yearIndex,
+    constructGainYearPct: yearGainUsed + gainApplied,
     constructDay: input.clock.day,
     constructReady: input.machineId !== null,
   };
   const uplift = resaleValueCents - structure.resaleValueCents;
+  // Construction is paid work, not a free NAV mint: charge the restored
+  // condition share from the same full-condition basis that prices the asset,
+  // so a completed job can never green more NAV than it costs.
+  const constructionCostCents = Math.max(
+    0,
+    Math.round((basis * gainApplied) / 100),
+  );
+  const ledger =
+    constructionCostCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          input.clock,
+          `Structure construction ${input.structureId}`,
+          [
+            {
+              accountId: 'repairs',
+              direction: 'debit',
+              amountCents: constructionCostCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: constructionCostCents,
+            },
+          ],
+        )
+      : state.ledger;
   const assets = state.extendedSystems?.infrastructure?.assets;
   const clearedAssets = assets?.map((asset) => {
     if (
@@ -2138,6 +2454,11 @@ export function applyStructureConstruction(
   return {
     state: {
       ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
       structures,
       ...(clearedAssets === undefined
         ? {}
@@ -2166,8 +2487,9 @@ export function applyStructureConstruction(
       ],
     },
     applied: true,
-    conditionGainApplied: condition - structure.condition,
+    conditionGainApplied: gainApplied,
     resaleUpliftCents: uplift,
+    constructionCostCents,
   };
 }
 
@@ -2226,11 +2548,23 @@ export function protectAssetsFromFlood(
       floodProtectedYearIndex: throughYearIndex,
     };
   });
+  const dryer = state.dryer;
+  const protectedDryer =
+    dryer !== undefined &&
+    targets.has(dryer.id) &&
+    dryer.floodProtectedThroughDay === undefined
+      ? {
+          ...dryer,
+          floodProtectedThroughDay: throughDay,
+          floodProtectedYearIndex: throughYearIndex,
+        }
+      : dryer;
   return {
     state: {
       ...state,
       machinery: { machines },
       structures,
+      ...(protectedDryer === undefined ? {} : { dryer: protectedDryer }),
       ...(protectedAssets === undefined
         ? {}
         : {
@@ -2287,7 +2621,7 @@ export function applyFloodAssetExposure(
   }
   const exposurePctFor = (fieldId: string | undefined): number =>
     Math.min(
-      MAX_FLOOD_EXPOSURE_DAMAGE_PCT + FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT,
+      MAX_FLOOD_EXPOSURE_DAMAGE_PCT,
       damagePct + floodRunoffExposureBonusPct(state, fieldId),
     );
   const damagedIds: string[] = [];
@@ -2503,12 +2837,57 @@ export function applyFloodAssetExposure(
     coldStoreDamagedIds.length === 0 && coldStoreContentsLossCents === 0
       ? ''
       : `; cold stores damaged: ${coldStoreDamagedIds.join(', ') || 'none'} (${spoiledLotIds.length} stored lot(s) spoiled, ${coldStoreContentsLossCents}c)`;
+  const floodDryer = state.dryer;
+  let nextDryer = floodDryer;
+  if (floodDryer !== undefined) {
+    const wasProtected = floodProtectionActive({
+      protectedFlag: false,
+      ...(floodDryer.floodProtectedThroughDay === undefined
+        ? {}
+        : { throughDay: floodDryer.floodProtectedThroughDay }),
+      ...(floodDryer.floodProtectedYearIndex === undefined
+        ? {}
+        : { stampedYearIndex: floodDryer.floodProtectedYearIndex }),
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+    if (wasProtected) {
+      const {
+        floodProtectedThroughDay: _through,
+        floodProtectedYearIndex: _year,
+        ...rest
+      } = floodDryer;
+      void _through;
+      void _year;
+      nextDryer = rest;
+    } else if (floodDryer.lastStormDamageEventId !== eventId) {
+      const priorCondition = floodDryer.conditionPct ?? 100;
+      const conditionPct = Math.max(0, priorCondition - damagePct);
+      if (conditionPct < priorCondition) {
+        damagedIds.push(floodDryer.id);
+        nextDryer = {
+          ...floodDryer,
+          conditionPct,
+          stormDamagePct: accumulatedStormDamagePct(
+            floodDryer.stormDamagePct,
+            damagePct,
+            100 - conditionPct,
+          ),
+          lastStormDamageDay: clock.day,
+          lastStormDamageEventId: eventId,
+          cause: 'flood',
+          ...(conditionPct <= 0 ? { outOfService: true } : {}),
+        };
+      }
+    }
+  }
   return {
-    state: applyInfrastructureServiceDerates({
+    state: finalizeInfrastructureMutation({
       ...state,
       inventory,
       machinery: { machines },
       structures,
+      ...(nextDryer === undefined ? {} : { dryer: nextDryer }),
       ...(assets === undefined
         ? {}
         : {
@@ -2884,7 +3263,7 @@ export function cleanStorageStructure(
     lastDustSweepDay: clock.day,
   };
   return {
-    state: applyInfrastructureServiceDerates({
+    state: finalizeInfrastructureMutation({
       ...state,
       ledger,
       finance: {
@@ -3051,7 +3430,7 @@ export function applyStorageExplosion(
       },
     ],
   );
-  const withLosses: FarmState = applyInfrastructureServiceDerates({
+  const withLosses: FarmState = finalizeInfrastructureMutation({
     ...state,
     inventory,
     structures,
@@ -3107,6 +3486,73 @@ export function dryerProvisionalFuelLitresPerBu(): number {
 
 /** Priced dryer service restoring a worn/out-of-service dryer. */
 export const DRYER_SERVICE_COST_CENTS = 15_000;
+
+/**
+ * Engine-owned acquisition basis for the on-farm grain dryer (GD-01).
+ * `manage_storage action=build_dryer` spends this once, stamps the resale
+ * basis and condition, and is the only production writer that creates a
+ * persisted `state.dryer` from an empty opening state.
+ */
+export const DRYER_BUILD_SPEC = {
+  id: 'dryer-on-farm',
+  costCents: 1_200_000,
+  ownerHours: 8,
+  fullResaleValueCents: 1_000_000,
+} as const;
+
+/** Per-hour condition loss while the dryer is actually running. */
+export const DRYER_WEAR_PCT_PER_HOUR = 0.1;
+
+/** Lowest condition that raises the pre-failure observation alert. */
+export const DRYER_CONDITION_WARNING_PCT = 25;
+
+/** Deterministic 0..1 draw from a text key (no engine RNG state). */
+function dryerRoll01(key: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < key.length; index += 1) {
+    hash ^= key.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 100_000) / 100_000;
+}
+
+/**
+ * Applies running-hour wear and a seeded breakdown roll to a persisted dryer
+ * (GD-03). Purpose: condition loss and mid-run failure were previously
+ * unreachable because no writer ever changed `conditionPct`; the same seeded
+ * draw per run key keeps a replay deterministic. Owner: drying asset wear.
+ */
+export function applyDryerRuntimeWear(
+  dryer: NonNullable<FarmState['dryer']>,
+  hours: number,
+  input: { readonly key: string; readonly seed?: string },
+): {
+  readonly dryer: NonNullable<FarmState['dryer']>;
+  readonly breakdown: boolean;
+} {
+  if (!Number.isFinite(hours) || hours <= 0) {
+    return { dryer, breakdown: false };
+  }
+  const priorCondition = dryer.conditionPct ?? 100;
+  const conditionPct = Math.max(
+    0,
+    Math.round((priorCondition - hours * DRYER_WEAR_PCT_PER_HOUR) * 100) / 100,
+  );
+  const risk = Math.min(
+    1,
+    0.01 + Math.max(0, 100 - conditionPct) / 1000 + hours / 5000,
+  );
+  const roll = dryerRoll01(`${input.seed ?? ''}:${input.key}`);
+  const breakdown = conditionPct <= 0 || roll < risk;
+  return {
+    dryer: {
+      ...dryer,
+      conditionPct,
+      ...(breakdown ? { outOfService: true, breakdownEventId: input.key } : {}),
+    },
+    breakdown,
+  };
+}
 
 /** Provisional commercial-drying fee band for dryer overflow (estimate/low). */
 export const DRYER_OVERFLOW_COMMERCIAL_SCHEDULE = {
@@ -3266,8 +3712,9 @@ export function serviceDryer(
       amountCents: DRYER_SERVICE_COST_CENTS,
     },
   ]);
-  const { outOfService: _out, ...rest } = dryer;
+  const { outOfService: _out, breakdownEventId: _break, ...rest } = dryer;
   void _out;
+  void _break;
   return {
     state: {
       ...state,
@@ -3712,28 +4159,55 @@ export function assertInfrastructureState(state: FarmState): void {
           `infrastructure asset ${asset.id} repair cost is invalid`,
         );
       }
-      if (
-        (asset.lastInspectedYearIndex === undefined) !==
-        (asset.lastInspectedDay === undefined)
-      ) {
-        throw new TypeError(
-          `infrastructure asset ${asset.id} inspection date is incomplete`,
-        );
-      }
-      if (
-        (asset.lastDustSweepYearIndex === undefined) !==
-        (asset.lastDustSweepDay === undefined)
-      ) {
-        throw new TypeError(
-          `infrastructure asset ${asset.id} dust sweep date is incomplete`,
-        );
-      }
-      if (
-        asset.failed === true &&
-        (asset.failedYearIndex === undefined || asset.failedDay === undefined)
-      ) {
+      const boundedDatePair = (
+        year: number | undefined,
+        day: number | undefined,
+        label: string,
+      ): void => {
+        if ((year === undefined) !== (day === undefined)) {
+          throw new TypeError(
+            `infrastructure asset ${asset.id} ${label} date is incomplete`,
+          );
+        }
+        if (year === undefined || day === undefined) return;
+        if (
+          !Number.isSafeInteger(year) ||
+          year < 0 ||
+          year > state.clock.yearIndex ||
+          !Number.isSafeInteger(day) ||
+          day < 1 ||
+          day > 365
+        ) {
+          throw new TypeError(
+            `infrastructure asset ${asset.id} ${label} date is invalid`,
+          );
+        }
+      };
+      boundedDatePair(
+        asset.lastInspectedYearIndex,
+        asset.lastInspectedDay,
+        'inspection',
+      );
+      boundedDatePair(
+        asset.lastDustSweepYearIndex,
+        asset.lastDustSweepDay,
+        'dust sweep',
+      );
+      boundedDatePair(asset.lastWearYearIndex, asset.lastWearDay, 'wear');
+      boundedDatePair(asset.failedYearIndex, asset.failedDay, 'failure');
+      if (asset.failed === true && asset.failedDay === undefined) {
         throw new TypeError(
           `infrastructure asset ${asset.id} failure date is missing`,
+        );
+      }
+      if (
+        asset.registeredYearIndex !== undefined &&
+        (!Number.isSafeInteger(asset.registeredYearIndex) ||
+          asset.registeredYearIndex < 0 ||
+          asset.registeredYearIndex > state.clock.yearIndex)
+      ) {
+        throw new TypeError(
+          `infrastructure asset ${asset.id} registration year is invalid`,
         );
       }
     }
@@ -3834,11 +4308,23 @@ export function advanceInfrastructureNight(
   if ((absoluteRunDay(clock.yearIndex, clock.day) + 1) % 30 === 0) {
     for (const [index, asset] of inspected.entries()) {
       if (asset.failed === true) continue;
+      if (
+        asset.lastWearYearIndex === clock.yearIndex &&
+        asset.lastWearDay === clock.day
+      ) {
+        continue;
+      }
       const worn =
-        Math.round((asset.conditionPct - INFRASTRUCTURE_MONTHLY_WEAR_PCT) * 10) /
-        10;
+        Math.round(
+          (asset.conditionPct - INFRASTRUCTURE_MONTHLY_WEAR_PCT) * 10,
+        ) / 10;
       if (worn >= asset.conditionPct) continue;
-      inspected[index] = { ...asset, conditionPct: Math.max(0, worn) };
+      inspected[index] = {
+        ...asset,
+        conditionPct: Math.max(0, worn),
+        lastWearYearIndex: clock.yearIndex,
+        lastWearDay: clock.day,
+      };
     }
   }
   if (seed !== undefined && seed.length > 0) {
@@ -3923,7 +4409,7 @@ export function advanceInfrastructureNight(
     flagged.length === 0
       ? !changed
         ? state
-        : applyInfrastructureServiceDerates({
+        : finalizeInfrastructureMutation({
             ...state,
             extendedSystems: {
               ...state.extendedSystems,
@@ -3933,7 +4419,7 @@ export function advanceInfrastructureNight(
               },
             },
           })
-      : applyInfrastructureServiceDerates({
+      : finalizeInfrastructureMutation({
           ...state,
           ...(changed
             ? {

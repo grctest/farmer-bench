@@ -3,8 +3,12 @@
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { OWNER_OPERATOR_BANDS } from '../../engine/labor.ts';
 import {
+  blockStructureId,
+  disposePerennialFruitLot,
   establishBlock,
   FAST_BEARING_PERENNIAL_PROVISIONAL,
+  FIRST_BEARING_QUALITY_FACTOR,
+  fastBearingProvisionalHaircutPct,
   harvestBlock,
   isPerennialCropId,
   isTrainingSystem,
@@ -248,7 +252,11 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               { state: result.state, code: 'OK', data: result.data },
               'establish',
             )
-          : { state, code: result.code, data: { fieldId, cropId } };
+          : {
+              state,
+              code: result.code,
+              data: { fieldId, cropId, ...(result.data ?? {}) },
+            };
       },
     },
   },
@@ -386,6 +394,8 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         properties: {
           fieldId: { type: 'string' },
           field_id: { type: 'string' },
+          override: { type: 'boolean' },
+          frost_override: { type: 'boolean' },
           dry_run: { type: 'boolean' },
         },
         allOf: [
@@ -406,35 +416,71 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const override =
+          input['override'] === true || input['frost_override'] === true;
         const gated = perennialCapacityGate(state, 'harvest');
         if (gated !== undefined) return gated;
         // Perennial blocks face the same frost-at-harvest rule as annual
-        // stands. Derive the forecast from the run seed and clock; a caller
-        // override is never an authority.
+        // stands. Derive the forecast from the run seed and clock and gate on
+        // season-scoped hardiness; an explicit caller override is honoured but
+        // discounts the settled lot rather than bypassing the risk silently.
         const blockField = state.fields.find(
           (candidate) => candidate.id === fieldId,
         );
+        let frostQualityRisk = 0;
         if (blockField !== undefined) {
-          const forecastMinC = weatherForField({
-            seed:
-              typeof context?.seed === 'string' ? context.seed : 'farmbench',
-            ...(state.climate === undefined ? {} : { climate: state.climate }),
-            yearIndex: state.clock.yearIndex,
-            day: state.clock.day,
-            fieldId: blockField.id,
-            profile: fieldWeatherProfileForField(blockField),
-          }).tMinC;
-          const frost = frostHarvestGateForField(blockField, forecastMinC);
-          if (frost.gated) {
-            return {
-              state,
-              code: 'FROST_BEFORE_COMPLETION',
-              data: {
-                fieldId,
-                qualityRisk: frost.qualityRisk,
-                warnings: frost.warnings,
-              },
-            };
+          const block = blockField.perennialBlock;
+          const profile =
+            block !== undefined &&
+            Object.hasOwn(PERENNIAL_PROFILES, block.cropId)
+              ? PERENNIAL_PROFILES[
+                  block.cropId as keyof typeof PERENNIAL_PROFILES
+                ]
+              : undefined;
+          const age =
+            block === undefined
+              ? 0
+              : state.clock.yearIndex - block.establishedYearIndex + 1;
+          const harvestEligible =
+            block !== undefined &&
+            profile !== undefined &&
+            age >= profile.bearingAgeYears &&
+            !(
+              state.clock.yearIndex === block.establishedYearIndex &&
+              state.clock.day <= block.establishedDay
+            );
+          if (harvestEligible) {
+            const forecastMinC = weatherForField({
+              seed:
+                typeof context?.seed === 'string' ? context.seed : 'farmbench',
+              ...(state.climate === undefined
+                ? {}
+                : { climate: state.climate }),
+              yearIndex: state.clock.yearIndex,
+              day: state.clock.day,
+              fieldId: blockField.id,
+              profile: fieldWeatherProfileForField(blockField),
+            }).tMinC;
+            const frost = frostHarvestGateForField(
+              blockField,
+              forecastMinC,
+              override,
+              state.clock.day,
+            );
+            if (frost.gated && frost.requiresOverride) {
+              return {
+                state,
+                code: 'FROST_BEFORE_COMPLETION',
+                data: {
+                  fieldId,
+                  qualityRisk: frost.qualityRisk,
+                  warnings: frost.warnings,
+                  requiresOverride: true,
+                  overrideArg: 'override',
+                },
+              };
+            }
+            frostQualityRisk = frost.gated ? frost.qualityRisk : 0;
           }
         }
         const result = harvestBlock(
@@ -443,24 +489,51 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           typeof context?.seed === 'string' ? context.seed : 'farmbench',
         );
-        return result.ok
-          ? chargePerennialHours(
-              { state: result.state, code: 'OK', data: result.data },
-              'harvest',
-            )
-          : {
-              state,
-              code:
-                result.code === 'DUPLICATE_LOT'
-                  ? 'PRECONDITION_FAILED'
-                  : result.code,
-              data: {
-                fieldId,
-                ...(result.code === 'DUPLICATE_LOT'
-                  ? { reason: 'DUPLICATE_LOT' }
-                  : {}),
-              },
+        if (!result.ok) {
+          return {
+            state,
+            code:
+              result.code === 'DUPLICATE_LOT'
+                ? 'PRECONDITION_FAILED'
+                : result.code,
+            data: {
+              fieldId,
+              ...(result.code === 'DUPLICATE_LOT'
+                ? { reason: 'DUPLICATE_LOT' }
+                : {}),
+            },
+          };
+        }
+        let nextState = result.state;
+        let data = result.data;
+        if (frostQualityRisk > 0) {
+          const lotId = result.data['lotId'] as string;
+          const lot = nextState.inventory.find((entry) => entry.id === lotId);
+          if (lot !== undefined) {
+            const discounted = Math.max(
+              1,
+              Math.round(lot.valueCents * (1 - frostQualityRisk)),
+            );
+            nextState = {
+              ...nextState,
+              inventory: nextState.inventory.map((entry) =>
+                entry.id === lotId
+                  ? { ...entry, valueCents: discounted }
+                  : entry,
+              ),
             };
+            data = {
+              ...result.data,
+              valueCents: discounted,
+              frostQualityRisk,
+              frostOverride: true,
+            };
+          }
+        }
+        return chargePerennialHours(
+          { state: nextState, code: 'OK', data },
+          'harvest',
+        );
       },
     },
   },
@@ -473,13 +546,86 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Settle a harvested fruit lot for cash at its recorded quality-adjusted book value. Fruit ids have no external quote, so the lot value is authoritative.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          lotId: { type: 'string' },
+          lot_id: { type: 'string' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['lotId'],
+                properties: { lotId: { type: 'string' } },
+              },
+              {
+                required: ['lot_id'],
+                properties: { lot_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
         const result = sellPerennialFruitLot(state, lotId, state.clock);
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { lotId } };
+          : {
+              state,
+              code: result.code,
+              data: { lotId, ...(result.data ?? {}) },
+            };
+      },
+    },
+  },
+  {
+    order: 150.56,
+    tool: {
+      name: 'dispose_perennial_fruit',
+      domain: 'field_work',
+      action: 'dispose_perennial_fruit',
+      phase: 'M/A/E',
+      description:
+        'Lawfully dispose of a refused perennial fruit lot at the published flat disposal cost (2,500 cents, posted to losses) and remove it from inventory. Refused fruit clears only through paid disposal; a pledged lot needs its lien released first.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          lotId: { type: 'string' },
+          lot_id: { type: 'string' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['lotId'],
+                properties: { lotId: { type: 'string' } },
+              },
+              {
+                required: ['lot_id'],
+                properties: { lot_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const disposed = disposePerennialFruitLot(state, lotId, state.clock);
+        return disposed.ok
+          ? { state: disposed.state, code: 'OK', data: disposed.data }
+          : {
+              state,
+              code: disposed.code,
+              data: { lotId, ...(disposed.data ?? {}) },
+            };
       },
     },
   },
@@ -590,7 +736,11 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               { state: result.state, code: 'OK', data: result.data },
               'remove',
             )
-          : { state, code: result.code, data: { fieldId } };
+          : {
+              state,
+              code: result.code,
+              data: { fieldId, ...(result.data ?? {}) },
+            };
       },
     },
   },
@@ -617,7 +767,9 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
             field.perennialBlock === undefined &&
             field.cropStand === undefined &&
             field.enterpriseUse === undefined &&
-            field.energyUse === undefined,
+            field.energyUse === undefined &&
+            (field.intercrop === undefined ||
+              field.intercrop.terminatedYearIndex !== undefined),
         );
         const largestOpenFieldAcres = openFields.reduce(
           (largest, field) => Math.max(largest, field.acres),
@@ -643,6 +795,17 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                   firstHarvestYearIndex <= horizonYears - 1;
                 const cheapestCostCentsPerAcre = Math.round(
                   profile.establishmentCostCentsPerAcre * cheapestCostFactor,
+                );
+                const provisionalHaircutPct =
+                  cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+                    ? fastBearingProvisionalHaircutPct()
+                    : 0;
+                const firstBearingQualityFactor =
+                  cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+                    ? FIRST_BEARING_QUALITY_FACTOR
+                    : 1;
+                const grossBearingRevenueCentsPerAcre = Math.round(
+                  profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
                 );
                 const affordableAcresForLiquidity =
                   cheapestCostCentsPerAcre > 0
@@ -676,7 +839,8 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                   cheapestEstablishmentCostCentsPerAcre:
                     cheapestCostCentsPerAcre,
                   minBlockCostCents: Math.round(
-                    cheapestCostCentsPerAcre * largestOpenFieldAcres,
+                    cheapestCostCentsPerAcre *
+                      Math.min(1, largestOpenFieldAcres),
                   ),
                   affordableAcresForLiquidity,
                   noAffordableBlock:
@@ -684,8 +848,13 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                     affordableAcresForLiquidity < 1,
                   yieldLbPerAcreAtBearing: profile.yieldLbPerAcreAtBearing,
                   priceCentsPerLb: profile.priceCentsPerLb,
+                  grossBearingRevenueCentsPerAcre,
+                  firstBearingQualityFactor,
+                  provisionalHaircutPct,
                   realizableValueCentsPerAcre: Math.round(
-                    profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
+                    grossBearingRevenueCentsPerAcre *
+                      firstBearingQualityFactor *
+                      (1 - provisionalHaircutPct / 100),
                   ),
                   firstHarvestYearIndex,
                   firstHarvestDay:
@@ -756,17 +925,28 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
             const trainingFactors =
               TRAINING_SYSTEM_FACTORS[block.trainingSystem as TrainingSystem];
             const blockAcres = perennialBlockAcres(field, block);
-            const structureId = `PERENNIAL-${field.id}`;
+            const structureId = blockStructureId(field.id);
             const salvageValueCents =
               state.structures.find((structure) => structure.id === structureId)
                 ?.resaleValueCents ?? null;
+            const provisionalHaircutPct =
+              block.cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+                ? fastBearingProvisionalHaircutPct()
+                : 0;
+            const firstBearingQualityFactor =
+              block.cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+                ? FIRST_BEARING_QUALITY_FACTOR
+                : 1;
             const realizableValueCents =
               profile === undefined
                 ? null
                 : Math.round(
                     blockAcres *
                       profile.yieldLbPerAcreAtBearing *
-                      profile.priceCentsPerLb,
+                      profile.priceCentsPerLb *
+                      (trainingFactors?.yieldFactor ?? 1) *
+                      firstBearingQualityFactor *
+                      (1 - provisionalHaircutPct / 100),
                   );
             const establishmentCostCents =
               profile === undefined
@@ -804,6 +984,8 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               acres: blockAcres,
               salvageValueCents,
               realizableValueCents,
+              provisionalHaircutPct,
+              firstBearingQualityFactor,
               establishmentCostCents,
               realizableMinusSalvageCents,
               realizableValueMinusEstablishmentCostCents,

@@ -1,5 +1,15 @@
 # Audit: cheese processing line (FarmBench individual-entity audit)
 
+> **Implementation update (2027-01-02): Fully implemented and verified.** All eight
+> findings (F-01 to F-08) and the economic calibration finding (E-01) are implemented in
+> the current tree and covered by runtime regression tests in
+> `tests/unit/entity-readiness/processing-cheese-line.test.ts` (9 tests, passing). The
+> cheese line now has persisted idempotency (with conflict refusal), a finished-lot
+> selector on `sell_product`, source-quality-aware finished pricing, typed cross-lot
+> `sell_direct` plans/refusals, required-argument schema entries, a dairy grade ladder,
+> line/batch invariants, calendar-constant consistency and a `paybackDays` status
+> readout. The original audit verdict below is retained as historical evidence.
+
 Prompt: `prompts/plan-prompt/processing-01-cheese-line.md`.
 Re-derived from current source on 2026-12-29. No runtime probe was executed (no operator
 authorization was supplied), so every claim below is `source-verified` or

@@ -1,6 +1,7 @@
 /** Agent tools for event-linked feed and grazing disaster aid. */
 import { errorMessage } from '../../core/errors.ts';
 import {
+  aidAcreageCeilingFor,
   aidFilingFor,
   DISASTER_AID_KINDS,
   DISASTER_AID_LAG_DAYS,
@@ -9,7 +10,6 @@ import {
   type DisasterAidKind,
   disasterAidDedupeKey,
   evaluateDisasterAid,
-  farmAcreageForAid,
   REQUIRED_AID_DOCUMENTS,
 } from '../../engine/disaster-aid.ts';
 import {
@@ -31,6 +31,20 @@ import {
 const KIND_DOCUMENTS: Readonly<Record<DisasterAidKind, readonly string[]>> = {
   feed: ['feed_inventory'],
   grazing: ['pasture_records'],
+};
+
+/**
+ * Engine refusal codes mapped onto the registered domain codes the claim tool
+ * returns, so specific recovery guidance survives the boundary.
+ */
+const CLAIM_REFUSAL_CODES: Readonly<Record<string, string>> = {
+  LATE_NOTICE: 'DEADLINE_PASSED',
+  MISSING_DOCUMENT: 'MISSING_DOCUMENT',
+  UNVERIFIED_DOCUMENT: 'UNVERIFIED_DOCUMENT',
+  UNLINKED_EVENT: 'UNLINKED_EVENT',
+  INVALID_ACRES: 'INVALID_ACRES',
+  INVALID_LOSS: 'INVALID_LOSS',
+  FUNDS_EXHAUSTED: 'FUNDS_EXHAUSTED',
 };
 
 /** A shared eligibility prerequisite and the tool that clears it. */
@@ -106,6 +120,17 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
       },
       invoke: (state, args) => {
         const input = asRecord(args);
+        if (input['rate'] !== undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              rate: input['rate'],
+              reason:
+                'the disaster-aid rate is derived from the published kind rate, never from the caller',
+            },
+          };
+        }
         const kind = stringArg(input, 'kind');
         if (!(DISASTER_AID_KINDS as readonly string[]).includes(kind)) {
           return {
@@ -144,7 +169,10 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
         }
         const prerequisites = disasterProgramPrerequisites(state);
         const verifiedLossDay = filing.lossDay;
-        if (acres !== filing.acres) {
+        // Omitting acres (or passing 0) adopts the state-backed filing's
+        // acreage instead of failing; a supplied value must match it.
+        const effectiveAcres = acres === 0 ? filing.acres : acres;
+        if (effectiveAcres !== filing.acres) {
           return {
             state,
             code: 'INVALID_ACRES',
@@ -152,7 +180,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
               kind: aidKind,
               eventId,
               filedAcres: filing.acres,
-              requestedAcres: acres,
+              requestedAcres: effectiveAcres,
               reason:
                 'a claim must match the acres recorded on the state-backed filing',
             },
@@ -166,6 +194,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             ? ['lossDay']
             : []),
           ...(filedDocuments.length > 0 ? ['filedDocuments'] : []),
+          ...(input['amount'] === undefined ? [] : ['amount']),
         ];
         const requiredDocuments = REQUIRED_AID_DOCUMENTS.filter(
           (documentId) =>
@@ -187,7 +216,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
               lossDay: verifiedLossDay,
               reportedDay,
               acres: verifiedAcres,
-              maxAcres: farmAcreageForAid(state),
+              maxAcres: aidAcreageCeilingFor(state, filing.fieldId, aidKind),
               filedDocuments: verifiedDocuments,
               requiredDocuments,
             },
@@ -230,14 +259,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           }
           return {
             state,
-            code:
-              decision.code === 'LATE_NOTICE'
-                ? 'DEADLINE_PASSED'
-                : decision.code === 'MISSING_DOCUMENT'
-                  ? 'MISSING_DOCUMENT'
-                  : decision.code === 'FUNDS_EXHAUSTED'
-                    ? 'FUNDS_EXHAUSTED'
-                    : 'VALIDATION_ERROR',
+            code: CLAIM_REFUSAL_CODES[decision.code] ?? 'VALIDATION_ERROR',
             data: {
               ...decision,
               noticeDays: DISASTER_AID_NOTICE_DAYS,

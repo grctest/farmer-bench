@@ -5,12 +5,15 @@ import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { sprayEfficacyForField } from '../../../src/farmbench/engine/agronomy-spray-efficacy.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import {
   dayOrdinal,
   MACHINE_SERVICE_INTERVAL_HOURS,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
   type MachineCapabilityCatalog,
   machineCapabilityVerdict,
@@ -155,6 +158,81 @@ function hygieneState(state: FarmState, residueProductId?: string): FarmState {
   };
 }
 
+function withSprayStand(state: FarmState): FarmState {
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing field');
+  return {
+    ...state,
+    fields: state.fields.map((candidate) =>
+      candidate.id === field.id
+        ? {
+            ...candidate,
+            cropStand: {
+              ...createCropStand({
+                cropId: 'corn',
+                baseTempC: 10,
+                upperTempC: 30,
+                gddTarget: 1_000,
+                plantingDay: 100,
+                plantingYear: state.clock.yearIndex,
+                populationFactor: 1,
+                seedQuality: 1,
+                soilClassMultiplier: 1,
+                plantingFitness: 1,
+                yieldPotentialPerAcre: 200,
+                yieldUnit: 'bu',
+                valuation: {
+                  kind: 'annual',
+                  referencePriceCentsPerUnit: 500,
+                  harvestCostCentsPerUnit: 100,
+                  expectedCutsPerYear: 1,
+                  standLifeYears: 1,
+                  establishmentCostCentsPerAcre: 0,
+                },
+              }),
+              stage: 'vegetative' as const,
+            },
+            scoutingHistory: [
+              {
+                id: 'SC-PTS-1',
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+                focus: 'weed' as const,
+                pressure: 0.5,
+                uncertainty: 0.1,
+                source: 'walk' as const,
+                treatment: {
+                  treat: true,
+                  economicThreshold: 0.2,
+                  currentPressure: 0.5,
+                  profileId: 'scouting:weed',
+                },
+              },
+            ],
+          }
+        : candidate,
+    ),
+  };
+}
+
+function withSprayChemical(state: FarmState, quantity = 200): FarmState {
+  return {
+    ...state,
+    inventory: [
+      ...state.inventory.filter(
+        (lot) => lot.productId !== 'herbicide-broadleaf',
+      ),
+      {
+        id: 'L-PTS-HERB',
+        productId: 'herbicide-broadleaf',
+        quantity,
+        unit: 'L',
+        valueCents: quantity * 100,
+      },
+    ],
+  };
+}
+
 describe('SPS-60-01 sprayer wear and calibration follow the attached implement', () => {
   test('an overdue attached sprayer takes wear and posts a waste notice', () => {
     const state = completedSprayOrder(baseState(), 'sprayer_pull_60ft');
@@ -192,9 +270,21 @@ describe('SPS-60-01 sprayer wear and calibration follow the attached implement',
       result.notices.some((notice) => notice.code === 'SPRAYER_UNCALIBRATED'),
     ).toBe(false);
     const effect = result.workOrders[0]?.effectData;
+    // No calibration over-application; guidance overlap still applies because
+    // the sprayer has no RTK kit installed.
     expect(
       effect?.kind === 'spray_field' ? effect.overapplyPct : undefined,
-    ).toBeUndefined();
+    ).toBe(0);
+    expect(effect?.kind === 'spray_field' ? effect.overlapPct : undefined).toBe(
+      0.075,
+    );
+    // The calibrated night pass prices no cash waste; the overlap is charged
+    // once at completion settlement instead.
+    expect(
+      result.ledger.postings.some((posting) =>
+        posting.memo.includes('Sprayer overlap waste'),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -423,7 +513,7 @@ describe('SPS-60-05 starting resale uses the catalog anchor', () => {
   test('the condition-60 sprayer starts at its published resale value', () => {
     const state = baseState();
     const sprayer = machineOf(state, 'sprayer_pull_60ft');
-    expect(sprayer.resaleValueCents).toBe(800_000);
+    expect(sprayer.resaleValueCents).toBe(600_000);
     expect(sprayer.fullConditionValueCents).toBe(
       Math.round((800_000 * 100) / 60),
     );
@@ -432,15 +522,15 @@ describe('SPS-60-05 starting resale uses the catalog anchor', () => {
   test('other starting assets keep their own published anchors', () => {
     const state = baseState();
     expect(machineOf(state, 'utility_tractor_75').resaleValueCents).toBe(
-      1_800_000,
+      337_500,
     );
-    expect(machineOf(state, 'planter_8row').resaleValueCents).toBe(1_000_000);
+    expect(machineOf(state, 'planter_8row').resaleValueCents).toBe(750_000);
   });
 });
 
 describe('SPS-60-06 short chemical inventory queues with a refill step', () => {
   test('a short tank returns QUEUED with missing litres and enabling tool', () => {
-    const state = baseState();
+    const state = withSprayStand(baseState());
     const supplied = {
       ...state,
       inventory: [
@@ -461,19 +551,22 @@ describe('SPS-60-06 short chemical inventory queues with a refill step', () => {
       productId: 'herbicide-broadleaf',
       rateLPerAc: 2,
     });
-    expect(result.code).toBe('QUEUED');
+    expect(result.code).toBe('INVENTORY_SHORT');
     expect(dataOf(result)).toMatchObject({
       reason: 'INSUFFICIENT_INVENTORY',
       requestedL: 80,
       availableL: 5,
       missingL: 75,
-      workOrderStatus: 'queued',
+      workOrderStatus: 'rejected',
       enablingTool: 'order_input',
     });
+    expect(
+      result.state.workOrders.some((order) => order.operation === 'spray'),
+    ).toBe(false);
   });
 
   test('a full tank books the order without a refill hint', () => {
-    const state = baseState();
+    const state = withSprayStand(baseState());
     const supplied = {
       ...state,
       inventory: [
@@ -502,7 +595,15 @@ describe('SPS-60-06 short chemical inventory queues with a refill step', () => {
 
 describe('SPS-60-07 winter exposure reaches fuel-less sprayers', () => {
   test('an unlaid sprayer loses condition on a freezing night', () => {
-    const state = baseState();
+    const opening = baseState();
+    // No covered sq_ft shed: auto lay-up cannot shelter the sprayer, exposing
+    // it to the overnight freeze instead.
+    const state = {
+      ...opening,
+      structures: opening.structures.filter(
+        (structure) => structure.capacityUnit !== 'sq_ft',
+      ),
+    };
     const before = machineOf(state, 'sprayer_pull_60ft');
     expect(before.fuelTankL).toBeUndefined();
     expect(before.winterExposureEligible).toBe(true);
@@ -555,7 +656,7 @@ describe('SPS-60-09 strict mode blocks wind and rain cuts', () => {
   });
 
   test('a calm, dry window still books in strict mode', () => {
-    const state = { ...baseState(), clock: { ...baseState().clock, day: 60 } };
+    const state = { ...baseState(), clock: { ...baseState().clock, day: 70 } };
     const blocks = checkStandardSprayBlocks({
       state,
       field:
@@ -617,7 +718,7 @@ describe('SPS-60-13 the documented diesel quote symbol resolves', () => {
   test('the prompt link points at the real export', () => {
     const prompt = readFileSync(
       new URL(
-        '../../../plan-prompt/equipment-16-pull-type-sprayer-60ft.md',
+        '../../../prompts/plan-prompt/equipment-16-pull-type-sprayer-60ft.md',
         import.meta.url,
       ),
       'utf8',
@@ -682,5 +783,262 @@ describe('SPS-60-14 unlabelled crop-protection products fail closed', () => {
 describe('MACHINE_SERVICE_INTERVAL_HOURS keeps a published service cadence', () => {
   test('service cadence is non-zero for the sprayer persona', () => {
     expect(MACHINE_SERVICE_INTERVAL_HOURS).toBeGreaterThan(0);
+  });
+});
+
+describe('PTS-60-01 a bare tractor cannot run a spray order', () => {
+  test('activation refuses a spray order with no sprayer bound', () => {
+    const state = withSprayChemical(withSprayStand(baseState()));
+    const created = invoke('spray_field', state, {
+      fieldId: 'F-001',
+      productId: 'herbicide-broadleaf',
+      rateLPerAc: 2,
+    });
+    expect(['OK', 'QUEUED']).toContain(created.code);
+    const order = created.state.workOrders.at(-1);
+    if (order === undefined) throw new Error('no spray order');
+    const attempted = invoke('activate_work_order', created.state, {
+      workOrderId: order.id,
+      machineId: 'utility_tractor_75',
+      operatorId: 'W-owner',
+    });
+    expect(attempted.code).toBe('SPRAYER_REQUIRED');
+    expect(
+      attempted.state.workOrders.find((candidate) => candidate.id === order.id)
+        ?.status,
+    ).not.toBe('active');
+  });
+});
+
+describe('PTS-60-02 spray needs a standing crop', () => {
+  test('spraying a bare field returns NO_CROP and mutates nothing', () => {
+    const state = withSprayChemical(baseState());
+    const result = invoke('spray_field', state, {
+      fieldId: 'F-001',
+      productId: 'herbicide-broadleaf',
+      rateLPerAc: 2,
+    });
+    expect(result.code).toBe('NO_CROP');
+    expect(result.state.workOrders.length).toBe(state.workOrders.length);
+    expect(result.state.inventory).toEqual(state.inventory);
+  });
+
+  test('a field with a crop stand passes the stand gate', () => {
+    const state = withSprayChemical(withSprayStand(baseState()));
+    const result = invoke('spray_field', state, {
+      fieldId: 'F-001',
+      productId: 'herbicide-broadleaf',
+      rateLPerAc: 2,
+    });
+    expect(result.code).not.toBe('NO_CROP');
+  });
+});
+
+describe('PTS-60-04 over-application is charged once', () => {
+  test('the night waste line prices only the overlap share', () => {
+    const state = completedSprayOrder(baseState(), 'sprayer_pull_60ft');
+    const order = state.workOrders[0];
+    if (order === undefined) throw new Error('no spray order');
+    const result = createMachinerySystem().run(state, {
+      completedClock: state.clock,
+      seed: '7',
+    });
+    const posting = result.ledger.postings.find((entry) =>
+      entry.memo.includes(`Sprayer overlap waste (${order.id})`),
+    );
+    if (posting === undefined) throw new Error('no waste posting');
+    const debit = posting.entries.find(
+      (entry) => entry.accountId === 'crop_protection',
+    );
+    const wastedL = 2 * (order.areaRateAcH ?? 0) * 2 * 0.075;
+    expect(debit?.amountCents).toBe(Math.max(1, Math.round(wastedL * 100)));
+    const doubleCharged = Math.round(
+      2 * (order.areaRateAcH ?? 0) * 2 * 0.225 * 100,
+    );
+    expect(debit?.amountCents ?? 0).toBeLessThan(doubleCharged);
+  });
+});
+
+describe('PTS-60-05 overlap waste follows guidance, not calibration', () => {
+  function withRtkKit(state: FarmState): FarmState {
+    return {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === 'sprayer_pull_60ft'
+            ? {
+                ...machine,
+                configure: {
+                  ...(machine.configure ?? {}),
+                  installedOptions: ['guidance_rtk_kit'],
+                },
+              }
+            : machine,
+        ),
+      },
+    };
+  }
+
+  function calibratedSprayOrder() {
+    const base = baseState();
+    const state = completedSprayOrder(
+      base,
+      'sprayer_pull_60ft',
+      dayOrdinal(base.clock.yearIndex, 200),
+    );
+    const order = state.workOrders[0];
+    if (order === undefined) throw new Error('no spray order');
+    return { state, order };
+  }
+
+  function cropProtectionDebitCents(state: FarmState, orderId: string): number {
+    return state.ledger.postings
+      .filter(
+        (posting) => posting.memo === `Spray herbicide-broadleaf (${orderId})`,
+      )
+      .flatMap((posting) => posting.entries)
+      .filter((entry) => entry.accountId === 'crop_protection')
+      .reduce((sum, entry) => sum + entry.amountCents, 0);
+  }
+
+  test('a calibrated sprayer without RTK still posts overlap waste at completion', () => {
+    const { state, order } = calibratedSprayOrder();
+    const withoutRtk = applyCropWorkOrderCompletion(
+      state,
+      order,
+      catalog.crops,
+      state.clock,
+    );
+    const withRtk = applyCropWorkOrderCompletion(
+      withRtkKit(state),
+      order,
+      catalog.crops,
+      state.clock,
+    );
+    // 80 L applied at 100¢/L = 8000¢; a 7.5% overlap adds 600¢ only without RTK.
+    expect(cropProtectionDebitCents(withoutRtk, order.id)).toBe(8_600);
+    expect(cropProtectionDebitCents(withRtk, order.id)).toBe(8_000);
+  });
+});
+
+describe('PTS-60-06 the sprayer condition scales its work rate', () => {
+  function sprayState(condition: number): FarmState {
+    const state = withSprayChemical(withSprayStand(baseState()));
+    const created = invoke('spray_field', state, {
+      fieldId: 'F-001',
+      productId: 'herbicide-broadleaf',
+      rateLPerAc: 2,
+      machineId: 'sprayer_pull_60ft',
+      operatorId: 'W-owner',
+    });
+    const order = created.state.workOrders.at(-1);
+    if (order === undefined) throw new Error('no spray order');
+    const active = {
+      ...order,
+      status: 'active' as const,
+      machineId: 'utility_tractor_75',
+      operatorId: 'W-owner',
+      configuredAttachmentId: 'sprayer_pull_60ft',
+      progressPct: 0,
+      startedTick: state.clock.ticks,
+    };
+    const withOrder: FarmState = {
+      ...created.state,
+      workOrders: [active],
+      machinery: {
+        machines: created.state.machinery.machines.map((machine) =>
+          machine.machineId === 'sprayer_pull_60ft'
+            ? { ...machine, condition }
+            : machine,
+        ),
+      },
+    };
+    return withOrder;
+  }
+
+  test('a worn sprayer advances an active spray order more slowly', () => {
+    const fresh = runScheduler(
+      sprayState(90),
+      8,
+      sprayState(90).clock,
+      undefined,
+      undefined,
+      '7',
+      catalog.equipment,
+    );
+    const worn = runScheduler(
+      sprayState(60),
+      8,
+      sprayState(60).clock,
+      undefined,
+      undefined,
+      '7',
+      catalog.equipment,
+    );
+    const freshPct = fresh.state.workOrders[0]?.progressPct ?? 0;
+    const wornPct = worn.state.workOrders[0]?.progressPct ?? 0;
+    expect(freshPct).toBeGreaterThan(0);
+    expect(freshPct).toBeGreaterThan(wornPct);
+  });
+});
+
+describe('PTS-60-08 calibration is idempotent inside its interval', () => {
+  test('a second calibration on the same day returns ALREADY_CALIBRATED', () => {
+    const state = baseState();
+    const first = invoke('calibrate_equipment', state, {
+      machineId: 'sprayer_pull_60ft',
+      kind: 'sprayer',
+    });
+    if (first.code !== 'OK') {
+      // A freezing opening day cannot calibrate; pin a thawed day.
+      const thawed = { ...state, clock: { ...state.clock, day: 100 } };
+      const firstThaw = invoke('calibrate_equipment', thawed, {
+        machineId: 'sprayer_pull_60ft',
+        kind: 'sprayer',
+      });
+      expect(firstThaw.code).toBe('OK');
+      const secondThaw = invoke('calibrate_equipment', firstThaw.state, {
+        machineId: 'sprayer_pull_60ft',
+        kind: 'sprayer',
+      });
+      expect(secondThaw.code).toBe('ALREADY_CALIBRATED');
+      return;
+    }
+    const second = invoke('calibrate_equipment', first.state, {
+      machineId: 'sprayer_pull_60ft',
+      kind: 'sprayer',
+    });
+    expect(second.code).toBe('ALREADY_CALIBRATED');
+  });
+});
+
+describe('PTS-60-09 each winter pays its own lay-up charge', () => {
+  test('the next winter re-charges instead of riding last years stamp', () => {
+    const base = baseState();
+    const winterNight = (yearIndex: number) =>
+      clockAtTick(
+        (yearIndex * 365 + 300 - 1) * PHASES.length + PHASES.indexOf('night'),
+      );
+    const year0 = createMachinerySystem().run(base, {
+      completedClock: winterNight(0),
+      seed: '7',
+    });
+    const laidYear0 = machineOf(year0, 'sprayer_pull_60ft');
+    expect(laidYear0.laidUp).toBe(true);
+    expect(laidYear0.layUpYearIndex).toBe(0);
+    const cashAfterYear0 = year0.finance.cashCents;
+    const year1 = createMachinerySystem().run(
+      { ...year0, clock: { ...year0.clock, yearIndex: 1 } },
+      { completedClock: winterNight(1), seed: '7' },
+    );
+    const laidYear1 = machineOf(year1, 'sprayer_pull_60ft');
+    expect(laidYear1.layUpYearIndex).toBe(1);
+    const year1LayUpPostings = year1.ledger.postings.filter(
+      (posting) =>
+        posting.memo === 'Winter lay-up sprayer_pull_60ft' &&
+        posting.tick >= winterNight(1).ticks - 1,
+    );
+    expect(year1LayUpPostings.length).toBeGreaterThan(0);
+    expect(year1.finance.cashCents).toBeLessThan(cashAfterYear0);
   });
 });

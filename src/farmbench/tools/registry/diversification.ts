@@ -22,6 +22,8 @@ import {
   DIGESTER_MIN_HEAD,
   DIVERSIFIED_DECOMMISSION_SHARE,
   DIVERSIFIED_RESALE_SHARE,
+  digesterNavDeltaCents,
+  digesterOneSeasonNavDeltaCents,
   diversifiedDecommissionLiabilityCents,
   ENERGY_CONTRACTED_FLOOR_SHARE,
   ENERGY_ECONOMICS,
@@ -879,6 +881,19 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => {
         const energySites =
           state.extendedSystems?.diversified?.energySites ?? [];
+        // EN-WIN-09: the status hint names the settlement tool only while a
+        // site is actually unsettled for this crop year.
+        const hasDueEnergySite = energySites.some(
+          (site) => site.lastSettledYearIndex !== state.clock.yearIndex,
+        );
+        // EN-WIN-07: publish today's prospective wind multiplier from the same
+        // regime-resolved weather the settlement will meter.
+        const prospectiveWindMultiplier = windResourceMultiplier(
+          windSeasonMeanMs(
+            ENERGY_SETTLEMENT_DAYS,
+            (day) => regimeWeatherForDay(state, day)?.windMs ?? Number.NaN,
+          ),
+        );
         const firstConvertibleField = state.fields.find(
           (field) => field.energyUse === undefined,
         );
@@ -1037,13 +1052,18 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               // not by a scheduled end-of-life pass.
               decommissionDischargeTrigger: 'retire_enterprise',
               source: 'weatherForRunDay',
-              enablingTool: 'settle_energy_contracts',
+              prospectiveWindMultiplier,
+              ...(hasDueEnergySite
+                ? { enablingTool: 'settle_energy_contracts' }
+                : { enablingTool: null }),
             },
             energySiteStatus: energySites.map((site) => {
               const structure = state.structures.find(
                 (candidate) => candidate.id === site.id,
               );
               const condition = structure?.condition ?? 100;
+              const settledThisYear =
+                site.lastSettledYearIndex === state.clock.yearIndex;
               return {
                 id: site.id,
                 fieldId: site.fieldId,
@@ -1076,8 +1096,13 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                     ? 'catalog'
                     : 'metered',
                 energyWindReferenceMs: ENERGY_WIND_REFERENCE_MS,
+                prospectiveWindMultiplier:
+                  site.technology === 'wind' ? prospectiveWindMultiplier : null,
+                settledThisYear,
                 decommissionLiabilityCents: site.decommissionLiabilityCents,
-                enablingTool: 'settle_energy_contracts',
+                enablingTool: settledThisYear
+                  ? null
+                  : 'settle_energy_contracts',
               };
             }),
             energyDecisionComparison: {
@@ -1123,6 +1148,8 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 flatRevenue: BIOGAS_REVENUE_IS_FLAT,
                 annualRevenueCents:
                   digester?.annualRevenueCents ?? DIGESTER_ANNUAL_REVENUE_CENTS,
+                immediateNavDeltaCents: digesterNavDeltaCents(),
+                oneSeasonNavDeltaCents: digesterOneSeasonNavDeltaCents(head),
                 feedstockKgPerHeadPerSeason:
                   DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
                 requiredFeedstockKg: Math.max(

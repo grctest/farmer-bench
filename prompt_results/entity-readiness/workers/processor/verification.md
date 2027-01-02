@@ -114,3 +114,33 @@ below were read end-to-end:
 - Overall verdict: **Partially functional** (technical support partially functional; economic
   result not re-probed).
 
+
+## Post-implementation verification (2026-01-02)
+
+Runtime verification after the PR-H1/PR-M1/PR-M2/PR-M3/PR-L1/PR-L2/PR-L3 fixes:
+
+- `bun test tests/unit/entity-readiness/processor-counterparty.test.ts` → **18 pass, 0 fail**
+  (38 expects), covering: seeded per-processor keys and `get_reputation` agreement (PR-M1);
+  blacklisted `send_to_processing`, per-key isolation, unknown `processorId` refusal,
+  `processor_delivery` gating/id, and non-processor `sell_product` isolation (PR-H1, PR-L3);
+  volume-scaled + daily-capped welfare standing (PR-M3); watch-band alert and neutral no-alert
+  (PR-M2); below-standard dock once per day and welfare-50 gain (PR-L1);
+  `counterpartyKind` catalog processor ids (PR-L2); `get_processor_queue` and observation
+  `processorStanding.nextEnablingTool` (PR-M2).
+- `bun test tests/unit/partial-delivery-blacklist.test.ts --timeout 30000` → **9 pass, 0 fail**
+  (the file exceeds Bun's default 5000 ms per-test timeout on the shared box; no logic failure).
+- `bun prompt_results/entity-readiness/workers/processor/probe-processor.ts` → seeded keys
+  `processor`, `processor:prairie_processing`, `processor:county_lockup`; county delivery `OK`
+  (score 52 on county key, prairie unchanged 50); unknown id `UNKNOWN_PROCESSOR`; blacklisted
+  prairie `BUYER_SUSPENDED`; county unaffected `OK`.
+- Ad-hoc probe: `processor_delivery` blacklisted → `BUYER_SUSPENDED`, county → `OK`;
+  observation at score 8 emits `contract:band_blacklist:processor:prairie_processing` and
+  `sales.processing.processorStanding` with `band: 'blacklisted'`, `nextEnablingTool: 'get_reputation'`.
+
+No full-repo `tsc`, full test suite, build, benchmark or golden regeneration was run (shared box).
+No 365-day horizon run was executed; economic claims remain bounded to the targeted probe.
+
+## Final status
+
+- Findings: all 7 implemented and regression-verified (PR-H1 High; PR-M1/M2/M3 Medium; PR-L1/L2/L3 Low).
+- Overall verdict: **Functional (implemented; regression-verified)**.

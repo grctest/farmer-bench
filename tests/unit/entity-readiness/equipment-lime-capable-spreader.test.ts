@@ -10,11 +10,13 @@ import {
 } from '../../../src/farmbench/engine/machinery.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
 import {
   createWorkOrder,
   type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import { applyLime } from '../../../src/farmbench/engine/soil.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -107,6 +109,19 @@ function withLime(state: FarmState, quantity = 100): FarmState {
   };
 }
 
+/** An acidic first field so a lime application is agronomically in-window. */
+function withAcidicField(state: FarmState, ph = 5.6): FarmState {
+  return {
+    ...state,
+    fields: state.fields.map((field, index) =>
+      index === 0 ? { ...field, soil: { ...field.soil, ph } } : field,
+    ),
+  };
+}
+
+/** One hopper-load lime booking (0.4 t on one acre). */
+const ONE_LOAD_BOOKING = { tonsPerAcre: 0.4, acres: 1 };
+
 /** Minimal lime_soil work order for gate-level tests. */
 function limeOrder(
   state: FarmState,
@@ -149,10 +164,10 @@ function limeEffect(order: WorkOrderState) {
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 describe('LCS-001 booking requires an owned kitted spreader', () => {
   test('positive: a kitted spreader books the lime pass', () => {
-    const state = withLime(withSpreader(baseState()));
+    const state = withAcidicField(withLime(withSpreader(baseState())));
     const booked = invoke('apply_lime', state, {
       field_id: state.fields[0]?.id,
-      tonsPerAcre: 2,
+      ...ONE_LOAD_BOOKING,
       incorporationPlanned: true,
       spreaderId: SPREADER_ID,
     });
@@ -214,10 +229,10 @@ describe('LCS-015 incorporation flag defaults to surface credit', () => {
   });
 
   test('negative: an omitted flag earns only surface credit', () => {
-    const state = withLime(withSpreader(baseState()));
+    const state = withAcidicField(withLime(withSpreader(baseState())));
     const booked = invoke('apply_lime', state, {
       fieldId: state.fields[0]?.id,
-      tonsPerAcre: 2,
+      ...ONE_LOAD_BOOKING,
       spreaderId: SPREADER_ID,
     });
     const order = booked.state.workOrders.find(
@@ -242,16 +257,16 @@ describe('LCS-015 incorporation flag defaults to surface credit', () => {
 
 describe('LCS-013 pre-consumption lime disclosure', () => {
   test('positive: booking echoes rate, acres, catalog width and pH step', () => {
-    const state = withLime(withSpreader(baseState()));
+    const state = withAcidicField(withLime(withSpreader(baseState())));
     const booked = invoke('apply_lime', state, {
       fieldId: state.fields[0]?.id,
-      tonsPerAcre: 2,
+      ...ONE_LOAD_BOOKING,
       incorporationPlanned: true,
       spreaderId: SPREADER_ID,
     });
     const data = dataOf(booked);
-    expect(data['tonsPerAcre']).toBe(2);
-    expect(data['fieldAcres']).toBe(state.fields[0]?.acres);
+    expect(data['tonsPerAcre']).toBe(0.4);
+    expect(data['fieldAcres']).toBe(1);
     expect(data['workingWidthM']).toBe(12.2);
     expect(data['expectedPhDelta']).toBeGreaterThan(0);
     const warnings = data['warnings'];
@@ -470,5 +485,251 @@ describe('LCS-004 provider schema exposes acquisition option aliases', () => {
 
   test('negative: an unknown option price key is not exposed', () => {
     expect(fallbackArgKeysFor('buy_machine')).not.toContain('optionPriceCents');
+  });
+});
+
+describe('LCS-F01 worn-spreader uniformity derives from the persisted machine', () => {
+  function withFertilizer(state: FarmState): FarmState {
+    return {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-LCS-FERT',
+          productId: 'fertilizer-n',
+          quantity: 5_000,
+          unit: 'lb',
+          valueCents: 100_000,
+        },
+      ],
+    };
+  }
+  function withSpreaderCondition(
+    state: FarmState,
+    condition: number,
+  ): FarmState {
+    return {
+      ...state,
+      machinery: {
+        ...state.machinery,
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === SPREADER_ID
+            ? { ...machine, condition }
+            : machine,
+        ),
+      },
+    };
+  }
+
+  test('positive: a condition-45 spreader settles at the worn rate', () => {
+    const state = withSpreaderCondition(
+      withFertilizer(withSpreader(baseState())),
+      45,
+    );
+    const res = invoke('fertilise_field', state, {
+      field_id: state.fields[0]?.id,
+      product_id: 'fertilizer-n',
+      rate_lb_ac: 100,
+      spreaderId: SPREADER_ID,
+    });
+    expect(['OK', 'QUEUED']).toContain(res.code);
+    const data = dataOf(res);
+    expect(data['uniformityFactor']).toBe(0.67);
+    expect(data['actualRateLbPerAcre']).toBe(67);
+  });
+
+  test('negative: caller wornSpreader:false cannot override a worn machine', () => {
+    const state = withSpreaderCondition(
+      withFertilizer(withSpreader(baseState())),
+      45,
+    );
+    const res = invoke('fertilise_field', state, {
+      field_id: state.fields[0]?.id,
+      product_id: 'fertilizer-n',
+      rate_lb_ac: 100,
+      spreaderId: SPREADER_ID,
+      wornSpreader: false,
+    });
+    expect(['OK', 'QUEUED']).toContain(res.code);
+    const data = dataOf(res);
+    expect(data['actualRateLbPerAcre']).toBe(67);
+    expect(data['ignoredArgs']).toMatchObject({ wornSpreader: false });
+  });
+});
+
+describe('LCS-F02 the 400 kg hopper caps a single lime order', () => {
+  test('positive: a 400 kg order on one acre books in one hopper load', () => {
+    const state = withAcidicField(withLime(withSpreader(baseState())));
+    const booked = invoke('apply_lime', state, {
+      fieldId: state.fields[0]?.id,
+      ...ONE_LOAD_BOOKING,
+      spreaderId: SPREADER_ID,
+    });
+    expect(['OK', 'QUEUED']).toContain(booked.code);
+    expect(dataOf(booked)['hopperLoads']).toBe(1);
+  });
+
+  test('negative: a multi-ton order is refused with the hopper capacity', () => {
+    const state = withAcidicField(withLime(withSpreader(baseState())));
+    const refused = invoke('apply_lime', state, {
+      fieldId: state.fields[0]?.id,
+      tonsPerAcre: 2,
+      acres: 20,
+      spreaderId: SPREADER_ID,
+      incorporationPlanned: true,
+    });
+    expect(refused.code).toBe('LIME_HOPPER_CAPACITY_EXCEEDED');
+    expect(isKnownToolCode(refused.code)).toBe(true);
+    const data = dataOf(refused);
+    expect(data['limeHopperCapacityKg']).toBe(400);
+    expect(data['hopperLoads']).toBe(100);
+    expect(data['enablingTool']).toBe('apply_lime');
+  });
+});
+
+describe('LCS-F03 in-band pH and stale lime are booking gates', () => {
+  test('negative: an in-band field is refused with the agronomic window code', () => {
+    const state = withAcidicField(withLime(withSpreader(baseState())), 6.6);
+    const refused = invoke('apply_lime', state, {
+      fieldId: state.fields[0]?.id,
+      ...ONE_LOAD_BOOKING,
+      spreaderId: SPREADER_ID,
+    });
+    expect(refused.code).toBe('LIME_AGRONOMIC_WINDOW_CLOSED');
+    expect(dataOf(refused)['enablingTool']).toBe('get_soil_status');
+  });
+
+  test('negative: pH above the ceiling remains refused', () => {
+    const state = withAcidicField(withLime(withSpreader(baseState())), 7.5);
+    const refused = invoke('apply_lime', state, {
+      fieldId: state.fields[0]?.id,
+      ...ONE_LOAD_BOOKING,
+      spreaderId: SPREADER_ID,
+    });
+    expect(refused.code).toBe('LIME_AGRONOMIC_WINDOW_CLOSED');
+  });
+
+  test('positive: acidic field books and names soil_test for stale lime', () => {
+    const base = withAcidicField(withLime(withSpreader(baseState())));
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const state: FarmState = {
+      ...base,
+      clock: clockOnDay(300),
+      fields: [
+        {
+          ...field,
+          lime: {
+            status: 'incorporated',
+            appliedYearIndex: 0,
+            appliedDay: 1,
+          },
+        },
+      ],
+    };
+    const booked = invoke('apply_lime', state, {
+      fieldId: field.id,
+      ...ONE_LOAD_BOOKING,
+      spreaderId: SPREADER_ID,
+    });
+    expect(['OK', 'QUEUED']).toContain(booked.code);
+    expect(dataOf(booked)['agronomicEnablingTools']).toContain('soil_test');
+  });
+});
+
+describe('LCS-F04 activation binds the kitted spreader and the 12.2 m width', () => {
+  test('positive: auto-binding uses the spreader width without a prior configure', () => {
+    const state = withAcidicField(withLime(withSpreader(baseState())));
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const booked = invoke('apply_lime', state, {
+      fieldId: field.id,
+      ...ONE_LOAD_BOOKING,
+      spreaderId: SPREADER_ID,
+      incorporationPlanned: true,
+    });
+    expect(['OK', 'QUEUED']).toContain(booked.code);
+    const expected = planOperation(
+      { acres: 1, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 12.2, speedKmh: 6, baseEfficiency: 0.8 },
+    ).areaRateAcH;
+    expect(Number(dataOf(booked)['areaRateAcH'])).toBeCloseTo(expected, 3);
+  });
+
+  test('negative: a spreader with no power unit is IMPLEMENT_INCOMPATIBLE', () => {
+    const base = withAcidicField(withLime(withSpreader(baseState())));
+    const state: FarmState = {
+      ...base,
+      machinery: {
+        ...base.machinery,
+        machines: base.machinery.machines.filter(
+          (machine) => machine.machineId === SPREADER_ID,
+        ),
+      },
+    };
+    const refused = invoke('apply_lime', state, {
+      fieldId: state.fields[0]?.id,
+      ...ONE_LOAD_BOOKING,
+      spreaderId: SPREADER_ID,
+    });
+    expect(refused.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(dataOf(refused)['enablingTool']).toBe('configure_machine');
+  });
+});
+
+describe('LCS-F06 lime never lowers an in-band pH', () => {
+  test('pH 6.9 is unchanged by a lime pass', () => {
+    const state = withAcidicField(baseState(), 6.9);
+    const soil = state.fields[0]?.soil;
+    if (soil === undefined) throw new Error('missing soil');
+    expect(applyLime(soil, 2).ph).toBe(6.9);
+  });
+});
+
+describe('LCS-F05 a worn spreader slows the lime pass', () => {
+  function stateWithSpreaderCondition(condition: number): FarmState {
+    const base = withAcidicField(
+      withLime(withSpreader(buildStartingState(catalog))),
+    );
+    return {
+      ...base,
+      machinery: {
+        ...base.machinery,
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === SPREADER_ID
+            ? { ...machine, condition }
+            : machine,
+        ),
+      },
+    };
+  }
+
+  function firstTickProgress(condition: number): number {
+    const state = stateWithSpreaderCondition(condition);
+    const booked = invoke('apply_lime', state, {
+      fieldId: state.fields[0]?.id,
+      tonsPerAcre: 0.01,
+      spreaderId: SPREADER_ID,
+      incorporationPlanned: true,
+    });
+    expect(['OK', 'QUEUED']).toContain(booked.code);
+    const after = runScheduler(booked.state, 1, booked.state.clock, {
+      crew: 1,
+      machines: 1,
+      trucks: 0,
+    });
+    return (
+      after.state.workOrders.find(
+        (order) => order.effectData?.kind === 'lime_soil',
+      )?.progressPct ?? 0
+    );
+  }
+
+  test('condition-45 spreader runs at the machine-work-rate factor', () => {
+    const full = firstTickProgress(100);
+    const worn = firstTickProgress(45);
+    expect(full).toBeGreaterThan(0);
+    expect(worn).toBeGreaterThan(0);
+    expect(worn / full).toBeCloseTo(0.8167, 2);
   });
 });

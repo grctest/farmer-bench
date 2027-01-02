@@ -4,6 +4,9 @@
  * A field-local seam on protected structures. Fields without the seam keep
  * the existing flat frost buffer and nightly energy posting unchanged.
  */
+import labourCatalog from '../catalog/data/labour/labour.json' with {
+  type: 'json',
+};
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import {
@@ -16,11 +19,13 @@ import type { SimClock } from './clock.ts';
 import { accountBalanceCents, payOrAccrue, postLedgerEntry } from './ledger.ts';
 import { powerAvailable, powerRecoveryToolForState } from './power-system.ts';
 import {
+  frostBufferC,
   protectedCoverAcres,
   protectedStructureConditionFactor,
   protectedStructureNightlyEnergyCents,
   syncProtectedStructureConditions,
 } from './protected-cultivation.ts';
+import type { FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
   type DailyWeather,
@@ -61,6 +66,12 @@ export const GREENHOUSE_SCOUT_UNPAID_CODE = 'GREENHOUSE_SCOUT_UNPAID';
 export const PROTECTED_STRUCTURE_FAILED_CODE = 'PROTECTED_STRUCTURE_FAILED';
 /** Days a greenhouse biological-control release remains active. */
 export const GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS = 28;
+/** Owner hours one paid under-cover scouting visit consumes. */
+export const GREENHOUSE_SCOUT_OWNER_HOURS = 1;
+/** Owner hours one under-cover biological-control release consumes. */
+export const GREENHOUSE_BENEFICIAL_RELEASE_OWNER_HOURS = 0.5;
+/** Failure code when the owner daily hour ceiling cannot fund the action. */
+export const GREENHOUSE_OWNER_HOURS_EXHAUSTED = 'INSUFFICIENT_LABOR';
 
 /**
  * Bounded residual debit when a controller fault self-clears unrepaired, keeping
@@ -102,8 +113,7 @@ function climateOrdinal(state: FarmState): number {
   return state.clock.yearIndex * 365 + state.clock.day;
 }
 
-/** True when a controller fault is still active on this day. */
-function activeFault(
+/** True when a controller fault is still active on this day. */ function activeFault(
   climate: NonNullable<ReturnType<typeof greenhouseFor>>,
   ordinal: number,
 ):
@@ -113,8 +123,27 @@ function activeFault(
   return fault !== undefined && ordinal <= fault.untilDay ? fault : undefined;
 }
 
-/** Patches one field's climate seam. */
-function withClimate(
+/**
+ * Effective frost buffer over the covered share. Purpose: a heater fault on a
+ * non-vented cover leaves the crop exposed to outside frost, so the published
+ * frost floor must drop to zero while the fault is active. Owner: engine
+ * greenhouse climate. Sync: reads `frostBufferC` and the persisted fault.
+ */
+export function greenhouseFrostBufferC(
+  field: FieldState,
+  ordinal: number,
+): number {
+  const base = frostBufferC(field);
+  const climate = field.greenhouseClimate;
+  if (climate === undefined || base <= 0) return base;
+  const fault = climate.fault;
+  if (fault === undefined || fault.kind !== 'heater') return base;
+  if (ordinal > fault.untilDay) return base;
+  if (climate.mode === 'vent') return base;
+  return 0;
+}
+
+/** Patches one field's climate seam. */ function withClimate(
   state: FarmState,
   fieldId: string,
   climate: NonNullable<ReturnType<typeof greenhouseFor>>,
@@ -157,7 +186,7 @@ export function enableGreenhouseClimate(
       degreeHours: 0,
       stickyCount: 0,
       lastScoutYearIndex: clock.yearIndex,
-      lastScoutDay: clock.day,
+      lastScoutDay: clock.day - 3,
       beneficialReleases: 0,
       beneficialReleaseRecords: [],
     }),
@@ -805,6 +834,45 @@ export function activeGreenhouseBeneficialReleaseCount(
   return activeGreenhouseBeneficialReleases(climate, clock).length;
 }
 
+/**
+ * Charges owner hours for one under-cover IPM action. Purpose: scouting and
+ * biological releases are real work and must compete for the owner's day, not
+ * run free. Owner: engine greenhouse climate. Sync: reads and writes the same
+ * `wellbeing.workedHoursToday` seam the labour Night pass clears.
+ */
+function chargeGreenhouseOwnerHours(
+  state: FarmState,
+  hours: number,
+): {
+  readonly state: FarmState;
+  readonly ok: boolean;
+  readonly hours: number;
+  readonly availableHours: number;
+} {
+  const ceiling = labourCatalog.owner_operator.max_hours_per_day;
+  const wellbeing = state.extendedSystems?.wellbeing;
+  const worked = wellbeing?.workedHoursToday ?? 0;
+  const availableHours = Math.max(0, ceiling - worked);
+  if (hours > availableHours) {
+    return { state, ok: false, hours, availableHours };
+  }
+  if (wellbeing === undefined) {
+    return { state, ok: true, hours, availableHours };
+  }
+  return {
+    ok: true,
+    hours,
+    availableHours,
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        wellbeing: { ...wellbeing, workedHoursToday: worked + hours },
+      },
+    },
+  };
+}
+
 /** Paid sticky-card scouting: noisy counts, never hidden pressure. */
 export function scoutGreenhouse(
   state: FarmState,
@@ -828,9 +896,20 @@ export function scoutGreenhouse(
     };
   }
   const noise = uniform(seed, 'imagery', clock.day, `sticky:${fieldId}`, 0);
+  // Sticky-card pressure reads both the night's heat integral and the stored
+  // humidity disease curve, so a humid, mold-prone cover produces more pests
+  // than a clean ventilated one on the same random draw.
+  const heatPressure = climate.degreeHours / STICKY_DEGREE_HOUR_SCALE;
+  const humidityPressure =
+    greenhouseDiseaseFactor({
+      humidityPct: climate.humidityPct,
+      ...(climate.beneficialReleases === undefined
+        ? {}
+        : { beneficialReleases: climate.beneficialReleases }),
+    }) - 1;
   const pressure = Math.max(
     0,
-    Math.min(1, climate.degreeHours / STICKY_DEGREE_HOUR_SCALE),
+    Math.min(1, Math.max(heatPressure, humidityPressure)),
   );
   const count = Math.min(
     MAX_STICKY_COUNT,
@@ -868,9 +947,22 @@ export function scoutGreenhouse(
     GREENHOUSE_SCOUT_COST_CENTS,
     `greenhouse:${fieldId}`,
   );
+  const hoursCharged = chargeGreenhouseOwnerHours(
+    next,
+    GREENHOUSE_SCOUT_OWNER_HOURS,
+  );
+  if (!hoursCharged.ok) {
+    return {
+      ok: false,
+      state,
+      code: GREENHOUSE_OWNER_HOURS_EXHAUSTED,
+      enablingTool: 'advance_one_day',
+      reason: `sticky-card scouting needs ${hoursCharged.hours} owner hour(s); ${hoursCharged.availableHours} left today`,
+    };
+  }
   return {
     ok: true,
-    state: withClimate(next, fieldId, {
+    state: withClimate(hoursCharged.state, fieldId, {
       ...climate,
       stickyCount: count,
       lastScoutYearIndex: clock.yearIndex,
@@ -905,9 +997,22 @@ export function releaseGreenhouseBeneficials(
       expiresOrdinal: Math.max(ordinal, expiresOrdinal),
     },
   ];
+  const hoursCharged = chargeGreenhouseOwnerHours(
+    state,
+    GREENHOUSE_BENEFICIAL_RELEASE_OWNER_HOURS,
+  );
+  if (!hoursCharged.ok) {
+    return {
+      ok: false,
+      state,
+      code: GREENHOUSE_OWNER_HOURS_EXHAUSTED,
+      enablingTool: 'advance_one_day',
+      reason: `biological release needs ${hoursCharged.hours} owner hour(s); ${hoursCharged.availableHours} left today`,
+    };
+  }
   return {
     ok: true,
-    state: withClimate(state, fieldId, {
+    state: withClimate(hoursCharged.state, fieldId, {
       ...climate,
       beneficialReleases: beneficialReleaseRecords.length,
       beneficialReleaseRecords,

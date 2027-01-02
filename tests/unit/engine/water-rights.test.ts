@@ -230,9 +230,19 @@ describe('water right terms', () => {
       day: 1,
     };
     expect(checkIrrigationFeasibility(base).ok).toBe(true);
+    // Inside the surface cutoff the daily capacity is cut, not the annual volume.
+    expect(
+      checkIrrigationFeasibility({
+        ...base,
+        mm: 2,
+        droughtSeverity: 0.3,
+      }),
+    ).toMatchObject({ ok: false, code: 'WELL_CAPACITY_EXCEEDED' });
+    // Past the surface cutoff the drought gate closes the surface source outright,
+    // refusing before the annual-limit and daily capacity gates.
     expect(
       checkIrrigationFeasibility({ ...base, droughtSeverity: 0.7 }),
-    ).toMatchObject({ ok: false, code: 'WELL_CAPACITY_EXCEEDED' });
+    ).toMatchObject({ ok: false, code: 'SOURCE_UNAVAILABLE_DROUGHT' });
     const wellWater = {
       ...water,
       rights: [{ ...right, sourceType: 'well' as const }],

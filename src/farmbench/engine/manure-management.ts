@@ -198,8 +198,28 @@ export function stateDerivedMmpRequired(state: FarmState): boolean {
   return mmpApplicable(stateDerivedAnimalUnits(state));
 }
 
+/**
+ * Single authority for the animal-unit capacity that governs the calibrated
+ * winter spread gate in both `apply_manure` and `applyFinishedCompost`.
+ * Purpose: the raw-manure and compost paths must reach the same winter verdict
+ * on the same state; with no catalog, fall back to the state-derived
+ * herd/storage/housing figure instead of a storage-only subset or zero.
+ */
+export function manureApplicationAnimalUnitCapacity(
+  state: FarmState,
+  catalog?: AnimalCatalog,
+): number {
+  if (catalog !== undefined) {
+    return Math.max(
+      0,
+      manureManagementStatus(state, catalog).animalUnitCapacity,
+    );
+  }
+  return stateDerivedAnimalUnits(state);
+}
+
 export function mmpConstructionPermitRequired(animalUnits: number): boolean {
-  return animalUnits >= MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold;
+  return animalUnits >= CONSTRUCTION_REVIEW_AU_THRESHOLD;
 }
 
 export function mmpCadenceStatus(
@@ -280,7 +300,7 @@ export function manureManagementStatus(
   // A stale housing reference must not abort a status read: skip it and
   // publish the warning so the caller can see which facility was not counted.
   const facilityWarnings: string[] = [];
-  const facilities = configuredFacilities.flatMap((instance) => {
+  const catalogFacilities = configuredFacilities.flatMap((instance) => {
     const definition = facilityCatalog.get(instance.facilityId);
     if (definition === undefined) {
       facilityWarnings.push(`unknown_manure_facility:${instance.facilityId}`);
@@ -288,9 +308,36 @@ export function manureManagementStatus(
     }
     return [manureFacilityCapacity(instance, definition)];
   });
+  // Registered storage facilities also contribute AU to the threshold, so
+  // they must be visible in the same facilities rows instead of hiding the
+  // reason an MMP threshold was crossed.
+  const storageFacilities = (
+    state.extendedSystems?.manureStorage?.facilities ?? []
+  ).map((facility) => {
+    const contributingAu =
+      Math.round(
+        facility.capacityKg * MANURE_STORAGE_AU_PER_KG_CAPACITY * 100,
+      ) / 100;
+    return {
+      instanceId: `manure-storage:${facility.id}`,
+      facilityId: facility.id,
+      speciesId: 'storage',
+      stage: 'storage',
+      isCfo: contributingAu > 0,
+      designHeadCapacity: 0,
+      auFactor: 0,
+      potentialAu: contributingAu,
+      contributingAu,
+      storageKind: facility.kind,
+      capacityKg: facility.capacityKg,
+    };
+  });
+  const facilities = [...catalogFacilities, ...storageFacilities];
   const animalUnitCapacity =
-    facilities.reduce((total, facility) => total + facility.contributingAu, 0) +
-    manureStorageAnimalUnits(state);
+    catalogFacilities.reduce(
+      (total, facility) => total + facility.contributingAu,
+      0,
+    ) + manureStorageAnimalUnits(state);
   const herdAnimalUnits =
     Math.round(
       state.livestock.reduce(

@@ -117,3 +117,48 @@ outside the donation path (verified present, not re-reported).
   and FB-M1..M4 open).
 - Economic result: **Not established** (no fixed-seed 365-day run); source shows
   no cash/receivable mint from a donation and donated standing neutralised.
+
+---
+
+## Implementation verification (2027-01-02)
+
+Runtime re-verification after the fixes were implemented. All commands were run
+from the repo root `/workspace/farmer-bench`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-food-bank.test.ts` | **41 pass, 0 fail** (includes new FB-11..FB-18 regressions) |
+| `bun test tests/unit/enabling-tool-integrity.test.ts` | **16 pass, 0 fail** (every alert `enablingTool`, including the new `donate` alert, resolves) |
+| `bun test tests/unit/agent-readiness-v6-neighbour-complaint-farmer.test.ts` | **12 pass, 0 fail** (NSC6-07 confirms pricedStanding matches scoring) |
+| `bun test tests/unit/engine/enh-slice-17.test.ts` | **14 pass, 3 fail** — the disposal-authority case was updated to the new refusal code; the remaining 3 are pre-existing (2 stale `donation standing cap` expectations from per-unit gain scaling, 1 unrelated certification draw) |
+| `bun test tests/unit/workerfixes-community.test.ts` | **4 pass, 3 fail** — pre-existing stale authority expectations (`NO_AUTHORITY` / `INVALID_COUNTERPARTY`); not produced by this change |
+| `bunx biome check <10 touched files>` | No new diagnostics from the implementation; one pre-existing formatter error remains in `registry/community.ts` lines 856/1054 from another concurrent edit, plus pre-existing warnings |
+| `lat check md -- lat.md` | 47 pre-existing broken-link errors repo-wide; none on the edited `community-welfare` section or the new `FOOD_BANK_RECEIPT_WINDOW` / `lotCropQualityRefusal` links |
+
+### New regression coverage (all in `workers-food-bank.test.ts`)
+
+- `FB-11` — crop-quality refusal (`CROP_QUALITY_REFUSED`) re-run at `donate`
+  (dry-bean severe moisture, high-DON barley; sound sample corn still donates).
+- `FB-12` — `product_id` snake_case alias, lot-id-only donation, and
+  `product_id` + `amountCents` not debiting cash.
+- `FB-13` — a pending `haul_grain` reservation blocks an oversized donation
+  (`RESERVED_FOR_PENDING_DELIVERY`) and allows the unreserved balance.
+- `FB-14` — 600 sequential donations keep a 500-receipt window, live
+  `donationCount` 600, `assertStateInvariants` passes; retained-window replay
+  still refuses `DUPLICATE_DONATION`.
+- `FB-15` — `donationPreconditions` nightly phase returns `PHASE_NOT_ALLOWED`;
+  over-cap in a valid phase still returns `INTAKE_CAPACITY_EXCEEDED`.
+- `FB-16` — refused perennial fruit disposal at `donate` returns
+  `CROP_QUALITY_REFUSED` with `disposal: true` and no standing gain.
+- `FB-17` — observation alert `food_bank_donation:<lot>` names the food bank,
+  `enablingTool: 'donate'`, and is absent for a held lot.
+- `FB-18` — receipt `standingGain` is the clamped standing delta (98→100 = 2;
+  50→58 = 8).
+
+### Remaining pre-existing failures (not in this report's scope)
+
+- `tests/unit/workerfixes-community.test.ts` (3).
+- `tests/unit/engine/enh-slice-17.test.ts` (3: 2 stale gain-scaling tests, 1
+  certification audit).
+
+No golden/reference regeneration was performed (prohibited in this pass).

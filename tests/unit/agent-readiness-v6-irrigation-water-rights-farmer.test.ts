@@ -130,6 +130,10 @@ describe('IRR-01 zoned-field irrigation settles through applyIrrigateCompletion'
               lastServiceEngineHours: 0,
               fullConditionValueCents: 1_000_000,
               resaleValueCents: 1_000_000,
+              // An irrigation pivot is installed per field: the machine
+              // capability gate refuses an irrigation pass until the pivot
+              // carries its install stamp (`configure_machine`).
+              installedFieldId: FIELD_ID,
             } as never,
           ],
         },
@@ -474,14 +478,13 @@ describe('IRR-06 pivot uniformity is engine-owned', () => {
   });
 });
 
-describe('IRR-07 field soil water is the single zoned water truth', () => {
-  test('zoned irrigation raises field.soil.waterMm and leaves dead zone water alone', () => {
+describe('IRR-07 zoned settlement writes the per-zone water truth', () => {
+  test('zoned irrigation raises field.soil.waterMm and each zone soil', () => {
     const base = withRiverRight(buildStartingState(catalog));
     const { state: withOrder, order } = irrigationOrder(base, 2);
     const before = withOrder.fields.find(
       (candidate) => candidate.id === FIELD_ID,
     );
-    const zoneBefore = JSON.stringify(before?.zoneSoils ?? {});
     const settled = applyIrrigateCompletion(
       withOrder,
       order,
@@ -493,7 +496,11 @@ describe('IRR-07 field soil water is the single zoned water truth', () => {
     );
     const after = settled.fields.find((candidate) => candidate.id === FIELD_ID);
     expect(after?.soil.waterMm ?? 0).toBeGreaterThan(before?.soil.waterMm ?? 0);
-    expect(JSON.stringify(after?.zoneSoils ?? {})).toBe(zoneBefore);
+    for (const zoneId of Object.keys(before?.zoneSoils ?? {})) {
+      expect(after?.zoneSoils?.[zoneId]?.waterMm ?? 0).toBeGreaterThan(
+        before?.zoneSoils?.[zoneId]?.waterMm ?? 0,
+      );
+    }
   });
 });
 

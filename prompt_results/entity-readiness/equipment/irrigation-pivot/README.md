@@ -2,12 +2,34 @@
 
 Audit of `prompts/plan-prompt/equipment-10-irrigation-pivot.md`. Re-derived from current source on 2026-12-29.
 
-## Verdict
+## Verdict (updated 2027-01-02)
 
-**Partially functional** — technical support is broad and the loop is wired end to end in source, but six Medium gaps remain (no contractor fallback, optional installed-field binding, odometer-driven effective 50 h service cadence, unbound winterisation, breakdown downtime that is not billed, and a binary yield branch) and the economics cannot be established from source alone.
+**Functional — every finding from the original audit is implemented and verified.**
+All six Medium gaps (F-01 contractor irrigation fallback, F-02 required installed-field
+binding, F-03 stationary-pivot service cadence, F-04 winterisation bound to the owned
+pivot, F-08 breakdown repair condition/cost settlement, F-09 proportional ET-driven
+yield) and the three Low documentation drifts (F-05/F-06/F-07) are resolved with
+regression tests in `tests/unit/entity-readiness/equipment-irrigation-pivot.test.ts`.
+See the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) and the refreshed
+[verification.md](verification.md).
 
-- **Technical support: Partially functional.** Every named anchor resolves; catalog identity, acquisition lead/used/lease refusals, irrigation water-balance settlement, winterisation + burst pipe, wear/breakdown/repair, lay-up and auction economics are all `source-verified` live paths. Six Medium gaps (no contractor fallback, optional installed-field binding, odometer-halved service cadence, unbound winterisation, free breakdown downtime, binary yield branch) and three Low doc/source drifts remain — see [findings-and-fixes.md](findings-and-fixes.md).
-- **Economic result: not verifiable from source; source-derived arithmetic is marginal.** The pivot costs 12,000,000¢ new against 10,000,000¢ opening cash, has no used or lease path, and loses roughly 30–35% of basis on a first-year sale/auction (25% haircut + hours/age wear + 3% commission + 15,000¢ transport). It needs a large water-stress yield recovery to be profitable; that must be shown with a fixed-seed 365-day probe.
+- **Technical support: Fully functional.** Every named anchor resolves; catalog
+  identity, acquisition lead/used/lease refusals, irrigation water-balance settlement,
+  winterisation + burst pipe, wear/breakdown/repair, lay-up, contractor fallback and
+  auction economics are live paths covered by targeted tests.
+- **Economic result: still not established by a 365-day probe** (the original audit
+  did not run one; this implementation pass did not run a long horizon sweep either).
+  The capital arithmetic remains marginal at the 12,000,000¢ purchase price against
+  10,000,000¢ opening cash, but the technical gaps that blocked a fair assessment are
+  closed. This is a probe gap, not a code defect.
+
+> Original audit verdict (2026-12-29), retained as historical evidence: **Partially
+> functional** — technical support is broad and the loop is wired end to end in source,
+> but six Medium gaps remain (no contractor fallback, optional installed-field binding,
+> odometer-driven effective 50 h service cadence, unbound winterisation, breakdown
+> downtime that is not billed, and a binary yield branch) and the economics cannot be
+> established from source alone.
 
 ## Audit scenario recorded
 
@@ -21,7 +43,7 @@ Not executed (no runtime probe authorised). Recorded for any future probe:
 | Horizon | 365 days (1 crop year) |
 | Evidence classes used | `source-verified` only |
 
-## Stage summary
+## Stage summary (original audit snapshot — resolved in the 2027-01-02 implementation pass)
 
 | # | Stage | Outcome (source-verified) | Key finding |
 |---|---|---|---|

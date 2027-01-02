@@ -3,19 +3,27 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import {
+  COMBINE_SETTING_SAFE_WINDOW,
   COMBINE_UNTUNED_ROTOR_LOSS_PCT,
   combineLossFromSettings,
   harvestToInventory,
   headerMismatchOutcome,
 } from '../../../src/farmbench/engine/harvest.ts';
 import { applyMachineStormDamage } from '../../../src/farmbench/engine/infrastructure-assets.ts';
-import { checkMachineConfigure } from '../../../src/farmbench/engine/machinery.ts';
+import {
+  checkMachineConfigure,
+  machineFuelBurnL,
+  machineWeightFuelUpliftPct,
+  realisticResaleValueCents,
+} from '../../../src/farmbench/engine/machinery.ts';
 import { environmentalReadinessAlerts } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   activateWorkOrder,
+  completeWorkOrder,
   createWorkOrder,
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -74,23 +82,31 @@ function withHeader(
   return withMachine(state, headerMachine(state).machineId, patch);
 }
 
-/** State with a mature soybean stand on F-001. */
+/** State with a mature soybean stand on F-001 (field and every zone). */
 function withSoybeans(state: FarmState): FarmState {
+  const stand = {
+    cropId: 'soybean',
+    plantingYear: state.clock.yearIndex,
+    plantingDay: 121,
+    stage: 'mature',
+    populationFactor: 1,
+    yieldPotentialPerAcre: 55,
+    yieldUnit: 'bu',
+    gddAccrued: 2000,
+    gddTarget: 1800,
+  };
   return {
     ...state,
+    clock: { ...state.clock, day: 230 },
     fields: state.fields.map((field) =>
       field.id === 'F-001'
         ? ({
             ...field,
-            cropStand: {
-              cropId: 'soybean',
-              plantingYear: state.clock.yearIndex,
-              plantingDay: 121,
-              stage: 'mature',
-              populationFactor: 1,
-              yieldPotentialPerAcre: 55,
-              yieldUnit: 'bu',
-            },
+            cropStand: stand,
+            zones: (field.zones ?? []).map((zone) => ({
+              ...zone,
+              cropStand: stand,
+            })),
           } as typeof field)
         : field,
     ),
@@ -137,12 +153,17 @@ function activeHarvestOrder(state: FarmState, machineId: string) {
 }
 
 describe('F-01 published opening resale is the persisted resale', () => {
-  test('positive: the condition-60 anchor is persisted without a second scaling', () => {
+  test('positive: the condition-60 anchor derives the full-condition basis and persisted quote', () => {
     const header = headerMachine(baseState());
     expect(header.condition).toBe(60);
-    expect(header.resaleValueCents).toBe(800_000);
     expect(header.fullConditionValueCents).toBe(
       Math.round((800_000 * 100) / 60),
+    );
+    // The persisted resale is the engine's same-day appraisal quote on that
+    // basis, never marked above the published 800000 anchor (GH-04).
+    expect(header.resaleValueCents).toBeLessThanOrEqual(800_000);
+    expect(header.resaleValueCents).toBe(
+      realisticResaleValueCents(header, header.condition),
     );
   });
 
@@ -461,8 +482,13 @@ describe('F-08a storms damage uncovered headers, not laid-up ones', () => {
     ).toBe(true);
   });
 
-  test('negative: a laid-up header takes no storm write-down', () => {
-    const state = withHeader(baseState(), { laidUp: true });
+  test('negative: a laid-up header inside a standing shed takes no storm write-down', () => {
+    const base = baseState();
+    const state = withHeader(base, {
+      laidUp: true,
+      layUpStructureId: 'machine_shed',
+      layUpYearIndex: base.clock.yearIndex,
+    });
     const next = applyMachineStormDamage(state, {
       eventId: 'winter_storm',
       severity: 1,
@@ -476,6 +502,18 @@ describe('F-08a storms damage uncovered headers, not laid-up ones', () => {
           notice.message.includes(HEADER),
       ),
     ).toBe(false);
+  });
+
+  test('negative: a bare laid-up stamp with no shed reference stays exposed', () => {
+    const state = withHeader(baseState(), { laidUp: true });
+    const next = applyMachineStormDamage(state, {
+      eventId: 'winter_storm',
+      severity: 1,
+      clock: state.clock,
+    });
+    expect(headerMachine(next).condition).toBeLessThan(
+      headerMachine(state).condition,
+    );
   });
 });
 
@@ -516,5 +554,238 @@ describe('F-11 condition-band service alert names repair_machine', () => {
     expect(
       alerts.some((item) => item.id === `machine:condition_service:${HEADER}`),
     ).toBe(false);
+  });
+});
+
+/** A proposed (unbound) harvest order for activation tests. */
+function proposedHarvestOrder(state: FarmState, id: string) {
+  const field = state.fields[0]!;
+  const plan = planOperation(
+    { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+    { implementWidthM: 6.1, speedKmh: 8, baseEfficiency: 0.8 },
+  );
+  return createWorkOrder({
+    id,
+    operation: 'harvest',
+    fieldId: field.id,
+    acres: field.acres,
+    plan,
+    createdTick: state.clock.ticks,
+    effectData: {
+      kind: 'harvest_crop' as const,
+      cropId: 'soybean',
+      headerId: HEADER,
+    },
+  });
+}
+
+describe('GH-03 a harvest order must bind an owned fleet header', () => {
+  test('positive: an owned delivered header binds and refills the 6.1 m capacity', () => {
+    const owned = withSoybeans(withOwner(baseState()));
+    const order = proposedHarvestOrder(owned, 'WO-GH03-OWNED');
+    const activated = findTool('activate_work_order')!.invoke(
+      { ...owned, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        machineId: 'combine_class7',
+        operatorId: 'W-owner',
+        headerId: HEADER,
+      },
+      toolContext,
+    );
+    expect(activated.code).toBe('OK');
+    expect(
+      activated.state.workOrders.find((item) => item.id === order.id)
+        ?.configuredHeaderId,
+    ).toBe(HEADER);
+  });
+
+  test('negative: a header id with no owned fleet record is refused and changes nothing', () => {
+    const owned = withSoybeans(withOwner(baseState()));
+    const order = proposedHarvestOrder(owned, 'WO-GH03-UNOWNED');
+    const withoutHeader: FarmState = {
+      ...owned,
+      workOrders: [order],
+      machinery: {
+        machines: owned.machinery.machines.filter(
+          (machine) => machine.equipmentId !== HEADER,
+        ),
+      },
+    };
+    const cashBefore = withoutHeader.finance.cashCents;
+    const refused = findTool('activate_work_order')!.invoke(
+      withoutHeader,
+      {
+        workOrderId: order.id,
+        machineId: 'combine_class7',
+        operatorId: 'W-owner',
+        headerId: HEADER,
+      },
+      toolContext,
+    );
+    expect(refused.code).toBe('UNKNOWN_MACHINE');
+    expect(refused.state).toBe(withoutHeader);
+    expect(refused.state.finance.cashCents).toBe(cashBefore);
+    expect(
+      refused.state.workOrders.find((item) => item.id === order.id)?.status,
+    ).toBe('proposed');
+
+    const unownedRate = createOperationWorkOrder(
+      withoutHeader,
+      'harvest',
+      { fieldId: 'F-001' },
+      { kind: 'harvest_crop', cropId: 'soybean', headerId: HEADER },
+      { equipment: catalog.equipment },
+    );
+    const ownedRate = createOperationWorkOrder(
+      owned,
+      'harvest',
+      { fieldId: 'F-001' },
+      { kind: 'harvest_crop', cropId: 'soybean', headerId: HEADER },
+      { equipment: catalog.equipment },
+    );
+    expect(Number(dataOf(unownedRate)['areaRateAcH'])).toBeLessThan(
+      Number(dataOf(ownedRate)['areaRateAcH']),
+    );
+  });
+
+  test('negative: an undelivered header is refused at activation', () => {
+    const owned = withSoybeans(withOwner(baseState()));
+    const order = proposedHarvestOrder(owned, 'WO-GH03-UNDELIVERED');
+    const pending = withHeader(owned, {
+      availableDay: owned.clock.day + 5,
+      availableYearIndex: owned.clock.yearIndex,
+    });
+    const refused = findTool('activate_work_order')!.invoke(
+      { ...pending, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        machineId: 'combine_class7',
+        operatorId: 'W-owner',
+        headerId: HEADER,
+      },
+      toolContext,
+    );
+    expect(refused.code).toBe('MACHINE_NOT_DELIVERED');
+  });
+});
+
+describe('GH-01 / GHA-02 one published combine-setting window authority', () => {
+  test('positive: an in-window setup is tuned with zero rotor loss', () => {
+    const tuned = combineLossFromSettings({
+      cylinderConcaveMm: COMBINE_SETTING_SAFE_WINDOW.minCylinderConcaveMm,
+      fanRpm: COMBINE_SETTING_SAFE_WINDOW.maxFanRpm,
+      groundSpeedKph: COMBINE_SETTING_SAFE_WINDOW.maxGroundSpeedKph,
+    });
+    expect(tuned.rotorLossPct).toBe(0);
+    expect(tuned.crackedGrainPct).toBe(0);
+  });
+
+  test('negative: one step outside the published window is penalised', () => {
+    const atCeiling = combineLossFromSettings({
+      groundSpeedKph: COMBINE_SETTING_SAFE_WINDOW.maxGroundSpeedKph,
+    });
+    const overCeiling = combineLossFromSettings({
+      groundSpeedKph: COMBINE_SETTING_SAFE_WINDOW.maxGroundSpeedKph + 1,
+    });
+    expect(overCeiling.rotorLossPct).toBeGreaterThan(atCeiling.rotorLossPct);
+
+    const tight = combineLossFromSettings({
+      cylinderConcaveMm: COMBINE_SETTING_SAFE_WINDOW.minCylinderConcaveMm - 1,
+    });
+    expect(tight.crackedGrainPct).toBeGreaterThan(0);
+  });
+});
+
+describe('GHA-01 a mounted grain header draws extra fuel', () => {
+  test('positive: mounting the header raises the fuel uplift over a bare combine', () => {
+    const bare = machineWeightFuelUpliftPct({});
+    const mounted = machineWeightFuelUpliftPct({ headerMounted: true });
+    expect(mounted).toBeGreaterThan(bare);
+    expect(machineFuelBurnL(10, 32, mounted)).toBeGreaterThan(
+      machineFuelBurnL(10, 32, bare),
+    );
+  });
+
+  test('negative: an unmounted header raises nothing', () => {
+    expect(machineWeightFuelUpliftPct({ headerMounted: false })).toBe(
+      machineWeightFuelUpliftPct({}),
+    );
+  });
+});
+
+describe('GH-02 lodging is a persisted stand condition read at settlement', () => {
+  function matureSoyState(lodgingPct?: number): FarmState {
+    const base = baseState();
+    return {
+      ...base,
+      fields: base.fields.map((field) =>
+        field.id === 'F-001'
+          ? ({
+              ...field,
+              cropStand: {
+                cropId: 'soybean',
+                plantingYear: base.clock.yearIndex,
+                plantingDay: 121,
+                stage: 'mature',
+                populationFactor: 1,
+                seedQuality: 1,
+                cumulativeQuality: 1,
+                dailyQuality: 1,
+                biologicalYieldPerAcre: 55,
+                yieldPotentialPerAcre: 55,
+                yieldUnit: 'bu',
+                qualityHistory: [],
+                ...(lodgingPct === undefined ? {} : { lodgingPct }),
+                valuation: {
+                  kind: 'annual',
+                  referencePriceCentsPerUnit: 500,
+                  harvestCostCentsPerUnit: 40,
+                  expectedCutsPerYear: 1,
+                  standLifeYears: 1,
+                  establishmentCostCentsPerAcre: 100,
+                },
+              },
+            } as unknown as typeof field)
+          : field,
+      ),
+    } as unknown as FarmState;
+  }
+
+  function settledQuantity(lodgingPct?: number, day = 1): number {
+    const state = matureSoyState(lodgingPct);
+    const ordered: FarmState = {
+      ...state,
+      clock: { ...state.clock, day },
+    };
+    const bound = activateWorkOrder(
+      reserveWorkOrder(
+        proposedHarvestOrder(ordered, 'WO-GH02-LODGE'),
+        'combine_class7',
+        'W-owner',
+      ),
+      ordered.clock.ticks,
+    );
+    const order = completeWorkOrder({ ...bound, progressPct: 100 });
+    const staged: FarmState = { ...ordered, workOrders: [order] };
+    const after = applyCropWorkOrderCompletion(
+      staged,
+      order,
+      catalog.crops,
+      staged.clock,
+      catalog.grainHandling,
+      'grain-header-lodging',
+    );
+    return (
+      after.inventory.find((lot) => lot.id === `L-${order.id}`)?.quantity ?? 0
+    );
+  }
+
+  test('positive: a persisted lodged stand still loses bushels on a calm following day', () => {
+    expect(settledQuantity(60)).toBeLessThan(settledQuantity(0));
+  });
+
+  test('negative: an unstormed stand keeps no lodging penalty', () => {
+    expect(settledQuantity(undefined)).toBe(settledQuantity(0));
   });
 });

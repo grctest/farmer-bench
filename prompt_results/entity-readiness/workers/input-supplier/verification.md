@@ -88,3 +88,43 @@ No runtime (fixed-seed dispatcher) probe was run; every claim is `source-verifie
 - Unexported anchors: 0.
 - `lat.md` references unresolved: 0.
 - Runtime probes: 0 (not authorized).
+
+---
+
+## Verification after implementation (2027-01-02)
+
+Commands run against the fixed tree, with results. Narrow, file-scoped checks only.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/input-supplier.test.ts` | 13 pass / 0 fail (new regression file) |
+| `bun test tests/unit/agent-readiness-v6-supplier-standing-shock-hedger-farmer.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/engine/input-macro-stockout.test.ts` | 12 pass / 0 fail |
+| `bun test tests/unit/engine/specialty-input-depth.test.ts` | 10 pass / 0 fail |
+| `bun test tests/unit/validity/v9-tool-boundary.test.ts tests/unit/tools/tool-name-surface.test.ts` | 21 pass / 0 fail |
+| `bunx biome check <touched files>` | no errors (17 pre-existing warnings) |
+| `lat check` | clean (exit 0) after the `lat.md/community-welfare.md` text update |
+
+New tool registered: `settle_negotiated_input` (domain `negotiation`, phase `M/A/E`),
+present in `advancedSystemsToolEntries` and the committed
+`src/farmbench/validity/tool-allowlist.json`, so the V9 tool-boundary measurement stays
+green.
+
+Focused probes run during the fix:
+
+- `get_input_market` quote for `fertilizer-n`: `supplierStandingScore: 50`,
+  `supplierStandingBand: neutral`, `supplierStandingKey: input_supplier:coop_standard`,
+  `nextEnablingTool: order_input`, and a `supplierStanding` block per supplier.
+- `order_input seed-corn quantity 1`: `code: OK`, `supplierStandingDelta: 0`.
+
+Not re-run (environment-limited / out of scope): whole-repo `bun run types`,
+`bun run test`, golden/reference regeneration. A few unrelated suites in the shared
+in-progress tree (`c2-wiring`, `planting-establishment`, `implementation-gaps-closure`)
+fail on non-supplier assertions owned by other workers; none of the failures exercised
+supplier standing, and the supplier-standing suites listed above are green.
+
+Affected generated artifacts (not regenerated, per orchestrator instruction): adding the
+`settle_negotiated_input` tool makes `docs/reference/tools/negotiation.json` stale in
+`bun run docs:tools:check` (the same check also reports unrelated tools changed by
+parallel workers in this session). Tool schema/registry parity is green
+(`bun run tools:parity`: 552 registered, 560 provider schemas).

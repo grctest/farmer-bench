@@ -246,6 +246,7 @@ export function orderImagery(
   const sensorMultiplier = weatherSensorMultiplier(
     state.extendedSystems?.infoNetwork?.sensors,
     { yearIndex: clock.yearIndex, day: clock.day },
+    state.sensors,
   );
   const noiseScale =
     profile.baseNoise * (1 + profile.cloudRisk) * sensorMultiplier;

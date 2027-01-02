@@ -243,7 +243,7 @@ describe('work-order lifecycle farmer regressions', () => {
     const cases: readonly (readonly [string, string])[] = [
       ['store_grain', 'manage_storage'],
       ['draw_grain', 'manage_storage'],
-      ['milking', 'manage_herd_work'],
+      ['milking', 'manage_livestock action=collect'],
       ['herd_work', 'manage_herd_work'],
     ];
     for (const [operation, enablingTool] of cases) {

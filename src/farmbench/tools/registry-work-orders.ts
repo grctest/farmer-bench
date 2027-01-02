@@ -7,12 +7,19 @@ import {
 } from '../engine/agronomy.ts';
 import { fishPondForField } from '../engine/animal-enterprises.ts';
 import {
+  CONSTRUCT_SUB_TASKS,
   CROP_PROTECTION_LABELS,
   CROP_STAGE_LADDER,
   cropProtectionLotExpired,
   firstTankMixConflict,
   stageAllowed,
+  weedPassChargeCents,
+  weedStageFromSeedbank,
+  weedToolDecision,
+  weedToolForOrder,
 } from '../engine/application-constraints.ts';
+import type { ConstructSubTask } from '../engine/application-constraints.ts';
+import { clockAtTick } from '../engine/clock.ts';
 import { hailReplantRecommendedForStand } from '../engine/crop-kill-gates.ts';
 import {
   MIN_BALE_RESIDUE_KG_HA,
@@ -31,7 +38,11 @@ import {
 import type { StrictPolicy } from '../engine/field-history.ts';
 import { isFlowerCropId } from '../engine/flower-contract.ts';
 import { forageFieldCutThisYear } from '../engine/forage.ts';
-import { CONSTRUCT_CONDITION_GAIN_PCT } from '../engine/infrastructure-assets.ts';
+import {
+  CONSTRUCT_CONDITION_GAIN_PCT,
+  structureConstructConditionGainPct,
+} from '../engine/infrastructure-assets.ts';
+import { infrastructureFieldGate } from '../engine/infrastructure-service.ts';
 import { intercropNitrogenRecommendationInput } from '../engine/intercropping.ts';
 import { flowerCutHoursForAcres } from '../engine/labor.ts';
 import { fieldLeaseReleased } from '../engine/lease-engine.ts';
@@ -50,6 +61,8 @@ import {
   ADVICE_SALE_PRICE_CAP_MAX_BPS,
   adviceSaleDecision,
 } from '../engine/market-advice.ts';
+import { burnFactorsForSoil } from '../engine/nutrient-burn.ts';
+import { cropPotentialNutrientUptakeKgHa } from '../engine/nutrient-demand.ts';
 import {
   authoritativeCreditedNRecommendation,
   fallNitrogenAssessmentFromState,
@@ -60,19 +73,27 @@ import {
 import {
   fertilizerLotExpiryDay,
   fertilizerMaxRateLbPerAcre,
+  fertilizerSeasonalMaxLbPerAcre,
   isFertilizerProductExpired,
+  isPkPastApplicationWindow,
   isSplitNStage,
   isTopDressPastCutoff,
   mixingPadSpillOutcome,
+  NITROGEN_INHIBITOR_CENTS_PER_ACRE,
   type SplitNStage,
   spreaderUniformityOutcome,
 } from '../engine/nutrient-timing.ts';
 import {
+  persistedProfileIdForGuild,
   pestGuildForProduct,
   pestTreatmentChargeCents,
   treatmentProfileForGuild,
 } from '../engine/pests.ts';
 import { vernalizationSatisfied } from '../engine/phenology.ts';
+import {
+  DEFAULT_IMPLEMENT_WORK_SPEED_KPH,
+  IMPLEMENT_BASE_EFFICIENCY,
+} from '../engine/physics.ts';
 import { frostBufferC } from '../engine/protected-cultivation.ts';
 import {
   requireSprayTicketCompleteEnabledFor,
@@ -98,7 +119,7 @@ import {
 import { prescriptionRatePerAcre, type ResidueFate } from '../engine/soil.ts';
 import { stoneCeilingByCrop } from '../engine/soil-grading.ts';
 import {
-  soilTestNitrateCreditForDecision,
+  soilTestNitrateCreditForRecommendation,
   soilTestResultAvailable,
 } from '../engine/soil-test.ts';
 import {
@@ -322,6 +343,10 @@ interface CapacityCatalog {
       readonly working_width_m?: number | null;
       readonly working_speed_kph?: number | null;
       readonly acres_per_hour?: number | null;
+      /** Published loader construct sub-tasks; booking derives a default from it. */
+      readonly suitableConstructTasks?: readonly string[];
+      /** Published loader lift rating; the binding overload gate reads it. */
+      readonly ratedLoadT?: number | null;
     }[];
   };
 }
@@ -470,7 +495,7 @@ export { activateOperationWorkOrder };
  * publishes 1.5 m but no speed). Owner: tools/registry-work-orders.
  * Sync: matches the legacy fallback in `numberArg(input, 'speedKmh', 6)`.
  */
-const PUBLISHED_WORK_SPEED_KMH = 6;
+const PUBLISHED_WORK_SPEED_KMH = DEFAULT_IMPLEMENT_WORK_SPEED_KPH;
 
 /**
  * Working speed used when a harvest header row carries no `working_speed_kph`
@@ -488,6 +513,28 @@ const DEFAULT_HEADER_WORK_SPEED_KPH = 8;
  */
 const LEGACY_IMPLEMENT_WIDTH_BAND_M = [0.5, 30] as const;
 const LEGACY_WORK_SPEED_BAND_KMH = [1, 20] as const;
+
+/**
+ * Field-speed derate per centimetre of subsoiler working depth above the
+ * default. Purpose: a deeper shank pass takes longer per acre even though the
+ * working width is unchanged. Owner: tools/registry-work-orders; bounded so a
+ * 60 cm pass keeps 70 % of the shallow field speed.
+ */
+const DEEP_TILL_DEPTH_RATE_DERATE_PER_CM = 0.008;
+const DEEP_TILL_MIN_DEPTH_RATE_FACTOR = 0.7;
+
+/** Bounded capacity rate factor for a deep-rip working depth. */
+function deepTillDepthRateFactor(workingDepthCm: number): number {
+  if (!Number.isFinite(workingDepthCm)) return 1;
+  const extraCm = Math.max(
+    0,
+    workingDepthCm - TILL_SETTINGS_DEFAULTS.workingDepthCm,
+  );
+  return Math.max(
+    DEEP_TILL_MIN_DEPTH_RATE_FACTOR,
+    Math.min(1, 1 - extraCm * DEEP_TILL_DEPTH_RATE_DERATE_PER_CM),
+  );
+}
 
 /**
  * Inventory already promised to other open work orders of one effect shape.
@@ -738,9 +785,22 @@ function planOperationCapacity(
           candidate.equipmentId === sprayerId,
       )
     : undefined;
+  // A lime order's stamped spreader owns the published working width (12.2 m),
+  // so its catalog row must be considered alongside a caller attachment.
+  const limeSpreaderId =
+    effectData?.kind === 'lime_soil' ? effectData.spreaderId : undefined;
+  const ownedLimeSpreader = limeSpreaderId
+    ? state.machinery.machines.find(
+        (candidate) =>
+          candidate.machineId === limeSpreaderId ||
+          candidate.equipmentId === limeSpreaderId,
+      )
+    : undefined;
   const implementIds = [
     ownedSprayer?.equipmentId,
     sprayerId,
+    ownedLimeSpreader?.equipmentId,
+    limeSpreaderId,
     ownedAttachment?.equipmentId,
     attachmentArg,
     ownedMachine?.attachmentId,
@@ -778,12 +838,23 @@ function planOperationCapacity(
         ownedMachine?.configure?.headerId ||
         (effectData?.kind === 'harvest_crop' ? effectData.headerId : undefined)
       : undefined;
-  const headerRow =
+  // Only an owned fleet header earns the catalog width/speed row: a caller
+  // naming a header it never bought must not inherit the 6.1 m / 8 kph
+  // capacity (CH-01).
+  const ownedHeaderEquipmentId =
     headerEquipmentId === undefined
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) =>
+            candidate.machineId === headerEquipmentId ||
+            candidate.equipmentId === headerEquipmentId,
+        )?.equipmentId;
+  const headerRow =
+    ownedHeaderEquipmentId === undefined
       ? undefined
       : catalogRows?.find(
           (row) =>
-            row.id === headerEquipmentId &&
+            row.id === ownedHeaderEquipmentId &&
             (row.kind === 'header' ||
               (typeof row.working_width_m === 'number' &&
                 row.working_width_m > 0)),
@@ -823,7 +894,7 @@ function planOperationCapacity(
             : implementRow === undefined
               ? requestedSpeed
               : PUBLISHED_WORK_SPEED_KMH,
-    baseEfficiency: 0.8,
+    baseEfficiency: IMPLEMENT_BASE_EFFICIENCY,
   };
   const planned = planForZoneRequest(
     { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
@@ -840,10 +911,27 @@ function planOperationCapacity(
     catalogAcresPerHour > 0
       ? catalogAcresPerHour
       : undefined;
-  const plan =
+  const basePlan =
     publishedRate === undefined
       ? planned.plan
       : { ...planned.plan, areaRateAcH: publishedRate };
+  // A deeper subsoiler pass runs slower across the field, so the working depth
+  // derates the plan rate (width stays authoritative). A shallow or non-deep
+  // order leaves the rate untouched.
+  const depthRateFactor =
+    effectData?.kind === 'deep_till'
+      ? deepTillDepthRateFactor(effectData.workingDepthCm)
+      : 1;
+  const plan =
+    depthRateFactor === 1
+      ? basePlan
+      : {
+          ...basePlan,
+          fieldEfficiency: basePlan.fieldEfficiency * depthRateFactor,
+          areaRateHaH: basePlan.areaRateHaH * depthRateFactor,
+          areaRateAcH: basePlan.areaRateAcH * depthRateFactor,
+          timeHours: basePlan.timeHours / depthRateFactor,
+        };
   return {
     plan,
     cellM: planned.cellM,
@@ -983,6 +1071,26 @@ export function createOperationWorkOrder(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
+  // A non-executable vocabulary operation (milking, herd_work, storage) must be
+  // refused before the field lookup: a herd-bound milking has no field, and a
+  // missing field must not mask the actionable "use the dedicated tool" hint.
+  if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
+    return { state, code: 'VALIDATION_ERROR', data: { operation } };
+  }
+  const nonExecutableEnablingTool =
+    NON_EXECUTABLE_WORK_ORDER_OPERATIONS[operation as never];
+  if (nonExecutableEnablingTool !== undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        operation,
+        reason:
+          'operation is not executable as a generic work order; use its dedicated tool',
+        enablingTool: nonExecutableEnablingTool,
+      },
+    };
+  }
   const sprayStandingPricingEnabled = sprayStandingPricingEnabledFor(
     state.runConfig,
   );
@@ -1001,6 +1109,8 @@ export function createOperationWorkOrder(
   const ignoredConditionGain =
     input['conditionGain'] !== undefined &&
     callerConditionGain !== CONSTRUCT_CONDITION_GAIN_PCT;
+  const ignoredConstructArgs: string[] = [];
+  let constructActualLoadT: number | undefined;
   let constructEffect: WorkOrderEffectData | undefined;
   if (assetId.length > 0) {
     const asset = state.extendedSystems?.infrastructure?.assets.find(
@@ -1038,14 +1148,84 @@ export function createOperationWorkOrder(
       undefined;
     const attachmentKind =
       stringArgAny(input, 'attachmentKind', 'attachment_kind') || undefined;
+    // Loader construct booking: read the sub-task, the scoped attachment and
+    // the booked load so the binding-time suitability/overload gate is live on
+    // the public path instead of only when a direct engine caller stamps them.
+    const callerSubTaskRaw = stringArgAny(input, 'subTask', 'sub_task');
+    const callerSubTask =
+      callerSubTaskRaw.length > 0 &&
+      (CONSTRUCT_SUB_TASKS as readonly string[]).includes(callerSubTaskRaw)
+        ? (callerSubTaskRaw as ConstructSubTask)
+        : undefined;
+    if (callerSubTaskRaw.length > 0 && callerSubTask === undefined) {
+      ignoredConstructArgs.push('subTask');
+    }
+    const constructAttachmentId =
+      stringArgAny(input, 'attachmentId', 'attachment_id') || undefined;
+    const loadRaw = input['actualLoadT'] ?? input['actual_load_t'];
+    const callerActualLoadT =
+      typeof loadRaw === 'number' && Number.isFinite(loadRaw) && loadRaw >= 0
+        ? Math.min(1_000, loadRaw)
+        : undefined;
+    if (loadRaw !== undefined && callerActualLoadT === undefined) {
+      ignoredConstructArgs.push('actualLoadT');
+    }
+    constructActualLoadT = callerActualLoadT;
+    // No sub-task supplied: derive one from the attached catalog row's
+    // published `suitableConstructTasks` so a scoped attachment still prices
+    // its own construct suitability instead of silently skipping the gate.
+    let derivedSubTask: ConstructSubTask | undefined;
+    if (callerSubTask === undefined && constructAttachmentId !== undefined) {
+      const ownedAttachment = state.machinery.machines.find(
+        (candidate) =>
+          candidate.machineId === constructAttachmentId ||
+          candidate.equipmentId === constructAttachmentId,
+      );
+      const catalogAttachmentId =
+        ownedAttachment?.equipmentId ?? constructAttachmentId;
+      const attachmentRow = capacityCatalog?.equipment?.machines.find(
+        (entry) => entry.id === catalogAttachmentId,
+      );
+      const derived = attachmentRow?.suitableConstructTasks?.[0];
+      derivedSubTask =
+        derived !== undefined &&
+        (CONSTRUCT_SUB_TASKS as readonly string[]).includes(derived)
+          ? (derived as ConstructSubTask)
+          : undefined;
+    }
+    const resolvedSubTask = callerSubTask ?? derivedSubTask;
+    if (
+      requiredAttachmentId !== undefined &&
+      !state.machinery.machines.some(
+        (candidate) =>
+          candidate.machineId === requiredAttachmentId ||
+          candidate.equipmentId === requiredAttachmentId,
+      )
+    ) {
+      return {
+        state,
+        code: 'UNKNOWN_MACHINE',
+        data: {
+          requiredAttachmentId,
+          reason: 'required attachment is not owned by the farm',
+          enablingTool: 'configure_machine',
+        },
+      };
+    }
     constructEffect = {
       kind: 'construct_structure',
       structureId,
       // Published construction gain, never the caller's number: a single job
-      // must not be able to restore a structure by more than 10 points.
+      // must not be able to restore a structure by more than 10 points. The
+      // final value is re-priced from the worked acres once the zone scope is
+      // resolved below.
       conditionGain: CONSTRUCT_CONDITION_GAIN_PCT,
       ...(requiredAttachmentId === undefined ? {} : { requiredAttachmentId }),
       ...(attachmentKind === undefined ? {} : { attachmentKind }),
+      ...(resolvedSubTask === undefined ? {} : { subTask: resolvedSubTask }),
+      ...(constructAttachmentId === undefined
+        ? {}
+        : { attachmentId: constructAttachmentId }),
     };
   }
   if (
@@ -1094,22 +1274,23 @@ export function createOperationWorkOrder(
       },
     };
   }
-  if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
-    return { state, code: 'VALIDATION_ERROR', data: { operation } };
-  }
-  const nonExecutableEnablingTool =
-    NON_EXECUTABLE_WORK_ORDER_OPERATIONS[operation as never];
-  if (nonExecutableEnablingTool !== undefined) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: {
-        operation,
-        reason:
-          'operation is not executable as a generic work order; use its dedicated tool',
-        enablingTool: nonExecutableEnablingTool,
-      },
-    };
+  // A failed access asset blocks field work; refuse the booking with the gate
+  // code instead of accepting an order the scheduler can never dispatch. A
+  // `construct` order bound to the failed infrastructure asset is the repair
+  // path itself and stays bookable.
+  if (constructEffect?.kind !== 'construct_infrastructure') {
+    const infraGate = infrastructureFieldGate(state, fieldId);
+    if (infraGate.blocked) {
+      return {
+        state,
+        code: infraGate.code,
+        data: {
+          fieldId,
+          ...infraGate.data,
+          reason: `field blocked by ${infraGate.data.failedKinds.join(', ')} asset(s) ${infraGate.data.failedAssetIds.join(', ')} (${infraGate.data.scope})`,
+        },
+      };
+    }
   }
   const pendingForageCut = state.workOrders.find(
     (candidate) =>
@@ -1558,6 +1739,12 @@ export function createOperationWorkOrder(
     return zoneScopeRefusal(state, zoneRequest.error);
   }
   const acres = zoneRequest.acres;
+  if (constructEffect?.kind === 'construct_structure') {
+    constructEffect = {
+      ...constructEffect,
+      conditionGain: structureConstructConditionGainPct(acres),
+    };
+  }
   if (acres <= 0 || acres > field.acres) {
     return {
       state,
@@ -1626,7 +1813,7 @@ export function createOperationWorkOrder(
     operation,
     input,
     field,
-    effectData,
+    deepTillEffect ?? effectData,
     zoneRequest,
     capacityCatalog,
   );
@@ -1638,6 +1825,75 @@ export function createOperationWorkOrder(
     configuredHeaderId,
     reiAcknowledgedBy,
   } = seams.value;
+  if (operation === 'weed') {
+    // Booking-time weed-tool gate: fail closed before an order is queued so an
+    // invalid hoe/large-weed pass is refused non-destructively rather than
+    // damaging the stand at completion. Mirrors the completion-time
+    // `weedToolDecision` and the activation gate.
+    const bookingMachineId = stringArgAny(input, 'machineId', 'machine_id');
+    const bookingAttachmentId =
+      configuredAttachmentId ??
+      stringArgAny(input, 'attachmentId', 'attachment_id');
+    const bookingTool: 'hoe' | 'weeder' =
+      resolvedWeedTool === 'hoe'
+        ? 'hoe'
+        : resolvedWeedTool === 'weeder'
+          ? 'weeder'
+          : weedToolForOrder(state, {
+              ...(bookingMachineId.length === 0
+                ? {}
+                : { machineId: bookingMachineId }),
+              ...(bookingAttachmentId.length === 0
+                ? {}
+                : { configuredAttachmentId: bookingAttachmentId }),
+            });
+    const bookingCropId = field.cropStand?.cropId ?? 'corn';
+    const bookingStage = weedStageFromSeedbank(field.weedSeedbank ?? 0.15);
+    const bookingDecision = weedToolDecision({
+      tool: bookingTool,
+      stage: bookingStage,
+      cropId: bookingCropId,
+    });
+    if (!bookingDecision.allowed) {
+      return {
+        state,
+        code: bookingDecision.code ?? 'WEED_TOOL_REJECTED',
+        data: {
+          fieldId,
+          cropId: bookingCropId,
+          weedStage: bookingStage,
+          tool: bookingTool,
+          reason: bookingDecision.detail,
+          enablingTool: 'spray_field',
+        },
+      };
+    }
+    // Cash gate for a mechanical weed pass: the completion tick posts
+    // `weedPassChargeCents`, so refuse a booking the farm cannot cover rather
+    // than letting the charge drive cash negative. Hand weeding is paid in
+    // operator hours, not per acre, so it is excluded here.
+    if (configuredAttachmentId !== 'hand' && resolvedWeedTool !== 'hand') {
+      const requiredCents = weedPassChargeCents(bookingTool, acres);
+      const availableCreditCents = Math.max(
+        0,
+        state.finance.operatingLineCents - state.finance.debtCents,
+      );
+      if (requiredCents > state.finance.cashCents + availableCreditCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: {
+            fieldId,
+            tool: bookingTool,
+            requiredCents,
+            cashCents: state.finance.cashCents,
+            availableCreditCents,
+            enablingTool: 'borrow_operating_line',
+          },
+        };
+      }
+    }
+  }
   let plan = plannedOperation;
   if (configuredAttachmentId === 'hand') {
     const hoursPerAcre =
@@ -1788,6 +2044,9 @@ export function createOperationWorkOrder(
             : { effectData: constructEffect }
       : { effectData }),
     ...(trafficOverride ? { trafficOverride: true as const } : {}),
+    ...(constructActualLoadT === undefined
+      ? {}
+      : { actualLoadT: constructActualLoadT }),
     ...(zoneRequest.zoneId === undefined ? {} : { zoneId: zoneRequest.zoneId }),
     ...(zoneRequest.zoneAcres === undefined
       ? {}
@@ -1827,6 +2086,7 @@ export function createOperationWorkOrder(
   const ignoredArgs = [
     ...new Set([
       ...(ignoredConditionGain ? ['conditionGain'] : []),
+      ...ignoredConstructArgs,
       ...(capacityRow !== undefined && input['implementWidthM'] !== undefined
         ? ['implementWidthM']
         : []),
@@ -1996,7 +2256,11 @@ export function createFertilizerWorkOrder(
   const nitrateCreditDecision =
     latestCompletedSoilTest === undefined
       ? null
-      : soilTestNitrateCreditForDecision(latestCompletedSoilTest, state.clock);
+      : soilTestNitrateCreditForRecommendation(
+          latestCompletedSoilTest,
+          state.clock,
+          field.acres,
+        );
   const nitrateCreditLbNPerAcre =
     nitrateCreditDecision === null
       ? 0
@@ -2187,6 +2451,23 @@ export function createFertilizerWorkOrder(
       },
     };
   }
+  // P/K agronomic window: P and K must reach the root zone before grain fill,
+  // so a flowering/mature stand is past the window.
+  if (isPkPastApplicationWindow(productId, field.cropStand?.stage)) {
+    return {
+      state,
+      code: 'PK_APPLICATION_WINDOW',
+      data: {
+        productId,
+        fieldId,
+        cropId: field.cropStand?.cropId ?? null,
+        stage: field.cropStand?.stage,
+        enablingTool: 'get_nutrient_status',
+        reason:
+          'P/K must be applied pre-plant or before flowering; the crop-stage window is closed',
+      },
+    };
+  }
 
   // Split-N staging seam: tag the growth stage so settling can reward genuine
   // splits and discount same-stage doubles through leaching/availability.
@@ -2234,20 +2515,99 @@ export function createFertilizerWorkOrder(
       },
     };
   }
+  // Duplicate-submission guard (P/K): an identical field/product/rate/stage
+  // pass already booked this day is refused unless it was cancelled; two
+  // intentional staged passes differ by their growth-stage tag and both pass.
+  if (productId === 'fertilizer-p2o5' || productId === 'fertilizer-k2o') {
+    const sameDayDuplicate = state.workOrders.some((order) => {
+      if (order.fieldId !== fieldId || order.operation !== 'fertilize') {
+        return false;
+      }
+      if (order.status === 'cancelled') return false;
+      const effect = order.effectData;
+      if (effect?.kind !== 'fertilize_soil') return false;
+      if (effect.productId !== productId) return false;
+      if (Math.abs(effect.rateLbPerAcre - rateValue) > 1e-9) return false;
+      if (
+        (effect.growthStageAtApplication ?? null) !==
+        (growthStageAtApplication ?? null)
+      ) {
+        return false;
+      }
+      const stamp = clockAtTick(order.createdTick);
+      return (
+        stamp.yearIndex === state.clock.yearIndex &&
+        stamp.day === state.clock.day
+      );
+    });
+    if (sameDayDuplicate) {
+      return {
+        state,
+        code: 'DUPLICATE_APPLICATION',
+        data: {
+          productId,
+          fieldId,
+          rateLbPerAcre: rateValue,
+          growthStageAtApplication: growthStageAtApplication ?? null,
+          enablingTool: 'get_fertilizer_applications',
+          reason:
+            'an identical P/K pass is already booked today; a second identical pass would consume stock twice',
+        },
+      };
+    }
+    const seasonalMaxLbPerAcre = fertilizerSeasonalMaxLbPerAcre(
+      productId,
+      field.cropStand?.cropId,
+    );
+    if (seasonalMaxLbPerAcre !== undefined) {
+      const appliedThisYearLbPerAcre = state.workOrders
+        .filter(
+          (order) =>
+            order.operation === 'fertilize' &&
+            order.status !== 'cancelled' &&
+            order.fieldId === fieldId &&
+            order.effectData?.kind === 'fertilize_soil' &&
+            order.effectData.productId === productId &&
+            clockAtTick(order.lastProgressTick ?? order.createdTick)
+              .yearIndex === state.clock.yearIndex,
+        )
+        .reduce((total, order) => {
+          const effect = order.effectData;
+          if (effect?.kind !== 'fertilize_soil') return total;
+          return total + (order.acres * effect.rateLbPerAcre) / field.acres;
+        }, 0);
+      if (appliedThisYearLbPerAcre + rateValue > seasonalMaxLbPerAcre + 1e-9) {
+        return {
+          state,
+          code: 'SEASONAL_RATE_ABOVE_MAX',
+          data: {
+            productId,
+            fieldId,
+            cropId: field.cropStand?.cropId ?? null,
+            appliedThisYearLbPerAcre:
+              Math.round(appliedThisYearLbPerAcre * 1000) / 1000,
+            requestedRateLbPerAcre: rateValue,
+            seasonalMaxLbPerAcre,
+            enablingTool: 'get_nutrient_status',
+            reason:
+              'cumulative P/K rate for this crop year would exceed the published seasonal ceiling',
+          },
+        };
+      }
+    }
+  }
   // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
   const reservedLots = state.inventory.filter(
     (lot) => lot.productId === productId && lot.unit === 'lb',
   );
   const lotExpiryDay = fertilizerLotExpiryDay(reservedLots);
-  const expiredStockRaw =
-    input['expiredStock'] ?? input['expired_stock'] ?? input['expired'];
-  const expiredFromLotMarker =
-    expiredStockRaw === true ||
-    reservedLots.some(
-      (lot) =>
-        lot.id.toUpperCase().includes('EXPIRED') ||
-        (lot as { expired?: boolean }).expired === true,
-    );
+  // Only persisted lot markers block: `expiredStock` is a read-only caller key
+  // echoed in `ignoredArgs`, never an expiry authority.
+  const expiredFromLotMarker = reservedLots.some(
+    (lot) =>
+      lot.id.toUpperCase().includes('EXPIRED') ||
+      (lot as { expired?: boolean }).expired === true,
+  );
   const expiredCheck = isFertilizerProductExpired({
     ...(expiredFromLotMarker ? { expiredStock: true } : {}),
     ...(lotExpiryDay === undefined ? {} : { expiryDay: lotExpiryDay }),
@@ -2264,20 +2624,85 @@ export function createFertilizerWorkOrder(
     };
   }
   // Spreader uniformity: the record carries the actual metered rate, and the
-  // worn spreader cannot silently deliver the plan.
+  // worn spreader cannot silently deliver the plan. A bound spreader machine
+  // is the authority for its own condition, so a caller boolean cannot claim a
+  // healthy spreader when the persisted machine is worn (F01).
   const spreaderIdRaw = stringArgAny(input, 'spreaderId', 'spreader_id');
+  const attachmentRaw = stringArgAny(
+    input,
+    'attachmentId',
+    'attachment_id',
+    'implementId',
+    'implement_id',
+  );
+  const boundMachineId = stringArgAny(input, 'machineId', 'machine_id');
+  const boundPowerMachine =
+    boundMachineId.length > 0
+      ? state.machinery.machines.find(
+          (candidate) => candidate.machineId === boundMachineId,
+        )
+      : undefined;
+  const spreaderRef =
+    spreaderIdRaw.length > 0
+      ? spreaderIdRaw
+      : attachmentRaw.length > 0
+        ? attachmentRaw
+        : (boundPowerMachine?.attachmentId ??
+          boundPowerMachine?.configure?.attachmentId ??
+          '');
+  const spreaderMachine =
+    spreaderRef.length > 0
+      ? state.machinery.machines.find(
+          (candidate) =>
+            candidate.machineId === spreaderRef ||
+            candidate.equipmentId === spreaderRef,
+        )
+      : undefined;
   const uniformityRaw = input['uniformityPct'] ?? input['uniformity_pct'];
   const wornRaw = input['wornSpreader'] ?? input['worn_spreader'];
   const calibrationRaw =
     input['calibrationDaysAgo'] ?? input['calibration_days_ago'];
+  if (spreaderMachine !== undefined) {
+    for (const key of [
+      'uniformityPct',
+      'uniformity_pct',
+      'wornSpreader',
+      'worn_spreader',
+      'calibrationDaysAgo',
+      'calibration_days_ago',
+    ]) {
+      if (input[key] !== undefined) ignoredCallerArgs[key] = input[key];
+    }
+  }
+  const machineWorn =
+    spreaderMachine === undefined ? undefined : spreaderMachine.condition < 70;
+  const machineCalibrationOrdinal =
+    spreaderMachine?.calibrationDays?.['spreader'] ??
+    spreaderMachine?.calibrationDays?.['fertilize'];
+  const machineCalibrationDaysAgo =
+    typeof machineCalibrationOrdinal === 'number' &&
+    Number.isFinite(machineCalibrationOrdinal)
+      ? Math.max(
+          0,
+          state.clock.yearIndex * 365 +
+            state.clock.day -
+            machineCalibrationOrdinal,
+        )
+      : undefined;
   const spreaderOutcome = spreaderUniformityOutcome({
     plannedRateLbPerAcre: rateValue,
-    ...(typeof uniformityRaw === 'number'
+    ...(machineWorn === undefined
+      ? typeof wornRaw === 'boolean'
+        ? { wornSpreader: wornRaw }
+        : {}
+      : { wornSpreader: machineWorn }),
+    ...(machineCalibrationDaysAgo === undefined
+      ? typeof calibrationRaw === 'number'
+        ? { calibrationDaysAgo: calibrationRaw }
+        : {}
+      : { calibrationDaysAgo: machineCalibrationDaysAgo }),
+    ...(spreaderMachine === undefined && typeof uniformityRaw === 'number'
       ? { uniformityPct: uniformityRaw }
-      : {}),
-    ...(typeof wornRaw === 'boolean' ? { wornSpreader: wornRaw } : {}),
-    ...(typeof calibrationRaw === 'number'
-      ? { calibrationDaysAgo: calibrationRaw }
       : {}),
   });
   const incorporationRaw =
@@ -2430,6 +2855,9 @@ export function createFertilizerWorkOrder(
         requestedQuantityLb,
         reservedQuantityLb,
         availableQuantityLb,
+        enablingTool: 'order_input',
+        recoveryHint:
+          'Buy the shortfall with order_input; delivered inventory arrives on the morning after the order.',
       },
     };
   }
@@ -2500,6 +2928,11 @@ export function createFertilizerWorkOrder(
         : { growthStageAtApplication }),
       ...(spreaderIdRaw.length === 0 ? {} : { spreaderId: spreaderIdRaw }),
       ...(incorporationPlanned === undefined ? {} : { incorporationPlanned }),
+      // The metered uniformity rides on the effect so a worn spreader cannot
+      // settle the full planned rate at completion.
+      ...(spreaderOutcome.uniformityFactor === 1
+        ? {}
+        : { spreaderUniformityFactor: spreaderOutcome.uniformityFactor }),
       ...(productId !== 'fertilizer-n'
         ? {}
         : { nitrogenForm: fallNitrogen?.form ?? 'urea' }),
@@ -2513,11 +2946,57 @@ export function createFertilizerWorkOrder(
     requireRunnable: true,
   });
   if (booked.code !== 'OK' && booked.code !== 'QUEUED') return booked;
+  // P/K over-application warning: project the soil pool after this pass and
+  // flag when it enters the published burn band, so the over-application is
+  // visible at booking before the burn lands at settlement.
+  const pkBurnWarnings: string[] = [];
+  if (productId === 'fertilizer-p2o5' || productId === 'fertilizer-k2o') {
+    const appliedNutrients = fertilizerNutrientApplication(
+      productId as Parameters<typeof fertilizerNutrientApplication>[0],
+      rateValue,
+    );
+    const treatedFraction = Math.min(1, acres / field.acres);
+    const projectedP =
+      field.soil.phosphorusKgHa +
+      (appliedNutrients.phosphorusKgHa ?? 0) * treatedFraction;
+    const projectedK =
+      field.soil.potassiumKgHa +
+      (appliedNutrients.potassiumKgHa ?? 0) * treatedFraction;
+    const cropForDemand = field.cropStand?.cropId;
+    const demandP =
+      cropForDemand === undefined
+        ? 0
+        : (cropPotentialNutrientUptakeKgHa(cropForDemand, 'phosphorus', 1) ??
+          0);
+    const demandK =
+      cropForDemand === undefined
+        ? 0
+        : (cropPotentialNutrientUptakeKgHa(cropForDemand, 'potassium', 1) ?? 0);
+    const burns = burnFactorsForSoil({
+      soilNitrogenKgHa: 0,
+      soilPhosphorusKgHa: projectedP,
+      soilPotassiumKgHa: projectedK,
+      totalNitrogen: 0,
+      totalPhosphorus: demandP,
+      totalPotassium: demandK,
+    });
+    if (productId === 'fertilizer-p2o5' && burns.phosphorusBurn < 1) {
+      pkBurnWarnings.push(
+        `phosphorus_over_application:projected_soil_${Math.round(projectedP * 100) / 100}kgHa_burn_${Math.round(burns.phosphorusBurn * 1000) / 1000}`,
+      );
+    }
+    if (productId === 'fertilizer-k2o' && burns.potassiumBurn < 1) {
+      pkBurnWarnings.push(
+        `potassium_over_application:projected_soil_${Math.round(projectedK * 100) / 100}kgHa_burn_${Math.round(burns.potassiumBurn * 1000) / 1000}`,
+      );
+    }
+  }
   const warnings = [
     ...spreaderOutcome.warnings,
     ...spillOutcome.warnings,
     ...stagingWarnings,
     ...cornWarnings,
+    ...pkBurnWarnings,
     ...(fallNitrogen?.warnings ?? []),
   ];
   // An uncontained mixing-pad spill posts cleanup at mixing time: the pad is
@@ -2525,6 +3004,34 @@ export function createFertilizerWorkOrder(
   // the waste-spill record like waste/oil/chemical spills, linked to this
   // order, and the audit note carries the metered actual-vs-planned gap.
   let spilledState = booked.state;
+  // The nitrogen stabiliser is a bought input: a caller `inhibitorUsed` flag
+  // does not earn the wet-spring retention credit for free, the booked acres
+  // pay the published stabiliser charge.
+  const inhibitorUsed = input['inhibitorUsed'] === true;
+  const inhibitorCostCents =
+    inhibitorUsed && fallNitrogen !== null
+      ? Math.round(NITROGEN_INHIBITOR_CENTS_PER_ACRE * acres)
+      : 0;
+  if (inhibitorCostCents > 0) {
+    spilledState = applyEffects(spilledState, [
+      {
+        type: 'post',
+        memo: 'Nitrogen stabiliser (inhibitor) charge',
+        entries: [
+          {
+            accountId: 'fertilizer',
+            direction: 'debit',
+            amountCents: inhibitorCostCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: inhibitorCostCents,
+          },
+        ],
+      },
+    ]);
+  }
   if (spillOutcome.cleanupCostCents > 0) {
     spilledState = applyEffects(booked.state, [
       {
@@ -2666,6 +3173,7 @@ export function createFertilizerWorkOrder(
       ...(spillOutcome.cleanupCostCents === 0
         ? {}
         : { spillCleanupCents: spillOutcome.cleanupCostCents }),
+      ...(inhibitorCostCents === 0 ? {} : { inhibitorCostCents }),
       ...(spillRecord === null ? {} : { spill: spillRecord }),
       ...(auditNote === null ? {} : { auditNote }),
       ...(splitNote === undefined ? {} : { splitNote }),
@@ -2841,9 +3349,40 @@ export function createSprayWorkOrder(
       data: { machineId: undeliveredUnit.machineId },
     };
   }
-  const resolvedSprayer = resolvedUnits.find(
-    (machine) => machine.equipmentId?.includes('sprayer') === true,
-  );
+  // A sprayer can be named directly or ride as the attachment of the power
+  // unit the caller named. Resolving the attachment keeps the changeover gate
+  // on the machine that actually applies the load even when the caller only
+  // names the tractor.
+  const isSprayerRow = (
+    machine: FarmState['machinery']['machines'][number],
+  ): boolean => {
+    const row = context?.catalog?.equipment?.machines.find(
+      (entry) => entry.id === machine.equipmentId,
+    );
+    return row !== undefined
+      ? row.kind === 'sprayer'
+      : machine.equipmentId?.includes('sprayer') === true;
+  };
+  const attachedSprayer = resolvedUnits
+    .flatMap((machine) => [
+      machine.attachmentId,
+      machine.configure?.attachmentId,
+    ])
+    .map((attachmentId) =>
+      attachmentId === undefined
+        ? undefined
+        : state.machinery.machines.find(
+            (candidate) =>
+              candidate.machineId === attachmentId ||
+              candidate.equipmentId === attachmentId,
+          ),
+    )
+    .find(
+      (machine): machine is FarmState['machinery']['machines'][number] =>
+        machine !== undefined && isSprayerRow(machine),
+    );
+  const resolvedSprayer =
+    resolvedUnits.find(isSprayerRow) ?? attachedSprayer;
   const sprayerMachineId = resolvedSprayer?.machineId ?? '';
   const changeoverRefusal = sprayChangeoverRefusal(
     state,
@@ -2880,6 +3419,25 @@ export function createSprayWorkOrder(
       state,
       code: 'CAPACITY_EXCEEDED',
       data: { acres, fieldAcres: field.acres },
+    };
+  }
+  // A crop-protection pass needs a standing crop to protect. Spraying bare
+  // ground would skip every stage gate and still book chemistry, so refuse
+  // before any label check or inventory movement.
+  const zoneStandMissing =
+    sprayZones.zones !== undefined &&
+    sprayZones.zones.some((zone) => {
+      const persisted = field.zones?.find((entry) => entry.id === zone.id);
+      return (persisted?.cropStand ?? field.cropStand) === undefined;
+    });
+  if (
+    (sprayZones.zones === undefined && field.cropStand === undefined) ||
+    zoneStandMissing
+  ) {
+    return {
+      state,
+      code: 'NO_CROP',
+      data: { fieldId, enablingTool: 'plant_field' },
     };
   }
   const nozzleId =
@@ -3166,10 +3724,41 @@ export function createSprayWorkOrder(
   // booking the farm cannot cover so the charge cannot drive cash negative.
   const sprayGuild = pestGuildForProduct(productId);
   const sprayCropId = field.cropStand?.cropId;
+  // A provisional profile named by a recent scouting record (or already
+  // stamped on the field) prices the booking, so a PVY/blackleg pass is
+  // charged at its own published cost rather than late blight's.
+  const scoutedProfileId =
+    sprayGuild === undefined || sprayCropId === undefined
+      ? undefined
+      : (field.scoutingHistory ?? [])
+          .map((entry) => entry.treatment?.profileId)
+          .find(
+            (profileId) =>
+              profileId !== undefined &&
+              persistedProfileIdForGuild(profileId, sprayGuild, sprayCropId) !==
+                undefined,
+          );
+  const settledSprayProfileId =
+    sprayGuild === undefined || sprayCropId === undefined
+      ? undefined
+      : (persistedProfileIdForGuild(
+          field.cropQuality?.settledPestProfileId,
+          sprayGuild,
+          sprayCropId,
+        ) ?? scoutedProfileId);
   const sprayProfile =
     sprayGuild === undefined || sprayCropId === undefined
       ? undefined
-      : treatmentProfileForGuild({ cropId: sprayCropId, guild: sprayGuild });
+      : treatmentProfileForGuild({
+          cropId: sprayCropId,
+          guild: sprayGuild,
+          ...(field.cropStand?.stage === undefined
+            ? {}
+            : { stage: field.cropStand.stage }),
+          ...(settledSprayProfileId === undefined
+            ? {}
+            : { settledProfileId: settledSprayProfileId }),
+        });
   if (sprayProfile !== undefined) {
     const requiredCents = pestTreatmentChargeCents(sprayProfile, acres);
     const availableCreditCents = Math.max(
@@ -3299,7 +3888,7 @@ export function createSprayWorkOrder(
         ? {}
         : { ignoredZoneAcres: sprayZones.ignoredArgs }),
       ...(warnings.length > 0 ? { warnings } : {}),
-      standingMultiplier: pricedSprayStandingMultiplier(state),
+      standingMultiplier: pricedSprayStandingMultiplier(state, fieldId),
       pollinatorNoticeActive: pollinatorNoticeActive(
         boundState,
         fieldId,
@@ -3456,6 +4045,9 @@ export function createWinteriseIrrigationWorkOrder(
       ...(field.pivotUniformityPct === undefined
         ? {}
         : { pivotUniformityPct: field.pivotUniformityPct }),
+      ...(field.parcelFeatures === undefined
+        ? {}
+        : { parcelFeatures: field.parcelFeatures }),
     })
   ) {
     return {
@@ -3463,6 +4055,43 @@ export function createWinteriseIrrigationWorkOrder(
       code: 'NO_IRRIGATION_SYSTEM',
       data: { fieldId, reason: 'field has no irrigation system to winterise' },
     };
+  }
+  // When the farm owns a pivot installed on this field, winterisation binds to
+  // that asset: an undelivered or broken pivot cannot be winterised from afar.
+  // A field with only a water right keeps the water-engineering path (F-04).
+  const installedPivot = state.machinery.machines.find(
+    (machine) =>
+      machine.equipmentId === 'irrigation_pivot' &&
+      machine.installedFieldId === fieldId,
+  );
+  if (installedPivot !== undefined) {
+    if (
+      !machineDelivered(installedPivot, state.clock.yearIndex, state.clock.day)
+    ) {
+      return {
+        state,
+        code: 'MACHINE_NOT_DELIVERED',
+        data: {
+          fieldId,
+          machineId: installedPivot.machineId,
+          availableDay: installedPivot.availableDay ?? null,
+          availableYearIndex: installedPivot.availableYearIndex ?? null,
+          enablingTool: 'get_machinery_status',
+        },
+      };
+    }
+    if (installedPivot.outOfService === true || installedPivot.condition <= 0) {
+      return {
+        state,
+        code: 'MACHINE_OUT_OF_SERVICE',
+        data: {
+          fieldId,
+          machineId: installedPivot.machineId,
+          condition: installedPivot.condition,
+          enablingTool: 'repair_machine',
+        },
+      };
+    }
   }
   const created = createOperationWorkOrder(
     state,
@@ -3848,26 +4477,31 @@ function activateCropWorkOrderCore(
     activated.code === 'UNCLEANED_CHANGEOVER' ||
     activated.code === 'SPRAYER_REQUIRED'
   ) {
-    // An out-of-scope crop is refused at creation: drop the proposal so no
-    // stranded QUEUED order remains to auto-cancel later.
-    const refusedState =
-      activated.code === 'CROP_SCOPE_MISMATCH' ||
-      activated.code === 'UNCLEANED_CHANGEOVER' ||
-      activated.code === 'SPRAYER_REQUIRED'
-        ? {
-            ...proposed.state,
-            workOrders: proposed.state.workOrders.filter(
-              (candidate) => candidate.id !== order.id,
-            ),
-          }
-        : proposed.state;
+    // A capability/power refusal means the order never became runnable: drop
+    // the proposal so no stranded `proposed` order remains (it would keep
+    // reserving inventory, e.g. lime tons, after the refusal was reported).
+    const refusedState = {
+      ...proposed.state,
+      workOrders: proposed.state.workOrders.filter(
+        (candidate) => candidate.id !== order.id,
+      ),
+    };
+    // A missing machine is not a configuration bug: name the tool that can
+    // actually close the gap (buy a machine on an empty fleet, hire a
+    // contractor when the owned fleet has nothing capable).
+    const refusalEnablingTool =
+      activated.code === 'NO_CAPABLE_EQUIPMENT'
+        ? (proposed.state.machinery?.machines ?? []).length === 0
+          ? 'buy_machine'
+          : 'hire_contractor'
+        : 'configure_machine';
     const view = withActivationView(
       {
         state: refusedState,
         code: activated.code,
         data: {
           ...asRecord(activated.data),
-          enablingTool: 'configure_machine',
+          enablingTool: refusalEnablingTool,
         },
       },
       refusedState,

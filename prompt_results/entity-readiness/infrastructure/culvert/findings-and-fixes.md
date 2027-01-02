@@ -410,3 +410,54 @@ drift).
     100,000c (no 80/100 asymmetry).
   - *Negative:* a malformed `construct_infrastructure` effect without `assetId`
     is rejected by the type/schema boundary.
+
+---
+
+# Implementation status (2027-01-01)
+
+Every finding below was implemented in the shared working tree and verified
+with the narrowest targeted checks available (no full suite, no golden
+regeneration). Commands and results are in [verification.md](verification.md).
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| CULVERT-01 | High | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts` — new `infrastructureDueOrigin` (next-cycle origin `lastInspectedYearIndex + 1`, never-inspected keeps `registeredYearIndex`); `infrastructureOverdueDays`, `infrastructureDaysUntilDue` use it | `tests/unit/culvert-entity-readiness.test.ts` ("a year-0 inspection makes the next deadline the year-1 due day", "a never-inspected culvert still accumulates a full year"); updated `tests/unit/r45-agent3-due-date.test.ts`, `tests/unit/asset-fixes-infrastructure.test.ts` |
+| CULVERT-02 | High | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` — `orderBlockedByInfrastructure` exempts `construct_infrastructure` orders from the `infrastructureBlocksField` stall at all four gates (active, queued, auto-resume, breakdown recovery); field-block reason/gate only applies when the order is actually blocked | `tests/unit/culvert-entity-readiness.test.ts` ("a construct_infrastructure order bypasses the field block"); till order still blocked |
+| CULVERT-03 | Medium | Implemented and verified | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` — construct branch now calls `applyInfrastructureConstruction` for `construct_infrastructure` (idempotent on `lastConstructWorkOrderId`, emits `INFRASTRUCTURE_CONSTRUCTED`); `src/farmbench/engine/crop-completion.ts` guards the kind | `tests/unit/culvert-entity-readiness.test.ts` ("completing a construct_infrastructure order applies the 10pt gain once"); a replay grants no second gain |
+| CULVERT-04 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` — `INFRASTRUCTURE_MONTHLY_WEAR_PCT = 0.5`; `advanceInfrastructureNight` applies the structures-wear 30-day cadence to healthy assets before the failure roll | `tests/unit/culvert-entity-readiness.test.ts` ("a healthy culvert loses condition on the 30-day wear cadence": 100 → 99.5; a repaired asset stays at 100) |
+| CULVERT-05 | Medium | Implemented and verified | `field.infrastructureServiceFactor` is now consumed by the agronomy physical-quality fold (`src/farmbench/engine/agronomy.ts`, `physicalQualityRaw`); persisted by `applyInfrastructureServiceDerates` | `tests/unit/culvert-entity-readiness.test.ts` (persisted 0.55 on a failed culvert, 1.05 uplift on a healthy one, 1 with no asset) |
+| CULVERT-06 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts` — `FIELD_INFRASTRUCTURE_SERVICE_UPLIFT = 0.05` (provisional `estimate/low`): a working drainage asset lifts `fieldInfrastructureServiceFactor` over the no-asset baseline; consumed through the same agronomy fold | `tests/unit/culvert-entity-readiness.test.ts` (healthy = 1.05, absent = 1, failed = 0.55) |
+| CULVERT-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` uses `infrastructureDaysUntilDue`; `src/farmbench/engine/observe-views.ts` gate rows use it too | `tests/unit/culvert-entity-readiness.test.ts` ("daysUntilDue is signed and matches overdueDays": overdue 1 / daysUntilDue −1) |
+| CULVERT-08 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` returns state-derived `failed` and exposes `newlyFailed`; tool payload carries both | `tests/unit/culvert-entity-readiness.test.ts` ("re-inspection reports failed:true from state, never OK") |
+| CULVERT-09 | Low | Implemented and verified | `inspectInfrastructureAsset` RNG phase key is now `infrastructure:${yearIndex}:${assetId}` | `tests/unit/culvert-entity-readiness.test.ts` ("the same day/asset draws differently in a later crop year") |
+| CULVERT-10 | Low | Implemented and verified | `dispose_infrastructure_asset` wraps its result in `applyInfrastructureServiceDerates`; `applyInfrastructureServiceDerates` now clears derates when the last asset is disposed | `tests/unit/culvert-entity-readiness.test.ts` ("disposing a failed culvert restores the field factor to 1") |
+| CULVERT-11 | Low | Implemented and verified | `applyStructureWeatherDamage` computes `assetWriteDownCents` from `infrastructureAssetNavCents` before/after and quotes it in the `STRUCTURE_STORM_DAMAGE` notice | `tests/unit/culvert-entity-readiness.test.ts` ("a culvert-only storm reports its NAV delta") |
+| CULVERT-12 | Low | Implemented and verified | `applyInfrastructureConstruction` destructures `withoutNoticeStamps(existing)` so the failure/due notice suppression stamps clear | `tests/unit/culvert-entity-readiness.test.ts` ("a construct-repaired culvert drops the same-year suppression stamp") |
+| CULVERT-13 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts#projectInfrastructureView` `assets` rows add `overdueDays`, `repairCostCents`, `enablingTool` | updated `tests/infrastructure-observation.test.ts` (exact row shape) |
+| CULVERT-14 | Low | Implemented and verified | `WorkOrderEffectData` gains `{ kind: 'construct_infrastructure'; assetId: string; conditionGain? }`; `registry-work-orders.ts` no longer casts through `unknown`; stale condition-80 expectations updated to 100 | `tests/unit/runner/remaining-tasks.test.ts` infra lifecycle test (register 100 → inspect OK → repair OK → status 100/failed:false) |
+
+## Intentional behavior changes
+
+- **Annual overdue origin (CULVERT-01):** an inspection now satisfies the crop
+  year it happens in. `infrastructureOverdueDays` returns 0 for the rest of
+  that year and counts from the next year's due day. Two committed tests
+  encoded the one-year-shifted arithmetic and were updated with it.
+- **Healthy drainage uplift (CULVERT-06):** a fully healthy ditch/culvert/lane/
+  field-entrance lifts the persisted general field service factor by 5%
+  (`FIELD_INFRASTRUCTURE_SERVICE_UPLIFT`). Farms with no drainage asset (and
+  the standard opening, whose assets are grain_bin/silo only) stay at exactly 1.
+- **Monthly infrastructure wear (CULVERT-04):** healthy assets lose 0.5pt on
+  the 30-day structures-wear cadence, so an unattended culvert now reaches its
+  annual inspection with non-zero failure risk.
+- **NAV write-down contract:** `tests/unit/asset-fixes-infrastructure.test.ts`
+  `F-03` asserted a failed asset was worth 0; the single NAV pricer already
+  applies one repair-cost write-down, so the test was corrected to that contract.
+
+## Golden / reference artifact impact
+
+- `docs/reference/tools/*.json`, golden state hashes and any reference year
+  artifacts were **not** regenerated (instructed not to). Changes that can move
+  them: the 5% healthy-drainage uplift (any fixture with a healthy drainage
+  asset and a crop-quality read), the monthly infrastructure wear (any fixture
+  that runs Night with infrastructure assets), and the new observation fields
+  (`assets` rows / `STRUCTURE_STORM_DAMAGE` notice text).

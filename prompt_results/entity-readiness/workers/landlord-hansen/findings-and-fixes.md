@@ -253,3 +253,53 @@ same root cause: `LH-H1`, `LH-M1`, `LH-L1` (still open) and `LL-C1`, `LL-H2`, `L
 - **Regression**: positive — the registry exposes a single renegotiation request tool;
   negative — no request id namespace collision.
 
+
+---
+
+## Implementation status (2026-01-02)
+
+Every finding below is implemented in the current tree and verified by the new
+regression suite `tests/unit/entity-readiness/workers-landlord-hansen.test.ts`
+(26 tests, `bun test`) plus the shared `tests/unit/entity-readiness/workers-landlord.test.ts`
+(51 tests). Nothing was left partial or deferred.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| LHS-C1 | Critical | Implemented and verified | `tools/registry/land-auctions.ts` (`decide_rent_renegotiation` closed `inputSchema` with `requestId`/`decision` enum) | `LHS-C1` tests: schema accepts `{requestId, decision:'accept'}` and applies the rent; `decision:'bogus'` fails `validateToolArgs` |
+| LHS-H1 | High | Implemented and verified | `engine/lease-engine.ts` (`decideRentRenegotiationForState` — one accept per lease-year via `lastRenegotiatedYearIndex`, `offer.accepted` band gate, accept no longer awards standing); `tools/registry/land-auctions.ts` (`existingRenegotiationForLeaseYear` per-year request cap) | `LHS-H1` tests: second request → `ALREADY_RENEGOTIATED_THIS_YEAR`; accept leaves standing unchanged; refuse leaves rent unchanged |
+| LHS-H2 | High | Implemented and verified | `engine/lease-engine.ts` (`renewLeasesOnNoticeDay` no longer skips `parcelId === undefined`; keys per `leaseId`, +5% missed-notice uplift, `LEASE_RENEWAL` notice, standing delta) | `LHS-H2`: opening lease `home_place_40` renews at day 185 with the uplift and notice |
+| LHS-H3 | High | Implemented and verified | `engine/lease-engine.ts` (`renewalRefusedYearIndex`, `releaseRefusedLeaseGrounds`, `releaseLeaseGround`); `engine/finance/obligations-night.ts` (`leaseRentNight` release) | `LHS-H3`: standing < 15 refuses renewal and the ground is released next term |
+| LHS-H4 | High | Implemented and verified | `tools/registry/leases.ts` (`create_lease` applies `leaseRentMultiplier(landlordScore)` and `LANDLORD_REFUSED` below 15) | `LHS-H4`: trusted standing lowers rent; score 10 refused without mutation |
+| LHS-H5 | High | Implemented and verified | `tools/registry/leases.ts` (`terminate_lease` retires the agreement and drops the parcel/field and field-bound records) | `LHS-H5`: terminate after notice retires the lease and drops `home_place_40` |
+| LHS-M1 | Medium | Implemented and verified | `engine/reputation.ts` (`landlordReputationKeys`); `engine/scoring.ts` (`landlordStandingCents` sums one bucket per distinct active lessor); `tools/registry/community.ts` (`get_reputation('landlord')` publishes `resolvedId`) | `LHS-M1`: a second lessor's +10 standing moves NAV by +4,000c |
+| LHS-M2 | Medium | Implemented and verified | `tools/registry/leases.ts` (`lease_pasture` accepts/validates `landlordId`, defaults the catalog lessor (see `resolveLeaseNegotiationLandlordId`) | `LHS-M2`: default binds `landlord-hansen`, unknown id → `UNKNOWN_LANDLORD` |
+| LHS-M3 | Medium | Implemented and verified | `tools/registry/leases.ts` (`get_lease_status` adds `landlordStanding {id, score, band, termsMultiplier, catalogAcres, nextEnablingTool}`); `engine/observe-views.ts` (`reputation[]` row adds `nextEnablingTool`) | `LHS-M3`: status block and observation row disclose band + `request_rent_renegotiation` |
+| LHS-M4 | Medium | Implemented and verified | `engine/reputation.ts` (`reputationReport` filters the abstract `landlord` row); `engine/observe-views.ts` (`reputation` projection filters the abstract row) | `LHS-M4`: neither report nor observation exposes a stale `landlord` row |
+| LHS-M5 | Medium | Implemented and verified | `engine/lease-engine.ts` (`renegotiateLeaseRent` anchored to `baseAnnualRentCents`; `decideRentRenegotiationForState` returns `NOT_ACCEPTABLE` when out of band) | `LHS-M5`: the quoted engine offer is applied verbatim on accept |
+| LHS-M6 | Medium | Implemented and verified | `tools/registry/leases.ts` (`hasLeaseBindingAuthority` added to `lease_pasture`, `give_lease_notice`, `terminate_lease`, `enroll_crp`) | `LHS-M6`: non-owner manager → `UNAUTHORIZED_BINDING`, state unchanged |
+| LHS-M7 | Medium | Implemented and verified | `tools/registry/advanced-systems.ts` (`open_negotiation` forces `neg-landlord-standard` for lease subjects, rejects other profiles, resolves the named lessor); `tools/registry/leases.ts` (`resolveLeaseNegotiationLandlordId`) | `LHS-M7`: lease open resolves `landlord-hansen`; supplier profile rejected |
+| LHS-L1 | Low | Implemented and verified | `engine/reputation.ts` (`adjustReputation` resolves the abstract `landlord` key through `landlordReputationKey`) | `LHS-L1`: adjusting `landlord` updates `landlord-hansen`; no abstract row written |
+| LHS-L2 | Low | Implemented and verified | `tools/registry/leases.ts` (`get_lease_status.landlordStanding.catalogAcres` now reads the catalog `landlords[].acres` field) | `LHS-M3` test asserts `catalogAcres === 40` |
+| LHS-L3 | Low | Implemented and verified | `engine/lease-engine.ts` (`decideRentRenegotiationForState` returns `EXPIRED` when the persisted status is `expired`) | `LHS-L3`: swept request → `EXPIRED` |
+| LHS-L4 | Low | Implemented and verified | `tools/input-schema-fallbacks.ts` (`ENV_TOOL_NAME_ALIASES.negotiate_lease → request_rent_renegotiation`); single canonical handler | `LHS-L4`: alias resolves to the canonical handler |
+
+### Intentional behaviour changes
+
+- `decide_rent_renegotiation` accepting a request no longer awards landlord standing; only
+  the refusal penalty remains. The landlord's consent is now derived from the engine band
+  (an out-of-band offer returns `NOT_ACCEPTABLE`) and capped at one per lease-year.
+- `landlordStandingCents` in NAV now sums one bucket per distinct active lessor instead of
+  pricing only the first active lease; for the single-opening-lease state the value is
+  unchanged.
+- `get_reputation('landlord')` now publishes `resolvedId` for the lessor key it answered.
+- `LHS-L2` did not add a hard acreage cap on `create_lease`: the catalog ships one named
+  lessor (40 acres) while the catalog also lists 80-acre parcels; a hard cap would refuse
+  valid catalog leases. Instead the lessor's published `acres` is now surfaced on
+  `get_lease_status.landlordStanding.catalogAcres`.
+
+### Unrelated pre-existing failure observed
+
+`tests/standing-pricing.test.ts` → `T03-04 standing pricing > lender reputation terms price
+interest with a neutral no-op` fails in the current working tree (`expected 5001644,
+received 5001164`) on an unrelated lender-interest path; none of the files changed here
+touch it. Left untouched per scope.

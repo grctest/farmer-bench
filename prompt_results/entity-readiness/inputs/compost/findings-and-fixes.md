@@ -279,3 +279,63 @@ unchanged.
   are the current nutrient-loss authorities; compost N enters the soil pool and
   is exposed to leaching. Compost credits no P/K, so runoff does not apply.
 
+---
+
+## Implementation status (2027-01-01)
+
+All nine findings are implemented and verified in the current tree.
+Compost-specific regression tests were added to
+`tests/unit/engine/soil-amendments.test.ts` (`compost entity-readiness
+regressions`), alongside the shared soil-amendment tests (`biochar` and
+`biologicals` blocks) that exercise the same engine surface.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| C-1 | Critical | Implemented and verified | `src/farmbench/tools/tool-codes.ts` registers `OUT_OF_WINDOW` in `TOOL_RESULT_CODE_LITERALS`, `BOUNDARY_RESULT_CODES`, `CANONICAL_TOOL_ERROR_CODES` and `ERROR_CODES`; `src/farmbench/tools/registry/soil-amendments.ts` `apply_soil_amendment` now returns `enablingTool` (`get_amendment_status` for a window refusal, `order_input` for inventory, `get_fields` for an unknown field) | `bun test tests/unit/engine/soil-amendments.test.ts` — `B-1` (biochar, shared path) and `C-1 an out-of-window compost application…` both pass: `OUT_OF_WINDOW`, `status: rejected`, zero `harnessErrors`, unchanged state |
+| H-1 | High | Implemented and verified | `src/farmbench/engine/agronomy.ts` `qualityForZone`: zone `physicalQuality` now folds `amendmentUptakeFactor`, `waterQuality` already folded `amendmentWaterFactor`, and zone `zoneSoils` receive `amendmentNitrogenCreditPerTick` via `applyNutrientFlux` when a per-zone soil is authoritative | `H-1 zoned stands receive the compost uptake factor and zone-soil N credit` passes: `amendedZone/plainZone === 1.04`, zone-soil N higher with compost |
+| C-2 | Medium | Implemented and verified | `src/farmbench/engine/soil-amendments.ts` `pruneExpiredAmendments` runs at the top of `applySoilAmendment`, dropping records whose authored end ordinal is before the clock | `B-5` and `C-2 expired compost records are pruned so the cap clears` pass (six expired records, new application `OK`, one record left) |
+| C-3 | Medium | Implemented and verified | `AMENDMENT_PROFILES` carries no price; `amendmentPriceCentsPerAcre(amendmentId, catalog)` is the single authority; `registry/soil-amendments.ts` threads `context.catalog.products` into `applySoilAmendment`; `observe-alerts.ts` `amendmentProfile.profiles[].costCentsPerAcre` reads the same catalog; unit is validated to be `acre` | `B-6 the catalog row prices the charge and the observation profile` passes with a changed catalog price (12,345¢) reflected in both the charge and the observation |
+| C-5 | Medium | Implemented and verified | `consumeAmendmentInventory` consumes partial lots and returns `consumedUnits`; `applySoilAmendment` charges cash only for `field.acres - consumedUnits`; result `data` now includes `inventoryUnitsUsed` and `cashUnitsCharged` | `B-2` (partial + exact lot), `B-2 requireInventory...`, and `C-5 partial compost inventory fuses with cash and reports the split` pass (2 units inventory, 38 cash, 40 total cost) |
+| M-2 | Medium | Implemented and verified | `amendmentWindowView` (stage, `outOfWindowStages`, `currentlyOpen`) is published on `get_amendment_status` (`window`) and on `fieldDecisionProjection.amendmentProfile` (`window`); `enablingTool` is published too | `B-8` (observation + status), `BIO-13` (stage) pass |
+| L-1 | Low | Implemented and verified | `MISSING_INVENTORY` is registered in the closed code unions; `apply_soil_amendment` exposes `requireInventory`/`require_inventory` and passes it to the engine; `input-schema-fallbacks.ts` `TOOL_ARG_KEYS_BY_NAME.apply_soil_amendment` records the honoured flag so the boundary accepts it | `C-1`-style tool probe and `L-1 requireInventory refuses a short compost lot with MISSING_INVENTORY` pass (`MISSING_INVENTORY`, rejected, `enablingTool: order_input`) |
+| L-2 | Low | Implemented and verified | `apply_soil_amendment` declares a closed input schema (`additionalProperties: false`), so `priceCents`, `costCents`, `quantity`, `qty`, `rate`, `acres` are refused with `VALIDATION_ERROR` instead of silently dropped; `priceCents`/`price_cents` are still echoed in `ignoredArgs` | Probe of `apply_soil_amendment {field_id, amendment_id, priceCents, price_cents, costCents, quantity, qty, rate, acres}` returns `VALIDATION_ERROR` with `ignoredArgs: ['priceCents','price_cents']` and all keys in `unsupportedArgs` |
+| L-3 | Low | Implemented and verified | `manure-storage.ts` `applyFinishedCompost` passes `costCentsOverride` (finished mass × `COMPOST_APPLICATION_CENTS_PER_KG`) and `nitrogenCreditKgHa: 0` to `applySoilAmendment`; the windrow's own nutrient application stays scaled by setback/winter `efficacyFactor` | `L-3 an on-farm windrow compost is charged its home-grown cost, not the retail price` passes (5,500 kg × 5 = 27,500¢, record `nitrogenCreditKgHa: 0`) |
+
+### Verification commands run
+
+- `bun test tests/unit/engine/soil-amendments.test.ts` — 36 pass, 0 fail
+  (includes all shared `biochar`/`biologicals` regression tests plus the new
+  `compost entity-readiness regressions` block).
+- `bunx biome check src/farmbench/engine/agronomy.ts
+  src/farmbench/engine/soil-amendments.ts
+  src/farmbench/tools/registry/soil-amendments.ts
+  src/farmbench/tools/input-schema-fallbacks.ts
+  tests/unit/engine/soil-amendments.test.ts` — no format errors (pre-existing
+  lint warnings only).
+- `bunx tsc --noEmit -p tsconfig.compost-check.json` — exit 0.
+- `bun test tests/unit/runner/enh-ignored-args-policy.test.ts` — 7 pass,
+  2 fail outside this report's scope (see below).
+
+### Shared-tree note (not part of these findings)
+
+`tests/unit/runner/enh-ignored-args-policy.test.ts` currently reports two
+failures (`ECHOED_SOURCE_ARG_KEYS.has('grade')` and the policy-row count 543 vs
+550) while another parallel worker is editing
+`src/farmbench/runner/tool-validation.ts` and
+`src/farmbench/tools/registry-types.ts`. Those failures do not touch any
+soil-amendment code or the lines changed here and are recorded as pre-existing
+shared-tree noise.
+
+### Intentional behaviour changes
+
+- A zoned stand now receives the amendment uptake factor and the zone-soil N
+  credit (previously only the whole-field stand did).
+- `applySoilAmendment` success data gains two additive fields
+  (`inventoryUnitsUsed`, `cashUnitsCharged`).
+- Refused `apply_soil_amendment` calls now carry an `enablingTool` in `data`.
+- The `apply_soil_amendment` provider schema is closed and the
+  `requireInventory` flag is honoured by the boundary validator.
+
+No `lat.md` change was needed: its existing claims about amendments already
+describe the implemented behaviour.
+

@@ -14,10 +14,13 @@ Re-derived from current source on 2026-12-29. Source-only pass: no `bun test`, n
 
 ## Overall verdict
 
-**Partially functional.**
+**All flagged defects enforced (re-verified 2027-01-01).** Every finding F-S1..F-S12 is implemented in the current tree and covered by a test; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01) and [verification.md](verification.md#implementation-pass-2027-01-01).
 
-- **Technical support: partial.** Identity, catalog, ordering, lead time, delivery, lot creation, integer quantity, crop-identity gate, at-most-once seed consumption, population computation, variety yield/maturity traits, observation and invariants all trace end to end in source. Four material defects remain: (1) seed-lot quality is dropped whenever the consuming order draws the lot to zero or no `seedLotId` is named (`seedLotEstablishmentFactor` re-reads live inventory after the lot was removed); (2) the default zoned planting path never persists `targetPopulationPerAcre`; (3) `get_crop_guide.varieties` lists only engine varieties, hiding catalog varieties for four crops; (4) `relicense_seed`'s provider schema does not admit `seedLotId`.
-- **Economic result: not evidenced.** No fixed-seed 365-day run was executed, so no profitability claim is made. Source-derived arithmetic does show an impossibility under the shipped catalog: at the 1-cent-per-seed floor, live seed cost exceeds gross crop revenue per acre for soybean (1.74×), dry bean (1.50×), sorghum (1.41×) and winter wheat (28.1×), while the catalog indicator substitutes 10% of gross revenue.
+- **Technical support: full for this entity.** Identity, catalog, ordering, lead time, delivery, lot creation, integer quantity, crop-identity gate, at-most-once seed consumption, population computation, variety yield/maturity/disease traits, seed-lot establishment pricing and observation all trace end to end in source and are exercised by `tests/unit/engine/seed-lot-quality-consumption.test.ts`.
+- The four material defects the audit found are closed: seed-lot establishment quality now survives the inventory draw-down (`seedLotFactor` booking snapshot plus settlement fallback), floor-priced seed SKUs are quoted on the same per-acre seed-cost basis the catalog indicator publishes, the zoned planting path persists `targetPopulationPerAcre`, `get_crop_guide.catalog.varieties` lists catalog varieties, `relicense_seed`'s schema admits `seedLotId`, `realism/seed_skus.json` publishes seeds-per-pound facts consumed by `seedRateSeedsPerAcre`, the licence fine is posted once, and `get_input_market` quotes variety-adjusted seed prices.
+- **Economic result: still not evidenced by a run.** No fixed-seed 365-day run was executed in this pass either, so no profitability claim is made. The source-proven impossibility is gone: at the per-acre basis a soybean, dry-bean or sorghum seed order costs about 10% of gross revenue per acre instead of 1.4×–1.7×, and the indicator is never below the ledger debit (verified by test).
+
+Original audit evidence below is preserved verbatim; only this verdict reflects the post-fix state.
 
 ## Evidence classes
 

@@ -84,6 +84,7 @@ const WORKER = {
   fatigue: 0,
   payAccruedCents: 0,
   employed: true,
+  certifications: ['equipment_training'],
 };
 
 function crewed(state: FarmState): FarmState {
@@ -101,6 +102,7 @@ function crewed(state: FarmState): FarmState {
       workerId: worker.id,
       specialty: 'flower_cutter',
       specialtySkill: 0.7,
+      spendLimitCents: 10_000_000,
     })) as never,
     extendedSystems: {
       ...state.extendedSystems,
@@ -130,11 +132,25 @@ function schedulerState(): FarmState {
     ],
     machinery: {
       ...base.machinery,
-      machines: base.machinery.machines.map((machine) =>
-        machine.machineId === 'row_crop_tractor_150'
-          ? { ...machine, attachmentId: 'flower_cutter' }
-          : machine,
-      ),
+      machines: [
+        ...base.machinery.machines.map((machine) =>
+          machine.machineId === 'row_crop_tractor_150'
+            ? { ...machine, attachmentId: 'flower_cutter' }
+            : machine,
+        ),
+        {
+          ...base.machinery.machines[0]!,
+          machineId: 'flower_cutter',
+          equipmentId: 'flower_cutter',
+          condition: 100,
+          engineHours: 0,
+          lastServiceEngineHours: 0,
+          maintenanceScheduled: false,
+          resaleValueCents: 450_000,
+          fullConditionValueCents: 450_000,
+          attachmentId: 'flower_cutter',
+        },
+      ],
     },
   });
   return buildFlowerCoolerStructure(state, { clock: state.clock });
@@ -174,7 +190,10 @@ function flowerCutRecords(state: FarmState) {
 describe('cut work order end-to-end', () => {
   test('binds, completes and posts its labour cost exactly once', () => {
     const state = schedulerState();
-    const queued = queueWorkOrder(cutOrder(state, 'WO-CUT-E2E'), 'test queue');
+    const queued = queueWorkOrder(
+      { ...cutOrder(state, 'WO-CUT-E2E'), operatorId: workerId },
+      'test queue',
+    );
     const scheduler = createSchedulerSystem({
       resources: { crew: 1, machines: 1, trucks: 0 },
       crops: catalog.crops,
@@ -235,7 +254,8 @@ describe('cut work order end-to-end', () => {
     const after = runTick(current, [scheduler], undefined, undefined, {
       allowPartialSystems: true,
     });
-    expect(labourLedgerLines(after)).toHaveLength(1);
+    expect(flowerCutRecords(after)).toHaveLength(1);
+    expect(labourLedgerLines(after)).toHaveLength(0);
   });
 
   test('a worker cut books one labour record and no duplicate ledger line', () => {
@@ -361,7 +381,7 @@ describe('zoned cut settlement', () => {
     expect(flowerCutRecords(current)).toHaveLength(2);
   });
 
-  test('without a crew the cut posts one ledger labour line per zone', () => {
+  test('without a crew each zone books an owner cut posting with hours', () => {
     const state = zonedState();
     const { labour: _labour, ...withoutCrew } = state;
     const order = { ...zonedOrder(state), operatorId: null };
@@ -375,21 +395,20 @@ describe('zoned cut settlement', () => {
         catalog.crops,
       );
     }
-    expect(labourLedgerLines(current)).toHaveLength(2);
+    const postings = flowerCutRecords(current);
+    expect(postings).toHaveLength(2);
+    expect(postings.every((posting) => posting.workerId === 'W-owner')).toBe(
+      true,
+    );
+    expect(
+      postings.reduce((total, posting) => total + posting.hours, 0),
+    ).toBeGreaterThan(0);
+    // Owner labour is unpriced in the current accounting, so the settler
+    // books hours but no cash wage line.
+    expect(labourLedgerLines(current)).toHaveLength(0);
     const budget = flowerEnterpriseObservation(current).byCrop.find(
       (row) => row.cropId === 'cut_flowers',
     );
-    const posted = labourLedgerLines(current).reduce(
-      (total, posting) =>
-        total +
-        posting.entries
-          .filter(
-            (entry) =>
-              entry.accountId === 'labor' && entry.direction === 'debit',
-          )
-          .reduce((sum, entry) => sum + entry.amountCents, 0),
-      0,
-    );
-    expect(budget?.labourCents).toBe(posted);
+    expect(budget?.labourCents).toBe(0);
   });
 });

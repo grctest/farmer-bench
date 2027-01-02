@@ -305,14 +305,17 @@ describe('tool schema parity', () => {
         }
       }
     }
+    // Sell outlets (`sell_spot`, `settle_elevator`, `sell_direct`, `sell_product`,
+    // `process_value_added_batch`) and `sell_land` legitimately advertise the
+    // caller price attestations so the handler can refuse them with
+    // `CALLER_PRICING_IGNORED` and a `retryWithoutArgs` hint (or echo them in
+    // `ignoredArgs`); `PRICE_ARGS_USED_BY_TOOL` pins them above.
     for (const name of [
-      'sell_spot',
       'sign_marketing_contract',
       'sell_power_export',
       'settle_power_export',
       'settle_specialty_contract',
       'cull_livestock',
-      'sell_land',
     ]) {
       const advertised = fallbackArgKeysFor(name);
       for (const key of REJECTED_PRICE_ARG_KEYS) {

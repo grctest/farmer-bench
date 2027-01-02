@@ -8,6 +8,18 @@ import type { FieldHistoryEntry, FieldState } from './state/types.ts';
 
 export type StrictPolicy = 'advisory' | 'strict';
 
+/** Bounded seasons kept in a field's crop-history store and per-zone series. */
+export const MAX_FIELD_HISTORY_SEASONS = 4;
+
+/**
+ * Defensive floor of the rotation-acceptance penalty factor. Purpose: the
+ * published terms (interval 0.12 max + consecutive 0.15 max) only ever reach
+ * 0.73, so the floor binds only if those terms are retuned. Owner: field
+ * history; Sync: the invariant and the planting responses read the same
+ * `rotationAcceptance` result.
+ */
+export const ROTATION_ACCEPTANCE_PENALTY_FLOOR = 0.7;
+
 /** Structured field history record exchanged between field history callers. */
 export interface FieldHistoryRecord {
   readonly cropId: string;
@@ -55,7 +67,10 @@ export function withFieldHistory<
     }
   }
   if (!replaced) history.push(record);
-  return { ...field, fieldHistory: history.slice(-4) };
+  return {
+    ...field,
+    fieldHistory: history.slice(-MAX_FIELD_HISTORY_SEASONS),
+  };
 }
 
 /**
@@ -204,7 +219,10 @@ export function rotationAcceptance(input: {
     requiredIntervalYears,
     consecutiveYears,
     reasons,
-    penaltyFactor: Math.max(0.7, 1 - intervalPenalty - consecutivePenalty),
+    penaltyFactor: Math.max(
+      ROTATION_ACCEPTANCE_PENALTY_FLOOR,
+      1 - intervalPenalty - consecutivePenalty,
+    ),
   };
   if (input.policy !== 'strict' || reasons.length === 0) return acceptance;
   const waitUntilYearIndex =
@@ -322,6 +340,7 @@ export function withZonedHistory(
   cropId: string,
   yearIndex: number,
   yieldPerAcre?: number,
+  nitrogenCreditLbAc?: number,
 ): ZonedHistoryStore {
   if (cropId.length === 0) {
     throw new RangeError('zone history entry needs a crop id');
@@ -332,14 +351,25 @@ export function withZonedHistory(
     );
   }
   const key = zoneHistoryKey(fieldId, zoneId);
-  const next = [
-    ...(store?.[key] ?? []),
-    {
-      cropId,
-      yearIndex,
-      ...(yieldPerAcre === undefined ? {} : { yieldPerAcre }),
-    },
-  ].slice(-4);
+  const record: FieldHistoryEntry = {
+    cropId,
+    yearIndex,
+    ...(yieldPerAcre === undefined ? {} : { yieldPerAcre }),
+    ...(nitrogenCreditLbAc === undefined ? {} : { nitrogenCreditLbAc }),
+  };
+  const next = takeLast(
+    sortBy(
+      [
+        ...(store?.[key] ?? []).filter(
+          (entry) =>
+            !(entry.cropId === cropId && entry.yearIndex === yearIndex),
+        ),
+        record,
+      ],
+      (entry) => entry.yearIndex,
+    ),
+    MAX_FIELD_HISTORY_SEASONS,
+  );
   return { ...(store ?? {}), [key]: next };
 }
 
@@ -368,7 +398,7 @@ export function mergeZonedStoreToFieldHistory(
       (earlierRecord, laterRecord) =>
         earlierRecord.yearIndex - laterRecord.yearIndex,
     )
-    .slice(-4);
+    .slice(-MAX_FIELD_HISTORY_SEASONS);
 }
 
 /** Merges a field's `zoneHistories` map to legacy field history. */
@@ -391,7 +421,7 @@ export function mergeFieldZoneHistoriesToField(
       (earlierRecord, laterRecord) =>
         earlierRecord.yearIndex - laterRecord.yearIndex,
     )
-    .slice(-4);
+    .slice(-MAX_FIELD_HISTORY_SEASONS);
 }
 
 /**
@@ -421,7 +451,7 @@ export function mergePriorCropHistoriesToField(
   for (const entry of existing) latestByYear[entry.yearIndex] = entry;
   return takeLast(
     sortBy(values(latestByYear), (record) => record.yearIndex),
-    4,
+    MAX_FIELD_HISTORY_SEASONS,
   );
 }
 
@@ -432,27 +462,44 @@ export function mergePriorCropHistoriesToField(
  * on a zone-less legacy field) this degrades to `withFieldHistory`.
  */
 export function withFieldAndZoneHistory<
-  T extends Pick<FieldState, 'fieldHistory' | 'zoneHistories' | 'zones'>,
+  T extends Pick<FieldState, 'id' | 'fieldHistory' | 'zoneHistories' | 'zones'>,
 >(
   field: T,
   cropId: string,
   yearIndex: number,
-  yieldPerAcre: number,
+  yieldPerAcre?: number,
   zoneId?: string,
+  nitrogenCreditLbAc?: number,
 ): T {
   const zoneKnown =
     zoneId !== undefined &&
     (field.zones ?? []).some((zone) => zone.id === zoneId);
   if (!zoneKnown || zoneId === undefined) {
-    return withFieldHistory(field, cropId, yearIndex, yieldPerAcre);
+    return withFieldHistory(
+      field,
+      cropId,
+      yearIndex,
+      yieldPerAcre,
+      nitrogenCreditLbAc,
+    );
   }
+  const store = withZonedHistory(
+    {
+      [zoneHistoryKey(field.id, zoneId)]: historyForFieldZone(
+        field.zoneHistories,
+        zoneId,
+      ),
+    },
+    field.id,
+    zoneId,
+    cropId,
+    yearIndex,
+    yieldPerAcre,
+    nitrogenCreditLbAc,
+  );
   const zoneHistories = {
     ...(field.zoneHistories ?? {}),
-    [zoneId]: [
-      ...((field.zoneHistories?.[zoneId] ??
-        []) as readonly FieldHistoryEntry[]),
-      { cropId, yearIndex, yieldPerAcre },
-    ].slice(-4),
+    [zoneId]: historyForZone(store, field.id, zoneId),
   };
   return {
     ...field,
@@ -468,13 +515,14 @@ export function withFieldAndZoneHistory<
  * key as `withFieldAndZoneHistory` and delegates to it on a new crop-year.
  */
 export function withFieldAndZoneHistoryOncePerCropYear<
-  T extends Pick<FieldState, 'fieldHistory' | 'zoneHistories' | 'zones'>,
+  T extends Pick<FieldState, 'id' | 'fieldHistory' | 'zoneHistories' | 'zones'>,
 >(
   field: T,
   cropId: string,
   yearIndex: number,
-  yieldPerAcre: number,
+  yieldPerAcre?: number,
   zoneId?: string,
+  nitrogenCreditLbAc?: number,
 ): T {
   const zoneKnown =
     zoneId !== undefined &&
@@ -490,6 +538,7 @@ export function withFieldAndZoneHistoryOncePerCropYear<
     yearIndex,
     yieldPerAcre,
     zoneId,
+    nitrogenCreditLbAc,
   );
 }
 
@@ -519,7 +568,14 @@ export function rotationPenaltyForZoneHistory(
   };
 }
 
-/** Rotation penalty for one zone within a keyed store. */
+/**
+ * Rotation penalty for one zone within a keyed store.
+ *
+ * @intentional-unwired advisory helper: the live zone path reads
+ * `field.zoneHistories` through `rotationPenaltyForFieldZone`, so this
+ * `fieldId:zoneId` keyed form stays as a pure helper for tests and legacy
+ * store readers.
+ */
 export function rotationPenaltyForZonedStore(
   store: ZonedHistoryStore | undefined,
   fieldId: string,
@@ -617,13 +673,11 @@ export function zoneHistoryContributionsFromZones(
  * untouched so their legacy hashes stay frozen.
  */
 export function withFieldZoneHistories<
-  T extends Pick<FieldState, 'fieldHistory' | 'zoneHistories' | 'zones'>,
+  T extends Pick<FieldState, 'id' | 'fieldHistory' | 'zoneHistories' | 'zones'>,
 >(field: T, contributions: readonly ZoneHistoryContribution[]): T {
   const zones = field.zones ?? [];
   if (zones.length === 0) return field;
-  const zoneHistories: Record<string, readonly FieldHistoryEntry[]> = {
-    ...(field.zoneHistories ?? {}),
-  };
+  let mirrored: T = field;
   for (const contribution of contributions) {
     if (
       contribution.zoneId.length === 0 ||
@@ -631,29 +685,37 @@ export function withFieldZoneHistories<
     ) {
       continue;
     }
-    const deduped: readonly FieldHistoryEntry[] = uniqueBy(
-      contribution.history ?? [],
+    // Replace this zone's series with the bounded, deduped contribution, then
+    // refresh the legacy field merge through the shared zone-history writer.
+    const cleared: T = {
+      ...mirrored,
+      zoneHistories: {
+        ...(mirrored.zoneHistories ?? {}),
+        [contribution.zoneId]: [],
+      },
+      fieldHistory: mergeFieldZoneHistoriesToField({
+        ...(mirrored.zoneHistories ?? {}),
+        [contribution.zoneId]: [],
+      }),
+    };
+    const deduped = uniqueBy(
+      sortBy(contribution.history ?? [], (entry) => entry.yearIndex),
       (entry) => `${entry.cropId}:${entry.yearIndex}`,
     );
-    zoneHistories[contribution.zoneId] = takeLast(
-      sortBy(deduped, (entry) => entry.yearIndex),
-      4,
-    );
+    let next = cleared;
+    for (const entry of deduped) {
+      next = withFieldAndZoneHistory(
+        next,
+        entry.cropId,
+        entry.yearIndex,
+        entry.yieldPerAcre,
+        contribution.zoneId,
+        entry.nitrogenCreditLbAc,
+      );
+    }
+    mirrored = next;
   }
-  return {
-    ...field,
-    zoneHistories,
-    fieldHistory: mergeFieldZoneHistoriesToField(zoneHistories),
-  };
-}
-
-/** Field shape carrying an initial stand-quality factor set at planting. */
-export interface PlantingQualityField
-  extends Pick<
-    FieldState,
-    'acres' | 'fieldHistory' | 'zoneHistories' | 'zones'
-  > {
-  readonly initialQuality?: number;
+  return mirrored;
 }
 
 /**
@@ -683,36 +745,6 @@ export function plantingRotationQuality(
     cropId,
     currentYearIndex: yearIndex,
   }).penaltyFactor;
-}
-
-/**
- * ADVISORY helper: no production caller. Planting does not write a history
- * row (harvest and the marked-crop carry-over writer do); the live
- * establishment-quality path is `plantingRotationQuality` applied to stand
- * `seedQuality` at plant-order time in both whole-field and zoned paths. This
- * helper only seeds a planting row with no yield and the derived
- * `initialQuality` for callers/tests that want to model that projection.
- */
-/**
- * Seeds a planting with a history record (no yield yet) and the rotation-
- * derived initial quality factor, so prior harvests price the next season.
- */
-export function withPlantingHistoryQuality<T extends PlantingQualityField>(
-  field: T,
-  cropId: string,
-  yearIndex: number,
-): T {
-  if (hasHistoryRecordForCropYear(field.fieldHistory, cropId, yearIndex)) {
-    return field;
-  }
-  return withFieldHistory(
-    {
-      ...field,
-      initialQuality: plantingRotationQuality(field, cropId, yearIndex),
-    },
-    cropId,
-    yearIndex,
-  );
 }
 
 // @lat: [[crops#Crops and soil#Planting timing and weather losses]]

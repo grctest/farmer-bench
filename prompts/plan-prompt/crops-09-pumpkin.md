@@ -101,5 +101,5 @@ Resolved (verified in current source; do not re-report as open):
 - Caller-controlled sale pricing is fixed by `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; proposed work orders bind or queue before seed consumption.
 - `MULCH_BONUS_CROPS` is in `timing-curves.ts` and consumed at harvest; grain handling resolves to the correct crop profile rather than a missing-profile default.
 
-Resolved additionally: pollination sensitivity for pumpkin is live in the bee/pollination factor path reaching harvest value.
-Remaining caveat: source-verified open items include no `WATER_STRESS_KY` entry for pumpkin, the 0.85 final-stand fraction not applied to yield, and the uptake baseline targeting 25 t/ac against a 12.5 t/ac catalog ceiling. No runtime probe was performed.
+Resolved additionally: pollination sensitivity for pumpkin is live in the bee/pollination factor path and now reaches whole-field harvested pounds (not only value).
+Resolved in current source (do not re-report as open): `WATER_STRESS_KY.pumpkin` exists (`yield.ts`), the 0.85 `typical_final_stand_fraction` is applied to whole-field yield via `yieldPopulationFactor` (`crop-completion.ts`), and `cropNutrientYieldScale` normalises the uptake baseline by the 25 t/ac target against the 50,000 lb/ac reference. No runtime probe was performed.

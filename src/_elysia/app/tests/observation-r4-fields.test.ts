@@ -297,7 +297,7 @@ describe('observation round-4 field projections', () => {
       | Record<string, unknown>
       | undefined;
     expect(standing?.['donationRules']).toEqual({
-      kinds: ['food_bank', 'town'],
+      kinds: ['food_bank', 'town', 'farm'],
       townMaxDistanceKm: 5,
     });
     const chain = standing?.['complaintChain'] as

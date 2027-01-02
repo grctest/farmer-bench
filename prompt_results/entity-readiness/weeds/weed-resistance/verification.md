@@ -106,3 +106,65 @@ current tree behaves identically at runtime.
 2. That the second-season seedbank/carryover/resistance difference survives a full rollover in a
    live run.
 3. Any realized profit/NAV reconciliation from weed passes.
+
+---
+
+## Post-implementation verification (2026-01-02)
+
+The findings were implemented on 2026-01-02; the checks below were run on that tree.
+No 365-day dispatcher sweep was run (still not authorized).
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/weeds-weed-resistance.test.ts` | **20 pass / 0 fail** (new regression suite for WR-01..WR-11) |
+| `bun test tests/unit/engine/field-risk-projection.test.ts tests/unit/w2-spray.test.ts` | field-risk 2 pass; w2-spray 5 pass / 2 fail (unrelated: ledger order-tag and drift deposition — see below) |
+| `bun test tests/unit/engine/treatment-cost-authority.test.ts` | **7 pass / 0 fail** |
+| `bunx lat check` | 335 pre-existing errors repo-wide from concurrent work; none in the two touched `lat.md` files introduced by this change (only pre-existing `compliance-trade.md:13,15,101` broken links) |
+
+### Shared-tree blockers observed (not caused by this change)
+
+- `tests/pest-weed-gates.test.ts`, `tests/unit/final-bio-weeds.test.ts`,
+  `tests/unit/agent-readiness-v6-weed-program-farmer.test.ts` fail to load with
+  `ReferenceError: Cannot access 'observeToolEntries' before initialization` in
+  `src/farmbench/tools/registry.ts:136` (module cycle from concurrent edits in `tools/`).
+  Re-running once did not clear it. The same assertions were re-verified through
+  `tests/unit/entity-readiness/weeds-weed-resistance.test.ts`, which imports
+  `runner/dispatcher.ts` first to avoid the cycle.
+- `tests/unit/w2-spray.test.ts` has two failures that this change did not introduce:
+  `weed completion charges the published tool ladder once` (a manual `postLedgerEntry`
+  has no `orderIds` tag) and `a ticket buffer widens the setback and cuts deposition`
+  (`driftDepositionFactor` returns 0). Both are outside the report scope.
+- `tests/unit/entity-readiness/weeds-herbicide-carryover.test.ts` fails on
+  `INVARIANT_VIOLATION` (`field F-001 has an invalid crop stand`) from its own minimal
+  synthetic cropStand; unrelated to this report.
+
+### What the new regression suite proves
+
+- WR-02: `RESISTANCE_LIMIT` returns `enablingTool: 'start_work_order'` with
+  `enablingTools: ['start_work_order','activate_work_order']`; two completed mechanical
+  weed passes drop the peak below `RESISTANCE_SPRAY_GATE` and reopen the spray gate; a
+  rotated mode with no resistance clears the per-mode gate; scout advice names both
+  rotation and mechanical relief.
+- WR-01: `get_spray_stop_status` returns `resistanceTrajectoryBasis: 'advisory-projection'`
+  and `settlementInput: false`, returns different first-season projections for sprayed
+  vs fresh fields, leaves state unchanged, and no settlement module references
+  `projectResistanceTrajectory`.
+- WR-03: `buildObservation().fields[*].fieldRisk.mechanicalResistance` is absent on a
+  fresh field and, on a stamped field, publishes the factor plus the matching efficacy
+  haircut `1 - factor * WEED_RESISTANCE_EFFICACY_SHARE`.
+- WR-04: `fieldRisk.resistanceRisk.trip` is true at 0.9 and false at 0.8.
+- WR-05: a catalog `weedLadder` override reaches `scout_field` (`weedLadderSource: 'catalog'`,
+  overridden weeder price 100).
+- WR-06: the carryover alert names `get_field_status`, whose response contains
+  `herbicideCarryoverBand`, `herbicidePlantBackDays` and `herbicideDaysToSafe`.
+- WR-07: an unfunded weeder booking returns `INSUFFICIENT_FUNDS` with
+  `enablingTool: 'borrow_operating_line'` and leaves state untouched; a funded one books.
+- WR-09: every `weedLadder` row carries `labourHoursBasis: 'advisory'` and the readout
+  names machine capacity as the scheduling authority.
+- WR-10: `assertFieldChemicalState` rejects out-of-range `zoneSpray[*].resistanceByMoa`
+  and accepts a clean zone.
+- WR-11: corn herbicide ladder row shows the waterhemp profile cost (1,800,
+  `costCentsPerAcreBasis: 'weed-profile'`), weeder/hoe stay 800/1,400, and a crop with
+  no weed profile falls back to 2,800 (`ladder-constants`).

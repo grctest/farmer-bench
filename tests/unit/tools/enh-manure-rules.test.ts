@@ -16,6 +16,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../../helpers/manure-spreader.ts';
 
 // @lat: [[unit-tools#Tool unit tests#enh-manure-rules]]
 const SEED = 'enh-manure-rules';
@@ -90,7 +91,7 @@ async function sessionAtDay(
     ),
     fields: [{ ...field, ...fieldOverrides }],
   };
-  const session = createSession({ ...run, state });
+  const session = createSession({ ...run, state: withManureSpreader(state) });
   return { session, herd, field };
 }
 

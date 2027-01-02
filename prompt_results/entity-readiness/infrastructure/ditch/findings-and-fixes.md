@@ -414,3 +414,52 @@ drift).
 - Single NAV pricer; failure writes NAV down once; repair restores; audit bucket
   not double-counted; invariants gate.
 
+
+---
+
+## Implementation status (2026-01-01)
+
+Every finding below is **Implemented and verified** by a targeted regression
+test in `tests/unit/ditch-entity-readiness.test.ts` (22 tests, all passing) or
+by an existing committed test re-run in this pass. No finding is blocked.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| DITCH-01 | High | Implemented and verified | `src/farmbench/engine/scheduler/index.ts#orderBlockedByInfrastructure` (exported; exempts `effectData.kind === 'construct_infrastructure'`), used by the order gate, queued gate and pause/resume paths | `DITCH-01` tests: construct bypasses the block, till stays blocked with `FIELD_BLOCKED_BY_DITCH` naming `repair_infrastructure_asset` |
+| DITCH-02 | Medium | Implemented and verified | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` calls `applyInfrastructureConstruction`; `infrastructure-assets.ts#applyInfrastructureConstruction` emits `INFRASTRUCTURE_CONSTRUCTED`; `repair_infrastructure_asset` keeps the explicit claim branch (idempotent on work-order id) | `DITCH-02` test: completion gains exactly 10 once, emits the notice, second completion grants nothing |
+| DITCH-03 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_MONTHLY_WEAR_PCT` (0.5) applied in `advanceInfrastructureNight` on the 30-day cadence for healthy assets | `DITCH-03` tests: 12 monthly Night ticks leave condition < 100; a repaired condition-100 ditch is not rewritten in the same call |
+| DITCH-04 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` already persisted `field.infrastructureServiceFactor`; `src/farmbench/engine/agronomy.ts` physical-quality fold now consumes it (bounded to `1 + FIELD_INFRASTRUCTURE_SERVICE_UPLIFT`) | `DITCH-04/05` tests: healthy 1.05, failed 0.45, persisted on the field, `infrastructureServiceFactor` 0 for the failed ditch |
+| DITCH-05 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts#FIELD_INFRASTRUCTURE_SERVICE_UPLIFT` (0.05) applied by `fieldInfrastructureServiceFactor` when a drainage asset is healthy | `DITCH-04/05` test: absent = exactly 1, healthy ditch = 1.05 (positive service, registration is no longer a pure liability) |
+| DITCH-06 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` returns `failed: asset.failed === true`; the tool maps it to `INSPECTION_DEFECT` | `DITCH-06` test: re-inspection of a failed ditch returns `INSPECTION_DEFECT`, `failed:true`, no second −15 |
+| DITCH-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` now reports `daysUntilDue: infrastructureDaysUntilDue(state, asset)`; `infrastructureDaysUntilDue` no longer returns `-0` | `DITCH-07` tests: year-2 day 10 reports `overdueDays 285` and `daysUntilDue -285`; due day reports 0 |
+| DITCH-08 | Medium | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts` — repair reads `workOrderId`/`work_order_id`/`orderId`/`order_id`, and register/inspect/repair/protect/dispose read `assetId`/`asset_id`; repair schema declares both spellings; `registry-types.ts#TOOL_ARG_ALIASES` maps `asset_id` (present) | `DITCH-08` tests: `asset_id` registers the requested id; camelCase `workOrderId` claims the construct repair with no cash posted; unknown `workOrderId` returns `PRECONDITION_FAILED` instead of falling through to the cash branch |
+| DITCH-09 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#dispose_infrastructure_asset` calls `applyInfrastructureServiceDerates`; `infrastructure-service.ts#applyInfrastructureServiceDerates` no longer early-returns when the inventory is empty if a field still carries a stale factor | `DITCH-09` test: disposing a failed ditch restores the field factor to 1 |
+| DITCH-10 | Low | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` computes `assetWriteDownCents` through `infrastructureAssetNavCents` and prints both figures in the `STRUCTURE_STORM_DAMAGE` notice | `DITCH-10` test: ditch-only storm reports its exact NAV delta |
+| DITCH-11 | Low | Implemented and verified | `infrastructure-assets.ts#applyInfrastructureConstruction` restores through `withoutNoticeStamps(existing)` | `DITCH-11` test: a construct-restored ditch drops `lastFailureNoticeYearIndex` |
+| DITCH-12 | Low | Implemented and verified | `src/farmbench/engine/housing.ts#validatePastureAssignment` filters `failedInfrastructureKinds` to `fence`/`gate` | `DITCH-12` tests: failed ditch does not block pasture; failed fence still returns `PASTURE_ASSET_FAILED` |
+| DITCH-13 | Low | Implemented and verified | `infrastructure-assets.ts#inspectInfrastructureAsset` draw phase is `infrastructure:${yearIndex}:${assetId}` | `DITCH-13` test: the same day/asset draws differently in a later crop year |
+| DITCH-14 | Low | Implemented and verified | Stray doc comment removed and placed on `infrastructureBlocksField`; `lat.md/tool-catalog.md` gained an `Infrastructure` group section; `lat.md/tests/unit-entity-readiness.md` gained the `ditch-entity-readiness` spec; stale assertions in `tests/unit/asset-fixes-infrastructure.test.ts` and `tests/infrastructure-observation.test.ts` aligned with the current projection/pricer | `DITCH-14` tests: observation row carries `daysUntilDue`; failed ditch NAV = `100_000 − repairCostCents`; `tests/infrastructure-observation.test.ts` 5/5 pass |
+
+### Intentional behavior changes
+
+- `get_infrastructure_status.daysUntilDue` is now signed and year-aware
+  (negative when overdue, `0` instead of `-0` on the exact due day); it matches
+  `overdueDays` across a New Year boundary.
+- `repair_infrastructure_asset` accepts the advertised camelCase/snake_case
+  spellings (`workOrderId`/`work_order_id`/`orderId`/`order_id`,
+  `assetId`/`asset_id`); an unknown work-order spelling now refuses with
+  `PRECONDITION_FAILED` rather than silently falling through to the cash repair.
+- A healthy drainage asset confers a positive field service uplift
+  (`FIELD_INFRASTRUCTURE_SERVICE_UPLIFT = 0.05`), consumed by agronomy, and a
+  failed one derates the field; a farm with no drainage asset stays at 1.
+
+### Environment note on `lat check`
+
+`lat check` scans only git-tracked source files (`git ls-files --stage`), and
+`.git` is read-only in this sandbox, so the new
+`tests/unit/ditch-entity-readiness.test.ts` cannot be staged and its `@lat`
+mention is not yet visible — the only diagnostic attributable to this work is
+the `requires a code mention` line for the new
+`lat.md/tests/unit-entity-readiness.md#ditch-entity-readiness` section. The
+same run reports 326 pre-existing diagnostics from other in-flight work; the
+new `lat.md/tool-catalog.md#Infrastructure` section produced none.

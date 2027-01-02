@@ -5,9 +5,11 @@ import {
   gateAndPerformBinEntry,
   probeBinAtmosphere,
 } from '../../engine/bin-entry.ts';
+import { haulBushelWeightLbForCrop } from '../../engine/crop-haul.ts';
 import {
   ambientProduceHoldingConditions,
   binOccupancyBu,
+  derivedRootCellarClimateForLot,
   germinationAfterHeatDamage,
   grainGradeAfterDryingBatch,
   grainMoistureBandsForCrop,
@@ -25,6 +27,8 @@ import {
   AERATION_FAN_COST_CENTS_PER_HOUR,
   aerateGrainLot,
   CO_STORAGE_ISOLATION_COST_CENTS,
+  commercialDryingFeeCents,
+  commercialScheduleFromFeeBand,
   coStorageIsolationOnceKey,
   cropHeatDamageShare,
   DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
@@ -37,6 +41,7 @@ import {
   dryGrainLot,
   dryingBatchId,
   dryingBatchQueueOf,
+  dryingFuelRateBand,
   dryingHeatDamageApplies,
   effectiveDryingAirTempC,
   estimateDrying,
@@ -74,15 +79,20 @@ import {
 } from '../../engine/forage-constants.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
+  applyDryerRuntimeWear,
   cleanStorageStructure,
+  DRYER_BUILD_SPEC,
   DRYER_SERVICE_COST_CENTS,
+  dryerProvisionalFuelLitresPerBu,
   failedStorageSpoilageFactor,
   flowerCoolerCapacityGate,
   flowerCoolerLoadBunches,
   flowerCoolerStructures,
   flowerCoolingGate,
   serviceDryer,
+  setFlowerCoolerSetpoint,
   storageDustStatus,
+  structureProvidesService,
 } from '../../engine/infrastructure-assets.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from '../../engine/infrastructure-service.ts';
 import { ownerDailyHourCeiling } from '../../engine/labor.ts';
@@ -92,6 +102,11 @@ import {
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
+import {
+  dryerAuctionSettlement,
+  dryerResaleValueCents,
+  withDryerDisposed,
+} from '../../engine/machinery.ts';
 import { haulReservedQuantity } from '../../engine/market-sale-paths.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import { EGG_SAFE_STORAGE_TEMP_C } from '../../engine/species-husbandry.ts';
@@ -115,6 +130,8 @@ import {
   isRootWeightUnit,
   nextRootStructureId,
   ROOT_STORE_BUILD_OWNER_HOURS,
+  ROOT_STORE_LOAD_OWNER_HOURS,
+  rootStorageHandlingCostCents,
   rootCwtToBuEquivalent,
   rootOccupancyCwt,
   rootQuantityCwt,
@@ -189,7 +206,7 @@ export function storageCapacityWorkOrderBlock(
 // @lat: [[crop-operations#Crop operations#Hauling and storage#Storage logistics and market settlement]]
 /**
  * The intake-block rule the engine actually enforces, projected as data: bale
- * intake and grain bins are capacity-gated, mowing and raking are not. Capacities
+ * intake, mowing/raking scheduling and grain bins are capacity-gated. Capacities
  * come from the engine tables, never a second copy.
  */
 export function storageIntakeRuleReadout(state: FarmState): {
@@ -197,8 +214,8 @@ export function storageIntakeRuleReadout(state: FarmState): {
     readonly blockedWhenFull: true;
     readonly refusalCode: 'STORAGE_FULL';
     readonly enablingTool: 'manage_forage';
-    readonly blocksMowing: false;
-    readonly blocksRaking: false;
+    readonly blocksMowing: true;
+    readonly blocksRaking: true;
     readonly storage: readonly {
       readonly storageId: ForageStorageId;
       readonly capacityKg: number;
@@ -208,11 +225,11 @@ export function storageIntakeRuleReadout(state: FarmState): {
     }[];
   };
   readonly mowing: {
-    readonly blockedByStorage: false;
+    readonly blockedByStorage: boolean;
     readonly basis: string;
   };
   readonly raking: {
-    readonly blockedByStorage: false;
+    readonly blockedByStorage: boolean;
     readonly basis: string;
   };
   readonly grainStore: {
@@ -266,17 +283,19 @@ export function storageIntakeRuleReadout(state: FarmState): {
       blockedWhenFull: true,
       refusalCode: 'STORAGE_FULL',
       enablingTool: 'manage_forage',
-      blocksMowing: false,
-      blocksRaking: false,
+      blocksMowing: true,
+      blocksRaking: true,
       storage: forageStorage,
     },
     mowing: {
-      blockedByStorage: false,
-      basis: 'forageCutBlockReason has no storage-space gate',
+      blockedByStorage: forageStorage.every((row) => row.atCapacity),
+      basis:
+        'mow_forage schedule refuses STORAGE_FULL when no store can accept the projected bale quantity',
     },
     raking: {
-      blockedByStorage: false,
-      basis: 'raking needs a curing windrow, not storage space',
+      blockedByStorage: forageStorage.every((row) => row.atCapacity),
+      basis:
+        'rake_forage schedule refuses STORAGE_FULL when no store can accept the projected bale quantity',
     },
     grainStore: {
       blockedWhenFull: true,
@@ -350,6 +369,17 @@ function protectClampPaid(
         lotId,
         cropId: lot.productId,
         reason: 'clamp protection applies to root lots only',
+        enablingTool: 'store_root_crop',
+      },
+    };
+  }
+  if (lot.storageStructureId === undefined) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        lotId,
+        reason: 'only a root lot stored in a structure can be clamp-protected',
         enablingTool: 'store_root_crop',
       },
     };
@@ -475,6 +505,7 @@ function findOrCreateRootStructure(
 ): RootStructureResolution {
   const existing = state.structures.find((candidateStructure) => {
     if (candidateStructure.capacityUnit !== lotUnit) return false;
+    if (!structureProvidesService(candidateStructure)) return false;
     if (
       !Number.isFinite(candidateStructure.capacity) ||
       candidateStructure.capacity <= 0
@@ -557,6 +588,8 @@ function findOrCreateRootStructure(
     capacityUnit: lotUnit,
     condition: 100,
     resaleValueCents: costCents,
+    costBasisCents: costCents,
+    fullResaleValueCents: costCents,
   };
   const staffedState =
     wellbeing === undefined
@@ -651,6 +684,229 @@ function dryerFuelLitresForBudget(budgetCents: number): number {
 }
 
 /**
+ * Pays for the one on-farm grain dryer fixed asset (GD-01). Owner: storage
+ * tools; Sync: debits `equipment`/`cash` once, stamps the full-condition
+ * resale basis, the calibrated midpoint fuel rate and condition 100, and
+ * refuses a second build with `ALREADY_INSTALLED` without another debit.
+ */
+function buildDryer(state: FarmState, action: string): ToolInvocationResult {
+  if (state.dryer !== undefined) {
+    return {
+      state,
+      code: 'ALREADY_INSTALLED',
+      data: {
+        action,
+        dryerId: state.dryer.id,
+        reason: 'an on-farm grain dryer is already installed',
+      },
+    };
+  }
+  const costCents = DRYER_BUILD_SPEC.costCents;
+  if (state.finance.cashCents < costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        action,
+        requiredCents: costCents,
+        availableCents: state.finance.cashCents,
+        enablingTool: 'borrow_operating_line',
+      },
+    };
+  }
+  const wellbeing = state.extendedSystems?.wellbeing;
+  const workedHoursToday = wellbeing?.workedHoursToday ?? 0;
+  const ownerHourCeiling = ownerDailyHourCeiling();
+  if (
+    wellbeing !== undefined &&
+    workedHoursToday + DRYER_BUILD_SPEC.ownerHours > ownerHourCeiling
+  ) {
+    return {
+      state,
+      code: 'OWNER_HOURS_EXCEEDED',
+      data: {
+        action,
+        workedHoursToday,
+        requestedHours: DRYER_BUILD_SPEC.ownerHours,
+        limitHours: ownerHourCeiling,
+        enablingTool: 'advance_one_day',
+      },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Build grain dryer ${DRYER_BUILD_SPEC.id}`,
+    [
+      {
+        accountId: 'equipment',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  const dryer = {
+    id: DRYER_BUILD_SPEC.id,
+    capacityBuPerHour: PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+    fuelLitresPerBu: dryerProvisionalFuelLitresPerBu(),
+    conditionPct: 100,
+    fullResaleValueCents: DRYER_BUILD_SPEC.fullResaleValueCents,
+  };
+  return {
+    state: {
+      ...state,
+      dryer,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      ...(wellbeing === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...state.extendedSystems,
+              wellbeing: {
+                ...wellbeing,
+                workedHoursToday:
+                  workedHoursToday + DRYER_BUILD_SPEC.ownerHours,
+              },
+            },
+          }),
+    },
+    code: 'OK',
+    data: {
+      action,
+      dryerId: dryer.id,
+      capacityBuPerHour: dryer.capacityBuPerHour,
+      fuelLitresPerBu: dryer.fuelLitresPerBu,
+      conditionPct: dryer.conditionPct,
+      fullResaleValueCents: dryer.fullResaleValueCents,
+      costCents,
+      ownerHours: DRYER_BUILD_SPEC.ownerHours,
+      fuelRateBand: dryingFuelRateBand(),
+    },
+  };
+}
+
+/**
+ * Disposes of the persisted grain dryer through the shared auction seam
+ * (GD-02). Owner: storage tools; Sync: one balanced cash/equipment/gain/loss
+ * posting, the dryer and its `grain_dryer_controller` are dropped together,
+ * and a second sale returns `PRECONDITION_FAILED` with no posting.
+ */
+function sellDryer(state: FarmState, action: string): ToolInvocationResult {
+  const dryer = state.dryer;
+  if (dryer === undefined) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        action,
+        reason: 'no persisted dryer to sell',
+        enablingTool: 'manage_storage',
+        enablingAction: 'build_dryer',
+      },
+    };
+  }
+  const settlement = dryerAuctionSettlement(dryer);
+  const bookValueCents = dryerResaleValueCents(dryer);
+  const gainCents = Math.max(0, settlement.netCents - bookValueCents);
+  const lossCents = Math.max(0, bookValueCents - settlement.netCents);
+  const entries = [
+    ...(settlement.netCents > 0
+      ? [
+          {
+            accountId: 'cash',
+            direction: 'debit' as const,
+            amountCents: settlement.netCents,
+          },
+        ]
+      : []),
+    ...(bookValueCents > 0
+      ? [
+          {
+            accountId: 'equipment',
+            direction: 'credit' as const,
+            amountCents: bookValueCents,
+          },
+        ]
+      : []),
+    ...(gainCents > 0
+      ? [
+          {
+            accountId: 'other_income',
+            direction: 'credit' as const,
+            amountCents: gainCents,
+          },
+        ]
+      : []),
+    ...(lossCents > 0
+      ? [
+          {
+            accountId: 'losses',
+            direction: 'debit' as const,
+            amountCents: lossCents,
+          },
+        ]
+      : []),
+  ];
+  const ledger =
+    entries.length > 0
+      ? postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Dryer sale ${dryer.id}`,
+          entries,
+        )
+      : state.ledger;
+  const disposed = withDryerDisposed(state);
+  const automationAssets = disposed.extendedSystems?.automationAssets?.assets;
+  const keptAutomationAssets = automationAssets?.filter(
+    (asset) => asset.kind !== 'grain_dryer_controller',
+  );
+  const nextState: FarmState = {
+    ...disposed,
+    ledger,
+    finance: {
+      ...disposed.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    ...(keptAutomationAssets === undefined
+      ? {}
+      : {
+          extendedSystems: {
+            ...disposed.extendedSystems,
+            automationAssets: {
+              ...disposed.extendedSystems?.automationAssets,
+              assets: keptAutomationAssets,
+            },
+          },
+        }),
+  };
+  return {
+    state: nextState,
+    code: 'OK',
+    data: {
+      action,
+      dryerId: dryer.id,
+      grossCents: settlement.grossCents,
+      commissionCents: settlement.commissionCents,
+      transportCents: settlement.transportCents,
+      netCents: settlement.netCents,
+      bookValueCents,
+      gainCents,
+      lossCents,
+      controllerRemoved:
+        automationAssets !== undefined &&
+        keptAutomationAssets !== undefined &&
+        keptAutomationAssets.length < automationAssets.length,
+    },
+  };
+}
+
+/**
  * Paid dryer refuel: tops up the persisted tank at the delivered-fuel price.
  * Purpose: `NO_DRYER_FUEL` must name a recovery that can actually refill the
  * dryer, unlike the generator refuel tool. Owner: storage tools; Sync: spends
@@ -662,14 +918,9 @@ function refuelDryer(
   input: Record<string, unknown>,
   action: string,
 ): ToolInvocationResult {
-  // An opening farm has no persisted dryer asset. Provision the same
-  // provisional profile `set_drying_temp` writes so refuel is reachable
-  // without a separate build step the structure tool cannot perform.
-  const created = state.dryer === undefined;
-  const baseState = created
-    ? setDryingAirTempC(state, 'corn', MAX_DRYING_AIR_TEMP_C).state
-    : state;
-  const dryer = baseState.dryer;
+  // No free fabrication: an opening farm must buy the dryer through
+  // `manage_storage action=build_dryer` before it can be refuelled (GD-01/GD-12).
+  const dryer = state.dryer;
   if (dryer === undefined) {
     return {
       state,
@@ -678,10 +929,11 @@ function refuelDryer(
         action,
         reason: 'no persisted dryer to refuel',
         enablingTool: 'manage_storage',
-        enablingAction: 'set_drying_temp',
+        enablingAction: 'build_dryer',
       },
     };
   }
+  const baseState = state;
   const requestedCents = numberArg(input, 'amountCents', NaN);
   if (!Number.isFinite(requestedCents) || requestedCents <= 0) {
     return {
@@ -737,7 +989,6 @@ function refuelDryer(
       gallons,
       costCents,
       fuelGallonsAvailable,
-      created,
     },
   };
 }
@@ -760,7 +1011,7 @@ function repairDryer(state: FarmState, action: string): ToolInvocationResult {
         action,
         reason: 'no persisted dryer to repair',
         enablingTool: 'manage_storage',
-        enablingAction: 'set_drying_temp',
+        enablingAction: 'build_dryer',
       },
     };
   }
@@ -1464,6 +1715,49 @@ function dryBatch(
   )
     ? (plan.heatDamageShare ?? 0)
     : 0;
+  // GD-09: a manual batch is operator work, priced in owner hours against the
+  // day's ceiling before any state mutation.
+  const ownerHours = plan.dryingHours;
+  const wellbeing = state.extendedSystems?.wellbeing;
+  const workedHoursToday = wellbeing?.workedHoursToday ?? 0;
+  const ownerHourCeiling = ownerDailyHourCeiling();
+  if (
+    ownerHours > 0 &&
+    wellbeing !== undefined &&
+    workedHoursToday + ownerHours > ownerHourCeiling
+  ) {
+    return {
+      state,
+      code: 'OWNER_HOURS_EXCEEDED',
+      data: {
+        lotId,
+        workedHoursToday,
+        requestedHours: ownerHours,
+        limitHours: ownerHourCeiling,
+        maxHoursPerDay: ownerHourCeiling,
+        enablingTool: 'advance_one_day',
+      },
+    };
+  }
+  const applyBatchWear = (dryer: FarmState['dryer']): FarmState['dryer'] => {
+    if (dryer === undefined) return undefined;
+    return applyDryerRuntimeWear(dryer, plan.dryingHours, {
+      key: `${state.clock.yearIndex}:${state.clock.day}:${state.clock.ticks}:${lotId}`,
+      seed: context?.seed,
+    }).dryer;
+  };
+  const ownerHoursPatch =
+    wellbeing === undefined || ownerHours <= 0
+      ? {}
+      : {
+          extendedSystems: {
+            ...state.extendedSystems,
+            wellbeing: {
+              ...wellbeing,
+              workedHoursToday: workedHoursToday + ownerHours,
+            },
+          },
+        };
   // Optional destination gate: drying into a named bin cannot overfill it or
   // leave the lot above the profile's safe storage moisture.
   const structureId =
@@ -1595,7 +1889,9 @@ function dryBatch(
       };
     }
     const fuelCostCents = dryerFuelCostCents(fuelGallons);
-    const dryerAfterBatch = withDryerFuelBurned(persistedDryer, fuelGallons);
+    const dryerAfterBatch = applyBatchWear(
+      withDryerFuelBurned(persistedDryer, fuelGallons),
+    );
     const totalCents = dried.costCents + fuelCostCents;
     if (totalCents > 0 && state.finance.cashCents < totalCents) {
       return {
@@ -1656,6 +1952,7 @@ function dryBatch(
     return {
       state: {
         ...state,
+        ...ownerHoursPatch,
         inventory: state.inventory.map((candidate) =>
           candidate.id === lotId ? gradedLot : candidate,
         ),
@@ -1692,7 +1989,13 @@ function dryBatch(
         fuelCostCents,
         fuelMetered,
         fuelRateSource: 'calibrated_drying_band',
+        fuelRateBand: dryingFuelRateBand(),
         rateSource: 'catalog-handling-profile',
+        dryerSource:
+          persistedDryer === undefined
+            ? 'provisional_implicit'
+            : 'persisted_dryer',
+        operatorHours: ownerHours,
         storageQualityClockDay: reconditionedQuality?.storedDay ?? null,
         ...(ignoredDryerArgs.length > 0
           ? { ignoredArgs: ignoredDryerArgs }
@@ -1734,7 +2037,9 @@ function dryBatch(
     };
   }
   const fuelCostCents = dryerFuelCostCents(fuelGallons);
-  const dryerAfterBatch = withDryerFuelBurned(persistedDryer, fuelGallons);
+  const dryerAfterBatch = applyBatchWear(
+    withDryerFuelBurned(persistedDryer, fuelGallons),
+  );
   const totalCents = partial.costCents + fuelCostCents;
   if (totalCents > 0 && state.finance.cashCents < totalCents) {
     return {
@@ -1895,9 +2200,16 @@ function dryBatch(
             : { storageQuality: mergedQuality }),
           ...mergedWetClock,
         };
+  const commercialSchedule = commercialScheduleFromFeeBand(rateCentsPerBu, 0);
+  const commercialOverflowFeeCents = commercialDryingFeeCents(
+    plan.overflowBu,
+    Math.max(0, moisturePct - targetMoisturePct),
+    commercialSchedule,
+  );
   return {
     state: {
       ...state,
+      ...ownerHoursPatch,
       inventory: state.inventory.map((candidate) =>
         candidate.id === lotId ? heatMergedLot : candidate,
       ),
@@ -1922,6 +2234,9 @@ function dryBatch(
       requestedBu: plan.requestedBu,
       acceptedBu: plan.acceptedBu,
       overflowBu: plan.overflowBu,
+      commercialDryingFeeCents: commercialOverflowFeeCents,
+      commercialDryingAlternative: 'elevator_or_commercial',
+      commercialDryingSchedule: commercialSchedule,
       driedAcceptedBu: partial.estimate.outputQuantityBu,
       mergedQuantityBu: mergedQuantity,
       capacityBuPerHour: dryer.capacityBuPerHour,
@@ -1935,7 +2250,13 @@ function dryBatch(
       fuelCostCents,
       fuelMetered,
       fuelRateSource: 'calibrated_drying_band',
+      fuelRateBand: dryingFuelRateBand(),
       rateSource: 'catalog-handling-profile',
+      dryerSource:
+        persistedDryer === undefined
+          ? 'provisional_implicit'
+          : 'persisted_dryer',
+      operatorHours: ownerHours,
       ...(ignoredDryerArgs.length > 0 ? { ignoredArgs: ignoredDryerArgs } : {}),
       reason:
         'dryer capacity covers only part of the lot in one operating window',
@@ -2316,6 +2637,141 @@ function holdFlowers(
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
     },
   };
+}
+
+/**
+ * Writes one flower cooler's persisted holding temperature/RH setpoint.
+ * Purpose: the night decay curve and daily operating cost read the structure
+ * setpoint, so the agent must be able to correct a warm hold instead of
+ * relying on an engine-fixed 3.5 C / 92.5 % default. Owner: storage tools;
+ * Sync: `setFlowerCoolerSetpoint` owns the published band and mutation.
+ */
+function setCoolerSetpoint(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+): ToolInvocationResult {
+  const hasTemp =
+    input['holdingTempC'] !== undefined || input['temperatureC'] !== undefined;
+  const hasRh =
+    input['holdingRhPct'] !== undefined ||
+    input['relativeHumidityPct'] !== undefined ||
+    input['humidityPct'] !== undefined;
+  if (!hasTemp && !hasRh) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        action,
+        reason: 'provide holdingTempC and/or holdingRhPct',
+      },
+    };
+  }
+  const holdingTempC = hasTemp
+    ? numberArg(
+        input,
+        'holdingTempC',
+        numberArg(input, 'temperatureC', Number.NaN),
+      )
+    : undefined;
+  const holdingRhPct = hasRh
+    ? numberArg(
+        input,
+        'holdingRhPct',
+        numberArg(
+          input,
+          'relativeHumidityPct',
+          numberArg(input, 'humidityPct', Number.NaN),
+        ),
+      )
+    : undefined;
+  if (hasTemp && !Number.isFinite(holdingTempC)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        action,
+        field: 'holdingTempC',
+        reason: 'temperature must be finite',
+      },
+    };
+  }
+  if (hasRh && !Number.isFinite(holdingRhPct)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        action,
+        field: 'holdingRhPct',
+        reason: 'humidity must be finite',
+      },
+    };
+  }
+  const coolers = flowerCoolerStructures(state);
+  let structureId = stringArgAny(input, 'structureId', 'structure_id');
+  if (structureId.length === 0) {
+    const serviceable = coolers.find(
+      (cooler) => flowerCoolingGate(state, cooler.id).ok,
+    );
+    structureId = (serviceable ?? coolers[0])?.id ?? '';
+  }
+  if (structureId.length === 0) {
+    return {
+      state,
+      code: 'COOLING_REQUIRED',
+      data: {
+        action,
+        reason: 'no flower cooler is available',
+        enablingTool: 'build_structure',
+      },
+    };
+  }
+  if (!coolers.some((cooler) => cooler.id === structureId)) {
+    return {
+      state,
+      code: 'COOLING_REQUIRED',
+      data: {
+        action,
+        structureId,
+        reason: 'the flower cooler does not exist',
+        enablingTool: 'build_structure',
+      },
+    };
+  }
+  try {
+    const result = setFlowerCoolerSetpoint(state, {
+      structureId,
+      ...(holdingTempC === undefined
+        ? {}
+        : { holdingTempC: holdingTempC as number }),
+      ...(holdingRhPct === undefined
+        ? {}
+        : { holdingRhPct: holdingRhPct as number }),
+      clock: state.clock,
+    });
+    return {
+      state: result.state,
+      code: 'OK',
+      data: {
+        action,
+        structureId: result.structureId,
+        holdingTempC: result.holdingTempC,
+        holdingRhPct: result.holdingRhPct,
+        changed: result.changed,
+        energyCents: result.cost.energyCents,
+        handlingCents: result.cost.handlingCents,
+        operatingCostCents: result.cost.totalCents,
+        enablingTool: 'manage_storage',
+        enablingAction: 'hold_flowers',
+      },
+    };
+  } catch (error) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { action, structureId, reason: errorMessage(error) },
+    };
+  }
 }
 
 /** Next free id for a cooler-held slice split out of a larger flower lot. */
@@ -2795,7 +3251,10 @@ function moveStorageLot(
     // refusal carries the haul plan for the overflow — truckloads,
     // freight and the best ranked buyer — instead of a dead end.
     const overflowBu = moveLotBushels - availableBu;
-    const overflowLoads = truckLoadsForBushels(overflowBu);
+    const overflowLoads = truckLoadsForBushels(
+      overflowBu,
+      haulBushelWeightLbForCrop(moveLot.productId),
+    );
     const overflowRanked = rankHaulDestinations(
       state,
       context,
@@ -3199,9 +3658,12 @@ const MANAGE_STORAGE_ACTIONS = [
   'aerate',
   'move',
   'set_drying_temp',
+  'build_dryer',
+  'sell_dryer',
   'refuel_dryer',
   'repair_dryer',
   'hold_flowers',
+  'set_cooler_setpoint',
   'hold_finished_good',
   'hold_eggs',
   'protect_clamp',
@@ -3447,6 +3909,13 @@ function estimateStorage(
       dryingHours: estimate.dryingHours,
       fuelGallons: estimate.fuelGallons,
       fuelGallonsSource: 'generic_provisional_dryer_baseline',
+      fuelRateBand: dryingFuelRateBand(),
+      commercialDryingFeeCents: commercialDryingFeeCents(
+        estimate.inputQuantityBu,
+        estimate.moisturePointsRemoved,
+        commercialScheduleFromFeeBand(dryingRateCentsPerBu(handlingProfile), 0),
+      ),
+      commercialDryingAlternative: 'elevator_or_commercial',
       cropFuelGallonsRange,
       bushelStorageCapacityBu,
       storedGrainBu,
@@ -3479,6 +3948,18 @@ function setDryingTemp(
   input: Record<string, unknown>,
   action: string,
 ): ToolInvocationResult {
+  if (state.dryer === undefined) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        action,
+        reason: 'set_drying_temp requires an installed grain dryer',
+        enablingTool: 'manage_storage',
+        enablingAction: 'build_dryer',
+      },
+    };
+  }
   const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop') || 'corn';
   const requested = numberArg(
     input,
@@ -3534,7 +4015,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       actions: MANAGE_STORAGE_ACTIONS,
       phase: 'M/A/E',
       description:
-        'Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, refuel_dryer, repair_dryer, hold_flowers, hold_finished_good, hold_eggs, protect_clamp, bait, bait_pile, cover_grain, bin_prep_status, clean_bin, assign_bin_observer or probe_bin. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, pays a priced dust sweep, covers or bait-controls an outdoor grain pile, assigns a hired worker as the standby observer for confined-space bin entry, and measures a bin’s oxygen atmosphere with a priced probe. hold_flowers accepts an optional quantity (positive integer <= lot.quantity) to cool a partial bunch lot when the whole lot exceeds cooler capacity, leaving the remainder unheld. hold_finished_good places a processed_* kg lot in a serviceable temperature-controlled structure, extending its effective shelf life through the same holding-temperature multiplier the sale gate and Night pass read.',
+        'Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, build_dryer, sell_dryer, refuel_dryer, repair_dryer, hold_flowers, set_cooler_setpoint, hold_finished_good, hold_eggs, protect_clamp, bait, bait_pile, cover_grain, bin_prep_status, clean_bin, assign_bin_observer or probe_bin. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, pays a priced dust sweep, covers or bait-controls an outdoor grain pile, assigns a hired worker as the standby observer for confined-space bin entry, and measures a bin’s oxygen atmosphere with a priced probe. hold_flowers accepts an optional quantity (positive integer <= lot.quantity) to cool a partial bunch lot when the whole lot exceeds cooler capacity, leaving the remainder unheld. set_cooler_setpoint writes a flower cooler holding temperature (1-8 C) and/or relative humidity (85-98 %) and reports the resulting daily operating cost. hold_finished_good places a processed_* kg lot in a serviceable temperature-controlled structure, extending its effective shelf life through the same holding-temperature multiplier the sale gate and Night pass read.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArg(input, 'action') || 'estimate';
@@ -3581,11 +4062,20 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         if (action === 'set_drying_temp') {
           return setDryingTemp(state, input, action);
         }
+        if (action === 'build_dryer') {
+          return buildDryer(state, action);
+        }
+        if (action === 'sell_dryer') {
+          return sellDryer(state, action);
+        }
         if (action === 'aerate') {
           return aerateStorage(state, input, action, context?.seed);
         }
         if (action === 'hold_flowers') {
           return holdFlowers(state, input, action);
+        }
+        if (action === 'set_cooler_setpoint') {
+          return setCoolerSetpoint(state, input, action);
         }
         if (action === 'hold_finished_good') {
           return holdFinishedGood(state, input, action);
@@ -4066,7 +4556,22 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'store_root_crop',
       phase: 'M/A/E',
       description:
-        'Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons). Optional temperatureC and relativeHumidityPct record the actual cellar conditions; the Night pass accelerates rot outside the catalog 4-10 C / 90-95% RH band. Optional clampCondition admits only observed warm/wet/frozen states and clampHoldDays (whole days 10-30, defaulting to the catalog holding window) sets the planned hold; a requested protected condition or frostProtection:true is ignored because clamp protection is the paid manage_storage protect_clamp action; an out-of-band hold is refused with INVALID_CLAMP_HOLD_DAYS.',
+        'Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons). The cellar climate is derived from structure condition, outdoor weather and the ventilation setting, so caller temperatureC/relativeHumidityPct readings are ignored; the Night pass accelerates rot outside the catalog 4-10 C / 90-95% RH holding band and uses the 13-16 C cure band while curing. Optional clampCondition admits only observed warm/wet/frozen states and clampHoldDays (whole days 10-30, defaulting to the catalog holding window) sets the planned hold; a requested protected condition or frostProtection:true is ignored because clamp protection is the paid manage_storage protect_clamp action; an out-of-band hold is refused with INVALID_CLAMP_HOLD_DAYS.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          lotId: { type: 'string' },
+          structureId: { type: 'string' },
+          temperatureC: { type: 'number' },
+          relativeHumidityPct: { type: 'number' },
+          ventilationOn: { type: 'boolean' },
+          ventilation_on: { type: 'boolean' },
+          clampCondition: { type: 'string' },
+          clampHoldDays: { type: 'number' },
+          frostProtection: { type: 'boolean' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const lotId = stringArg(input, 'lotId');
@@ -4109,6 +4614,14 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const ignoredClimateArgs = hasCellarConditions
+          ? [
+              ...(Number.isFinite(cellarTemperatureC) ? ['temperatureC'] : []),
+              ...(Number.isFinite(cellarHumidityPct)
+                ? ['relativeHumidityPct']
+                : []),
+            ]
+          : [];
         const clampConditionRaw = stringArg(input, 'clampCondition');
         if (
           clampConditionRaw.length > 0 &&
@@ -4279,6 +4792,21 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         const activeStructure = resolved.structure;
         const createdStructure = resolved.created;
         const workingState = resolved.state;
+        if (!structureProvidesService(activeStructure)) {
+          return {
+            state: workingState,
+            code: 'STRUCTURE_FAILED',
+            data: {
+              lotId,
+              structureId: activeStructure.id,
+              condition: activeStructure.condition,
+              failedThresholdPct: STRUCTURE_FAILED_CONDITION_PCT,
+              reason:
+                'the root cellar is below the serviceable condition threshold',
+              enablingTool: 'repair_structure',
+            },
+          };
+        }
         if (activeStructure.capacityUnit !== lot.unit) {
           return {
             state: workingState,
@@ -4334,12 +4862,117 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const storedYearIndex = quality.storedYearIndex;
-        const storedDay = quality.storedDay;
+        const alreadyStored = lot.storageStructureId !== undefined;
+        const harvestYearIndex =
+          quality.harvestYearIndex ?? quality.storedYearIndex;
+        const harvestDay = quality.harvestDay ?? quality.storedDay;
+        // The holding/decay clock starts at cellaring, not at harvest: a lot
+        // lifted 20 days before storage must not arrive already 20 days into
+        // its root holding window.
+        const storedYearIndex = alreadyStored
+          ? quality.storedYearIndex
+          : workingState.clock.yearIndex;
+        const storedDay = alreadyStored
+          ? quality.storedDay
+          : workingState.clock.day;
+        const derivedCellar = derivedRootCellarClimateForLot(
+          { ...lot, storageQuality: { ...quality, ventilationOn } },
+          workingState,
+          workingState.clock,
+          workingState.structures,
+          lot.productId === 'potato' && (quality.curingDays ?? 0) > 0,
+        );
+        // Loading a root lot is paid work: one handling charge and owner
+        // hours per fresh entry, idempotent for a lot already cellared.
+        const loadCostCents = alreadyStored
+          ? 0
+          : rootStorageHandlingCostCents(lotCwt);
+        const loadWellbeing = workingState.extendedSystems?.wellbeing;
+        const loadWorkedHoursToday = loadWellbeing?.workedHoursToday ?? 0;
+        const loadOwnerHourCeiling = ownerDailyHourCeiling();
+        if (
+          !alreadyStored &&
+          loadCostCents > workingState.finance.cashCents
+        ) {
+          return {
+            state: workingState,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              lotId,
+              requiredCents: loadCostCents,
+              availableCents: workingState.finance.cashCents,
+              enablingTool: 'borrow_operating_line',
+            },
+          };
+        }
+        if (
+          !alreadyStored &&
+          loadWellbeing !== undefined &&
+          loadWorkedHoursToday + ROOT_STORE_LOAD_OWNER_HOURS >
+            loadOwnerHourCeiling
+        ) {
+          return {
+            state: workingState,
+            code: 'OWNER_HOURS_EXCEEDED',
+            data: {
+              lotId,
+              workedHoursToday: loadWorkedHoursToday,
+              requestedHours: ROOT_STORE_LOAD_OWNER_HOURS,
+              limitHours: loadOwnerHourCeiling,
+              maxHoursPerDay: loadOwnerHourCeiling,
+              enablingTool: 'advance_one_day',
+            },
+          };
+        }
+        const loadLedger =
+          alreadyStored || loadCostCents <= 0
+            ? undefined
+            : postLedgerEntry(
+                workingState.ledger,
+                workingState.clock,
+                `Root store load ${lot.id} ${lotCwt} cwt`,
+                [
+                  {
+                    accountId: 'labor',
+                    direction: 'debit',
+                    amountCents: loadCostCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: loadCostCents,
+                  },
+                ],
+              );
+        const chargedState =
+          loadLedger === undefined
+            ? workingState
+            : {
+                ...workingState,
+                ledger: loadLedger,
+                finance: {
+                  ...workingState.finance,
+                  cashCents: accountBalanceCents(loadLedger, 'cash'),
+                },
+              };
+        const staffedState =
+          alreadyStored || loadWellbeing === undefined
+            ? chargedState
+            : {
+                ...chargedState,
+                extendedSystems: {
+                  ...chargedState.extendedSystems,
+                  wellbeing: {
+                    ...loadWellbeing,
+                    workedHoursToday:
+                      loadWorkedHoursToday + ROOT_STORE_LOAD_OWNER_HOURS,
+                  },
+                },
+              };
         const potatoHoldingAdvisory = potatoStorageHoldingWindow(lot);
         return {
           state: {
-            ...workingState,
+            ...staffedState,
             inventory: workingState.inventory.map((candidate) =>
               candidate.id === lot.id
                 ? {
@@ -4349,17 +4982,15 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                       ...quality,
                       storedYearIndex,
                       storedDay,
+                      ...(harvestYearIndex === undefined
+                        ? {}
+                        : { harvestYearIndex }),
+                      ...(harvestDay === undefined ? {} : { harvestDay }),
                       ...(observedClampCondition === undefined
                         ? {}
                         : { clampCondition: observedClampCondition }),
                       clampHoldDays,
                       ventilationOn,
-                      ...(hasCellarConditions
-                        ? {
-                            holdingTempC: cellarTemperatureC,
-                            holdingRhPct: cellarHumidityPct,
-                          }
-                        : {}),
                     },
                   }
                 : candidate,
@@ -4384,17 +5015,29 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             clampProtectionBasis,
             clampHoldDays,
             ventilationOn,
-            ...(ignoredClampArgs.length > 0
-              ? { ignoredArgs: ignoredClampArgs }
+            loadCostCents,
+            ownerHours: alreadyStored ? 0 : ROOT_STORE_LOAD_OWNER_HOURS,
+            ...(ignoredClampArgs.length > 0 || ignoredClimateArgs.length > 0
+              ? { ignoredArgs: [...ignoredClampArgs, ...ignoredClimateArgs] }
               : {}),
-            ...(hasCellarConditions
-              ? {
-                  cellarTemperatureC,
-                  cellarHumidityPct,
-                }
-              : {}),
+            cellarTemperatureC: derivedCellar.temperatureC,
+            cellarHumidityPct: derivedCellar.relativeHumidityPct,
+            climateSource: derivedCellar.source,
             storageTemperatureC: profile.safe_storage_temperature_c,
             storageHumidityPct: profile.safe_storage_relative_humidity_pct,
+            ...(profile.cure_temperature_c === undefined &&
+            profile.cure_relative_humidity_pct === undefined &&
+            profile.cure_days === undefined
+              ? {}
+              : {
+                  cure: {
+                    temperatureC: profile.cure_temperature_c ?? null,
+                    relativeHumidityPct:
+                      profile.cure_relative_humidity_pct ?? null,
+                    days: profile.cure_days ?? null,
+                    curingDays: quality.curingDays ?? null,
+                  },
+                }),
             handlingNotes: profile.handling_notes,
             deliverySlots: [
               ...new Set(
@@ -4554,7 +5197,22 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'configure_root_store',
       phase: 'M/A/E',
       description:
-        'Correct the recorded temperature, relative humidity and forced-ventilation state of a stored root lot. Readings come from the agent but are validated against the catalog holding band and priced by the authoritative Night decay path; caller grades and prices are ignored.',
+        'Set the forced-ventilation state of a stored root lot and report its derived cellar climate. Temperature and humidity are derived from structure condition, weather and the ventilation switch; caller temperatureC/relativeHumidityPct readings are validated but ignored. Caller grades and prices are ignored.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          lotId: { type: 'string' },
+          temperatureC: { type: 'number' },
+          holdingTempC: { type: 'number' },
+          relativeHumidityPct: { type: 'number' },
+          humidityPct: { type: 'number' },
+          ventilationOn: { type: 'boolean' },
+          ventilation_on: { type: 'boolean' },
+          clampCondition: { type: 'string' },
+          frostProtection: { type: 'boolean' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const lotId = stringArg(input, 'lotId');
@@ -4604,12 +5262,10 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'humidityPct', NaN),
         );
         if (
-          !Number.isFinite(temperatureC) ||
-          temperatureC < -30 ||
-          temperatureC > 50 ||
-          !Number.isFinite(relativeHumidityPct) ||
-          relativeHumidityPct < 0 ||
-          relativeHumidityPct > 100
+          (Number.isFinite(temperatureC) &&
+            (temperatureC < -30 || temperatureC > 50)) ||
+          (Number.isFinite(relativeHumidityPct) &&
+            (relativeHumidityPct < 0 || relativeHumidityPct > 100))
         ) {
           return {
             state,
@@ -4639,6 +5295,12 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             : (quality.ventilationOn ?? true);
         const clampConditionRaw = stringArg(input, 'clampCondition');
         const frostProtectionRequested = input['frostProtection'] === true;
+        const ignoredClimateArgs = [
+          ...(Number.isFinite(temperatureC) ? ['temperatureC'] : []),
+          ...(Number.isFinite(relativeHumidityPct)
+            ? ['relativeHumidityPct']
+            : []),
+        ];
         const ignoredProtectionArgs = [
           ...(frostProtectionRequested ? ['frostProtection'] : []),
           ...(clampConditionRaw.length > 0 ? ['clampCondition'] : []),
@@ -4646,13 +5308,27 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         const safeTemperatureC = profile.safe_storage_temperature_c;
         const safeRelativeHumidityPct =
           profile.safe_storage_relative_humidity_pct;
+        // Caller readings are ignored: the effective climate is derived from
+        // the structure condition, weather and the ventilation switch.
+        const derivedCellar = derivedRootCellarClimateForLot(
+          { ...lot, storageQuality: { ...quality, ventilationOn } },
+          state,
+          state.clock,
+          state.structures,
+          lot.productId === 'potato' &&
+            (quality.cureElapsedDays ?? 0) < (quality.curingDays ?? 0),
+        );
+        const effectiveTemperatureC = derivedCellar.temperatureC;
+        const effectiveRelativeHumidityPct = derivedCellar.relativeHumidityPct;
         const outOfBand =
           (safeTemperatureC !== null &&
-            (temperatureC < safeTemperatureC.min ||
-              temperatureC > safeTemperatureC.max)) ||
+            (effectiveTemperatureC < safeTemperatureC.min ||
+              effectiveTemperatureC > safeTemperatureC.max)) ||
           (safeRelativeHumidityPct !== null &&
-            (relativeHumidityPct < safeRelativeHumidityPct.min ||
-              relativeHumidityPct > safeRelativeHumidityPct.max)) ||
+            (effectiveRelativeHumidityPct <
+              safeRelativeHumidityPct.min ||
+              effectiveRelativeHumidityPct >
+                safeRelativeHumidityPct.max)) ||
           !ventilationOn;
         return {
           state: {
@@ -4663,8 +5339,6 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                     ...candidate,
                     storageQuality: {
                       ...quality,
-                      holdingTempC: temperatureC,
-                      holdingRhPct: relativeHumidityPct,
                       ventilationOn,
                     },
                   }
@@ -4675,18 +5349,23 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             lotId,
             cropId: lot.productId,
-            holdingTempC: temperatureC,
-            holdingRhPct: relativeHumidityPct,
+            holdingTempC: effectiveTemperatureC,
+            holdingRhPct: effectiveRelativeHumidityPct,
+            climateSource: derivedCellar.source,
             ventilationOn,
             safeTemperatureC,
             safeRelativeHumidityPct,
             withinCatalogBand: !outOfBand,
-            ...(ignoredProtectionArgs.length > 0
+            ...(ignoredProtectionArgs.length > 0 ||
+            ignoredClimateArgs.length > 0
               ? {
-                  ignoredArgs: ignoredProtectionArgs,
+                  ignoredArgs: [
+                    ...ignoredProtectionArgs,
+                    ...ignoredClimateArgs,
+                  ],
                   enablingTool: 'manage_storage',
                   protectionNote:
-                    'clamp protection is the paid manage_storage action=protect_clamp path; use that tool to protect this lot',
+                    'clamp protection is the paid manage_storage action=protect_clamp path; temperature and humidity are derived from structure, weather and ventilation',
                 }
               : {}),
             ...(outOfBand

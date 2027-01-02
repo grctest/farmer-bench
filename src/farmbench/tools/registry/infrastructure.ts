@@ -4,6 +4,7 @@ import {
   blowoutProbabilityForField,
   nightlyBlowoutRisk,
 } from '../../engine/agronomy-field-weather.ts';
+import { AUTOMATION_ASSET_PROFILES } from '../../engine/automation-profiles.ts';
 import {
   binSafetyStatus,
   type ResolvedBinEntrySafety,
@@ -40,19 +41,25 @@ import {
   repairInfrastructureAsset,
   SANDBAGGING_COST_CENTS,
   storageDustStatus,
+  structureSaleGrossCents,
 } from '../../engine/infrastructure-assets.ts';
+import { infrastructureDaysUntilDue } from '../../engine/infrastructure-service.ts';
 import {
   accountBalanceCents,
   type LedgerEntry,
   postLedgerEntry,
 } from '../../engine/ledger.ts';
+import {
+  AUCTION_TRANSPORT_CENTS,
+  auctionSettlement,
+} from '../../engine/machinery.ts';
 import { fieldPondDepthMm } from '../../engine/observe-views.ts';
-import { infrastructureDaysUntilDue } from '../../engine/infrastructure-service.ts';
 import {
   applyPowerAvailabilityBucket,
   GENERATOR_REGISTRATION_FUEL_L,
   GENERATOR_REGISTRATION_KW,
   generatorReserveCapacityL,
+  generatorUsable,
   installGenerator,
 } from '../../engine/power-system.ts';
 import { infrastructureAssetNavCentsFor } from '../../engine/scoring-nav-helpers.ts';
@@ -60,6 +67,7 @@ import type { FarmState } from '../../engine/state/types.ts';
 import { storageAirForDay } from '../../engine/storage-logistics.ts';
 import {
   effectiveDrainageCoefficientMmPerDay,
+  recordTileInspection,
   repairTileBlowout,
   tileBlowoutRepairCostCents,
   yardRunoffObservation,
@@ -68,6 +76,7 @@ import {
 import { controlledDrainageRetention } from '../../engine/water-operations.ts';
 import {
   BURST_PIPE_REPAIR_COST_CENTS,
+  BURST_REPAIR_WINDOW_DAYS,
   burstActive,
   burstPipeOutcome,
   clearBurstFromField,
@@ -164,6 +173,17 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       description:
         `Register an infrastructure asset (${INFRASTRUCTURE_ASSET_KINDS.join(', ')}) ` +
         'at the published registration cost; the engine sets condition, annual due day and repair cost from the kind, so caller-supplied conditionPct, dueDay and repairCostCents are ignored and echoed in ignoredArgs. An optional fieldId must name an existing field, and the inventory is capped. A registered generator installs hardware only: install the generator_auto_transfer automation via buy_automation so it can carry a grid outage.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          assetId: { type: 'string' },
+          asset_id: { type: 'string' },
+          kind: { type: 'string', enum: [...INFRASTRUCTURE_ASSET_KINDS] },
+          fieldId: { type: 'string' },
+        },
+        required: ['kind'],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind');
@@ -175,9 +195,24 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const assetKind = kind as InfrastructureAssetKind;
-        const id =
-          stringArg(input, 'assetId') ||
-          `${kind}-${state.clock.yearIndex}-${state.clock.day}`;
+        const requestedId = stringArgAny(input, 'assetId', 'asset_id');
+        const existingIds = new Set(
+          (state.extendedSystems?.infrastructure?.assets ?? []).map(
+            (asset) => asset.id,
+          ),
+        );
+        let id = requestedId;
+        if (id.length === 0) {
+          // Two registrations of one kind on the same day must not collide on
+          // the generated default id; append the first free sequence suffix.
+          const stem = `${kind}-${state.clock.yearIndex}-${state.clock.day}`;
+          id = stem;
+          let sequence = 2;
+          while (existingIds.has(id)) {
+            id = `${stem}-${sequence}`;
+            sequence += 1;
+          }
+        }
         const fieldId = stringArg(input, 'fieldId');
         if (
           fieldId.length > 0 &&
@@ -273,7 +308,22 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state: next,
             code: 'OK',
-            data: { ...asset, costCents, ignoredArgs },
+            data: {
+              ...asset,
+              costCents,
+              ignoredArgs,
+              // Hardware only: name the companion transfer switch the
+              // generator still needs before it can carry an outage.
+              ...(assetKind === 'generator'
+                ? {
+                    powerPrerequisite: {
+                      requiresTool: 'buy_automation',
+                      transferSwitchInstalled:
+                        next.extendedSystems?.power?.autoTransfer === true,
+                    },
+                  }
+                : {}),
+            },
           };
         } catch (error) {
           return {
@@ -302,7 +352,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       },
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const assetId = stringArg(input, 'assetId');
+        const assetId = stringArgAny(input, 'assetId', 'asset_id');
         if (context?.seed === undefined || context.seed.length === 0) {
           return {
             state,
@@ -349,21 +399,30 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         additionalProperties: false,
         properties: {
           assetId: { type: 'string' },
+          asset_id: { type: 'string' },
           work_order_id: { type: 'string' },
+          workOrderId: { type: 'string' },
           order_id: { type: 'string' },
+          orderId: { type: 'string' },
         },
         required: ['assetId'],
       },
       invoke: (state, args) => {
         const input = asRecord(args);
-        const assetId = stringArg(input, 'assetId');
+        const assetId = stringArgAny(input, 'assetId', 'asset_id');
         const asset = state.extendedSystems?.infrastructure?.assets.find(
           (candidate) => candidate.id === assetId,
         );
         if (asset === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { assetId } };
         }
-        const workOrderId = stringArgAny(input, 'work_order_id', 'order_id');
+        const workOrderId = stringArgAny(
+          input,
+          'workOrderId',
+          'work_order_id',
+          'orderId',
+          'order_id',
+        );
         if (workOrderId.length > 0) {
           const order = state.workOrders.find(
             (candidate) =>
@@ -471,52 +530,98 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Read the infrastructure inventory with condition, next due day, failed status, repair cost, overdue days, service factor and next enabling tool.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: (state.extendedSystems?.infrastructure?.assets ?? []).map(
-          (asset) => ({
-            ...asset,
-            overdueDays: infrastructureOverdueDays(state, asset),
-            daysUntilDue: infrastructureDaysUntilDue(state, asset),
-            enablingTool:
-              asset.failed === true
-                ? 'repair_infrastructure_asset'
-                : infrastructureOverdueDays(state, asset) > 0
-                  ? 'inspect_infrastructure_asset'
-                  : null,
-            serviceFactor: infrastructureKindFactor(
-              state,
-              asset.kind,
-              asset.fieldId,
-            ),
-            serviceAvailable:
-              asset.failed !== true &&
-              infrastructureServiceFactor(state, asset.kind, asset.fieldId) > 0,
-            ...(asset.kind === 'pump' || asset.kind === 'well'
-              ? {
-                  waterServiceAvailable:
-                    infrastructureKindFactor(state, asset.kind, asset.fieldId) >
-                    0,
-                }
-              : {}),
-            ...(asset.fieldId === undefined
-              ? {}
-              : (() => {
-                  const gate = infrastructureFieldGate(state, asset.fieldId);
-                  return gate.blocked
-                    ? {
-                        blockingCode: gate.code,
-                        failedAssetIds: gate.data.failedAssetIds,
-                        failedKinds: gate.data.failedKinds,
-                        scope: gate.data.scope,
-                        enablingTool: gate.data.enablingTool,
-                      }
-                    : {};
-                })()),
-          }),
-        ),
-      }),
+      invoke: (state, _args, context) => {
+        // A construct work order restores a non-structure asset by +10/yr but
+        // needs a `construct`-capable machine: disclose the next enabling tool
+        // so a fence owner without a skid loader can see the `buy_machine` path.
+        const catalogMachines = context?.catalog?.equipment.machines ?? [];
+        const fleetConstructCapable = state.machinery.machines.some(
+          (machine) => {
+            const entry = catalogMachines.find(
+              (candidate) => candidate.id === machine.equipmentId,
+            );
+            if (entry?.capabilities.includes('construct') === true) return true;
+            const attachmentId =
+              machine.attachmentId ?? machine.configure?.attachmentId;
+            return (
+              attachmentId !== undefined &&
+              catalogMachines
+                .find((candidate) => candidate.id === attachmentId)
+                ?.capabilities.includes('construct') === true
+            );
+          },
+        );
+        const constructEnablingTool = fleetConstructCapable
+          ? 'start_work_order'
+          : 'buy_machine';
+        const power = state.extendedSystems?.power;
+        return {
+          state,
+          code: 'OK',
+          data: (state.extendedSystems?.infrastructure?.assets ?? []).map(
+            (asset) => ({
+              ...asset,
+              overdueDays: infrastructureOverdueDays(state, asset),
+              daysUntilDue: infrastructureDaysUntilDue(state, asset),
+              constructAvailable: fleetConstructCapable,
+              constructEnablingTool,
+              enablingTool:
+                asset.failed === true
+                  ? 'repair_infrastructure_asset'
+                  : infrastructureOverdueDays(state, asset) > 0
+                    ? 'inspect_infrastructure_asset'
+                    : asset.conditionPct < 100
+                      ? 'repair_infrastructure_asset'
+                      : asset.kind === 'generator' &&
+                          power?.autoTransfer !== true
+                        ? 'buy_automation'
+                        : null,
+              serviceFactor: infrastructureKindFactor(
+                state,
+                asset.kind,
+                asset.fieldId,
+              ),
+              serviceAvailable:
+                asset.failed !== true &&
+                infrastructureServiceFactor(state, asset.kind, asset.fieldId) >
+                  0 &&
+                (asset.kind !== 'generator' || generatorUsable(state)),
+              ...(asset.kind === 'generator'
+                ? {
+                    transferSwitchReady: power?.autoTransfer === true,
+                    ...(power?.autoTransfer === true
+                      ? {}
+                      : { requiresTool: 'buy_automation' }),
+                  }
+                : {}),
+              ...(asset.kind === 'pump' || asset.kind === 'well'
+                ? {
+                    waterServiceAvailable:
+                      infrastructureKindFactor(
+                        state,
+                        asset.kind,
+                        asset.fieldId,
+                      ) > 0,
+                  }
+                : {}),
+              ...(asset.fieldId === undefined
+                ? {}
+                : (() => {
+                    const gate = infrastructureFieldGate(state, asset.fieldId);
+                    return gate.blocked
+                      ? {
+                          blockingCode: gate.code,
+                          failedAssetIds: gate.data.failedAssetIds,
+                          failedKinds: gate.data.failedKinds,
+                          scope: gate.data.scope,
+                          enablingTool: gate.data.enablingTool,
+                        }
+                      : {};
+                  })()),
+            }),
+          ),
+        };
+      },
     },
   },
   {
@@ -559,30 +664,41 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: {
-            structures: structures.map((structure) => ({
-              id: structure.id,
-              name: structure.name,
-              condition: structure.condition,
-              capacity: structure.capacity,
-              capacityUnit: structure.capacityUnit,
-              resaleValueCents: structure.resaleValueCents,
-              capacityFactor: energyCapacityFactor(structure.condition),
-              stormDamagePct: Math.min(
-                Math.max(0, 100 - structure.condition),
-                structure.stormDamagePct ?? 0,
-              ),
-              floodProtected: structure.floodProtected === true,
-              stormProtected: structure.stormProtected === true,
-              cause: structure.cause ?? null,
-              enablingTool:
-                structure.condition >= 100
-                  ? 'sell_structure'
-                  : 'repair_structure',
-              enablingTools:
-                structure.condition >= 100
-                  ? ['sell_structure']
-                  : ['sell_structure', 'repair_structure'],
-            })),
+            structures: structures.map((structure) => {
+              const saleGrossCents = structureSaleGrossCents(structure);
+              const saleSettlement = auctionSettlement(
+                saleGrossCents,
+                AUCTION_TRANSPORT_CENTS,
+              );
+              return {
+                id: structure.id,
+                name: structure.name,
+                condition: structure.condition,
+                capacity: structure.capacity,
+                capacityUnit: structure.capacityUnit,
+                resaleValueCents: structure.resaleValueCents,
+                capacityFactor: energyCapacityFactor(structure.condition),
+                stormDamagePct: Math.min(
+                  Math.max(0, 100 - structure.condition),
+                  structure.stormDamagePct ?? 0,
+                ),
+                floodProtected: structure.floodProtected === true,
+                stormProtected: structure.stormProtected === true,
+                cause: structure.cause ?? null,
+                saleQuoteCents: saleSettlement.grossCents,
+                saleCommissionCents: saleSettlement.commissionCents,
+                saleTransportCents: saleSettlement.transportCents,
+                netProceedsCents: saleSettlement.netCents,
+                enablingTool:
+                  structure.condition >= 100
+                    ? 'sell_structure'
+                    : 'repair_structure',
+                enablingTools:
+                  structure.condition >= 100
+                    ? ['sell_structure']
+                    : ['sell_structure', 'repair_structure'],
+              };
+            }),
           },
         };
       },
@@ -716,6 +832,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         data: {
           deadlineDay: WINTERISATION_DEADLINE_DAY,
           burstRepairCostCents: BURST_PIPE_REPAIR_COST_CENTS,
+          burstRepairWindowDays: BURST_REPAIR_WINDOW_DAYS,
           enablingTool: 'winterise_irrigation',
           fields: state.fields
             .filter((field) =>
@@ -725,6 +842,9 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                 ...(field.pivotUniformityPct === undefined
                   ? {}
                   : { pivotUniformityPct: field.pivotUniformityPct }),
+                ...(field.parcelFeatures === undefined
+                  ? {}
+                  : { parcelFeatures: field.parcelFeatures }),
               }),
             )
             .map((field) => {
@@ -1035,7 +1155,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       },
       invoke: (state, args) => {
         const input = asRecord(args);
-        const assetId = stringArg(input, 'assetId');
+        const assetId = stringArgAny(input, 'assetId', 'asset_id');
         const assetIds = assetId
           .split(',')
           .map((item) => item.trim())
@@ -1184,12 +1304,6 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           windMs = 0;
         }
         const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
-        if (
-          fieldId.length > 0 &&
-          !state.fields.some((field) => field.id === fieldId)
-        ) {
-          return { state, code: 'NOT_FOUND', data: { fieldId } };
-        }
         const drainageFields = state.fields.filter(
           (field) => fieldId.length === 0 || field.id === fieldId,
         );
@@ -1226,6 +1340,8 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   effectiveDrainageMmPerDay: 0,
                   blowoutProbability: 0,
                   seasonalBlowoutProbability: 0,
+                  lastTileInspectionDay: null,
+                  lastTileInspectionYear: null,
                   pondDepthMm: Math.round(fieldPondDepthMm(field) * 10) / 10,
                   enablingTool: 'install_tile',
                   enablingArgs: { fieldId: field.id },
@@ -1252,6 +1368,8 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                 waterwayConditionPct: Math.round(
                   (drainage.waterwayCondition ?? 1) * 100,
                 ),
+                lastTileInspectionDay: drainage.lastTileInspectionDay ?? null,
+                lastTileInspectionYear: drainage.lastTileInspectionYear ?? null,
                 pondDepthMm: Math.round(fieldPondDepthMm(field) * 10) / 10,
                 blowoutProbability: nightlyBlowoutRisk({
                   state,
@@ -1344,7 +1462,10 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         const fields = [...state.fields];
         fields[index] = {
           ...field,
-          drainage: repairTileBlowout(field.drainage),
+          drainage: recordTileInspection(
+            repairTileBlowout(field.drainage),
+            state.clock,
+          ),
         };
         const boundOrder = state.workOrders.find(
           (order) =>
@@ -1389,6 +1510,8 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : { boundWorkOrderId: boundOrder.id }),
             repairCostCents: costCents,
+            lastTileInspectionDay: state.clock.day,
+            lastTileInspectionYear: state.clock.yearIndex,
             restoredDrainageMmPerDay: effectiveDrainageCoefficientMmPerDay(
               fields[index]?.drainage ?? field.drainage,
               state.clock.day,
@@ -1415,7 +1538,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       },
       invoke: (state, args) => {
         const input = asRecord(args);
-        const assetId = stringArg(input, 'assetId');
+        const assetId = stringArgAny(input, 'assetId', 'asset_id');
         if (assetId.length === 0) {
           return {
             state,
@@ -1503,22 +1626,68 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                 entries,
               )
             : state.ledger;
+        const remainingAssets = assets.filter(
+          (candidate) => candidate.id !== assetId,
+        );
+        // Retiring a generator removes its 20 kW / 100 L contribution from the
+        // power seam, mirroring `sellAutomationAsset`'s rebuild from the
+        // surviving sources; another generator or transfer switch keeps the
+        // seam intact, and the last transfer source clears `autoTransfer`.
+        const nextPower = (() => {
+          if (asset.kind !== 'generator') return undefined;
+          const power = state.extendedSystems?.power;
+          if (power === undefined) return undefined;
+          const remainingGenerators = remainingAssets.filter(
+            (candidate) => candidate.kind === 'generator',
+          );
+          const switches = (
+            state.extendedSystems?.automationAssets?.assets ?? []
+          ).filter((candidate) => candidate.kind === 'generator_auto_transfer');
+          const transferKw = switches.reduce(
+            (sum, candidate) =>
+              sum +
+              (AUTOMATION_ASSET_PROFILES[candidate.kind]?.generationKw ?? 0),
+            0,
+          );
+          const transferFuel = switches.reduce(
+            (sum, candidate) =>
+              sum +
+              (AUTOMATION_ASSET_PROFILES[candidate.kind]?.fuelReserveL ?? 0),
+            0,
+          );
+          const { autoTransferSource: _priorTransferSource, ...priorPower } =
+            power;
+          void _priorTransferSource;
+          return {
+            ...priorPower,
+            generatorKw:
+              transferKw +
+              remainingGenerators.length * GENERATOR_REGISTRATION_KW,
+            generatorFuelL:
+              transferFuel +
+              remainingGenerators.length * GENERATOR_REGISTRATION_FUEL_L,
+            autoTransfer: switches.length > 0,
+          };
+        })();
         return {
-          state: applyInfrastructureServiceDerates({
-            ...state,
-            ledger,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            },
-            extendedSystems: {
-              ...state.extendedSystems,
-              infrastructure: {
-                ...state.extendedSystems?.infrastructure,
-                assets: assets.filter((candidate) => candidate.id !== assetId),
+          state: applyPowerAvailabilityBucket(
+            applyInfrastructureServiceDerates({
+              ...state,
+              ledger,
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
               },
-            },
-          }),
+              extendedSystems: {
+                ...state.extendedSystems,
+                ...(nextPower === undefined ? {} : { power: nextPower }),
+                infrastructure: {
+                  ...state.extendedSystems?.infrastructure,
+                  assets: remainingAssets,
+                },
+              },
+            }),
+          ),
           code: 'OK',
           data: {
             assetId,

@@ -136,3 +136,38 @@ All touched docs resolve:
 - Runtime-probed claims: 0.
 - Overall entity verdict: **Partially functional**.
 
+
+## Post-implementation verification (2027-01-01)
+
+Re-run against the working tree after the fixes in [findings-and-fixes.md](findings-and-fixes.md#implementation-status). Every command below was run from the repo root; only narrow, file-scoped checks were used.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/collateral-lien-readiness.test.ts` | **11 pass / 0 fail** — new regression file (LIEN-05, 06, 07, 08, 10, 11, 12, 13, 14, 15) |
+| `bun test tests/unit/engine/p1-lien-covenants.test.ts` | **3 pass / 0 fail** — stale elevator-grain test now selects a bushel lot (it was picking the diesel lot in `inventory[0]` and failing `UNIT_MISMATCH` before reaching the lien gate) |
+| `bun test tests/unit/engine/covenant-marker-cure.test.ts` | **5 pass / 0 fail** — stale "waiver clears the year-scoped marker" expectation replaced with the current contract (waiver prices the breach once, keeps the input marker) plus a `COVENANT_BREACH` notice assertion |
+| `bun test tests/collateral-receipt.test.ts tests/warehouse-receipt-implementation.test.ts` | **20 pass / 0 fail** — LIEN-09 receipt scope (already in tree) |
+| `bun test tests/unit/engine/collateral-lien-badges.test.ts` | **6 pass / 1 fail** — the one failure is **unrelated and pre-existing**: `settle_crop_share` now rejects an unattributable lot with `LOT_NOT_FROM_LEASE` (leases-domain change), so the badge test's synthetic lot never reaches the covenant writer. Not part of this report's findings; left untouched |
+| `bunx biome check <touched files>` | clean after `--write` (`lender.ts`, `observe.ts`, `observe-alerts.ts`, `finance.ts`, `finance-credit.ts`, `species-husbandry.ts`, the three test files) |
+| scoped `tsc --noEmit` on the touched files (temporary `tsconfig.collateral-lien-check.json`, deleted after) | exit 0 |
+| `bun run types` | **terminated by the 500 s timeout** (whole-repo type check does not finish on this machine within the budget); the scoped type check above covered the changed files and their import graph |
+
+### Probe evidence (fixed-seed read-only probes, seed `collateral-lien-audit-2026`, ruleset `realism_v1`, `buildStartingState(default catalog)`)
+
+- LIEN-05: pledge machine against term loan → `refinance_loan` → binding rewritten to `<loanId>-refi-1` → `pay_off_lien` OK (`payoffCents: 101000`) → `release_lien` OK → `sell_machine` OK.
+- LIEN-06: pledge → `pay_off_lien` → `release_lien` → `pledge_collateral` returns `alreadyPledged: false`, `borrowingHeadroomCents: 202500`, and `sell_machine` answers `SALE_REQUIRES_LIEN_RELEASE`.
+- LIEN-07: `flagCollateralSalesWithoutConsent` marks a vanished pledge (`covenant_breach_open:0:no_collateral_sale_without_consent`) and leaves a live pledge clean.
+- LIEN-08: after a day-306 breach `get_lender_status` returns `cureByDay: 313`, `openBreachCovenants: ["no_new_debt","insurance_maintained"]`, `waiverFeeCents: 50000`, `defaultImminent: false`; `namedDeadlines` includes `lender:cure:0:313:get_lender_status`; `buildObservation().lender` exposes `cureByDay` and `openBreachCovenants`.
+- LIEN-10: `covenantResults` with zero liabilities returns `{ covenant: "min_current_ratio", breached: false, observed: null, threshold: 1.2, unbounded: true }` and `JSON.stringify` contains no `Infinity`.
+- LIEN-11: invalid `loanId` → `ignoredArgs: ["loanId"]`, `appliedLoanId: null`.
+- LIEN-12: pledged contaminated egg lot → `dispose_contaminated_eggs` refuses with `SALE_REQUIRES_LIEN_RELEASE`.
+- LIEN-13: egg lot → `INELIGIBLE_COLLATERAL` (`enablingTool: get_inventory`); unknown id → `UNKNOWN_COLLATERAL`.
+- LIEN-14: `pledgedCollateral[0]` carries `pledgedAt: { yearIndex: 0, day: 1 }`, `releasedAt: null`, `securedLoanId`.
+
+### Overall entity verdict after implementation
+
+**Functional** — the single-season loop and the refinance / re-pledge / covenant-cure repeatability paths are implemented and covered by passing tests. The earlier "Partially functional" verdict is retained above as the audit-time record.
+
+### Re-run note (later the same day)
+
+`tests/unit/engine/covenant-marker-cure.test.ts` passed (5/5) when the fixes were landed. A later re-run of that file fails to *load* with `ReferenceError: Cannot access 'FROST_CROP_HARDINESS_C' before initialization` at `src/farmbench/engine/water-rights.ts:1387` — a transient export-order breakage from another in-flight worker outside this report's scope. `tests/unit/engine/collateral-lien-readiness.test.ts` (11/11) and `tests/unit/engine/p1-lien-covenants.test.ts` (3/3) still pass against the same tree.

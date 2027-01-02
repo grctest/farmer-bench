@@ -29,6 +29,28 @@ function invokeInsurance(state: FarmState, name: string, args: unknown) {
   return entry.tool.invoke(state, args, undefined);
 }
 
+/** A qualifying natural event is the persisted evidence that dates a loss. */
+function withLossEvent(state: FarmState, day: number): FarmState {
+  return {
+    ...state,
+    events: [
+      ...state.events,
+      {
+        id: `EVT-LOSS-${day}`,
+        eventId: 'drought',
+        name: 'Drought',
+        day,
+        yearIndex: state.clock.yearIndex,
+        phase: 'morning',
+        startTick: 0,
+        expiresAtTick: 400,
+        severity: 'high' as const,
+        affectedSystems: ['fields'],
+      },
+    ],
+  };
+}
+
 describe('RF-17 non-crop recovery cap', () => {
   test('engine helpers never pay more than the carried sum insured', () => {
     expect(coinsurancePayoutCents(50_000_000, 100, 80)).toBe(100);
@@ -201,14 +223,20 @@ describe('RF-5 RMA calendar wiring', () => {
         funds: enrolled.state.programsState?.funds ?? {},
       },
     };
+    // The published Dec-10 cutoff is a run-day deadline (day 285), so a
+    // timely notice must be dated on or before it.
+    const timelyLossDay = RMA_INSURANCE_DEADLINES.dec10CutoffDay - 1;
     const timelyDay = {
-      ...documented,
-      clock: { ...documented.clock, day: 301 },
+      ...withLossEvent(documented, timelyLossDay),
+      clock: {
+        ...documented.clock,
+        day: RMA_INSURANCE_DEADLINES.dec10CutoffDay,
+      },
     };
     const timely = invokeInsurance(timelyDay, 'report_crop_loss', {
       policyId: 'POL-DATE',
-      lossDay: 300,
-      reportedDay: 301,
+      lossDay: timelyLossDay,
+      reportedDay: RMA_INSURANCE_DEADLINES.dec10CutoffDay,
       documentsComplete: true,
     });
     expect(timely.code).toBe('OK');
@@ -217,7 +245,7 @@ describe('RF-5 RMA calendar wiring', () => {
     );
 
     const afterCutoffDay = {
-      ...documented,
+      ...withLossEvent(documented, RMA_INSURANCE_DEADLINES.dec10CutoffDay + 1),
       clock: {
         ...documented.clock,
         day: RMA_INSURANCE_DEADLINES.dec10CutoffDay + 2,

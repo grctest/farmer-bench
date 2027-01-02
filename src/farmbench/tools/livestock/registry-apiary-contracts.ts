@@ -430,6 +430,7 @@ export function manageApiaryContracts(
         data: { hiveCount, maxHives: offer.maxHives },
       };
     }
+    const rentIn = offer.direction === 'rent-in';
     // A field-less offer accepted with no `fieldId` is the documented paid
     // rent-out path: the farm rents its colonies out without a farm field
     // binding. A farm-field binding stays an internal service (BEE-C1), and a
@@ -496,39 +497,42 @@ export function manageApiaryContracts(
         };
       }
     }
-    const reserved = new Set(
-      (state.apiaryContracts ?? [])
-        .filter((prior) => prior.status === 'accepted')
-        .flatMap((prior) => prior.colonyIds),
-    );
-    const colonyIds = state.apiary
-      .filter(
-        (entry) =>
-          entry.colony.population > 0 &&
-          entry.colony.healthPct > 0 &&
-          !reserved.has(entry.colony.id),
-      )
-      .slice(0, hiveCount)
-      .map((entry) => entry.colony.id);
-    if (colonyIds.length !== hiveCount) {
-      const liveHives = state.apiary.filter(
-        (entry) => entry.colony.population > 0 && entry.colony.healthPct > 0,
-      ).length;
-      return {
-        state,
-        code: 'NO_LIVING_COLONIES',
-        data: {
-          hiveCount,
-          availableHives: colonyIds.length,
-          ...(liveHives > colonyIds.length
-            ? {
-                reason:
-                  'live colonies are reserved by accepted pollination contracts; cancel or wait for settlement',
-                enablingTool: 'manage_bees action=cancel_contract',
-              }
-            : {}),
-        },
-      };
+    let colonyIds: string[] = [];
+    if (!rentIn) {
+      const reserved = new Set(
+        (state.apiaryContracts ?? [])
+          .filter((prior) => prior.status === 'accepted')
+          .flatMap((prior) => prior.colonyIds),
+      );
+      colonyIds = state.apiary
+        .filter(
+          (entry) =>
+            entry.colony.population > 0 &&
+            entry.colony.healthPct > 0 &&
+            !reserved.has(entry.colony.id),
+        )
+        .slice(0, hiveCount)
+        .map((entry) => entry.colony.id);
+      if (colonyIds.length !== hiveCount) {
+        const liveHives = state.apiary.filter(
+          (entry) => entry.colony.population > 0 && entry.colony.healthPct > 0,
+        ).length;
+        return {
+          state,
+          code: 'NO_LIVING_COLONIES',
+          data: {
+            hiveCount,
+            availableHives: colonyIds.length,
+            ...(liveHives > colonyIds.length
+              ? {
+                  reason:
+                    'live colonies are reserved by accepted pollination contracts; cancel or wait for settlement',
+                  enablingTool: 'manage_bees action=cancel_contract',
+                }
+              : {}),
+          },
+        };
+      }
     }
     if (
       (state.apiaryContracts ?? []).some(
@@ -549,15 +553,16 @@ export function manageApiaryContracts(
     }
     // The farm's own field pollinated by the farm's own colonies is an
     // internal service: no deposit, no fee and no cash leg (BEE-C1).
-    const internalPollination = pollinationContractIsInternal(state, {
-      fieldId: bindingFieldId,
-    });
+    const internalPollination =
+      !rentIn &&
+      pollinationContractIsInternal(state, {
+        fieldId: bindingFieldId,
+      });
+    const billedHives = rentIn ? hiveCount : colonyIds.length;
     const feeDepositCents = internalPollination
       ? 0
       : Math.round(
-          offer.feeCentsPerHive *
-            colonyIds.length *
-            POLLINATION_BOOKING_FEE_SHARE,
+          offer.feeCentsPerHive * billedHives * POLLINATION_BOOKING_FEE_SHARE,
         );
     if (feeDepositCents > 0 && state.finance.cashCents < feeDepositCents) {
       return {
@@ -584,7 +589,12 @@ export function manageApiaryContracts(
       acceptedYearIndex: state.clock.yearIndex,
       acceptedDay: state.clock.day,
       status: 'accepted',
-      direction: internalPollination ? 'internal' : 'rent-out',
+      direction: rentIn
+        ? 'rent-in'
+        : internalPollination
+          ? 'internal'
+          : 'rent-out',
+      ...(rentIn ? { rentedInHives: hiveCount } : {}),
       settlementRisk: offer.settlementRisk,
       ...(offer.counterpartyId === undefined
         ? {}

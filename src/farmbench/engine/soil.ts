@@ -4,6 +4,10 @@
  * (`nitrateNitrogenKgHa`); Darcy multi-layer transport is a future chunk, not
  * this one. Leaching, denitrification and uptake all draw on the one pool.
  */
+import { poundsPerAcreToKilogramsPerHectare } from '../core/units.ts';
+
+/** One catalog lb/acre on the soil kg/ha basis (1 lb/ac = 1.12085 kg/ha). */
+const POUNDS_PER_ACRE_KG_PER_HECTARE = poundsPerAcreToKilogramsPerHectare(1);
 export interface SoilState {
   readonly texture: SoilTexture;
   readonly organicMatterPct: number;
@@ -856,9 +860,21 @@ export function withOrganicMatter(
  * response curve in `soil-variable-rate.ts` so the recommendation, advisory
  * projection and engine response cannot drift; re-exported here.
  */
-import { LIME_NEUTRAL_PH, limePhResponse } from './soil-variable-rate.ts';
+import {
+  LIME_NEUTRAL_PH,
+  LIME_SATURATION_TONS_PER_ACRE,
+  LIME_TON_KG,
+  LIME_TON_LB,
+  limePhResponse,
+} from './soil-variable-rate.ts';
 
-export { LIME_NEUTRAL_PH, limePhResponse };
+export {
+  LIME_NEUTRAL_PH,
+  LIME_SATURATION_TONS_PER_ACRE,
+  LIME_TON_KG,
+  LIME_TON_LB,
+  limePhResponse,
+};
 
 // @lat: [[crops#Crops and soil#Soil amendments and biologicals]]
 /**
@@ -989,6 +1005,30 @@ export function soilTestPpmToKgHa(
 /** Converts fertilizer or removal expressed as P₂O₅ to elemental phosphorus. */
 export function p2o5KgHaToElementalPKgHa(p2o5KgHa: number): number {
   return validateFluxAmount(p2o5KgHa, 'P₂O₅ amount') * P2O5_TO_P;
+}
+
+/**
+ * Converts elemental soil phosphorus (kg/ha) onto the catalog P₂O₅ lb/ac
+ * basis so a status read can be turned into a `fertilise_field` rate.
+ */
+export function elementalPKgHaToP2O5LbPerAcre(elementalPKgHa: number): number {
+  return (
+    validateFluxAmount(elementalPKgHa, 'elemental P amount') /
+    P2O5_TO_P /
+    POUNDS_PER_ACRE_KG_PER_HECTARE
+  );
+}
+
+/**
+ * Converts elemental soil potassium (kg/ha) onto the catalog K₂O lb/ac basis
+ * so a status read can be turned into a `fertilise_field` rate.
+ */
+export function elementalKKgHaToK2OLbPerAcre(elementalKKgHa: number): number {
+  return (
+    validateFluxAmount(elementalKKgHa, 'elemental K amount') /
+    K2O_TO_K /
+    POUNDS_PER_ACRE_KG_PER_HECTARE
+  );
 }
 
 /** Converts fertilizer or removal expressed as K₂O to elemental potassium. */
@@ -1550,6 +1590,38 @@ export function decayHerbicideCarryover(
   }
   const daily = Math.min(0.5, 0.02 + organicMatterPct * 0.006);
   return Math.max(0, Math.min(1, current * (1 - daily) ** days));
+}
+
+/** Carryover band word published beside the residue value. */
+export function herbicideCarryoverBand(
+  carryover: number,
+): 'clear' | 'low' | 'caution' | 'restricted' {
+  return carryover < 0.1
+    ? 'clear'
+    : carryover < 0.4
+      ? 'low'
+      : carryover < 0.7
+        ? 'caution'
+        : 'restricted';
+}
+
+/**
+ * Whole days for the residue to decay to the clear band (below 0.1) under the
+ * field's own organic-matter decay curve. Shared by observation and the
+ * plant-back gate so both publish the same horizon.
+ */
+export function herbicideDaysToSafe(
+  carryover: number,
+  organicMatterPct: number,
+  threshold = 0.1,
+): number {
+  let days = 0;
+  let remaining = Math.max(0, carryover);
+  while (remaining >= threshold && days < 3650) {
+    remaining = decayHerbicideCarryover(remaining, organicMatterPct, 1);
+    days += 1;
+  }
+  return days;
 }
 
 /** Phosphorus stratification 0..1 under surface application/no-till vs tillage. */

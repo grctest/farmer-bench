@@ -28,6 +28,31 @@ export interface OperationPlan {
 
 const ACRES_PER_HECTARE = 2.4710538147;
 
+/**
+ * Published working speed used when a catalog implement row carries no
+ * `working_speed_kph`. Purpose: the capacity plan and the status projection
+ * must derive the same acres-per-hour from the same fallback. Owner:
+ * engine/physics; Sync: matches the legacy `speedKmh` default of 6.
+ */
+export const DEFAULT_IMPLEMENT_WORK_SPEED_KPH = 6;
+
+/** Base field efficiency applied to implement width and speed plans. */
+export const IMPLEMENT_BASE_EFFICIENCY = 0.8;
+
+/**
+ * Derived acres-per-hour from a published implement width and working speed.
+ * Purpose: one shared authority for the capacity plan and the machinery
+ * status projection instead of a duplicated constant. Owner: engine/physics.
+ */
+export function areaRateAcHFor(
+  widthM: number,
+  speedKph: number,
+  efficiency: number = IMPLEMENT_BASE_EFFICIENCY,
+): number {
+  const areaRateHaH = (widthM * speedKph * efficiency) / 10;
+  return areaRateHaH * ACRES_PER_HECTARE;
+}
+
 // @lat: [[engine-support#Engine support utilities#Memory and physics]]
 /** Computes pass geometry, area rate, and time from */
 export function planOperation(

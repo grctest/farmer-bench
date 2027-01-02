@@ -64,3 +64,45 @@ and `tools.md` (pest-related sections); root `README.md`; `CHANGELOG.md`.
 - No fixed-seed dispatcher run; economic viability and second-season
   repeatability are source-derived only.
 - `bun test` was deliberately not run per audit instructions.
+
+## Implementation verification (2027-01-02)
+
+Commands run after the implementation pass (narrow, targeted only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/pests-potato-late-blight.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/potato-late-blight-zoned.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/biofixes-beneficials.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/engine/beneficial-window.test.ts` | 3 pass, 0 fail |
+| `bun test tests/apiary-economics.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-potato.test.ts` | 21 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts` | 14 pass, 0 fail |
+| `bun test tests/consultation-conflict.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/engine/crop-protection-harvest-mistakes.test.ts` | 24 pass, 0 fail |
+| `bunx biome check <touched files>` | clean on touched lines (pre-existing format/unused-import diagnostics in shared `crop-zone-commit.ts` / `crop-completion-harvest.ts` predate this pass) |
+| `lat check` | exit 0 |
+
+### Environment / shared-tree blockers observed
+
+- `tests/unit/final-bio-weeds.test.ts` — fails to load with
+  `ReferenceError: Cannot access 'observeToolEntries' before initialization`
+  (`src/farmbench/tools/registry.ts:136`). Re-ran twice, persists; unrelated
+  latent module cycle in the shared dirty tree (not caused by this pass).
+- `tests/unit/engine/humidity-leaf-wetness-disease.test.ts` — fails to load
+  with `ReferenceError: Cannot access 'COUNTERFACTUAL_LENSES' before
+  initialization` (`src/farmbench/validity/reference-artifact.ts:50`). Re-ran
+  twice, persists; same shared-tree module-cycle noise.
+- `tests/unit/engine/pests.test.ts` — one pre-existing failure (`the shared
+  Sclerotinia profile reaches every host crop` expects only dry_bean/sunflower,
+  while the shared tree now includes canola); unrelated to this report.
+
+### Additional targeted tests run after F-04 test updates
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/beneficials-lady-beetle.test.ts` | 13 pass, 0 fail (stale "no beneficial on potato" fixture moved to a crop with no published beneficial) |
+| `bun test tests/unit/entity-readiness/beneficials-lacewing.test.ts` | 14 pass, 0 fail (same stale fixture) |
+| `bun test tests/unit/entity-readiness/beneficials-parasitic-wasp.test.ts` | 20 pass, 0 fail (same stale fixture) |
+| `bun test tests/unit/catalog/source-register.test.ts` | 12 pass, 1 pre-existing failure (`withUrl > 0`; no non-null url rows in the shared tree) |
+| `bun run types` | did not finish inside 180 s on this shared tree; killed (environment-limited, not run to completion) |

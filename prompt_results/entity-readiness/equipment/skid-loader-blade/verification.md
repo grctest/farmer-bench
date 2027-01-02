@@ -107,12 +107,24 @@ provider run was executed. Seed `1`, ruleset `realism_v1`, opening scenario
 
 ## Runtime status
 
-- Fixed-seed dispatcher probe: **not performed** (operator instruction).
-- `bun test` / full check chain: **not performed** (operator instruction).
-- `exportToolSchemas()` introspection was read once to verify provider schema
-  keys for `configure_machine`, `buy_machine`, `start_work_order`,
-  `activate_work_order`, `lay_up_machine`, `sell_machine`, `lease_machine` and
-  `get_machinery_status`; this was a schema read, not a behaviour probe.
+- Targeted tests (`2026-01-02` implementation pass):
+  - `bun test tests/unit/entity-readiness/equipment-skid-loader-implementation.test.ts` — 23 pass / 0 fail (EQ-C1, BLF-H1, BLF-02, BLF-L1 regressions).
+  - `bun test tests/unit/final-equip-skidloader.test.ts` — 5 pass / 0 fail.
+  - `bun test tests/unit/asset-fixes-machinery.test.ts` — 5 pass / 0 fail (SLB-004 reconciled).
+  - `bun test tests/unit/equipfixes-gates.test.ts` — 9 pass / 0 fail.
+  - `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` — 49 pass / 0 fail (shared `applyStructureConstruction` contract).
+  - `bun test tests/unit/entity-readiness/equipment-skid-loader.test.ts` — 18 pass / 3 fail (pre-existing: 2× SL-002 `repair_structure` gate changed in `machinery-repair.ts`, 1× SL-007 used-resale basis).
+- Fixed-seed counterfactual probe (seed 1, `realism_v1`, source-level via
+  `buy_machine` / `applyStructureConstruction` / `sell_machine`):
+  opening NAV 23,403,376¢; control 23,403,376¢; blade-only 23,339,326¢
+  (Δ −64,050¢); careful 40-acre construct 23,696,469¢ (Δ +293,093¢, of which
+  357,143¢ is structure NAV uplift). Pass.
+- Full 365-day scripted dispatcher year (`runScriptedFarmYear('1')`): ran
+  ~94 s, exceeding the ~90 s command envelope; recorded **environment-limited**
+  and not used as evidence.
+- `exportToolSchemas()` introspection was read to verify provider schema keys
+  for `configure_machine` (`sub_task` / `actual_load_t` now present) and
+  `start_work_order` (`subTask` / `actualLoadT` present).
 
 ## Summary
 

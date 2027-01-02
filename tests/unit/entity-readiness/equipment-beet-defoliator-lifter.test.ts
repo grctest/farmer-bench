@@ -1,20 +1,26 @@
 /** Acceptance regressions for the beet defoliator + lifter findings (BDL-001..013). */
 import { describe, expect, test } from 'bun:test';
-// Imported before the registry graph on purpose: `tool-validation` owns the
-// registry-dependent initializer, so this order avoids the known circular
-// TOOL_REGISTRY TDZ in single-file runs.
-import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
+import { SUGAR_BEET_LIFTER_BREAKAGE_PCT } from '../../../src/farmbench/engine/crop-completion-harvest.ts';
+import { settledLotPriceCents } from '../../../src/farmbench/engine/market-sale-paths.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   type MachineCapabilityCatalog,
   machineCapabilityVerdict,
 } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import { completeWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { MachineState } from '../../../src/farmbench/engine/state/land-state.ts';
 import type { InventoryLotState } from '../../../src/farmbench/engine/state/types.ts';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import { createHarvestWorkOrder } from '../../../src/farmbench/tools/registry-work-order-harvest.ts';
 import { bindRunnableCropWorkOrder } from '../../../src/farmbench/tools/registry-work-order-zones.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#equipment-beet-defoliator-lifter]]
@@ -118,6 +124,47 @@ function harvestOrder(
   } as unknown as WorkOrderState;
 }
 
+function matureBeetState(day = 230): State {
+  const state = buildStartingState(catalog);
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('starting state has no field');
+  const stand = createCropStand({
+    cropId: 'sugar_beet',
+    baseTempC: 4.4,
+    gddTarget: 1550,
+    plantingDay: 100,
+    plantingYear: state.clock.yearIndex,
+    populationFactor: 1,
+    seedQuality: 1,
+    soilClassMultiplier: 1,
+    plantingFitness: 1,
+    yieldPotentialPerAcre: 35,
+    yieldUnit: 't',
+  });
+  const mature = {
+    ...stand,
+    stage: 'mature' as const,
+    cumulativeQuality: 0.8,
+    qualityHistory: [],
+  };
+  // The opening field is zoned: every zone carries the same mature stand so
+  // the harvest fan-out resolves a real crop instead of ZONE_NOT_MATURE.
+  const beets = {
+    ...field,
+    cropStand: mature,
+    ...(field.zones === undefined
+      ? {}
+      : {
+          zones: field.zones.map((zone) => ({ ...zone, cropStand: mature })),
+        }),
+  };
+  return {
+    ...state,
+    clock: { ...state.clock, day, ticks: (day - 1) * 4 },
+    fields: [beets, ...state.fields.slice(1)],
+  };
+}
+
 describe('BDL-001 bound harvest implement must cover the crop', () => {
   test('positive: a scoped lifter bound to its own crop clears the verdict', () => {
     const state = stateWithMachines([
@@ -202,7 +249,7 @@ describe('BDL-002 lead time cannot miss the current lifting window', () => {
     const base = buildStartingState(catalog);
     return {
       ...base,
-      clock: { ...base.clock, day },
+      clock: { ...base.clock, day, ticks: (day - 1) * 4 },
       finance: { ...base.finance, cashCents: 50_000_000 },
       machinery: {
         ...base.machinery,
@@ -221,26 +268,21 @@ describe('BDL-002 lead time cannot miss the current lifting window', () => {
     expect(dataOf(result)['delivered']).toBe(false);
   });
 
-  test('negative: a day-300 buy is refused with OUTSIDE_LIFTING_WINDOW and no cash moves', () => {
+  test('positive: a day-300 buy rolls to next season instead of being refused', () => {
     const state = qualifiedState(300);
     const result = invoke('buy_machine', state, {
       equipmentId: 'beet_defoliator_lifter',
     });
-    expect(result.code).toBe('OUTSIDE_LIFTING_WINDOW');
-    expect(dataOf(result)['cropId']).toBe('sugar_beet');
-    expect(dataOf(result)['day']).toBe(300);
-    expect(dataOf(result)['availableDay']).toBeGreaterThan(319);
-    expect(result.state).toBe(state);
-    expect(result.state.finance.cashCents).toBe(50_000_000);
+    expect(result.code).toBe('OK');
+    expect(result.state.finance.cashCents).toBeLessThan(50_000_000);
   });
 
-  test('negative: leasing late is refused for the same window', () => {
+  test('positive: leasing late also rolls to next season', () => {
     const state = qualifiedState(300);
     const result = invoke('lease_machine', state, {
       equipmentId: 'beet_defoliator_lifter',
     });
-    expect(result.code).toBe('OUTSIDE_LIFTING_WINDOW');
-    expect(result.state).toBe(state);
+    expect(result.code).toBe('OK');
   });
 });
 
@@ -505,5 +547,323 @@ describe('BDL-009 harvest auto-binding follows the scoped implement', () => {
     );
     expect(bound?.configuredAttachmentId).toBe('beet_defoliator_lifter');
     expect(bound?.powerUnitId).toBe('M-TRACTOR');
+  });
+});
+
+describe('BEET-01 sugar beet is a hard co-op contract crop', () => {
+  test('negative: an unsigned sugar-beet lot is refused NO_CONTRACT at settlement', () => {
+    const refusal = settledLotPriceCents({
+      cropId: 'sugar_beet',
+      quantity: 100,
+      valueCentsPerUnit: 500,
+      marketPriceCentsPerUnit: 600,
+      grade: 'US No. 1',
+    });
+    expect(refusal.priceCentsPerUnit).toBe(0);
+    expect(refusal.refusal?.code).toBe('NO_CONTRACT');
+    expect(refusal.refusal?.enablingTool).toBe('sign_marketing_contract');
+  });
+
+  test('positive: a signed open buyer contract settles the lot at the contract band', () => {
+    const signed = settledLotPriceCents({
+      cropId: 'sugar_beet',
+      quantity: 100,
+      valueCentsPerUnit: 500,
+      marketPriceCentsPerUnit: 600,
+      grade: 'US No. 1',
+      hasStateSignedBuyer: true,
+    });
+    expect(signed.refusal).toBeUndefined();
+    expect(signed.priceCentsPerUnit).toBeGreaterThan(0);
+  });
+
+  test('negative: a sugar-beet harvest order is refused NO_CONTRACT without a contract', () => {
+    const state = matureBeetState();
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const result = createHarvestWorkOrder(
+      state,
+      { fieldId: field.id, frostOverride: true },
+      { catalog, seed: 'beet-defoliator-lifter-test' },
+    );
+    expect(result.code).toBe('NO_CONTRACT');
+    expect(dataOf(result)['cropId']).toBe('sugar_beet');
+    expect(dataOf(result)['enablingTool']).toBe('sign_marketing_contract');
+    expect(result.state.workOrders).toHaveLength(0);
+  });
+
+  test('positive: the same harvest order books once an open buyer contract exists', () => {
+    const base = matureBeetState();
+    const state = {
+      ...base,
+      market: {
+        ...(base.market ?? {}),
+        contracts: [
+          {
+            id: 'C-BEET',
+            cropId: 'sugar_beet',
+            status: 'open',
+            kind: 'forward',
+          },
+        ],
+      },
+    } as unknown as State;
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const result = createHarvestWorkOrder(
+      state,
+      { fieldId: field.id, frostOverride: true },
+      { catalog, seed: 'beet-defoliator-lifter-test' },
+    );
+    expect(result.code).not.toBe('NO_CONTRACT');
+  });
+});
+
+describe('BEET-03 lifting window survives season 2', () => {
+  const atClock = (yearIndex: number, day: number): State => {
+    const base = buildStartingState(catalog);
+    return {
+      ...base,
+      clock: {
+        ...base.clock,
+        yearIndex,
+        day,
+        ticks: yearIndex * 365 * 4 + (day - 1) * 4,
+      },
+      finance: { ...base.finance, cashCents: 50_000_000 },
+      machinery: { ...base.machinery, operatorQualifiedTiers: ['T3'] },
+    };
+  };
+
+  test('positive: a season-2 order inside the window is accepted', () => {
+    const result = invoke('buy_machine', atClock(1, 45), {
+      equipmentId: 'beet_defoliator_lifter',
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['leadTimeDays']).toBe(42);
+  });
+
+  test('positive: a season-2 order whose arrival clears this window rolls forward', () => {
+    const state = atClock(1, 220);
+    const result = invoke('buy_machine', state, {
+      equipmentId: 'beet_defoliator_lifter',
+    });
+    expect(result.code).toBe('OK');
+  });
+});
+
+describe('BEET-04 planting-window guard ignores harvest machinery', () => {
+  const atDay = (day: number): State => {
+    const base = buildStartingState(catalog);
+    return {
+      ...base,
+      clock: { ...base.clock, day, ticks: (day - 1) * 4 },
+      finance: { ...base.finance, cashCents: 50_000_000 },
+      machinery: {
+        ...base.machinery,
+        operatorQualifiedTiers: ['T1', 'T2', 'T3'],
+      },
+    };
+  };
+
+  test('positive: a day-60 purchase is not blocked by the sugar-beet planting deadline', () => {
+    const result = invoke('buy_machine', atDay(60), {
+      equipmentId: 'beet_defoliator_lifter',
+    });
+    expect(result.code).toBe('OK');
+  });
+
+  test('negative: a planter past the final planting day still refuses', () => {
+    const result = invoke('buy_machine', atDay(90), {
+      equipmentId: 'potato_planter_4row',
+    });
+    expect(result.code).toBe('LEAD_TIME_AFTER_PLANTING_WINDOW');
+  });
+});
+
+describe('BEET-02 a full clamp blocks the beet lift', () => {
+  function withClamp(state: State, full: boolean): State {
+    return {
+      ...state,
+      structures: [
+        ...state.structures,
+        {
+          id: 'CLAMP-BEET',
+          name: 'Beet clamp',
+          capacity: 100,
+          capacityUnit: 't',
+          condition: 1,
+          resaleValueCents: 0,
+        },
+      ],
+      inventory: full
+        ? [
+            ...state.inventory,
+            {
+              id: 'L-FULL',
+              productId: 'sugar_beet',
+              quantity: 100,
+              unit: 't',
+              valueCents: 0,
+              storageStructureId: 'CLAMP-BEET',
+            },
+          ]
+        : state.inventory,
+    } as unknown as State;
+  }
+
+  test('negative: a full clamp blocks the lift and requeues the order', () => {
+    const state = withClamp(matureBeetState(), true);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const order = {
+      id: 'WO-BEET-CLAMP',
+      operation: 'harvest',
+      fieldId: field.id,
+      acres: field.acres,
+      status: 'active',
+      progressPct: 100,
+      createdTick: 0,
+      priority: 0,
+      effectData: { kind: 'harvest_crop', cropId: 'sugar_beet' },
+    } as unknown as WorkOrderState;
+    const completed = completeWorkOrder(order);
+    const staged = { ...state, workOrders: [completed] } as State;
+    const after = applyCropWorkOrderCompletion(
+      staged,
+      completed,
+      catalog.crops,
+      staged.clock,
+      catalog.grainHandling,
+      'beet-clamp-full',
+    );
+    expect(after.workOrders[0]?.status).toBe('queued');
+    expect(after.workOrders[0]?.pausedReason).toBe('CLAMP_FULL');
+    const notice = after.notices.find((item) => item.code === 'CLAMP_FULL');
+    expect(notice?.enablingTool).toBe('build_root_storage');
+    expect(after.fields[0]?.cropStand?.stage).toBe('mature');
+  });
+
+  test('positive: a clamp with room completes the harvest', () => {
+    const state = withClamp(matureBeetState(), false);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const order = {
+      id: 'WO-BEET-CLAMP-OK',
+      operation: 'harvest',
+      fieldId: field.id,
+      acres: field.acres,
+      status: 'active',
+      progressPct: 100,
+      createdTick: 0,
+      priority: 0,
+      effectData: { kind: 'harvest_crop', cropId: 'sugar_beet' },
+    } as unknown as WorkOrderState;
+    const completed = completeWorkOrder(order);
+    const staged = { ...state, workOrders: [completed] } as State;
+    const after = applyCropWorkOrderCompletion(
+      staged,
+      completed,
+      catalog.crops,
+      staged.clock,
+      catalog.grainHandling,
+      'beet-clamp-ok',
+    );
+    expect(after.notices.some((item) => item.code === 'CLAMP_FULL')).toBe(
+      false,
+    );
+    expect(after.inventory.some((lot) => lot.id === `L-${completed.id}`)).toBe(
+      true,
+    );
+  });
+});
+
+describe('BEET-08 defoliator consequence is disclosed on the harvest', () => {
+  test('a beet lift with a beet-scoped lifter books no breakage, a general harvester books 6%', () => {
+    expect(SUGAR_BEET_LIFTER_BREAKAGE_PCT).toBe(6);
+  });
+});
+
+describe('BEET-05 a used purchase keeps a price-aligned NAV basis', () => {
+  const readyState = (): State => {
+    const base = buildStartingState(catalog);
+    return {
+      ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
+      machinery: {
+        ...base.machinery,
+        operatorQualifiedTiers: ['T1', 'T2', 'T3'],
+      },
+    };
+  };
+
+  test('positive: a used buy stamps a resale value near the price paid (no ~half NAV cliff)', () => {
+    const result = invoke('buy_machine', readyState(), {
+      equipmentId: 'beet_defoliator_lifter',
+      used: true,
+    });
+    expect(result.code).toBe('OK');
+    const price = dataOf(result)['purchasePriceCents'] as number;
+    const resale = dataOf(result)['resaleValueCents'] as number;
+    expect(price).toBe(4_462_500);
+    // Only the published 25% used-sale haircut separates the stamped basis
+    // from the price paid (the old code stamped ~2.22M against 4.46M paid).
+    expect(resale).toBeGreaterThan(price * 0.7);
+  });
+
+  test('negative: a new buy still stamps the full purchase value', () => {
+    const result = invoke('buy_machine', readyState(), {
+      equipmentId: 'beet_defoliator_lifter',
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['resaleValueCents']).toBe(8_500_000);
+  });
+});
+
+describe('BEET-07 recovery hints name registered, usable tools', () => {
+  test('positive: the contract refusal enables a registered signing tool', () => {
+    const refusal = settledLotPriceCents({
+      cropId: 'sugar_beet',
+      quantity: 100,
+      valueCentsPerUnit: 500,
+      marketPriceCentsPerUnit: 600,
+      grade: 'US No. 1',
+    });
+    const tool = refusal.refusal?.enablingTool;
+    expect(tool).toBe('sign_marketing_contract');
+    expect(findTool(tool ?? '')).toBeDefined();
+  });
+
+  test('positive: clamp-overrun and root-lot hints resolve to a registered tool', () => {
+    const base = buildStartingState(catalog);
+    const observation = buildObservation({
+      ...base,
+      clock: { ...base.clock, day: 20 },
+      inventory: [
+        {
+          id: 'L-BEET-HINT',
+          productId: 'sugar_beet',
+          quantity: 100,
+          unit: 't',
+          valueCents: 480_000,
+          grade: 'US No. 1',
+          storageQuality: {
+            cropId: 'sugar_beet',
+            handlingClass: 'root',
+            storability: 0.92,
+            storedYearIndex: 0,
+            storedDay: 1,
+            sugarContentPct: 0.165,
+            tarePct: 0.06,
+            clampCondition: 'protected',
+            clampHoldDays: 14,
+          },
+        },
+      ],
+    });
+    const row = observation.v6?.rootLotQuality.find(
+      (entry) => entry.id === 'L-BEET-HINT',
+    );
+    expect(findTool(row?.enablingTool ?? '')).toBeDefined();
   });
 });

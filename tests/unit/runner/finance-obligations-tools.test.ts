@@ -89,15 +89,19 @@ describe('get_upcoming_obligations', () => {
     expect(data.horizonDays).toBe(30);
   });
 
-  test('lists a defaulted co-op call payable from persisted records', () => {
+  test('lists a defaulted co-op call recoverable balance from persisted records', () => {
     const base = buildStartingState(catalog);
     const callId = 'COOPCALL-LATE-0';
+    const recoverableCents = 4_500;
     const payableCents = 3_500;
     const state = {
       ...base,
       programsState: {
         applications: [`${COOP_CALL_PAYABLE_PREFIX}${callId}`],
-        funds: { [`${COOP_CALL_PAYABLE_CENTS_PREFIX}${callId}`]: payableCents },
+        funds: {
+          [`${COOP_CALL_PAYABLE_CENTS_PREFIX}${callId}`]: payableCents,
+          coop_call_default_cents: recoverableCents,
+        },
       },
     };
     const result = requireTool('get_upcoming_obligations').invoke(state, {
@@ -111,6 +115,7 @@ describe('get_upcoming_obligations', () => {
           kind: string;
           amountCents: number;
           overdue?: boolean;
+          enablingTool?: string;
         }[];
       }
     ).items;
@@ -118,8 +123,23 @@ describe('get_upcoming_obligations', () => {
       (item) => item.id === `coop-call-payable-${callId}`,
     );
     expect(payable?.kind).toBe(COOP_CAPITAL_CALL_KIND);
-    expect(payable?.amountCents).toBe(payableCents);
+    // The wall publishes the balance pay_coop_call demands in cash, not the
+    // accounts-payable remainder which the ledger item already shows.
+    expect(payable?.amountCents).toBe(recoverableCents);
+    expect(payable?.enablingTool).toBe('pay_coop_call');
     expect(payable?.overdue).toBe(true);
+    const exposure = (
+      result.data as {
+        coopDefaultExposure?: {
+          recoverableCents: number;
+          payableCents: number;
+          debtCents: number;
+        };
+      }
+    ).coopDefaultExposure;
+    expect(exposure?.recoverableCents).toBe(recoverableCents);
+    expect(exposure?.payableCents).toBe(payableCents);
+    expect(exposure?.debtCents).toBe(recoverableCents + payableCents);
   });
 
   test('rejects out-of-range horizons', () => {

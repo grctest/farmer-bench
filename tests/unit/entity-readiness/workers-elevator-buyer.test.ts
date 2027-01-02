@@ -8,11 +8,14 @@ import {
   createCompetitorArenaState,
 } from '../../../src/farmbench/engine/competitor-arena.ts';
 import {
+  buyerDispositionForMoisture,
   ELEVATOR_HANDLING_CENTS_PER_BU,
+  elevatorMoistureDisposition,
   elevatorSettlementTicketId,
 } from '../../../src/farmbench/engine/elevator.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
+  counterpartyKind,
   negotiationRelationshipFactor,
   seededReservationPriceCents,
 } from '../../../src/farmbench/engine/negotiation.ts';
@@ -23,7 +26,9 @@ import { COUNTERPARTY } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
+import { negotiationToolEntries } from '../../../src/farmbench/tools/registry/advanced-systems.ts';
 import { communityElevatorSlotEntry } from '../../../src/farmbench/tools/registry/community.ts';
 import {
   deliverySlotsForDest,
@@ -576,5 +581,276 @@ describe('EB-12 the seven-day slot window wraps the crop-year boundary', () => {
       'morning',
       'afternoon',
     ]);
+  });
+});
+
+/** Accepted output negotiation session against the EB test lot. */
+function acceptedNegotiation(
+  overrides: Partial<FarmState['inventory'][number]> = {},
+): { state: FarmState; sessionId: string } {
+  const base = withLot(overrides);
+  const opened = invoke('open_negotiation', base, {
+    profileId: 'neg-buyer-standard',
+    subjectKind: 'output',
+    subjectId: 'L-EB-TEST',
+  });
+  expect(opened.code).toBe('OK');
+  const session = opened.state.negotiation?.sessions?.[0];
+  if (session === undefined) throw new TypeError('missing negotiation session');
+  const accepted = invoke('make_negotiation_offer', opened.state, {
+    sessionId: session.id,
+    priceCents: session.reservationPriceCents ?? 0,
+    quantity: 100,
+    unit: 'bu',
+  });
+  expect(accepted.code).toBe('ACCEPTED');
+  return { state: accepted.state, sessionId: session.id };
+}
+
+describe('EB-13 negotiated sales share the elevator quality and lien gates', () => {
+  test('a 24% moisture lot is refused by settle_negotiated_sale', () => {
+    const accepted = acceptedNegotiation({ moisturePct: 24 });
+    const refused = invoke('settle_negotiated_sale', accepted.state, {
+      sessionId: accepted.sessionId,
+    });
+    expect(refused.code).toBe('ELEVATOR_REJECTED');
+    expect(dataOf(refused)).toMatchObject({
+      lotId: 'L-EB-TEST',
+      enablingTool: 'manage_storage',
+      action: 'dry_batch',
+      targetMoisturePct: 15,
+    });
+    expect(cashDelta(accepted.state, refused.state)).toBe(0);
+  });
+
+  test('a pledged lot is refused with the lien code and no cash moves', () => {
+    const accepted = acceptedNegotiation({ moisturePct: 13 });
+    const pledged: FarmState = {
+      ...accepted.state,
+      programsState: {
+        applications: [
+          ...(accepted.state.programsState?.applications ?? []),
+          'collateral_pledge:L-EB-TEST',
+        ],
+        funds: accepted.state.programsState?.funds ?? {},
+      },
+    };
+    const refused = invoke('settle_negotiated_sale', pledged, {
+      sessionId: accepted.sessionId,
+    });
+    expect(refused.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
+    expect(cashDelta(pledged, refused.state)).toBe(0);
+  });
+
+  test('an accepted clean in-band session settles once and raises standing', () => {
+    const accepted = acceptedNegotiation({ moisturePct: 13 });
+    const before = getBuyerStanding(
+      accepted.state,
+      COUNTERPARTY.elevator,
+    ).score;
+    const settled = invoke('settle_negotiated_sale', accepted.state, {
+      sessionId: accepted.sessionId,
+    });
+    expect(settled.code).toBe('OK');
+    expect(cashDelta(accepted.state, settled.state)).toBeGreaterThan(0);
+    const after = getBuyerStanding(settled.state, COUNTERPARTY.elevator).score;
+    expect(after).toBeGreaterThanOrEqual(before);
+    expect(
+      settled.state.negotiation?.sessions?.find(
+        (session) => session.id === accepted.sessionId,
+      )?.note,
+    ).toBe('settled');
+  });
+});
+
+describe('EB-14 the buyer contact is a named catalog person', () => {
+  test('get_community publishes a catalog name and role', () => {
+    const state = buildStartingState(catalog);
+    const result = invoke('get_community', state, {});
+    expect(result.code).toBe('OK');
+    const staff = dataOf(result)['buyerStaff'] as Record<string, unknown>;
+    expect(typeof staff['name']).toBe('string');
+    expect(staff['name']).not.toBe('');
+    expect(staff['name']).not.toBe('Local elevator spot buyer contact');
+    expect(staff['role']).toBeString();
+    expect(staff['id']).toBe(COUNTERPARTY.elevatorStaff);
+    expect(staff['standingKey']).toBe(COUNTERPARTY.elevator);
+    const contact = catalog.markets.contacts?.find(
+      (candidate) => candidate.id === COUNTERPARTY.elevatorStaff,
+    );
+    expect(contact).toBeDefined();
+    expect(staff['name']).toBe(contact?.name);
+    expect(staff['role']).toBe(contact?.role);
+  });
+
+  test('an unknown buyer contact id yields no fabricated name', () => {
+    const strippedCatalog = {
+      ...catalog,
+      markets: { ...catalog.markets, contacts: [] },
+    };
+    const definition = findTool('get_community');
+    if (definition === undefined) throw new TypeError('missing get_community');
+    const result = definition.invoke(buildStartingState(catalog), {}, {
+      catalog: strippedCatalog,
+      seed: 'eb-14',
+    } as never);
+    expect(result.code).toBe('OK');
+    // No catalog contact record means no buyer staff entity to address.
+    expect(dataOf(result)['buyerStaff']).toBeNull();
+  });
+});
+
+describe('EB-15 the matrix preview never deducts a moisture discount it does not charge', () => {
+  test('a wet lot previews no moisture discount line and a settlement-consistent net', () => {
+    const state = withLot({
+      moisturePct: 18,
+      grade: 'US No. 1',
+      storageStructureId: 'elevator',
+    });
+    const preview = invoke('get_elevator_matrix', state, {
+      lotId: 'L-EB-TEST',
+      dest: 'spot_elevator',
+    });
+    expect(preview.code).toBe('OK');
+    const lines = dataOf(preview)['ticketLines'] as
+      | readonly { label: string; amountCents: number }[]
+      | undefined;
+    expect((lines ?? []).some((line) => line.label === 'grade_discount')).toBe(
+      false,
+    );
+    const settlement =
+      (dataOf(preview)['settlementCents'] as number | undefined) ?? 0;
+    const settled = invoke('settle_elevator', state, {
+      lotId: 'L-EB-TEST',
+    });
+    expect(settled.code).toBe('OK');
+    expect(settlement).toBeGreaterThan(0);
+    expect(settlement).toBe(
+      (dataOf(settled)['settlementTicket'] as { netCents: number }).netCents,
+    );
+  });
+});
+
+describe('EB-16 the buyer profile publishes its concession and spread terms', () => {
+  test('get_negotiation_status returns the neg-buyer-standard terms', () => {
+    const opened = invoke('open_negotiation', buildStartingState(catalog), {
+      profileId: 'neg-buyer-standard',
+      subjectKind: 'output',
+      subjectId: 'corn',
+    });
+    expect(opened.code).toBe('OK');
+    const session = opened.state.negotiation?.sessions?.[0];
+    if (session === undefined) throw new TypeError('missing session');
+    const status = invoke('get_negotiation_status', opened.state, {
+      sessionId: session.id,
+    });
+    expect(status.code).toBe('OK');
+    const rows = dataOf(status)['sessions'] as readonly Record<
+      string,
+      unknown
+    >[];
+    const terms = rows[0]?.['profileTerms'] as
+      | Record<string, unknown>
+      | undefined;
+    expect(terms).toMatchObject({
+      maxRounds: 4,
+      initialConcessionPct: 1.5,
+      perRoundConcessionPct: 54,
+      relationshipWeightPct: 20,
+      reservationSpreadPct: 10,
+      expiryDays: 5,
+    });
+    // The seeded walk-away price stays hidden.
+    expect(rows[0]?.['reservationPriceCents']).toBeUndefined();
+  });
+});
+
+describe('EB-17 the elevator slot day filter is reachable through dispatch', () => {
+  test('the provider schema advertises the day filter the handler reads', () => {
+    const tool = findTool('get_elevator_slots');
+    if (tool === undefined) throw new TypeError('missing get_elevator_slots');
+    const properties = tool.inputSchema?.['properties'] as
+      | Record<string, unknown>
+      | undefined;
+    expect(properties?.['day']).toBeDefined();
+    expect(properties?.['dayIndex']).toBeDefined();
+  });
+
+  test('day: 363 reports that day and day: 400 is rejected by validation', () => {
+    const state = withCompetitors({
+      ...buildStartingState(catalog),
+      clock: clockAtTick(
+        (buildStartingState(catalog).clock.yearIndex * 365 + 360 - 1) * 4 +
+          PHASES.indexOf(buildStartingState(catalog).clock.phase),
+      ),
+    });
+    const advanced = advanceCompetitorArenaState(state, competitors);
+    const result = invoke('get_elevator_slots', advanced, { day: 363 });
+    expect(result.code).toBe('OK');
+    const slots = dataOf(result)['slots'] as
+      | readonly { day: number }[]
+      | undefined;
+    expect((slots ?? []).some((slot) => slot.day === 363)).toBe(true);
+    const tool = findTool('get_elevator_slots');
+    if (tool === undefined) throw new TypeError('missing get_elevator_slots');
+    expect(validateToolArgs(tool, { day: 363 }).ok).toBe(true);
+    const invalid = validateToolArgs(tool, { day: 400 });
+    expect(invalid.ok).toBe(false);
+    expect(invalid.issues.length).toBeGreaterThan(0);
+  });
+});
+
+describe('EB-18 counterpartyKind classifies the spot elevator channel as a buyer', () => {
+  test('spot_elevator and the named staff fold into the buyer kind', () => {
+    expect(counterpartyKind('spot_elevator')).toBe('buyer');
+    expect(counterpartyKind(COUNTERPARTY.elevator)).toBe('buyer');
+    expect(counterpartyKind(COUNTERPARTY.elevatorStaff)).toBe('buyer');
+    expect(counterpartyKind('npc-other')).toBe('npc_farm');
+  });
+});
+
+describe('EB-19 the buyer moisture disposition alias classifies identically', () => {
+  test('buyerDispositionForMoisture is the live elevatorMoistureDisposition', () => {
+    expect(buyerDispositionForMoisture(24, 15.5, 15)).toBe('reject');
+    expect(buyerDispositionForMoisture(15, 15.5, 15)).toBe('accept');
+    expect(buyerDispositionForMoisture(16, 15.5, 18)).toBe('dry');
+    expect(buyerDispositionForMoisture).toBe(elevatorMoistureDisposition);
+    expect(buyerDispositionForMoisture(24, 15.5, 15)).toBe(
+      elevatorMoistureDisposition(24, 15.5, 15),
+    );
+  });
+});
+
+describe('EB-20 the negotiation entry projection contains the live settlement tools', () => {
+  test('every projected name resolves through the registry', () => {
+    const names = negotiationToolEntries.map(({ tool }) => tool.name);
+    expect(names).toContain('open_negotiation');
+    expect(names).toContain('make_negotiation_offer');
+    expect(names).toContain('settle_negotiated_sale');
+    for (const name of names) {
+      expect(findTool(name)?.name).toBe(name);
+    }
+  });
+});
+
+describe('EB-21 the settlement receipt discloses where the handling fee posts', () => {
+  test('settle_elevator reports the haul-completion split', () => {
+    const state = withLot({ moisturePct: 13 });
+    const settled = invoke('settle_elevator', state, {
+      lotId: 'L-EB-TEST',
+    });
+    expect(settled.code).toBe('OK');
+    expect(dataOf(settled)['handlingCentsPerBu']).toBe(
+      ELEVATOR_HANDLING_CENTS_PER_BU,
+    );
+    expect(dataOf(settled)['handlingFeePostedBy']).toBe('haul_completion');
+    expect(typeof dataOf(settled)['handlingFeeNote']).toBe('string');
+    const ticket = dataOf(settled)['settlementTicket'] as {
+      lines: readonly { label: string }[];
+    };
+    // The receipt still prints no handling line; the haul posted it once.
+    expect(ticket.lines.some((line) => line.label === 'handling_fee')).toBe(
+      false,
+    );
   });
 });

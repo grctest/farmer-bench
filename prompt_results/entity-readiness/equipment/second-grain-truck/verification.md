@@ -1,12 +1,38 @@
 # Verification
 
-Re-verified source-first on **2026-12-29** against the current `src/` and `lat.md/` tree.
+Re-verified source-first on **2026-12-29** against the current `src/` and `lat.md/` tree; remediation pass **2027-01-02**.
 
-- No runtime probe was executed. There is no fixed-seed dispatcher run in this report, so no `runtime-probed` claim is made.
-- `bun test`, the full check chain and a live provider run were not executed (per prompt instructions).
-- Committed test coverage for this entity exists at `tests/unit/entity-readiness/equipment-second-grain-truck.test.ts` (F-SGT-01..08); it is recorded as `committed-artifact`, not as current proof.
+- Audit pass: no runtime probe was executed. There is no fixed-seed dispatcher run in this report, so no `runtime-probed` claim is made.
+- Audit pass: `bun test`, the full check chain and a live provider run were not executed (per prompt instructions).
+- Remediation pass (2027-01-02): targeted unit tests were executed against the current tree and all pass — see **Remediation pass results** below. Still not executed: whole-repo typecheck, full suite, builds, golden regeneration and any live provider run.
 
-## Source symbol anchors
+## Remediation pass results (2027-01-02)
+
+`tests/unit/entity-readiness/equipment-second-grain-truck.test.ts` was repaired
+(4 stale fixtures needed the source lot in inventory) and extended so every
+finding SGT-F-01..11 has a regression. Result: **25 pass / 0 fail**.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-second-grain-truck.test.ts` | 25 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-grain-truck-25t.test.ts` | 25 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/workers-logistics-driver.test.ts` | 36 pass / 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/engine/physical-delivery-hauling.test.ts` | 4 pass / 2 fail (pre-existing unrelated drift: competitor-arena `queuedBu` default 4500 vs 2250, and an `INVARIANT_VIOLATION` in the wholesale `sell_spot` path) |
+
+Findings verified as already fixed in the tree: SGT-F-01 (queue idle settles
+once), SGT-F-02 (contractor hauling moves grain), SGT-F-03 (route-distance
+fuel), SGT-F-04 (used NAV on paid-price basis), SGT-F-05 (`unload_grain` cargo
+bed + `transport_machine` operation), SGT-F-06 (per-unit trailer config),
+SGT-F-08 (breakdown condition clause), SGT-F-10 (legacy auction constants
+removed), SGT-F-11 (crop test weight in load gates). Changed this pass:
+SGT-F-07 (`haul_load` publishes `freightBasis: 'transport_driver_charge'` +
+`machineOwned`; tool description and `lat.md/marketing-channels.md` state the
+185 c/km/load line is a commercial transport/driver charge that ownership does
+not waive) and SGT-F-09 (`lat.md/machinery-labor.md` names `haulLoadGate` +
+`haulComplianceVerdict` as the haul binding authorities).
+
+## Source symbol anchors (audit pass, 2026-12-29)
 
 | Anchor | File present | Symbol present | Exported / live | Occurrences in `src/` | Evidence class |
 |---|---|---|---|---|---|

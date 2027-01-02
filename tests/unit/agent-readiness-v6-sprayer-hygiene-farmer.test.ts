@@ -6,6 +6,7 @@ import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { lotConsumptionBlock } from '../../src/farmbench/engine/food-safety.ts';
 import { collateralOutletLotDecision } from '../../src/farmbench/engine/lender.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
 import {
   cleanSprayer,
   containBoomSpill,
@@ -38,6 +39,63 @@ const OTHER_PRODUCT = 'insecticide-generic';
 
 function baseState(): FarmState {
   return buildStartingState(catalog);
+}
+
+function withStand(state: FarmState): FarmState {
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing field');
+  return {
+    ...state,
+    fields: state.fields.map((candidate) =>
+      candidate.id === field.id
+        ? {
+            ...candidate,
+            cropStand: {
+              ...createCropStand({
+                cropId: 'corn',
+                baseTempC: 10,
+                upperTempC: 30,
+                gddTarget: 1_000,
+                plantingDay: 100,
+                plantingYear: state.clock.yearIndex,
+                populationFactor: 1,
+                seedQuality: 1,
+                soilClassMultiplier: 1,
+                plantingFitness: 1,
+                yieldPotentialPerAcre: 200,
+                yieldUnit: 'bu',
+                valuation: {
+                  kind: 'annual',
+                  referencePriceCentsPerUnit: 500,
+                  harvestCostCentsPerUnit: 100,
+                  expectedCutsPerYear: 1,
+                  standLifeYears: 1,
+                  establishmentCostCentsPerAcre: 0,
+                },
+              }),
+              stage: 'vegetative' as const,
+            },
+            scoutingHistory: [
+              {
+                id: 'SC-SH-STAND',
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+                focus: 'weed' as const,
+                pressure: 0.5,
+                uncertainty: 0.1,
+                source: 'walk' as const,
+                treatment: {
+                  treat: true,
+                  economicThreshold: 0.2,
+                  currentPressure: 0.5,
+                  profileId: 'scouting:weed',
+                },
+              },
+            ],
+          }
+        : candidate,
+    ),
+  };
 }
 
 function withApiary(state: FarmState, id = 'APIARY-1'): FarmState {
@@ -206,7 +264,7 @@ describe('SH-02 storage is linked to a purchased lot', () => {
 
 describe('SH-03 / SH-10 changeover gate cannot be bypassed', () => {
   test('omitting the sprayer still refuses on the bound dirty machine', () => {
-    const state = withSprayInventory(withApiary(registered(baseState())));
+    const state = withSprayInventory(withApiary(registered(withStand(baseState()))));
     const dirty: FarmState = {
       ...state,
       extendedSystems: {
@@ -240,7 +298,7 @@ describe('SH-03 / SH-10 changeover gate cannot be bypassed', () => {
   });
 
   test('a tractor-only booking is refused because no sprayer is bound', () => {
-    const state = registered(withSprayInventory(baseState()));
+    const state = registered(withSprayInventory(withStand(baseState())));
     const fieldId = state.fields[0]?.id ?? 'F-001';
     const result = createSprayWorkOrder(
       state,
@@ -386,7 +444,7 @@ describe('SH-05 production efficacy is per-machine', () => {
 describe('SH-06 rejected booking does not leak label violations', () => {
   test('a downstream lease refusal leaves the violation list untouched', () => {
     const state = registered(
-      withLots(withApiary(baseState()), PRODUCT, 100_000),
+      withLots(withApiary(withStand(baseState())), PRODUCT, 100_000),
     );
     const field = state.fields[0];
     if (field === undefined) throw new TypeError('missing field');

@@ -8,10 +8,18 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import {
+  catalogSensorCoversMoisture,
+  coverageScaledNoise,
   publishedSensorNoiseMultiplier,
   sensorCatalogExpiry,
+  sensorCoverageShare,
+  sensorServiceNoiseMultiplier,
 } from './info-sensors.ts';
-import { compareInfoDates, type InfoDate } from './info-state.ts';
+import {
+  compareInfoDates,
+  type InfoDate,
+  infoNotExpired,
+} from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FieldState } from './state/field-state.ts';
 import type { SensorState } from './state/sensing-state.ts';
@@ -98,18 +106,84 @@ export const SENSOR_DRIFT_NOTICE_CODE = 'SENSOR_DRIFT_DUE';
 export const SENSOR_RECALIBRATION_ENABLING_TOOL = 'recalibrate_sensor';
 
 /**
+ * Drops installed sensor records past their catalogue lifetime from both the
+ * rich `infoNetwork.sensors` list and the bounded `state.sensors` mirror.
+ * Purpose: expiry is otherwise only consulted at read time, so a multi-year
+ * run accumulates dead records until the mirror's bounded-array invariant
+ * trips as a harness error. Owner: engine/sensor-irrigation.ts. Sync:
+ * `sensorCatalogExpiry`/the mirrored expiry is the one lifetime authority, so
+ * pruning and the advice multiplier agree on the last active day.
+ */
+export function pruneExpiredInstalledSensors(
+  state: FarmState,
+  current: InfoDate,
+): FarmState {
+  const info = state.extendedSystems?.infoNetwork;
+  const installed = info?.sensors ?? [];
+  const liveInstalled = installed.filter((sensor) =>
+    infoNotExpired(
+      {
+        expiresYearIndex: sensor.expiresYearIndex,
+        expiresDay: sensor.expiresDay,
+      },
+      current,
+    ),
+  );
+  const mirror = state.sensors ?? [];
+  const liveMirror = mirror.filter((sensor) => {
+    if (
+      sensor.expiresYearIndex !== undefined &&
+      sensor.expiresDay !== undefined
+    ) {
+      return infoNotExpired(
+        {
+          expiresYearIndex: sensor.expiresYearIndex,
+          expiresDay: sensor.expiresDay,
+        },
+        current,
+      );
+    }
+    const expires = sensorCatalogExpiry(
+      { yearIndex: sensor.installedYearIndex, day: sensor.installedDay },
+      sensor.sensorId,
+    );
+    return expires === undefined || compareInfoDates(current, expires) <= 0;
+  });
+  const installedChanged = liveInstalled.length !== installed.length;
+  const mirrorChanged = liveMirror.length !== mirror.length;
+  if (!installedChanged && !mirrorChanged) return state;
+  return {
+    ...state,
+    ...(mirrorChanged ? { sensors: liveMirror } : {}),
+    ...(installedChanged && info !== undefined
+      ? {
+          extendedSystems: {
+            ...state.extendedSystems,
+            infoNetwork: { ...info, sensors: liveInstalled },
+          },
+        }
+      : {}),
+  };
+}
+
+/**
  * Live Night accrual for installed moisture sensors: the once-per-night
  * caller advancing `accrueSensorDrift` from the persisted install/service
  * date, so advice error widens until paid recalibration. Elapsed days are
  * clamped non-negative, drift is stamped once per day, accuracy is untouched.
+ * Also prunes expired installs from both sensor lists so they stay bounded.
  */
 export function advanceSensorDriftNight(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
   if (clock.phase !== 'night') return state;
+  let next: FarmState = pruneExpiredInstalledSensors(state, {
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
   const today = clock.yearIndex * 365 + clock.day;
-  const sensors = [...(state.sensors ?? [])];
+  const sensors = [...(next.sensors ?? [])];
   const drifted: string[] = [];
   let changed = false;
   for (const [index, sensor] of sensors.entries()) {
@@ -137,8 +211,8 @@ export function advanceSensorDriftNight(
     changed = true;
     if (drift > before) drifted.push(sensor.id);
   }
-  if (!changed) return state;
-  let next: FarmState = { ...state, sensors };
+  if (!changed) return next;
+  next = { ...next, sensors };
   if (drifted.length > 0) {
     const notice = {
       id: `NOTICE-${SENSOR_DRIFT_NOTICE_CODE}-${clock.yearIndex}-${clock.day}`,
@@ -165,11 +239,6 @@ export interface IrrigationAdvice {
   readonly confidencePct: number;
 }
 
-/** Clamps a bounded index to the unit interval. */
-function clampUnit(value: number): number {
-  return Math.max(0, Math.min(1, value));
-}
-
 /**
  * Whether a sensor is past its service lifetime on the current date.
  * Purpose: the sensing mirror never clears `active`, so expiry is judged from
@@ -190,13 +259,17 @@ function sensorExpired(sensor: SensorState, current: InfoDate): boolean {
 /** True when a sensor is active, still in lifetime and not out of service today. */
 function sensorLive(sensor: SensorState, current: InfoDate): boolean {
   if (sensor.active !== true) return false;
-  if (
-    sensor.kind !== 'soil_probe' &&
-    sensor.kind !== 'soil_moisture' &&
-    sensor.kind !== 'weather_station'
-  ) {
+  // Which devices cover the moisture reading is the shared focus authority in
+  // `info-sensors.ts`; a distinct kind list here let the rain gauge count only
+  // because its mirror happened to be relabelled `soil_moisture`.
+  const catalogCoversMoisture = catalogSensorCoversMoisture(sensor.sensorId);
+  const legacyCoversMoisture =
+    sensor.kind === 'soil_probe' ||
+    sensor.kind === 'soil_moisture' ||
+    sensor.kind === 'weather_station';
+  if (catalogCoversMoisture === false) return false;
+  if (catalogCoversMoisture === undefined && !legacyCoversMoisture)
     return false;
-  }
   if (sensorExpired(sensor, current)) return false;
   if (
     sensor.outageUntilYearIndex !== undefined &&
@@ -233,6 +306,7 @@ export function moistureNoiseMultiplier(
   sensors: readonly SensorState[] | undefined,
   fieldId: string,
   current: InfoDate,
+  fieldAcres?: number,
 ): number {
   let multiplier = 1;
   for (const sensor of sensors ?? []) {
@@ -242,21 +316,17 @@ export function moistureNoiseMultiplier(
     // No published noise means no catalog authority: an unknown id is
     // neutral rather than trusting a caller-visible accuracy claim.
     if (published === undefined) continue;
-    const baselineNoise = clampUnit(published);
-    const drift = clampUnit(sensor.drift ?? 0);
-    // `accuracy` is a quality index (1 = perfect), never noise. Normalise it
-    // against the catalog's installed baseline so a fresh unit is exactly the
-    // catalog multiplier and recalibration only recovers toward that best case.
-    const accuracy = clampUnit(sensor.accuracy ?? 1 - baselineNoise);
-    const accuracyFactor =
-      baselineNoise <= 0
-        ? 1
-        : Math.max(0.15, Math.min(1, (1 - accuracy) / baselineNoise));
-    const serviceNoise = Math.max(
-      baselineNoise,
-      Math.min(1, baselineNoise * (1 + drift) * accuracyFactor),
+    // The catalog multiplier is the fresh baseline; drift and accuracy widen
+    // it through the one published service curve (see info-sensors).
+    const serviceNoise = sensorServiceNoiseMultiplier(published, sensor);
+    // A field device only tightens the share of the field its coverage reaches,
+    // so one 60-acre probe cannot claim a 200-acre field.
+    const share = sensorCoverageShare(
+      sensor.coverageAcres,
+      fieldAcres,
+      sensor.fieldId === undefined,
     );
-    multiplier *= serviceNoise;
+    multiplier *= coverageScaledNoise(serviceNoise, share);
   }
   return Math.max(0.15, Math.min(1, multiplier));
 }
@@ -268,7 +338,12 @@ export function sensorIrrigationAdvice(
   current: InfoDate,
   seed: string,
 ): IrrigationAdvice {
-  const noise = moistureNoiseMultiplier(sensors, field.id, current);
+  const noise = moistureNoiseMultiplier(
+    sensors,
+    field.id,
+    current,
+    field.acres,
+  );
   const draw = uniform(
     seed,
     'sensors',
@@ -379,9 +454,13 @@ export function recalibrateSensor(
   const published = publishedSensorNoiseMultiplier(sensor.sensorId);
   const accuracyBefore =
     sensor.accuracy ?? (published === undefined ? 1 : 1 - published);
+  // Accuracy is a quality index capped at the catalog best case: a paid visit
+  // restores drift toward zero, it never upgrades hardware past the published
+  // multiplier, or one visit would neutralise drift for the device lifetime.
+  const accuracyCap = published === undefined ? 1 : Math.max(0, 1 - published);
   const accuracy = Math.max(
     0,
-    Math.min(1, accuracyBefore + effect.accuracyGain),
+    Math.min(accuracyCap, accuracyBefore + effect.accuracyGain),
   );
   const ledger = postLedgerEntry(
     state.ledger,

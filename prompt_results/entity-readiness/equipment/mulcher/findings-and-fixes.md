@@ -124,3 +124,64 @@ No source, test, catalog, config or `lat.md/` file was modified.
 Every fix above must land with a paired scenario: the positive case proves the guard fires
 or the consequence applies; the negative case proves the happy path and the owner-operated
 path still work and no state is mutated on refusal. No test was added or run in this audit.
+
+## Implementation status
+
+Implemented and verified on 2027-01-02 against the current tree. Every finding is now
+enforced by live code and covered by a paired regression in
+`tests/unit/entity-readiness/equipment-mulcher.test.ts`.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| MULCHER-H-01 | High | Implemented and verified | `src/farmbench/engine/scheduler/machine-capability.ts` `machineCapabilityVerdict` (`mountedOperation`) | `MULCHER-H-01 ...` tests: bare tractor is refused `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'` for both `mulch` and `terminate_cover`; the owned mulcher on the 75 hp tractor passes; a 60 hp tractor is refused `IMPLEMENT_INCOMPATIBLE` |
+| MULCHER-M-01 | Medium | Implemented and verified | `src/farmbench/engine/machinery-system.ts` `applyCalibrationConsequences` (new `mulch` branch + `mulch` in the never-calibrated guard) | `MULCHER-M-01 ...` tests: overdue mulcher stamp loses 5% residue and emits `MULCHER_UNCALIBRATED` at the Night pass; a fresh stamp loses nothing and emits no notice |
+| MULCHER-M-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts` `start_work_order` (`operation` `enum: WORK_ORDER_OPERATIONS` + description naming `mulch`/`terminate_cover`) | `MULCHER-M-02 ...` tests: `exportToolSchemas()` exposes `operation.enum` with `mulch` and `terminate_cover`; `validateToolArgs` rejects an unknown operation |
+| MULCHER-L-01 | Low | Implemented and verified | `src/farmbench/engine/workforce.ts` `SPECIALTY_FOR_OPERATION` (`terminate_cover: 'machine_operator'`) | `MULCHER-L-01 ...` test: `requiredSpecialtyForOperation('terminate_cover')` is `machine_operator` (matches `mulch`) |
+| MULCHER-L-02 | Low | Implemented and verified | `src/farmbench/engine/scheduler/machine-capability.ts` fuel gate (`tanklessImplement` skips the `FUEL_REQUIRED` dead end) | `MULCHER-L-02 ...` tests: binding the tankless mulcher alone returns `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'`; a refuelled tractor + mulcher still passes the fuel gate |
+| MULCHER-L-03 | Low | Implemented and verified | same as MULCHER-M-01 — the calibrate description claim ("residue-incorporation debits") is now true | `MULCHER-M-01` overdue-stamp test |
+
+### Intentional behaviour changes
+
+- A bare tractor (no attachment, no implement capability of its own) is refused for
+  `mulch` and `terminate_cover` with `IMPLEMENT_INCOMPATIBLE` / `enablingTool:
+  'configure_machine'` (previously the same order fell through to the generic
+  `NO_CAPABLE_EQUIPMENT` gate at the end of the verdict). The refusal is unchanged in
+  outcome, earlier and specific in reason.
+- Binding the tankless mulcher machine record as the power unit now fails closed with
+  `IMPLEMENT_INCOMPATIBLE` (`configure_machine`) instead of the un-clearable
+  `FUEL_REQUIRED` (`refuel`) dead end.
+- A `mulch` order completed by a mulcher whose `calibrationDays.mulcher` is missing is
+  treated as overdue (same rule already applied to `plant`, `till`, `bale_*`): the
+  bounded 5% residue-incorporation loss lands and one `MULCHER_UNCALIBRATED` notice is
+  emitted. A fresh stamp is a no-op.
+- `start_work_order.operation` now publishes the full `WORK_ORDER_OPERATIONS` enum in its
+  JSON Schema (previously an unconstrained `not: null`-style fallback), so an unknown
+  operation is rejected at schema validation.
+
+### Deliberate deviation: `fleetCaps` stays catalog-scoped
+
+The report also suggested narrowing `fleetCaps` to the farm's owned, delivered,
+serviceable fleet. That was implemented, measured, and rolled back: it flips the
+reported positive regression for a bare tractor from `IMPLEMENT_INCOMPATIBLE` (naming
+`configure_machine`) to a bare `NO_CAPABLE_EQUIPMENT` with no `enablingTool` (fleet
+narrowing rejects before the per-machine gate), and it changes `NO_CAPABLE_EQUIPMENT`
+semantics for every operation, not just mulch. The `mountedOperation` gate is the
+authoritative seam and now refuses a bare tractor with or without an owned mulcher;
+`fleetCaps` remains the operation-vocabulary diagnostic the code comment describes
+(`machine-capability.ts`: "the fleet-wide fleetCaps check above is only a catalog
+diagnostic").
+
+### Pre-existing failures observed while verifying (out of scope)
+
+`tests/unit/entity-readiness/equipment-mulcher.test.ts` MUL-009 has two assertions that
+already failed before this pass and are unrelated to these findings:
+
+- `positive: a work-order completion banks the companion N and residue` — the companion N
+  credit is biomass-gated (`companionNitrogenCreditFor(id, field.forageKgHa)`) and the
+  fixture never sets `forageKgHa`, so the credit is 0 (present in `HEAD`).
+- `negative: direct terminate_intercrop without a bound machine is refused` — the tool
+  now returns `PRECONDITION_FAILED` from the age gate
+  (`INTERCROP_MIN_TERMINATION_AGE_DAYS`) before the enabling-tool branch.
+
+Both were left untouched: they belong to the intercrop/terminate remediation, not to
+the mulcher findings.

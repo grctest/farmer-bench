@@ -61,3 +61,7 @@ Invariants, ledger, tick and scoring seams are live and the loop is structurally
 repeatable. The rate-axis modelling gap (F-P16-01) and the calibration/lease gap
 (F-P16-02) prevent a "fully functional" verdict; runtime support and economic
 viability remain unverified.
+
+## Implementation update (2026-12-30)
+
+All findings tied to this stage are implemented and verified; see the "Implementation status" table in findings-and-fixes.md.

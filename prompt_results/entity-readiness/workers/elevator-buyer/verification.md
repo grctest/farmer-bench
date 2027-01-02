@@ -74,3 +74,33 @@ Not executed. Recorded for a future probe: seed `workers-elevator-buyer`, defaul
 - Committed-artifact tests referenced: 1 file (not executed).
 - Runtime-probed claims: 0.
 - Findings: 1 High, 3 Medium, 5 Low.
+
+## Implementation verification (2026-01-01)
+
+Commands actually run in this pass (all from the repo root, `/workspace/farmer-bench`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-elevator-buyer.test.ts` | PASS — 35 pass / 0 fail (`EB-01`..`EB-21`, 141 expects) |
+| `bun test tests/unit/contractmarket-fixes-buyer-standing.test.ts` | PASS — 5 pass / 0 fail (buyer standing authority across elevator sale + negotiation) |
+| `bun test tests/unit/agent-readiness-v6-negotiated-sale-and-lease-marketer-farmer.test.ts` | PASS — 16 pass / 0 fail (shared lot settlement guard on negotiated sale) |
+| `bun test tests/unit/v6-coop-hedging-farmer.test.ts` | PASS — 9 pass / 0 fail |
+| `bun test tests/unit/final-cross-codes-schema.test.ts` | 4 pass / 3 fail — pre-existing, unrelated to this report (`NO_REPLANT_WINDOW`… codes, `refinance_loan.loanId`, `enroll_insurance` allOf) |
+| `bunx biome check <touched files>` | clean for this report's edits; remaining issues are pre-existing warnings in `community.ts` and `logistics.ts` from other work |
+| scoped `tsc --noEmit` over the touched files | killed after ~5 min on shared compute (environment-limited); not counted as a pass |
+
+### New regression tests added (EB-13..EB-21)
+
+- `EB-13` — `settle_negotiated_sale` refuses a 24 % moisture lot with `ELEVATOR_REJECTED` and a pledged lot with `SALE_REQUIRES_LIEN_RELEASE` (no cash), and settles a clean in-band session once while raising buyer standing.
+- `EB-14` — `get_community.buyerStaff` publishes the catalog contact name/role and the elevator standing key; without a catalog contact record it is `null` (no synthesized label).
+- `EB-15` — `get_elevator_matrix` on a wet lot prints no `grade_discount` line and `settlementCents` equals `settle_elevator`'s recorded ticket net.
+- `EB-16` — `get_negotiation_status` returns the six `neg-buyer-standard` `profileTerms`; the hidden reservation price is still absent.
+- `EB-17` — `get_elevator_slots` provider schema advertises `day`/`dayIndex`; `day: 363` returns that day; `validateToolArgs({day: 400})` is rejected.
+- `EB-18` — `counterpartyKind('spot_elevator') === 'buyer'`; `npc-other` stays `npc_farm`.
+- `EB-19` — `buyerDispositionForMoisture` classifies identically to `elevatorMoistureDisposition` and is the same function object.
+- `EB-20` — `negotiationToolEntries` lists the three live negotiation tools and every name resolves via `findTool`.
+- `EB-21` — `settle_elevator` discloses `handlingCentsPerBu`, `handlingFeePostedBy: 'haul_completion'` and `handlingFeeNote`; the receipt prints no `handling_fee` line.
+
+### Stale golden artifact (not regenerated)
+
+- `tests/golden/canary-hashes.ts` — `NOOP_GOLDEN_CATALOG_HASH` (pinned `f213f8c1...`) is stale against the current catalog bundle hash `18c213e6...` because `markets.json` gained `contacts[]`. Left untouched by instruction; comparability impact is the catalog identity pin only.

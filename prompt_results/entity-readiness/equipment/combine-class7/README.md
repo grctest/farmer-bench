@@ -3,7 +3,28 @@
 Prompt: `prompts/plan-prompt/equipment-05-combine-class7.md`.
 Audit date: 2026-12-29. Source re-derived from the current tree only.
 
-## Overall verdict
+## Post-remediation verdict (2027-01-02)
+
+**Fully functional** — source-verified. Every finding raised in the original
+audit (CC7-01..CC7-07) is implemented and covered by a regression test; see
+`findings-and-fixes.md` → "Implementation status" for the per-finding evidence.
+No fixed-seed dispatcher probe was executed, so runtime success is not claimed;
+the verdict is source-verified plus targeted unit-test evidence.
+
+- **Technical support: Fully supported (source-verified).** The combine-loss
+  authority is single (`harvest.ts#combineLossFromSettings` /
+  `COMBINE_SETTING_SAFE_WINDOW`), the grain-tank level/capacity is published by
+  `get_machinery_status` and the observation machinery view, the opening combine
+  NAV equals its published sale quote with the catalog anchor disclosed
+  separately, `unload_grain` honours the `structureId`/`structure_id` aliases,
+  and the breakdown/repair/relist rules are documented and tested.
+- **Economic result: source-consistent, still not runtime-probed.** Opening
+  combine `resaleValueCents` = sale quote = 825,000¢ (anchor 5,500,000¢ disclosed
+  as `catalogResaleAnchorCents`); a used purchase now mints its full-condition
+  basis through `usedMarketFullConditionBasisCents` instead of 2,066,250¢. No
+  365-day run was executed.
+
+## Overall verdict (pre-remediation audit snapshot, 2026-12-29)
 
 **Partially functional** — source-verified. The class-7 combine's loop is
 implemented end to end in current source (catalog row → `buy_machine`/`lease_machine` →

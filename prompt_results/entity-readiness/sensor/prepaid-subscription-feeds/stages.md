@@ -14,3 +14,8 @@ All rows `source-verified`. No runtime probe. Catalog: `src/farmbench/engine/inf
 
 - Subscriptions are advisory inputs (`settlementInput: false` in the observation slice), not settlement authorities.
 - A subscription covers only the named source ids (e.g. `market_news` covers `market_analyst`, not the elevator or input supplier), which is honest but narrow.
+
+## Post-fix status
+
+- Row 5 (expiry and recurrence): F-01 fixed — the prepaid term carries an unexpired-value NAV residual (`prepaidSubscriptionResidualCents`) that amortises daily and reaches zero on expiry/cancellation, so a prepaid feed is no longer expensed in full on purchase day.
+- Row 3 (coverage-scoped benefit): F-02 fixed — the `subscribe` and `get_subscriptions` readouts now publish both `coveredSourceIds` and the derived `uncoveredSourceIds` with a `coverageNote`.

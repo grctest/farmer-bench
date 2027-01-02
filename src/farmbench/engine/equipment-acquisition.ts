@@ -1,5 +1,8 @@
 // @intentional-unwired: acquisition helpers are consumed by machinery tools/tests, not by the tick loop.
 /** Handles machinery acquisition choices, including purchase and financed purchase. */
+import equipmentCatalogData from '../catalog/data/equipment.json' with {
+  type: 'json',
+};
 import { releaseSprayerRegistration } from './sprayer-hygiene.ts';
 import type { FarmState, MachineState } from './state/types.ts';
 import { recordPurchaseBasis } from './tax.ts';
@@ -12,6 +15,12 @@ import { recordPurchaseBasis } from './tax.ts';
  */
 export interface AcquisitionLedgerOptions {
   readonly cashAlreadyPosted?: boolean;
+  /**
+   * Headers are fungible attachments: a farm may stock more than one copy (for
+   * extra capacity or a second combine) so the duplicate-acquisition guard is
+   * bypassed for them.
+   */
+  readonly allowDuplicate?: boolean;
 }
 
 /**
@@ -45,6 +54,32 @@ export function machineTierAllowedFor(state: FarmState, tier: string): boolean {
   );
 }
 
+/** True when the farm already owns a machine with this catalog equipment id. */
+export function duplicateEquipmentAcquisition(
+  state: FarmState,
+  equipmentId: string,
+): boolean {
+  return state.machinery.machines.some(
+    (item) => item.equipmentId === equipmentId,
+  );
+}
+
+/** Published catalog tier for an equipment id, or undefined when unlisted. */
+function catalogEquipmentTierFor(
+  equipmentId: string | undefined,
+): string | undefined {
+  if (equipmentId === undefined) return undefined;
+  const rows = (
+    equipmentCatalogData as {
+      readonly machines: readonly {
+        readonly id: string;
+        readonly tier?: string;
+      }[];
+    }
+  ).machines;
+  return rows.find((row) => row.id === equipmentId)?.tier;
+}
+
 /** Adds a purchased machine to farm assets and records its acquisition cost. */
 export function buyMachine(
   state: FarmState,
@@ -52,6 +87,20 @@ export function buyMachine(
   costCents: number,
   options?: AcquisitionLedgerOptions,
 ): FarmState {
+  if (
+    options?.allowDuplicate !== true &&
+    machine.equipmentId !== undefined &&
+    duplicateEquipmentAcquisition(state, machine.equipmentId)
+  ) {
+    throw new RangeError('duplicate equipment');
+  }
+  const equipmentTier = catalogEquipmentTierFor(machine.equipmentId);
+  if (
+    equipmentTier !== undefined &&
+    !machineTierAllowedFor(state, equipmentTier)
+  ) {
+    throw new RangeError('tier not qualified');
+  }
   if (
     options?.cashAlreadyPosted !== true &&
     costCents > state.finance.cashCents
@@ -76,19 +125,22 @@ export function buyMachine(
 }
 
 /**
- * Clears a sold machine's id from every surviving machine's attachment/header
+ * Clears a sold machine's ids from every surviving machine's attachment/header
  * bindings so a dispatched order cannot keep a capability the farm no longer
- * owns.
+ * owns. `configure_machine` stamps bindings with the attachment's equipment id
+ * while a fleet record may be referenced by machine id, so both are matched.
  */
 function detachSoldMachine(
   machine: MachineState,
-  soldId: string,
+  soldIds: readonly string[],
 ): MachineState {
-  const clearAttachment = machine.attachmentId === soldId;
-  const clearHeader = machine.headerId === soldId;
+  const matches = (id: string | undefined): boolean =>
+    id !== undefined && soldIds.includes(id);
+  const clearAttachment = matches(machine.attachmentId);
+  const clearHeader = matches(machine.headerId);
   const configure = machine.configure;
-  const clearConfigureAttachment = configure?.attachmentId === soldId;
-  const clearConfigureHeader = configure?.headerId === soldId;
+  const clearConfigureAttachment = matches(configure?.attachmentId);
+  const clearConfigureHeader = matches(configure?.headerId);
   if (
     !clearAttachment &&
     !clearHeader &&
@@ -136,12 +188,19 @@ export function sellMachine(
   proceedsCents: number,
   options?: AcquisitionLedgerOptions,
 ): FarmState {
+  const soldMachine = state.machinery.machines.find(
+    (machine) => machine.machineId === machineId,
+  );
+  const soldIds =
+    soldMachine?.equipmentId === undefined
+      ? [machineId]
+      : [machineId, soldMachine.equipmentId];
   const remaining: FarmState = {
     ...state,
     machinery: {
       machines: state.machinery.machines
         .filter((machine) => machine.machineId !== machineId)
-        .map((machine) => detachSoldMachine(machine, machineId)),
+        .map((machine) => detachSoldMachine(machine, soldIds)),
     },
     finance:
       options?.cashAlreadyPosted === true

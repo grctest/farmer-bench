@@ -7,6 +7,7 @@ import {
 } from '../../src/farmbench/engine/ledger.ts';
 import {
   buildPostharvestLine,
+  MAX_POSTHARVEST_LINES,
   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
   POSTHARVEST_MAX_RETAINED_DAY_KEYS,
   POSTHARVEST_PROCESSING_WINDOW_DAYS,
@@ -84,22 +85,34 @@ describe('processing fixes: duplicate build guards', () => {
     expect(other.ok).toBe(true);
   });
 
-  test('a second post-harvest build of the same kind is refused without posting capital', async () => {
+  test('a second post-harvest build of the same kind is allowed and the shared cap is reachable', async () => {
     const state = await richState();
     const first = buildPostharvestLine(state, 'wash_pack', state.clock);
     expect(first.ok).toBe(true);
     if (!first.ok) throw new TypeError('first build failed');
     const before = first.state;
-    const ledgerBefore = before.ledger;
-    const structuresBefore = before.structures;
-    const repeat = buildPostharvestLine(before, 'wash_pack', before.clock);
-    expect(repeat).toMatchObject({ ok: false, code: 'ALREADY_INSTALLED' });
-    expect('state' in repeat).toBe(false);
-    expect(before.ledger).toBe(ledgerBefore);
-    expect(before.structures).toBe(structuresBefore);
-    expect(buildPostharvestLine(before, 'hydro_cooler', before.clock).ok).toBe(
-      true,
-    );
+    const second = buildPostharvestLine(before, 'wash_pack', before.clock);
+    expect(second.ok).toBe(true);
+    if (!second.ok) throw new TypeError('second build failed');
+    const lines = second.state.extendedSystems?.postharvest?.lines ?? [];
+    expect(lines).toHaveLength(2);
+    expect(new Set(lines.map((line) => line.id)).size).toBe(2);
+    expect(
+      new Set(second.state.structures.map((structure) => structure.id)).size,
+    ).toBe(second.state.structures.length);
+    // Install up to MAX_POSTHARVEST_LINES (8) and confirm the ninth is refused.
+    let capped = second.state;
+    while (
+      (capped.extendedSystems?.postharvest?.lines.length ?? 0) <
+      MAX_POSTHARVEST_LINES
+    ) {
+      const next = buildPostharvestLine(capped, 'hydro_cooler', capped.clock);
+      if (!next.ok) throw new TypeError(`fill build failed: ${next.code}`);
+      capped = next.state;
+    }
+    const over = buildPostharvestLine(capped, 'wash_pack', capped.clock);
+    expect(over).toMatchObject({ ok: false, code: 'RECORD_CAP_EXCEEDED' });
+    expect('state' in over).toBe(false);
   });
 });
 

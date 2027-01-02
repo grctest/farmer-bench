@@ -3,6 +3,7 @@ import { errorMessage } from '../../core/errors.ts';
 import {
   CALIBRATED_PROGRAMS,
   eqipCoverCropRateCentsPerAcre,
+  eqipReimbursementLagDays,
   FSA_CALIBRATED_REFERENCE_CENTS,
   FSA_CALIBRATED_RULES,
   FSA_ELECTION_WINDOWS,
@@ -10,6 +11,7 @@ import {
   fsaElectionWindowOpen,
   fsaSignupOpen,
 } from '../../engine/calibrated-finance.ts';
+import { clockAtTick } from '../../engine/clock.ts';
 import {
   complianceFiledDay,
   complianceFiledKey,
@@ -19,6 +21,7 @@ import {
   DISASTER_AID_POOLS_CENTS,
   DISASTER_AID_RATES_CENTS,
   disasterRecoveryCapCents,
+  DISASTER_AID_LAG_DAYS,
   disasterRecoveryKey,
   disasterRecoveryPaidCents,
   farmAcreageForAid,
@@ -27,20 +30,23 @@ import {
   allocateEcosystemRecordId,
   cancelEcosystemEnrollmentRecord,
   ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+  ecosystemCreditsSettled,
   ecosystemEnrollmentGuards,
   ecosystemEnrollmentRecordForSeason,
   ecosystemFieldPracticeEligible,
   ecosystemPracticeEligible,
+  ecosystemSettlementOnceKey,
   ecosystemShortTermProgram,
   ecosystemYearsHeld,
 } from '../../engine/ecosystem-markets.ts';
+import { fieldInfrastructureServiceFactor } from '../../engine/infrastructure-service.ts';
 import {
   cropPolicyActiveFor,
   proofOfLossCrop,
 } from '../../engine/insurance-engine.ts';
 import {
   accountBalanceCents,
-  CHART_OF_ACCOUNTS,
+  hasLedgerOnceKey,
   postLedgerEntry,
 } from '../../engine/ledger.ts';
 import {
@@ -56,6 +62,7 @@ import {
   fsaCropKey,
   fsaElectionDayFor,
   fsaEligibility,
+  fsaIneligibilityCode,
   fsaProgramYearIndexFor,
   MAX_PROGRAM_DOCUMENT_CLOSURE,
   parseAcreageReportKey,
@@ -70,6 +77,7 @@ import {
   getReputationScore,
   recordEcosystemRegistryStanding,
 } from '../../engine/reputation.ts';
+import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import type {
   EcosystemMarketRecordState,
   FarmState,
@@ -84,7 +92,9 @@ import {
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Provisional disaster programmes (Plan 19 T8); rates and pools are low-confidence. */
-const DISASTER_PROGRAMS: Readonly<Record<string, ExtendedProgramDefinition>> = {
+export const DISASTER_PROGRAMS: Readonly<
+  Record<string, ExtendedProgramDefinition>
+> = {
   livestock_indemnity: {
     id: 'livestock_indemnity',
     kind: 'disaster',
@@ -98,11 +108,14 @@ const DISASTER_PROGRAMS: Readonly<Record<string, ExtendedProgramDefinition>> = {
     requiresApprovalBeforePractice: false,
     conservationRequired: false,
   },
+  // `deadlineDay` is closure-only metadata: the live claim path enforces the
+  // 30-day notice window through `evaluateDisasterAid` and
+  // `DISASTER_AID_NOTICE_DAYS`, never this calendar ceiling.
   feed_disaster: {
     id: 'feed_disaster',
     kind: 'disaster',
     deadlineDay: 336,
-    paymentLagDays: 45,
+    paymentLagDays: DISASTER_AID_LAG_DAYS,
     requiredDocuments: ['feed_inventory', 'loss_evidence'],
     conflictsWith: [],
     poolCents: DISASTER_AID_POOLS_CENTS.feed,
@@ -115,7 +128,7 @@ const DISASTER_PROGRAMS: Readonly<Record<string, ExtendedProgramDefinition>> = {
     id: 'grazing_disaster',
     kind: 'disaster',
     deadlineDay: 336,
-    paymentLagDays: 45,
+    paymentLagDays: DISASTER_AID_LAG_DAYS,
     requiredDocuments: ['pasture_records', 'loss_evidence'],
     conflictsWith: [],
     poolCents: DISASTER_AID_POOLS_CENTS.grazing,
@@ -151,7 +164,7 @@ const COST_SHARE_DEFINITIONS: Readonly<
     id: 'eqip',
     kind: 'cost_share',
     deadlineDay: 336,
-    paymentLagDays: CALIBRATED_PROGRAMS.eqip.reimbursementLagMinDays,
+    paymentLagDays: eqipReimbursementLagDays(),
     requiredDocuments: [],
     conflictsWith: ['crp'],
     poolCents: CALIBRATED_PROGRAMS.eqip.aggregateCapCents,
@@ -212,17 +225,92 @@ const NON_PROGRAM_PREFIXES = [
   'eqip_preapproval:',
 ] as const;
 
+/** EQIP conservation practices accepted by the public preapproval and claim gates. */
+export const EQIP_PRACTICES: readonly string[] = [
+  'cover_crop',
+  'nutrient_management',
+  'nitrogen_management',
+  'habitat_strip',
+];
+
+/** Work-order operations that evidence each EQIP practice on a field. */
+export const EQIP_PRACTICE_OPERATIONS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  cover_crop: ['plant', 'terminate_cover'],
+  nutrient_management: ['fertilize'],
+  nitrogen_management: ['fertilize', 'till'],
+  habitat_strip: ['plant', 'terminate_cover'],
+};
+
+/** Expense accounts eligible to price each EQIP practice share. */
+export const EQIP_PRACTICE_COST_ACCOUNTS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  cover_crop: ['seed', 'contractor_expense', 'labor', 'fuel', 'fuel_expense'],
+  nutrient_management: [
+    'fertilizer',
+    'contractor_expense',
+    'labor',
+    'fuel',
+    'fuel_expense',
+  ],
+  nitrogen_management: [
+    'fertilizer',
+    'seed',
+    'contractor_expense',
+    'labor',
+    'fuel',
+    'fuel_expense',
+  ],
+  habitat_strip: [
+    'seed',
+    'contractor_expense',
+    'labor',
+    'fuel',
+    'fuel_expense',
+  ],
+};
+
+/** Violation kinds that make a field conservation-noncompliant for EQIP. */
+export const EQIP_CONSERVATION_VIOLATION_KINDS: ReadonlySet<string> = new Set([
+  'crp_planting',
+  'manure_runoff',
+  'manure_window',
+  'manure_frozen',
+  'manure_overflow',
+  'irrigation_allocation',
+  'spray_buffer',
+  'spray_drift',
+]);
+
 /**
- * Application marker for an EQIP practice preapproval bound to one field and
- * practice. The binding is what makes a later claim verifiable: a bare year
- * marker would authorize any field and any practice.
+ * EQIP conservation compliance from persisted, year-scoped violations. Only
+ * the current crop year's conservation-relevant violations block a claim, so a
+ * historical breach does not disqualify the farm forever.
+ */
+export function conservationCompliantForEqip(state: FarmState): boolean {
+  const yearIndex = state.clock.yearIndex;
+  const violations = state.extendedSystems?.compliance?.violations ?? [];
+  return !violations.some(
+    (violation) =>
+      violation.yearIndex === yearIndex &&
+      EQIP_CONSERVATION_VIOLATION_KINDS.has(violation.kind),
+  );
+}
+
+/**
+ * Application marker for an EQIP practice preapproval bound to one field,
+ * practice and approval day. The day makes the "preapproval precedes practice
+ * work" ordering verifiable at claim time.
  */
 function eqipPreapprovalKey(
   yearIndex: number,
   fieldId: string,
   practice: string,
+  day: number,
 ): string {
-  return `eqip_preapproval:${yearIndex}:${fieldId}:${practice}`;
+  return `eqip_preapproval:${yearIndex}:${fieldId}:${practice}:${day}`;
 }
 
 /** Funds key marking one paid EQIP claim for a field and practice in a year. */
@@ -243,6 +331,54 @@ function eqipClaimKey(
   return `eqip:${fieldId}:${practice}:${yearIndex}`;
 }
 
+/** Funds key for the due day (from the claim year) of one EQIP claim. */
+function eqipDueKey(
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): string {
+  return `eqip_due:${yearIndex}:${fieldId}:${practice}`;
+}
+
+/** Funds key for cumulative EQIP acres claimed on one field in a crop year. */
+function eqipAcresKey(yearIndex: number, fieldId: string): string {
+  return `eqip_acres:${yearIndex}:${fieldId}`;
+}
+
+interface EqipPreapprovalRecord {
+  readonly yearIndex: number;
+  readonly fieldId: string;
+  readonly practice: string;
+  readonly day: number | null;
+}
+
+/** Parses one persisted EQIP preapproval marker, tolerating legacy dayless keys. */
+function parseEqipPreapproval(
+  application: string,
+): EqipPreapprovalRecord | null {
+  if (!application.startsWith('eqip_preapproval:')) return null;
+  const parts = application.slice('eqip_preapproval:'.length).split(':');
+  if (parts.length < 3) return null;
+  const yearIndex = Number(parts[0]);
+  const fieldId = parts[1] ?? '';
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0 || fieldId === '') {
+    return null;
+  }
+  const rest = parts.slice(2);
+  if (rest.length >= 2) {
+    const day = Number(rest[rest.length - 1]);
+    if (Number.isSafeInteger(day) && day >= 1) {
+      return {
+        yearIndex,
+        fieldId,
+        practice: rest.slice(0, -1).join(':'),
+        day,
+      };
+    }
+  }
+  return { yearIndex, fieldId, practice: rest.join(':'), day: null };
+}
+
 /** True when an application entry names the year, field and practice. */
 function entryBinds(
   application: string,
@@ -260,6 +396,27 @@ function entryBinds(
   );
 }
 
+/** Persisted EQIP preapproval record for this crop year, field and practice. */
+function eqipPreapprovalRecord(
+  applications: readonly string[],
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): EqipPreapprovalRecord | null {
+  for (const application of applications) {
+    const parsed = parseEqipPreapproval(application);
+    if (
+      parsed !== null &&
+      parsed.yearIndex === yearIndex &&
+      parsed.fieldId === fieldId &&
+      parsed.practice === practice
+    ) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
 /** Persisted EQIP preapproval for this crop year, field and practice. */
 function eqipPreapproved(
   applications: readonly string[],
@@ -267,8 +424,21 @@ function eqipPreapproved(
   fieldId: string,
   practice: string,
 ): boolean {
-  return applications.some((application) =>
-    entryBinds(application, 'eqip_preapproval:', yearIndex, fieldId, practice),
+  return (
+    eqipPreapprovalRecord(applications, yearIndex, fieldId, practice) !== null
+  );
+}
+
+/** Approval day of a persisted EQIP preapproval, or null when absent/legacy. */
+function eqipPreapprovalDay(
+  applications: readonly string[],
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): number | null {
+  return (
+    eqipPreapprovalRecord(applications, yearIndex, fieldId, practice)?.day ??
+    null
   );
 }
 
@@ -280,17 +450,16 @@ function eqipPreapprovedPractices(
 ): string[] {
   const practices = new Set<string>();
   for (const application of applications) {
-    if (!application.startsWith('eqip_preapproval:')) continue;
-    const parts = application
-      .slice('eqip_preapproval:'.length)
-      .split(':')
-      .filter((part) => part.length > 0);
-    if (!parts.includes(String(yearIndex)) || !parts.includes(fieldId)) {
+    const parsed = parseEqipPreapproval(application);
+    if (
+      parsed === null ||
+      parsed.yearIndex !== yearIndex ||
+      parsed.fieldId !== fieldId ||
+      parsed.practice === ''
+    ) {
       continue;
     }
-    for (const part of parts) {
-      if (part !== String(yearIndex) && part !== fieldId) practices.add(part);
-    }
+    practices.add(parsed.practice);
   }
   return [...practices].sort();
 }
@@ -336,12 +505,29 @@ function eqipPracticeCostCents(
   return null;
 }
 
-/** Expense accounts whose debits are real costs paid for completed work. */
-const EXPENSE_ACCOUNT_IDS: ReadonlySet<string> = new Set(
-  CHART_OF_ACCOUNTS.filter((account) => account.type === 'expense').map(
-    (account) => account.id,
-  ),
-);
+/** True when a completed work order evidences the claimed EQIP practice. */
+function eqipWorkOrderMatchesPractice(
+  order: WorkOrderState,
+  practice: string,
+): boolean {
+  if (order.practice !== undefined) return order.practice === practice;
+  const operations = EQIP_PRACTICE_OPERATIONS[practice] ?? [];
+  return operations.includes(order.operation);
+}
+
+/** Completed work orders on a field that evidence the claimed practice. */
+function eqipPracticeWorkOrders(
+  state: FarmState,
+  fieldId: string,
+  practice: string,
+): WorkOrderState[] {
+  return state.workOrders.filter(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.status === 'complete' &&
+      eqipWorkOrderMatchesPractice(order, practice),
+  );
+}
 
 /** True when the memo names this exact work order, not a longer id sharing a prefix. */
 function memoMentionsWorkOrder(memo: string, workOrderId: string): boolean {
@@ -362,25 +548,26 @@ function memoMentionsWorkOrder(memo: string, workOrderId: string): boolean {
 }
 
 /**
- * Real cost booked against completed work orders on the field. Work-order
- * settlement posts expense debits with the order id in the memo, so the ledger
- * is the persisted cost authority; null means no expense was ever booked.
+ * Real cost booked against practice-matching completed work orders on the
+ * field. Only the practice's eligible expense accounts count, so an unrelated
+ * seed/fertilizer/repair debit cannot price the 50% EQIP share; null means no
+ * eligible expense was ever booked.
  */
 function eqipWorkOrderCostCents(
   state: FarmState,
   workOrderIds: readonly string[],
+  practice: string,
 ): number | null {
   if (workOrderIds.length === 0) return null;
+  const allowedAccounts = new Set(EQIP_PRACTICE_COST_ACCOUNTS[practice] ?? []);
+  if (allowedAccounts.size === 0) return null;
   let total = 0;
   for (const posting of state.ledger.postings) {
     if (!workOrderIds.some((id) => memoMentionsWorkOrder(posting.memo, id))) {
       continue;
     }
     for (const entry of posting.entries) {
-      if (
-        entry.direction === 'debit' &&
-        EXPENSE_ACCOUNT_IDS.has(entry.accountId)
-      ) {
+      if (entry.direction === 'debit' && allowedAccounts.has(entry.accountId)) {
         total += entry.amountCents;
       }
     }
@@ -398,12 +585,15 @@ interface EqipCostResolution {
   readonly costCents: number;
   readonly basis: EqipCostBasis;
   readonly isFallback: boolean;
+  readonly infrastructureServiceFactor: number;
 }
 
 /**
  * Resolves the cost EQIP shares. A recorded practice cost wins, then booked
- * work-order expenses; the calibrated per-acre band is only a flagged
+ * practice-work-order expenses; the calibrated per-acre band is only a flagged
  * fallback so a 50% payment is never silently applied to a synthesized cost.
+ * A field whose infrastructure service factor is degraded (failed drainage or
+ * access assets) has its eligible cost scaled down by that published factor.
  */
 function resolveEqipCostBasis(
   state: FarmState,
@@ -415,6 +605,11 @@ function resolveEqipCostBasis(
   acres: number,
   rateCentsPerAcre: number,
 ): EqipCostResolution {
+  const serviceFactor = Math.max(
+    0,
+    Math.min(1, fieldInfrastructureServiceFactor(state, fieldId)),
+  );
+  const scale = (costCents: number) => Math.round(costCents * serviceFactor);
   const stateBound = eqipPracticeCostCents(
     applications,
     yearIndex,
@@ -423,35 +618,49 @@ function resolveEqipCostBasis(
   );
   if (stateBound !== null) {
     return {
-      costCents: stateBound,
+      costCents: scale(stateBound),
       basis: 'state_bound_practice_cost',
       isFallback: false,
+      infrastructureServiceFactor: serviceFactor,
     };
   }
-  const workOrderCost = eqipWorkOrderCostCents(state, workOrderIds);
+  const workOrderCost = eqipWorkOrderCostCents(state, workOrderIds, practice);
   if (workOrderCost !== null) {
     return {
-      costCents: workOrderCost,
+      costCents: scale(workOrderCost),
       basis: 'work_order_cost',
       isFallback: false,
+      infrastructureServiceFactor: serviceFactor,
     };
   }
   return {
-    costCents: Math.round(acres * rateCentsPerAcre),
+    costCents: scale(Math.round(acres * rateCentsPerAcre)),
     basis: 'calibrated_per_acre_fallback',
     isFallback: true,
+    infrastructureServiceFactor: serviceFactor,
   };
 }
 
 /**
  * Applications that may conflict with a new EQIP claim. EQIP's own prior
  * field/practice entries never conflict with each other; other programmes
- * (notably CRP) stay in the set so their gate still fires.
+ * (notably CRP) stay in the set, but a parcel-scoped CRP entry only conflicts
+ * when it sits on the same parcel as the claimed field.
  */
-function eqipSiblings(applications: readonly string[]): string[] {
-  return stackableApplications(applications).filter(
-    (application) => application !== 'eqip' && !application.startsWith('eqip:'),
-  );
+function eqipSiblings(
+  applications: readonly string[],
+  fieldParcelId: string | undefined,
+): string[] {
+  return stackableApplications(applications).filter((application) => {
+    if (application === 'eqip' || application.startsWith('eqip:')) {
+      return false;
+    }
+    if (application.startsWith('crp:')) {
+      if (fieldParcelId === undefined) return false;
+      return application.slice('crp:'.length) === fieldParcelId;
+    }
+    return true;
+  });
 }
 
 /** Application keys that can take part in a stacking conflict. */
@@ -549,6 +758,124 @@ function documentBackingPresent(
 // @lat: [[tool-catalog#Tool catalog#Money and risk#Insurance, leases, and programs]]
 // @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
 /** Shared programs tool entries constant used across programs calculations. */
+/**
+ * Derives the EQIP readout published by `get_programs` from the same persisted
+ * markers the handlers gate on: preapproval records, paid claims, due days and
+ * cumulative claimed acres.
+ */
+export function eqipProgramReadout(state: FarmState): {
+  readonly programId: 'eqip';
+  readonly yearIndex: number;
+  readonly costSharePct: number;
+  readonly paymentLagDays: number;
+  readonly deadlineDay: number;
+  readonly allowedPractices: readonly string[];
+  readonly preapprovals: readonly {
+    readonly fieldId: string;
+    readonly practice: string;
+    readonly day: number | null;
+  }[];
+  readonly claims: readonly {
+    readonly fieldId: string;
+    readonly practice: string;
+    readonly yearIndex: number;
+    readonly status: 'scheduled';
+    readonly dueDay: number | null;
+    readonly dueYearIndex: number | null;
+  }[];
+  readonly fields: readonly {
+    readonly fieldId: string;
+    readonly parcelId: string;
+    readonly acres: number;
+    readonly preapprovedPractices: readonly string[];
+    readonly claimedAcres: number;
+    readonly remainingAcres: number;
+    readonly enablingTool: string | null;
+  }[];
+} {
+  const applications = state.programsState?.applications ?? [];
+  const funds = state.programsState?.funds ?? {};
+  const yearIndex = state.clock.yearIndex;
+  const definition = COST_SHARE_DEFINITIONS.eqip;
+  const preapprovals: {
+    fieldId: string;
+    practice: string;
+    day: number | null;
+  }[] = [];
+  const claims: {
+    fieldId: string;
+    practice: string;
+    yearIndex: number;
+    status: 'scheduled';
+    dueDay: number | null;
+    dueYearIndex: number | null;
+  }[] = [];
+  for (const application of applications) {
+    const preapproval = parseEqipPreapproval(application);
+    if (preapproval !== null) {
+      preapprovals.push({
+        fieldId: preapproval.fieldId,
+        practice: preapproval.practice,
+        day: preapproval.day,
+      });
+      continue;
+    }
+    if (application.startsWith('eqip:')) {
+      const parts = application.split(':');
+      const fieldId = parts[1] ?? '';
+      const practice = parts[2] ?? '';
+      const claimYear = Number(parts[3] ?? yearIndex);
+      const rawDue = funds[eqipDueKey(claimYear, fieldId, practice)];
+      claims.push({
+        fieldId,
+        practice,
+        yearIndex: claimYear,
+        status: 'scheduled',
+        dueDay: typeof rawDue === 'number' ? ((rawDue - 1) % 365) + 1 : null,
+        dueYearIndex:
+          typeof rawDue === 'number'
+            ? claimYear + Math.floor((rawDue - 1) / 365)
+            : null,
+      });
+    }
+  }
+  const fields = state.fields.map((field) => {
+    const fieldPreapprovals = preapprovals.filter(
+      (entry) => entry.fieldId === field.id,
+    );
+    const fieldClaims = claims.filter((entry) => entry.fieldId === field.id);
+    const claimedAcres = funds[eqipAcresKey(yearIndex, field.id)] ?? 0;
+    const enablingTool =
+      fieldPreapprovals.length === 0
+        ? 'apply_eqip_preapproval'
+        : fieldClaims.length === 0
+          ? 'apply_grant'
+          : null;
+    return {
+      fieldId: field.id,
+      parcelId: field.parcelId,
+      acres: field.acres,
+      preapprovedPractices: fieldPreapprovals
+        .map((entry) => entry.practice)
+        .sort(),
+      claimedAcres,
+      remainingAcres: Math.max(0, field.acres - claimedAcres),
+      enablingTool,
+    };
+  });
+  return {
+    programId: 'eqip',
+    yearIndex,
+    costSharePct: definition.costSharePct,
+    paymentLagDays: definition.paymentLagDays,
+    deadlineDay: definition.deadlineDay,
+    allowedPractices: EQIP_PRACTICES,
+    preapprovals,
+    claims,
+    fields,
+  };
+}
+
 export const programsToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 24,
@@ -562,6 +889,43 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       inputSchema: schemaWithExtraArgs('apply_grant', 'programs', {
         approved: { type: 'boolean' },
         strict: { type: 'boolean' },
+        fieldId: {
+          type: 'string',
+          description: 'EQIP claim field id.',
+        },
+        field_id: {
+          type: 'string',
+          description: 'Alias of fieldId.',
+        },
+        practice: {
+          type: 'string',
+          description: 'EQIP conservation practice (see EQIP_PRACTICES).',
+        },
+        acres: {
+          type: 'number',
+          minimum: 0,
+          description:
+            'Acreage claimed; must fit the field and remaining acres.',
+        },
+        declaredCostCents: {
+          type: 'number',
+          minimum: 0,
+          description:
+            'Caller-declared practice cost; rejected with CALLER_COST_REJECTED.',
+        },
+        eligibleCostCents: {
+          type: 'number',
+          minimum: 0,
+          description: 'Ignored for EQIP; echoed in ignoredArgs.',
+        },
+        practiceStarted: {
+          type: 'boolean',
+          description: 'Ignored for EQIP; echoed in ignoredArgs.',
+        },
+        conservationCompliant: {
+          type: 'boolean',
+          description: 'Ignored for EQIP; echoed in ignoredArgs.',
+        },
       }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
@@ -852,16 +1216,6 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const isEqip = baseProgram === 'eqip';
-          const conflictApplications = isEqip
-            ? eqipSiblings(applications)
-            : stackableApplications(applications);
-          if (!programStackingAllowed([...conflictApplications, baseProgram])) {
-            return {
-              state,
-              code: 'PROGRAM_CONFLICT',
-              data: { programId: baseProgram, conflictsWith: applications },
-            };
-          }
           const ignoredEconomics = [
             'eligibleCostCents',
             'approved',
@@ -871,6 +1225,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           const eqipFieldId = isEqip
             ? stringArgAny(input, 'fieldId', 'field_id')
             : '';
+          const eqipField = isEqip
+            ? state.fields.find((field) => field.id === eqipFieldId)
+            : undefined;
           let eqipPractice = isEqip ? stringArg(input, 'practice') : '';
           if (isEqip && eqipPractice === '') {
             const preapprovedPractices = eqipPreapprovedPractices(
@@ -882,20 +1239,32 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               eqipPractice = preapprovedPractices[0] ?? '';
             }
           }
-          const eqipField = isEqip
-            ? state.fields.find((field) => field.id === eqipFieldId)
-            : undefined;
-          const practiceWorkOrderIds = isEqip
-            ? state.workOrders
-                .filter(
-                  (order) =>
-                    order.fieldId === eqipFieldId &&
-                    order.status === 'complete',
-                )
-                .map((order) => order.id)
+          const conflictApplications = isEqip
+            ? eqipSiblings(applications, eqipField?.parcelId)
+            : stackableApplications(applications);
+          if (!programStackingAllowed([...conflictApplications, baseProgram])) {
+            return {
+              state,
+              code: 'PROGRAM_CONFLICT',
+              data: { programId: baseProgram, conflictsWith: applications },
+            };
+          }
+          const practiceWorkOrders = isEqip
+            ? eqipPracticeWorkOrders(state, eqipFieldId, eqipPractice)
             : [];
+          const practiceWorkOrderIds = practiceWorkOrders.map(
+            (order) => order.id,
+          );
           const practiceCostCents = isEqip
             ? eqipPracticeCostCents(
+                applications,
+                state.clock.yearIndex,
+                eqipFieldId,
+                eqipPractice,
+              )
+            : null;
+          const preapprovalDay = isEqip
+            ? eqipPreapprovalDay(
                 applications,
                 state.clock.yearIndex,
                 eqipFieldId,
@@ -910,6 +1279,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 eqipPractice,
               )
             : false;
+          let eqipAcresAfterClaim = 0;
           if (isEqip) {
             if (eqipFieldId === '') {
               return {
@@ -960,6 +1330,20 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 },
               };
             }
+            if (!EQIP_PRACTICES.includes(eqipPractice)) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  practice: eqipPractice,
+                  reason: 'unknown EQIP practice',
+                  allowedPractices: EQIP_PRACTICES,
+                  enablingTool: 'apply_eqip_preapproval',
+                },
+              };
+            }
             if (practiceWorkOrderIds.length > 0 && !preapproved) {
               return {
                 state,
@@ -973,20 +1357,42 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 },
               };
             }
-            if (!preapproved) {
-              return {
-                state,
-                code: 'VALIDATION_ERROR',
-                data: {
-                  programId: baseProgram,
-                  fieldId: eqipFieldId,
-                  practice: eqipPractice,
-                  reason: 'EQIP practice is not preapproved for this field',
-                  enablingTool: 'apply_eqip_preapproval',
-                },
-              };
+            if (
+              preapproved &&
+              preapprovalDay !== null &&
+              practiceWorkOrders.length > 0
+            ) {
+              const earliestWorkDay = practiceWorkOrders
+                .map((order) => clockAtTick(order.createdTick))
+                .sort(
+                  (left, right) =>
+                    left.yearIndex * 365 +
+                    left.day -
+                    (right.yearIndex * 365 + right.day),
+                )[0];
+              if (
+                earliestWorkDay !== undefined &&
+                (earliestWorkDay.yearIndex < state.clock.yearIndex ||
+                  earliestWorkDay.day < preapprovalDay)
+              ) {
+                return {
+                  state,
+                  code: 'PRACTICE_BEFORE_APPROVAL',
+                  data: {
+                    programId: baseProgram,
+                    fieldId: eqipFieldId,
+                    practice: eqipPractice,
+                    preapprovalDay,
+                    workDay: earliestWorkDay.day,
+                    reason:
+                      'practice work started before the recorded EQIP preapproval day',
+                    enablingTool: 'apply_eqip_preapproval',
+                  },
+                };
+              }
             }
             if (
+              preapproved &&
               practiceWorkOrderIds.length === 0 &&
               practiceCostCents === null
             ) {
@@ -1024,6 +1430,31 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 },
               };
             }
+            const priorClaimedAcres =
+              state.programsState?.funds?.[
+                eqipAcresKey(state.clock.yearIndex, eqipFieldId)
+              ] ?? 0;
+            if (priorClaimedAcres + acres > eqipField.acres) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  practice: eqipPractice,
+                  acres,
+                  claimedAcres: priorClaimedAcres,
+                  remainingAcres: Math.max(
+                    0,
+                    eqipField.acres - priorClaimedAcres,
+                  ),
+                  reason:
+                    'EQIP acres exceed the field acreage remaining this crop year',
+                  enablingTool: 'get_programs',
+                },
+              };
+            }
+            eqipAcresAfterClaim = priorClaimedAcres + acres;
           }
           const eqipCost = isEqip
             ? resolveEqipCostBasis(
@@ -1054,9 +1485,25 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           // A caller assertion is echoed as ignored, never fed to the gate.
           const practiceStarted = practiceWorkOrderIds.length > 0;
           const approved = preapproved;
-          const conservationCompliant = !(
-            state.extendedSystems?.compliance?.violations ?? []
-          ).some((violation) => violation.kind === 'crp_planting');
+          const conservationCompliant = isEqip
+            ? conservationCompliantForEqip(state)
+            : !(state.extendedSystems?.compliance?.violations ?? []).some(
+                (violation) => violation.kind === 'crp_planting',
+              );
+          const eqipPreapprovalRecords = isEqip
+            ? applications.filter((application) =>
+                application.startsWith('eqip_preapproval:'),
+              )
+            : undefined;
+          const currentPreapprovalKey =
+            isEqip && preapproved && preapprovalDay !== null
+              ? eqipPreapprovalKey(
+                  state.clock.yearIndex,
+                  eqipFieldId,
+                  eqipPractice,
+                  preapprovalDay,
+                )
+              : undefined;
           const poolRemaining =
             state.programsState?.funds[baseProgram] ?? definition.poolCents;
           const decision = evaluateExtendedProgram(
@@ -1069,6 +1516,18 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               ...(stateBoundCostCents === undefined
                 ? {}
                 : { stateBoundCostCents }),
+              ...(isEqip && input['declaredCostCents'] !== undefined
+                ? { declaredCostCents: Number(input['declaredCostCents']) }
+                : {}),
+              ...(isEqip &&
+              (!preapproved || currentPreapprovalKey !== undefined)
+                ? {
+                    preapprovalRecords: eqipPreapprovalRecords ?? [],
+                    ...(currentPreapprovalKey === undefined
+                      ? {}
+                      : { preapprovalKey: currentPreapprovalKey }),
+                  }
+                : {}),
               filedDocuments: Array.isArray(input['filedDocuments'])
                 ? input['filedDocuments'].filter(
                     (document): document is string =>
@@ -1091,6 +1550,13 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 programId: baseProgram,
                 ...(decision.code === 'PRACTICE_BEFORE_APPROVAL'
                   ? { enablingTool: 'apply_eqip_preapproval' }
+                  : {}),
+                ...(decision.code === 'PREAPPROVAL_REQUIRED'
+                  ? {
+                      enablingTool: 'apply_eqip_preapproval',
+                      reason:
+                        'EQIP practice requires a recorded preapproval for this field and practice',
+                    }
                   : {}),
                 ...(ignoredEconomics.length > 0
                   ? { ignoredArgs: ignoredEconomics }
@@ -1161,6 +1627,13 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                           eqipFieldId,
                           eqipPractice,
                         )]: 1,
+                        [eqipDueKey(
+                          state.clock.yearIndex,
+                          eqipFieldId,
+                          eqipPractice,
+                        )]: dueDayRaw,
+                        [eqipAcresKey(state.clock.yearIndex, eqipFieldId)]:
+                          eqipAcresAfterClaim,
                       }
                     : {}),
                 },
@@ -1207,6 +1680,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                     practice: eqipPractice,
                     practiceWorkOrderIds,
                     preapproved,
+                    preapprovalDay,
+                    infrastructureServiceFactor:
+                      eqipCost?.infrastructureServiceFactor ?? 1,
                   }
                 : {}),
               ...(ignoredEconomics.length > 0
@@ -1336,9 +1812,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         if (!eligibility.eligible) {
           return {
             state,
-            code: eligibility.reasons.includes('CONSERVATION_NONCOMPLIANCE')
-              ? 'CONSERVATION_NONCOMPLIANCE'
-              : 'PROGRAM_CONFLICT',
+            code: fsaIneligibilityCode(
+              eligibility.reasons[0] ?? 'MISSED_ENROLMENT',
+            ),
             data: {
               programId,
               crop,
@@ -1506,10 +1982,10 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         );
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const practice = stringArg(input, 'practice');
-        if (
-          fieldId === '' ||
-          !state.fields.some((field) => field.id === fieldId)
-        ) {
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (fieldId === '' || field === undefined) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -1531,10 +2007,37 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        if (!EQIP_PRACTICES.includes(practice)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldId,
+              practice,
+              reason: 'unknown EQIP practice',
+              allowedPractices: EQIP_PRACTICES,
+              enablingTool: 'get_programs',
+            },
+          };
+        }
+        if (eqipPracticeWorkOrders(state, fieldId, practice).length > 0) {
+          return {
+            state,
+            code: 'PRACTICE_BEFORE_APPROVAL',
+            data: {
+              fieldId,
+              practice,
+              reason:
+                'practice work is already complete on this field; preapproval cannot be recorded retroactively',
+              enablingTool: 'apply_grant',
+            },
+          };
+        }
         const key = eqipPreapprovalKey(
           state.clock.yearIndex,
           fieldId,
           practice,
+          state.clock.day,
         );
         const applications = state.programsState?.applications ?? [];
         if (
@@ -1556,18 +2059,22 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const violations = state.extendedSystems?.compliance?.violations ?? [];
-        if (violations.some((violation) => violation.kind === 'crp_planting')) {
+        if (!conservationCompliantForEqip(state)) {
           return {
             state,
             code: 'CONSERVATION_NONCOMPLIANCE',
             data: {
-              reason: ' conservation compliance is required for EQIP',
+              reason: 'conservation compliance is required for EQIP',
               enablingTool: 'file_report',
             },
           };
         }
-        if (!programStackingAllowed([...eqipSiblings(applications), 'eqip'])) {
+        if (
+          !programStackingAllowed([
+            ...eqipSiblings(applications, field.parcelId),
+            'eqip',
+          ])
+        ) {
           return {
             state,
             code: 'PROGRAM_CONFLICT',
@@ -1589,6 +2096,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             fieldId,
             practice,
             yearIndex: state.clock.yearIndex,
+            preapprovalDay: state.clock.day,
             preapproved: true,
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
@@ -1721,13 +2229,6 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             acres,
             yearIndex: state.clock.yearIndex,
             day: state.clock.day,
-            ...(typeof input['measurementUncertaintyPct'] === 'number'
-              ? {
-                  measurementUncertaintyPct: clampEcosystemPercentage(
-                    input['measurementUncertaintyPct'],
-                  ),
-                }
-              : {}),
           });
         } catch (error) {
           return {
@@ -1789,9 +2290,19 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             record,
             feeCents,
             contractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
-            ...(requestedRecordId === ''
+            ...(requestedRecordId === '' &&
+            input['measurementUncertaintyPct'] === undefined
               ? {}
-              : { ignoredArgs: ['recordId'] as const }),
+              : {
+                  ignoredArgs: [
+                    ...(requestedRecordId === '' ? [] : ['recordId']),
+                    // Measurement uncertainty is derived from persisted
+                    // evidence at verification, never from the caller.
+                    ...(input['measurementUncertaintyPct'] === undefined
+                      ? []
+                      : ['measurementUncertaintyPct']),
+                  ] as const,
+                }),
           },
         };
       },
@@ -1842,6 +2353,12 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           program,
           yearsHeld,
           reversalPct: clampEcosystemPercentage(input['reversalPct']),
+          // A settlement ledger posting is durable evidence of payment even
+          // when the record's marker was never written, so the clawback reads
+          // both authorities and charges 0 for unsettled credits.
+          settled:
+            ecosystemCreditsSettled(record) ||
+            hasLedgerOnceKey(state.ledger, ecosystemSettlementOnceKey(record)),
         });
         const clawbackCents = cancellation.clawback.clawbackCents;
         let next: typeof state = {

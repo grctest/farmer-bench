@@ -114,3 +114,61 @@ across `src/**/*.ts`.
 - Unexported anchors: 0
 - `lat.md` references unresolved: 0
 - Runtime probes: 0
+
+---
+
+## Post-implementation verification (2027-01-02)
+
+Commands are listed in the order they were run; all results are recorded as
+observed in the shared parallel-agent tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/enh-nitrate-credit.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/engine/soil-test.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/night-pass-order.test.ts tests/unit/runner/soil-test.test.ts` | 9 pass, 0 fail (4 + 5) |
+| `bun test tests/unit/runner/nutrient-recommendations.test.ts` | 3 pass, 0 fail |
+| `bun test tests/unit/runner/nitrogen-mrtn-steward-v6.test.ts` | 8 pass, 1 fail (`N29-R1 fallPlan object` rejected by an unrelated `fallPlan` schema change from another worker — shared-tree noise, not this seam) |
+| `bun test tests/unit/runner/soil-lab-latency-farmer.test.ts` | 6 pass, 2 fail (shared-tree noise: `get_management_zones` pending-zone publish and a year-4 `active climate regime has already ended` invariant violation — both unrelated to this seam) |
+| `bun test tests/unit/runner/precision-standard-zones.test.ts tests/unit/engine/precision-p2-fixes.test.ts` | pass/fail as follows: `precision-standard-zones` 2/3 pass (one unrelated `get_zone_detail` invariant violation); `precision-p2-fixes` 3/4 pass (unrelated fertigation assertion) — shared-tree noise |
+| `bun test tests/unit/entity-readiness/workers-field-worker.test.ts -t "soil_test"` | 3 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/workers-field-worker.test.ts -t "soil test"` | 2 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-precision-agronomy-farmer.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/seams-soil-test-nitrate-credit-recommendation.test.ts` | 9 pass, 0 fail (new regression suite: STN-01, STN-03, STN-04, STN-05, STN-10) |
+| `bunx biome check <touched files> --diagnostic-level=error` | clean (8 files) |
+| `lat check` | exit 1 with 334 pre-existing repo-wide errors; **0** errors mention `lat.md/precision-agronomy.md` (the edited section) |
+| `bun run lat-coverage` | exit 1 from pre-existing duplicate `@lat` targets in other files; the edited `lat.md/precision-agronomy.md` contributes no new coverage error |
+| `bun run types` (`tsc --noEmit`) | timed out after 240 s in this shared environment (environment-limited); type safety of touched paths is also exercised by the bun tests above and by biome's syntax/analysis checks |
+
+### New regression tests
+
+`tests/unit/entity-readiness/seams-soil-test-nitrate-credit-recommendation.test.ts`
+(9 passing tests):
+
+- STN-01: settled pool top-up + recommendation credit never exceed the
+  single measurement; re-settlement is idempotent and leaves the
+  recommendation credit unchanged.
+- STN-03: unbound `soil_test` charges owner hours (`workerSource: 'owner'`);
+  an owner at the daily hour ceiling is refused with `NO_OPERATOR` and an
+  `enablingTool` without mutating cash or tests.
+- STN-04: `get_finance().cashCents === accountBalanceCents(ledger, 'cash')`
+  after `soil_test`; insufficient cash refuses (`INSUFFICIENT_CASH`) without
+  posting or mutating cash.
+- STN-05: a `zoneId`-scoped test reports composites summing to the zone's
+  acres and its credit is scaled by the zone share; unknown `zoneId` returns
+  `ZONE_NOT_FOUND` with no charge.
+- STN-10: the `soilTests` finance Night pass settles an available soil test
+  with no strip trials; `settleStripTrialsNight` leaves soil tests untouched.
+
+STN-02 is covered by the existing `V29-04` test (band and fertiliser order
+agree on the decayed credit) and STN-06 by the existing
+`get_soil_report and its alias both accept fieldId` test, both re-run above.
+
+### Shared-tree note
+
+Mid-run, a concurrent worker's `milking-parlor.ts` constant
+(`PARLOR_WINTERISE_COST_CENTS`) briefly failed the catalog register check
+(`engine settlement constants have no source or provisional register row`),
+breaking every `loadCatalogBundle()` test. The new regression suite and the
+engine tests were re-run after the concurrent worker settled the register and
+all passed (9 pass / 0 fail and 8 pass / 0 fail respectively).

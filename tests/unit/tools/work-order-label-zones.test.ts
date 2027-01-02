@@ -62,6 +62,14 @@ async function zonedState(seed: string): Promise<{
       candidate.id === field.id
         ? {
             ...candidate,
+            // A spray order is refused as NO_CROP on bare ground; the label
+            // checks under test need a live stand on the field.
+            cropStand: {
+              cropId: 'corn',
+              stage: 'vegetative',
+              plantingDay: 120,
+              plantingYear: 0,
+            } as never,
             zones: [
               { id: 'Z-01', acres: half },
               { id: 'Z-02', acres: field.acres - half },
@@ -184,19 +192,42 @@ describe('§E spray create: off-label rate policy on the targeted zone', () => {
   });
 });
 
+/** A sensitive farm neighbour at `distanceM`; keeps water setbacks out of range. */
+function withSensitiveNeighbour(
+  state: FarmState,
+  fieldId: string,
+  distanceM: number,
+): FarmState {
+  return {
+    ...state,
+    neighbours: [
+      {
+        id: 'neighbour-north',
+        name: 'North farm',
+        kind: 'farm',
+        acres: 40,
+        distanceKm: distanceM / 1000,
+        bearing: 'north',
+        sensitiveCrop: false,
+        waterBody: false,
+        standing: 50,
+        complaints: 0,
+      },
+    ],
+    fields: state.fields.map((candidate) =>
+      candidate.id === fieldId
+        ? { ...candidate, distanceToWaterM: 1000 }
+        : candidate,
+    ),
+  };
+}
+
 // @lat: [[unit-tools#Tool unit tests#§E spray create: setback blocks per zone in realism_v1]]
 describe('§E spray create: setback blocks per zone in the single mode', () => {
   test('a caller buffer tightens but never relaxes the product label setback', async () => {
     const { state, fieldId } = await zonedState('e-buffer-clamp');
-    const nearWater = (distanceM: number): FarmState => ({
-      ...state,
-      neighbours: [],
-      fields: state.fields.map((candidate) =>
-        candidate.id === fieldId
-          ? { ...candidate, distanceToWaterM: distanceM }
-          : candidate,
-      ),
-    });
+    const nearWater = (distanceM: number): FarmState =>
+      withSensitiveNeighbour(state, fieldId, distanceM);
     const book = (
       distanceM: number,
       requiredBufferM: number,
@@ -228,14 +259,7 @@ describe('§E spray create: setback blocks per zone in the single mode', () => {
   test('riparian zone refuses while the far zone is evaluated independently', async () => {
     const { state, fieldId, day } = await zonedState('e-setback-block');
     void day;
-    const nearWater: FarmState = {
-      ...state,
-      fields: state.fields.map((candidate) =>
-        candidate.id === fieldId
-          ? { ...candidate, distanceToWaterM: 5 }
-          : candidate,
-      ),
-    };
+    const nearWater = withSensitiveNeighbour(state, fieldId, 5);
     const blocked = createSprayWorkOrder(
       nearWater,
       {
@@ -273,7 +297,12 @@ describe('§E spray create: setback blocks per zone in the single mode', () => {
         candidate.id === field.id
           ? {
               ...candidate,
-              distanceToWaterM: 5,
+              cropStand: {
+                cropId: 'corn',
+                stage: 'vegetative',
+                plantingDay: 120,
+                plantingYear: 0,
+              } as never,
               zones: [
                 { id: 'Z-01', acres: half },
                 { id: 'Z-02', acres: field.acres - half },
@@ -283,7 +312,7 @@ describe('§E spray create: setback blocks per zone in the single mode', () => {
       ),
     };
     const created = createSprayWorkOrder(
-      state,
+      withSensitiveNeighbour(state, field.id, 5),
       {
         field_id: field.id,
         product_id: 'herbicide-broadleaf',
@@ -303,14 +332,7 @@ describe('§E spray create: setback blocks per zone in the single mode', () => {
 
   test('whole-field spray blocks the same breach', async () => {
     const { state, fieldId } = await zonedState('e-setback-whole');
-    const nearWater: FarmState = {
-      ...state,
-      fields: state.fields.map((candidate) =>
-        candidate.id === fieldId
-          ? { ...candidate, distanceToWaterM: 5 }
-          : candidate,
-      ),
-    };
+    const nearWater = withSensitiveNeighbour(state, fieldId, 5);
     const created = createSprayWorkOrder(
       nearWater,
       {

@@ -1,6 +1,10 @@
 /** Defines manure application using retained farm manure and provisional profiles. */
 
 import { evidenceStatusFor } from '../../catalog/evidence-status.ts';
+import {
+  recordNeighbourComplaint,
+  waterSetbackGate,
+} from '../../engine/community.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import {
   penManureKgPerDay,
@@ -16,6 +20,7 @@ import {
   MANURE_PROFILES,
   MANURE_SETBACK_FT,
   MANURE_SETBACK_M,
+  MANURE_SPREAD_COST_CENTS_PER_ACRE,
   MANURE_WINTER_RULES,
   type ManureNutrientCalculation,
   manureIncorporationTiming,
@@ -27,7 +32,10 @@ import {
   validateManureApplicationRecordUnits,
   validateManureProfile,
 } from '../../engine/manure-application.ts';
-import { manureManagementStatus } from '../../engine/manure-management.ts';
+import {
+  manureApplicationAnimalUnitCapacity,
+  manureManagementStatus,
+} from '../../engine/manure-management.ts';
 import type { DrawnApplicationRecord } from '../../engine/manure-storage.ts';
 import {
   drawManureFromStorage,
@@ -59,7 +67,10 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
-import { resolveZoneRequest } from '../registry-work-order-zones.ts';
+import {
+  numericFallback,
+  resolveZoneRequest,
+} from '../registry-work-order-zones.ts';
 import {
   createOperationWorkOrder,
   maybeActivateCropWorkOrder,
@@ -249,6 +260,30 @@ function scaleNutrientsByEfficacy(
   };
 }
 
+/**
+ * True when the farm owns a serviceable fertilize-capable spreader. Purpose:
+ * a manure pass is spread through an implement, so `apply_manure` must not
+ * accept an application the farm has no capacity to spread. Absent a catalog
+ * the gate fails open so direct callers keep working.
+ */
+function hasManureSpreader(
+  state: FarmState,
+  context?: ToolInvocationContext,
+): boolean {
+  const equipmentRows = context?.catalog?.equipment?.machines;
+  if (equipmentRows === undefined) return true;
+  const capabilitiesById = new Map(
+    equipmentRows.map((row) => [row.id, row.capabilities]),
+  );
+  return state.machinery.machines.some((machine) => {
+    if (machine.condition <= 0 || machine.outOfService === true) return false;
+    const capabilities = capabilitiesById.get(
+      machine.equipmentId ?? machine.machineId,
+    );
+    return capabilities?.includes('fertilize') === true;
+  });
+}
+
 /** Applies a positive amount of an existing herd's manure to a field. */
 function applyManure(
   state: FarmState,
@@ -293,7 +328,32 @@ function applyManure(
       },
     };
   }
-  const availableManureKg = herd.manureKg ?? 0;
+  if (!hasManureSpreader(state, context)) {
+    return {
+      state,
+      code: 'INSUFFICIENT_CAPACITY',
+      data: {
+        herdId,
+        fieldId,
+        manureKg,
+        reason: 'no fertilize-capable spreader is owned',
+        enablingTool: 'buy_machine',
+        enablingArgs: {
+          equipmentId: 'lime_capable_spreader',
+          capability: 'fertilize',
+        },
+        alternatives: ['hire_contractor'],
+      },
+    };
+  }
+  const herdPoolKg = herd.manureKg ?? 0;
+  const storageAvailableKg = (
+    state.extendedSystems?.manureStorage?.facilities ?? []
+  ).reduce((sum, facility) => sum + Math.max(0, facility.levelKg), 0);
+  // Stored lagoon mass is the same mass as the herd pool; once the producing
+  // herd is sold the store can still hold it, so the spread path must draw
+  // from the facility rather than refusing on an empty pool.
+  const availableManureKg = Math.max(herdPoolKg, storageAvailableKg);
   if (manureKg > availableManureKg + 1e-9) {
     return {
       state,
@@ -319,7 +379,11 @@ function applyManure(
   // Zone scope resolves through the same authority as every other field
   // application: an unknown zoneId is refused, and a zone-targeted pass lands
   // on that zone's soil/raster instead of the scalar field pool.
-  const zoneRequest = resolveZoneRequest(field, input, field.acres);
+  const zoneRequest = resolveZoneRequest(
+    field,
+    input,
+    numericFallback(input['acres'], field.acres),
+  );
   if (zoneRequest.error !== undefined) {
     return {
       state,
@@ -335,6 +399,10 @@ function applyManure(
       data: { acres, fieldAcres: field.acres },
     };
   }
+  const spreadCostCents = Math.max(
+    1,
+    Math.round(acres * MANURE_SPREAD_COST_CENTS_PER_ACRE),
+  );
   const fieldZones = (field.zones ?? field.managementZones ?? []) as readonly {
     readonly id: string;
     readonly acres: number;
@@ -397,7 +465,10 @@ function applyManure(
     context?.catalog?.animals === undefined
       ? undefined
       : manureManagementStatus(state, context.catalog.animals);
-  const animalUnitCapacity = Math.max(0, mmpStatus?.animalUnitCapacity ?? 0);
+  const animalUnitCapacity = manureApplicationAnimalUnitCapacity(
+    state,
+    context?.catalog?.animals,
+  );
   const ignoredCapacityArgs = hasArg(
     'animalUnitCapacity',
     'animal_unit_capacity',
@@ -715,6 +786,22 @@ function applyManure(
       herdId,
     });
   }
+  // A water-body setback breach also harms the persisted water-body neighbour:
+  // file a runoff complaint so its standing (and NAV conduct) moves, not only
+  // the regulator's violation record.
+  const waterSetback = waterSetbackGate(flagged, field.id);
+  if (
+    setback.breach &&
+    waterSetback.violation &&
+    waterSetback.neighbourId !== null
+  ) {
+    flagged = recordNeighbourComplaint(
+      flagged,
+      waterSetback.neighbourId,
+      flagged.clock,
+      { kind: 'runoff', magnitude: 1, source: 'causal' },
+    );
+  }
 
   const compliance = flagged.extendedSystems?.compliance;
   const priorRecords = compliance?.manureApplicationRecords ?? [];
@@ -854,11 +941,19 @@ function applyManure(
     ...(zoneApplicationLogs === undefined ? {} : { zoneApplicationLogs }),
   };
   const poolDraw = removeManureFromPool(flagged, manureKg, herdId);
-  if (poolDraw.removedKg < manureKg - 1e-9) {
+  const storageAfterPoolKg = (
+    poolDraw.state.extendedSystems?.manureStorage?.facilities ?? []
+  ).reduce((sum, facility) => sum + Math.max(0, facility.levelKg), 0);
+  const storageShortfallKg = Math.max(0, manureKg - poolDraw.removedKg);
+  if (storageShortfallKg > storageAfterPoolKg + 1e-9) {
     return {
       state,
       code: 'INSUFFICIENT_INVENTORY',
-      data: { herdId, manureKg, availableManureKg: poolDraw.removedKg },
+      data: {
+        herdId,
+        manureKg,
+        availableManureKg: poolDraw.removedKg + storageAfterPoolKg,
+      },
     };
   }
   const drawn = drawManureFromStorage(poolDraw.state, manureKg);
@@ -923,6 +1018,13 @@ function applyManure(
       source: 'manure-application' as const,
     },
     planRequired,
+    spreader: {
+      present: true,
+      capability: 'fertilize',
+      equipmentId: 'lime_capable_spreader',
+      spreadingCostCents: spreadCostCents,
+      source: 'manure-application' as const,
+    },
     nutrientEffects: {
       gross: {
         totalNitrogenLb: calculation.totalNitrogenLb,
@@ -941,12 +1043,33 @@ function applyManure(
   };
   // The herd pool and storage level are the same mass, so both views are
   // debited synchronously before the application record is committed.
+  const spreadLedger = postLedgerEntry(
+    drawn.ledger,
+    state.clock,
+    `Manure spreading: ${fieldId} (${acres} ac)`,
+    [
+      {
+        accountId: 'storage',
+        direction: 'debit',
+        amountCents: spreadCostCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: spreadCostCents },
+    ],
+  );
+  const withSpreadCost: FarmState = {
+    ...drawn,
+    ledger: spreadLedger,
+    finance: {
+      ...drawn.finance,
+      cashCents: accountBalanceCents(spreadLedger, 'cash'),
+    },
+  };
   return {
     state: {
-      ...drawn,
+      ...withSpreadCost,
       fields,
       extendedSystems: {
-        ...drawn.extendedSystems,
+        ...withSpreadCost.extendedSystems,
         compliance: {
           ...compliance,
           filings: compliance?.filings ?? 0,
@@ -958,10 +1081,26 @@ function applyManure(
     data: {
       record,
       remainingManureKg: Math.max(0, availableManureKg - manureKg),
+      manureSource:
+        poolDraw.removedKg >= manureKg - 1e-9
+          ? 'herd_pool'
+          : poolDraw.removedKg > 0
+            ? 'herd_pool+storage'
+            : 'storage',
+      spreadCostCents,
       efficacyFactor,
       ...(manureWarnings.length > 0 ? { warnings: manureWarnings } : {}),
+      // Unknown distances are penalised (halved efficacy + runoff record);
+      // point the caller at the one tool that can stamp them so the next
+      // spread is not silently stuck at setback_unknown.
+      ...(setbackDistancesUnknown
+        ? {
+            enablingTool: 'set_field_setbacks',
+            enablingArgs: { fieldId },
+          }
+        : {}),
       futureOrganicNitrogenRelease: 'not_modeled',
-      laborMachineryAndSpreadingCost: 'not_modeled',
+      laborMachineryAndSpreadingCost: 'modeled_spread_cost',
       frozenGroundAndSnowCoverChecks: 'modeled',
       ...(winterAssessment === null
         ? {}

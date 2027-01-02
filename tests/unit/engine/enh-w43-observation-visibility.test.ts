@@ -118,6 +118,10 @@ describe('opportunity relevance rotation', () => {
   } as unknown as FarmState;
 
   const withCash = { ...base, finance: { cashCents: 1_000 } } as FarmState;
+  const withLineCash = {
+    ...base,
+    finance: { cashCents: 1_200_000 },
+  } as FarmState;
 
   function firstEight(state: FarmState): readonly string[] {
     return visibleProfitOpportunities(state)
@@ -139,7 +143,7 @@ describe('opportunity relevance rotation', () => {
 
   test('previously unranked levers rotate into the top eight for usable states', () => {
     const cases: readonly [string, FarmState][] = [
-      ['value_added_line', withCash],
+      ['value_added_line', withLineCash],
       ['processing', withCash],
       ['bootstrap_crew', withCash],
       ['bootstrap_land', withCash],

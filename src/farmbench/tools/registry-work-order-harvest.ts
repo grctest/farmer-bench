@@ -10,6 +10,7 @@ import {
   isHeterogeneousField,
   type ZoneWithCrop,
 } from '../engine/crop-zones.ts';
+import { ecosystemHabitatAcres } from '../engine/ecosystem-markets.ts';
 import { ZONE_ACRES_TOLERANCE } from '../engine/field-zones.ts';
 import { flowerCutRefusalReason } from '../engine/flower-contract.ts';
 import { WET_BALING_SEVERE_MOISTURE_PCT } from '../engine/forage-constants.ts';
@@ -19,6 +20,7 @@ import {
 } from '../engine/harvest.ts';
 import { preventedPlantingEncumbranceAcresForCrop } from '../engine/insurance-engine.ts';
 import { headerCoversCrop } from '../engine/machinery.ts';
+import { hasOpenBuyerContract } from '../engine/market-sale-paths.ts';
 import {
   flowerCutCycleForYear,
   flowerStandHarvestReady,
@@ -28,6 +30,8 @@ import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
 import { handHarvestLabourRequirementForCrop } from '../engine/scheduler/capacity.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { fieldTrafficableForWork } from '../engine/tile-drainage.ts';
+import { CONTRACT_LIFT_REQUIRED_CROPS } from '../engine/timing-curves.ts';
 import {
   appendMixedFieldNotice,
   headlineSkips,
@@ -372,6 +376,35 @@ export function createHarvestWorkOrder(
   const phiBlock = harvestPhiBookingBlock(state, field, input);
   if (phiBlock !== undefined) return phiBlock;
   const fieldZones = field.zones as ZoneWithCrop[] | undefined;
+  // A co-op-contract crop (sugar beet) cannot be sold without an open buyer
+  // contract, so the costly lift is refused before any stand is cut instead of
+  // booking a lot no outlet will take. Applies to the whole-field stand and to
+  // every zone stand of a zoned field.
+  const standingCropIds = new Set<string>();
+  if (field.cropStand !== undefined) {
+    standingCropIds.add(field.cropStand.cropId);
+  }
+  for (const zone of fieldZones ?? []) {
+    if (zone.cropStand !== undefined)
+      standingCropIds.add(zone.cropStand.cropId);
+  }
+  for (const cropId of standingCropIds) {
+    if (
+      CONTRACT_LIFT_REQUIRED_CROPS.has(cropId) &&
+      !hasOpenBuyerContract(state.market?.contracts, cropId)
+    ) {
+      return {
+        state,
+        code: 'NO_CONTRACT',
+        data: {
+          fieldId,
+          cropId,
+          reason: `${cropId} requires a signed open buyer contract before it can be lifted`,
+          enablingTool: 'sign_marketing_contract',
+        },
+      };
+    }
+  }
   if (fieldZones !== undefined && fieldZones.length > 0) {
     return createZonedHarvestWorkOrder(state, args, context, field, fieldZones);
   }
@@ -541,6 +574,23 @@ export function createHarvestWorkOrder(
         fieldAcres: field.acres,
         reason:
           'this field has a whole-field crop stand; omit acres to harvest it completely',
+      },
+    };
+  }
+  // Habitat enrolled for a biodiversity credit is out of commercial production
+  // for its contract term: the same acre cannot also be harvested as a crop.
+  const habitatAcres = ecosystemHabitatAcres(state, fieldId);
+  if (habitatAcres > 0) {
+    return {
+      state,
+      code: 'FIELD_OCCUPIED',
+      data: {
+        fieldId,
+        habitatAcres,
+        fieldAcres: field.acres,
+        reason:
+          'an active habitat-strip ecosystem enrollment occupies this field for its contract term',
+        enablingTool: 'cancel_ecosystem_enrollment',
       },
     };
   }
@@ -847,9 +897,18 @@ function createZonedHarvestWorkOrder(
       ? {}
       : { ignoredArgs: ['forecastMinC'], forecastSource: 'seeded' };
   const fieldId = field.id;
-  if (!field.trafficable && !trafficOverride) {
-    return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
-  }
+  // Per-zone trafficability: each strip is gated on its own soil reading, so
+  // a wet or frozen zone is refused without blocking a dry neighbour. Zones
+  // without a persisted flag fall back to the live soil settlement.
+  const zoneTrafficableFor = (zone: ZoneWithCrop): boolean => {
+    if (trafficOverride) return true;
+    if (zone.trafficable !== undefined) return zone.trafficable;
+    const zoneSoil = field.zoneSoils?.[zone.id] ?? field.soil;
+    return fieldTrafficableForWork(
+      { ...field, soil: zoneSoil },
+      state.clock.day,
+    );
+  };
   const phiBlock = harvestPhiBookingBlock(state, field, input);
   if (phiBlock !== undefined) return phiBlock;
   const scope = parseZoneScope(fieldZones, input);
@@ -862,6 +921,48 @@ function createZonedHarvestWorkOrder(
         scope.error.code === 'ZONE_NOT_FOUND'
           ? { ...data, enablingTool: 'get_zone_detail' }
           : data,
+    };
+  }
+  // Harvesting a crop that already collected a prevented-planting indemnity
+  // would pay twice for the same acres; the crop-year marker closes it on the
+  // zoned path too (F16-05). The zoned dispatch returned before the legacy
+  // whole-field gate, so re-check each zone's stand here.
+  const preventedZone = scope.zoneIds
+    .map((zoneId) => fieldZones.find((zone) => zone.id === zoneId))
+    .find((zone) => {
+      const cropId = zone?.cropStand?.cropId;
+      if (cropId === undefined) return false;
+      return (
+        preventedPlantingEncumbranceAcresForCrop(
+          state,
+          cropId,
+          state.clock.yearIndex,
+          fieldId,
+        ) > 0
+      );
+    });
+  if (preventedZone !== undefined) {
+    const preventedCropId = preventedZone.cropStand?.cropId;
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        fieldId,
+        zoneId: preventedZone.id,
+        cropId: preventedCropId,
+        encumberedAcres:
+          preventedCropId === undefined
+            ? 0
+            : preventedPlantingEncumbranceAcresForCrop(
+                state,
+                preventedCropId,
+                state.clock.yearIndex,
+                fieldId,
+              ),
+        reason:
+          'this crop collected a prevented-planting indemnity this crop year',
+        enablingTool: 'get_insurance_status',
+      },
     };
   }
   const croppableGate = rejectOversizedCroppingOrder(
@@ -920,6 +1021,7 @@ function createZonedHarvestWorkOrder(
     state.clock.day,
     state.clock.yearIndex,
     field,
+    zoneTrafficableFor,
   );
   if (scope.mode === 'zoned') {
     const blocked = lines.find((line) => !line.ok);

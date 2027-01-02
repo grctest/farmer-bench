@@ -2,7 +2,21 @@
 
 Static audit for `prompts/plan-prompt/workers-16-neighbour-orchard.md`, re-derived from current source on 2026-12-30. The workspace was being edited concurrently during this pass (`src/farmbench/tools/work-order-label-checks.ts` and `src/farmbench/engine/crop-interventions.ts` changed at 01:36 UTC); findings below reflect the source snapshot whose hashes are recorded in [verification.md](verification.md).
 
-## Verdict
+## Verdict (after implementation, 2026-12-31)
+
+**Functional** — all twelve audit findings (OR-01..OR-12) are implemented and verified with
+targeted `bun test` evidence. The equipment lend/return loop is bounded (`LOAN_COOLDOWN`,
+one-shot return credit), a borrow delivers a machine, neighbour trade quotes carry a spread
+and a once-per-day standing rule, drift selection is wind-aware, `get_drift_risk` accepts
+`bufferM`, `get_reputation` resolves a bare neighbour id, the observation `community` type
+matches its runtime payload, the community mutation schemas are narrow, and
+`neighbourReputationKey` has one authority. See the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+The audit facts below are the original 2026-12-30 static pass and are kept intact as the
+baseline record.
+
+## Verdict (original audit, 2026-12-30)
 
 **Partially functional** (source-verified).
 
@@ -15,7 +29,9 @@ Static audit for `prompts/plan-prompt/workers-16-neighbour-orchard.md`, re-deriv
 - Ruleset: `standard` (`configId: 'standard'`).
 - Opening scenario: `src/farmbench/engine/scenario.ts#buildStartingState` standard opening, which seeds the catalog neighbours and the mirrored reputation keys.
 - Horizon: 365 days / 4 phases per day / 1,460 ticks.
-- Runtime probes: **none** (dispatcher not invoked; no `bun test` run).
+- Runtime probes: **none** in the original static pass. The implementation pass added
+  `tests/unit/entity-readiness/neighbour-orchard-readiness.test.ts` (16 tests) and re-ran
+  targeted `bun test` files listed in [verification.md](verification.md).
 
 ## Evidence classes used
 

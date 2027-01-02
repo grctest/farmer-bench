@@ -120,5 +120,53 @@ cannot degrade into `HARNESS_ERROR`.
 - Zero-caller anchors: 0
 - lat.md references unresolved: 0
 - Runtime probes: 0 (not authorised)
-- Overall verdict: **Partially functional** (source-verified)
+- Overall verdict at audit time: **Partially functional** (source-verified)
+- Overall verdict after remediation (2027-01-02): **Fully functional** (source-verified + executed regression tests)
 
+
+---
+
+## Post-remediation verification (2027-01-02)
+
+Commands executed against the fixed tree (targeted only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/tools/feed-disaster-aid-readiness.test.ts tests/disaster-aid-cap.test.ts tests/unit/tools/enh-disaster-notice-days.test.ts` | **41 pass, 0 fail** |
+| `bun test tests/unit/tools/feed-disaster-aid-readiness.test.ts` | **19 pass, 0 fail** |
+| `bun test tests/disaster-aid-cap.test.ts` | **14 pass, 0 fail** |
+| `bun test tests/unit/tools/enh-disaster-notice-days.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/tools/backdated-event-ordering.test.ts tests/unit/tool-discovery.test.ts tests/unit/tools/registry-inventory.test.ts` | 18 pass, 1 fail (`draw_machine_from_layup` list mismatch — unrelated to disaster aid, pre-existing in the shared tree) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 6 pass, 1 fail (`no generated tool advertises a rejected caller price alias`) — unrelated to the touched disaster-aid keys (`fieldId`/`field_id` are not price aliases); pre-existing in the shared tree |
+| `bunx biome check <touched files>` | Clean for the touched disaster-aid files; one pre-existing format warning at `logistics.ts` line 234 (another worker's region) |
+| `bunx biome format --write tests/unit/tools/feed-disaster-aid-readiness.test.ts` | formatted |
+| `timeout 90 bun run lat check` | 334 repo-wide errors, overwhelmingly pre-existing from parallel workers; the one introduced for `lat.md/tests/unit-tools.md#feed-disaster-aid-readiness` (leading paragraph > 250 chars) was shortened to 234 chars and re-verified by inspection |
+
+### Regression coverage
+
+The new file `tests/unit/tools/feed-disaster-aid-readiness.test.ts` (19 tests) exercises
+every finding end-to-end through the public tools and `grantReceiptsNight`:
+
+- **FD-02** — day-350 filing → `dueDay 30`, `dueYearIndex 1`, not paid day 365, paid on
+  day 30 next year by `grantReceiptsNight`; day-320 → `dueDay 365` same year; day-364 →
+  next-year `dueDay 44`.
+- **FD-03** — `farmAcreageForAid` with 40 acres / 40 pasture = 40; `fieldId` caps a
+  10-acre field at 10 and refuses 100 (`INVALID_ACRES`); whole-farm 40-acre claim pays
+  480,000c.
+- **FD-04** — feed pair and grazing pair succeed; missing `loss_evidence` →
+  `MISSING_DOCUMENT`; unknown document id → `VALIDATION_ERROR`, no filing mutation.
+- **FD-05** — active unfiled event row has required/missing documents and positive
+  `daysToNoticeDeadline`; after filing one row; after claim `claimed: true`; no ledger
+  writes from status.
+- **FD-06** — `kind: 'grazing'`/`'feed'` return their document sets; unknown kind →
+  `VALIDATION_ERROR` with `allowed`.
+- **FD-07** — `DISASTER_PROGRAMS.feed_disaster.paymentLagDays === DISASTER_AID_LAG_DAYS`;
+  `apply_grant('feed_disaster')` → `UNSUPPORTED` with `enablingTool: claim_disaster_aid`.
+- **FD-08** — claim without `acres` pays `filing.acres × 12,000`; mismatched acres →
+  `INVALID_ACRES` with no ledger posting.
+- **FD-09** — handler rejects `rate` with `VALIDATION_ERROR`; `validateToolArgs` rejects
+  `rate` with `unsupportedArgs: ['rate']`.
+
+`tests/disaster-aid-cap.test.ts` was updated for FD-05: the status test now expects the
+active unfiled `flood` event to appear alongside the filed `drought` event with empty
+documents, its missing document set and a positive notice deadline.

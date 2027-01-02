@@ -231,7 +231,7 @@ describe('vertebrate pest protection', () => {
     if (baseField === undefined) throw new TypeError('no field');
     const scanField = {
       ...baseField,
-      cropStand: { cropId: 'sunflower', plantingYear: 0, plantingDay: 1 },
+      cropStand: { cropId: 'soybean', plantingYear: 0, plantingDay: 1 },
     } as typeof baseField;
     let clock = state.clock;
     for (let day = 100; day <= 365; day += 1) {
@@ -242,7 +242,7 @@ describe('vertebrate pest protection', () => {
       }
     }
     const cropStand = {
-      cropId: 'sunflower',
+      cropId: 'soybean',
       plantingYear: clock.yearIndex,
       plantingDay: Math.max(1, clock.day - 60),
       stage: 'V4',
@@ -419,7 +419,7 @@ describe('vertebrate pest protection', () => {
     expect(COMMUNITY_COMPLAINT_KINDS).toContain('crop_damage');
   });
 
-  test('stale sightings omit recommendations while the settled damage factor stays visible', async () => {
+  test('stale sightings omit recommendations and the hidden damage factor', async () => {
     const session = await plantedWildlifeSession('1', 110);
     const fieldId = 'F-001';
     const scouted = await invokeTool(session, 'scout_wildlife', { fieldId });
@@ -444,10 +444,9 @@ describe('vertebrate pest protection', () => {
     expect(data['observedPressure']).toBeNull();
     expect(data['staleObservation']).toBe(true);
     expect(data['lastObservation']).toBeNull();
-    expect(typeof data['fieldDamageFactor']).toBe('number');
-    expect(data['fieldDamageFactor'] as number).toBeLessThan(1);
-    expect(typeof data['damageShare']).toBe('number');
-    expect(Array.isArray(data['damageBreakdown'])).toBe(true);
+    expect(data['fieldDamageFactor']).toBeNull();
+    expect(data['damageShare']).toBe(0);
+    expect(data['damageBreakdown']).toEqual([]);
     expect(data['recommendations']).toBeUndefined();
     expect(data['staleRecommendations']).toMatchObject({
       reason: 'stale-sighting',
@@ -488,6 +487,8 @@ describe('vertebrate pest protection', () => {
         ),
         CORN_CROP_VALUE,
         observed,
+        undefined,
+        'corn',
       );
       expect(recommendation.treat).toBe(expected.treat);
       expect(recommendation.netBenefitCentsPerAcre).toBe(
@@ -548,7 +549,7 @@ describe('vertebrate pest protection', () => {
     });
     const afterData = after.data as Record<string, unknown>;
     expect(afterData['damageModelActive']).toBe(false);
-    expect(afterData['fieldDamageFactor']).toBe(1);
+    expect(afterData['fieldDamageFactor']).toBeNull();
     expect(afterData['activationNotice']).toBeDefined();
     const fieldAfter = session.run.state.fields.find(
       (field) => field.id === fieldId,
@@ -585,7 +586,7 @@ describe('vertebrate pest protection', () => {
     expect(entry?.controls).toEqual([]);
   });
 
-  test('scout_wildlife charges owner hours and labels engine-controlled noise', async () => {
+  test('scout_wildlife charges owner hours and honours the bounded noise multiplier', async () => {
     const session = await plantedWildlifeSession('1', 110);
     const fieldId = 'F-001';
     const workedBefore =
@@ -597,7 +598,8 @@ describe('vertebrate pest protection', () => {
     expect(scouted.code).toBe('OK');
     const data = scouted.data as Record<string, unknown>;
     expect(data['ownerHours']).toBeGreaterThan(0);
-    expect(data['ignoredArgs']).toEqual(['noiseMultiplier']);
+    expect(data['noiseMultiplier']).toBe(2);
+    expect(data['ignoredArgs']).toBeUndefined();
     const workedAfter =
       session.run.state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
     expect(workedAfter).toBeCloseTo(

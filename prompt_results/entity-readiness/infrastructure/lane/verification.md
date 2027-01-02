@@ -96,3 +96,30 @@ Phase gating: `register/inspect/repair/dispose` are `M/A/E`; `get_infrastructure
 - No fixed-seed dispatcher run (`seed`, `ruleset`, opening scenario, 365-day horizon) was executed; post-remediation runtime behaviour is not claimed.
 - Committed test/snapshot artifacts were read as `committed-artifact` context only; they were not re-run (`bun test` prohibited).
 - The economic verdict is source-derived, not measured.
+
+## 7. Implementation verification (post-fix)
+
+Re-verified after implementing every finding. Exact commands and results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/lane-entity-readiness.test.ts` | 19 pass, 0 fail (initial); then 20 pass, 0 fail after the LANE-04 negative test was added |
+| `bun test tests/unit/lane-entity-readiness.test.ts tests/unit/ditch-entity-readiness.test.ts` | 42 pass, 0 fail |
+| `bun test tests/unit/culvert-entity-readiness.test.ts tests/unit/field-entrance-entity-readiness.test.ts tests/unit/fence-entity-readiness.test.ts tests/unit/gate-entity-readiness.test.ts` | 77 pass, 0 fail |
+| `bun test tests/unit/tools/infrastructure-registration.test.ts tests/unit/engine/enh-asset-watch-list.test.ts tests/unit/ditch-entity-readiness.test.ts` | 36 pass, 1 fail — the unrelated pre-existing `automation desk slice > publishes one row per installed asset with load, labour and rule state` (`labour.assetCount` 0 vs 1) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 6 pass, 1 fail — unrelated pre-existing `sell_spot.basis_cents_per_bu` |
+| `bunx biome check src/farmbench/tools/registry/infrastructure.ts src/farmbench/engine/observe-views.ts src/farmbench/engine/infrastructure-assets.ts tests/unit/lane-entity-readiness.test.ts tests/unit/engine/enh-asset-watch-list.test.ts` | 0 errors (19 pre-existing warnings) |
+| `lat check sections -- lat.md/tests` | only pre-existing over-length paragraph errors (none on `lane-entity-readiness`) |
+| `lat check code-refs -- lat.md/tests` | pre-existing catalog code-ref errors only; `lane-entity-readiness` reference resolves |
+
+Files changed in this pass:
+
+- `src/farmbench/tools/registry/infrastructure.ts` — hand-written `register_infrastructure_asset` `inputSchema` (LANE-13); worn-lane `enablingTool` (LANE-11)
+- `src/farmbench/engine/observe-views.ts` — worn-lane `enablingTool` (LANE-11); `lane` asset-watch `affects` includes `drainage` (LANE-15)
+- `src/farmbench/engine/infrastructure-assets.ts` — `lastWearYearIndex`/`lastWearDay` idempotency stamp + invariant (LANE-02)
+- `src/farmbench/engine/scheduler/index.ts` — `orderBlockedByInfrastructure` only exempts the bound construct asset; a different failed asset still pauses (LANE-04)
+- `tests/unit/lane-entity-readiness.test.ts` — new 20-test regression suite (LANE-01…16)
+- `tests/unit/engine/enh-asset-watch-list.test.ts` — updated lane affects expectation to `['field_access', 'drainage']`
+- `lat.md/tests/unit-entity-readiness.md` — added `lane-entity-readiness` test spec section
+
+No golden/reference artifacts were regenerated. The monthly wear stamp and the 1.05 service uplift change canonical state on runs that pass a 30-day Night boundary; those goldens would need regeneration by the release process if they are checked downstream.

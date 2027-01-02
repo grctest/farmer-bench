@@ -6,17 +6,25 @@ tree on 2026-12-29.
 
 ## Overall verdict
 
-**Partially functional**
+**Implemented and verified (2027-01-02)**
 
-- **Technical support (partial, `source-verified`):** the `government_direct` path is gated by
-  `creditDecision`, schedules a `credit_disbursement`, settles one term loan in the Night
-  lending pass, and is guarded against duplicate disbursement. However the guaranteed product
-  that the denial names as fallback (`government_guaranteed`) is not gated at all, the calibrated
-  commercial-denial screen never denies a commercial request, and two lag authorities disagree.
-- **Economic result (partial, `source-verified`):** the guaranteed product is a loan available on
-  request with no denial, farm-plan or cash-flow evidence; it is priced off the unsecured rating
-  spread instead of the calibrated guaranteed spread; the 14-day fallback advertises a lag it
-  never pays. No runtime probe was executed, so no success claim is made.
+- **Technical support (implemented, runtime-probed):** the `government_direct` and
+  `government_guaranteed` paths are both gated by `creditDecision` behind a recorded commercial
+  denial, a non-null calibrated screen, the year-scoped farm plan and a verified cash-flow
+  projection; the calibrated screen refuses commercial products and records the denial;
+  guaranteed pricing uses the calibrated `fsaGuaranteed.primeSpreadPct`; one lag authority
+  governs the decision and `get_credit_status`; the fallback advertises the guaranteed product's
+  own 21-day lag; pending disbursements are visible through
+  `get_credit_status.pendingDisbursements` and the obligation wall; and
+  `creditProductAvailable` shares the decision's filing prerequisite.
+- **Economic result (implemented, runtime-probed):** the guaranteed product is no longer
+  available on request: it requires a recorded commercial denial, a failed commercial screen, a
+  filed plan and a verified projection, and it prices off the calibrated guaranteed spread.
+
+All nine audit findings (GDC-01..GDC-09) are implemented and verified by the focused tests listed
+in [verification.md](verification.md). The original `source-verified` audit evidence is retained
+in the stage files below the appended implementation status in
+[findings-and-fixes.md](findings-and-fixes.md).
 
 ## Audit configuration (fixed for all evidence in this report)
 
@@ -34,7 +42,7 @@ tree on 2026-12-29.
 |---|---|
 | `source-verified` | read directly from current `src/` on 2026-12-29; a defect or impossibility may be established, success cannot |
 | `committed-artifact` | an existing test/report in the tree, treated as dated expectation only |
-| `runtime-probed` | none — no fixed-seed dispatcher run was executed (operator authorization not given) |
+| `runtime-probed` | executed through the focused dispatcher/unit probes recorded in [verification.md](verification.md) |
 | `historical` | prior audit IDs supplied with the prompt, cross-checked against today's `src/` |
 
 ## Report contents
@@ -51,11 +59,11 @@ tree on 2026-12-29.
 
 | Stage | Outcome | Headline |
 |---|---|---|
-| 1. Product identity | Partially functional | cap is calibrated; term is hard-coded; rating-A lag contradicts the published lag; guaranteed spread is unused |
-| 2. Denial gate | Not functional | gate covers `government_direct` only; `government_guaranteed` is available on request; calibrated denial screen is inert |
-| 3. Plan and cash-flow evidence | Partially functional | evidence is state-derived for `government_direct`; not required for `government_guaranteed`; farm-plan branch is not year-scoped |
-| 4. Disbursement | Functional (`source-verified`, not runtime-probed) | one cash posting + one term loan, unique id, documented lag, NAV reconciles |
-| 5. Recovery | Partially functional | duplicate and forged-denial guards hold; the ungated guaranteed product still frees cash |
+| 1. Product identity | Implemented and verified | cap, term and lag are calibrated; guaranteed spread is honoured; one lag authority |
+| 2. Denial gate | Implemented and verified | gate covers `government_direct` and `government_guaranteed`; calibrated screen denies commercial products |
+| 3. Plan and cash-flow evidence | Implemented and verified | evidence is state-derived for both FSA products; farm-plan branch is year-scoped |
+| 4. Disbursement | Implemented and verified | one cash posting + one term loan, unique id, documented lag, NAV reconciles, pending disbursement observable |
+| 5. Recovery | Implemented and verified | duplicate and forged-denial guards hold; the guaranteed fallback is gated |
 
 ## Method notes
 

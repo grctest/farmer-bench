@@ -8,6 +8,20 @@ prior `agent-readiness*` / `code-quality*` audit was used to establish current s
 
 ## Verdict
 
+**Implemented and verified (2026-01-02)** — every finding in
+[findings-and-fixes.md](findings-and-fixes.md) is implemented in the working tree and
+covered by `tests/unit/entity-readiness/workers-landlord-hansen.test.ts` (26 tests,
+`bun test`, all passing) plus the shared
+`tests/unit/entity-readiness/workers-landlord.test.ts` (51 tests, all passing). The
+consequential lease mechanisms now fire end-to-end: the opening lease renews at day 185,
+`decide_rent_renegotiation` is dispatchable through the closed validation schema, new
+leases price landlord standing, termination releases the ground, and NAV sums every
+active lessor standing bucket. No claim is blocked. A fixed-seed 365-day dispatcher run
+was still not executed; economic results are reported from source arithmetic and the
+targeted regression harness rather than a full year simulation.
+
+### Original audit verdict (2026-12-30, preserved for provenance)
+
 **Partially functional**
 
 - **Technical support**: partial — the catalog record, reputation key, seeding, reads,
@@ -55,11 +69,11 @@ prior `agent-readiness*` / `code-quality*` audit was used to establish current s
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | Pass (source) | `landlord-hansen` catalog row + `NAMED_LANDLORD_ID` + seeded reputation key |
-| Reachable | Partial | tools registered and phase-admitted; `decide_rent_renegotiation` fails closed schema validation |
-| Executed | Partial | handlers exist and mutate; the decision tool is undispatchable; opening lease skips renewal |
-| Effective | Partial | standing prices renewal rent, renegotiation and NAV; creation price ignores standing |
-| Observable / recoverable | Partial | observation publishes standing band; no landlord-specific next enabling tool; missed notice has no consequence |
-| Settled / durable | Pass (source) | reputation graph persisted and invariant-checked; `landlordStandingCents` in NAV |
-| Repeatable / economical | Fail | renegotiation is self-approved and unbounded; opening lease renewal never fires |
+| Exposed | Pass | `landlord-hansen` catalog row + `NAMED_LANDLORD_ID` + seeded reputation key; `catalogAcres` now read |
+| Reachable | Pass | `decide_rent_renegotiation` now dispatches through the closed schema (`LHS-C1` verified) |
+| Executed | Pass | opening lease renews at day 185; renegotiation prices, caps and settles; creation price applies standing |
+| Effective | Pass | standing prices renewal, renegotiation, NAV (per lessor bucket) and new leases |
+| Observable / recoverable | Pass | `get_lease_status.landlordStanding` and observation rows publish band + next enabling tool |
+| Settled / durable | Pass | reputation graph persisted and invariant-checked; `landlordStandingCents` in NAV sums active lessors |
+| Repeatable / economical | Pass | renegotiation capped at one per lease-year, engine-band gated, no standing farm; opening lease renewal fires |
 

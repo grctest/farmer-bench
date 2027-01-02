@@ -287,7 +287,8 @@
           "maxLength": 65536
         },
         "quantity": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1
         },
         "quantityKg": {
           "type": "number"
@@ -300,7 +301,8 @@
           "maxLength": 65536
         },
         "strikeCentsPerUnit": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1
         },
         "strike_cents_per_unit": {
           "type": "string",
@@ -358,9 +360,6 @@
         "zone_id": {
           "type": "string",
           "maxLength": 65536
-        },
-        "floorPriceCentsPerUnit": {
-          "type": "number"
         }
       },
       "allOf": [
@@ -398,7 +397,8 @@
               ],
               "properties": {
                 "quantity": {
-                  "type": "number"
+                  "type": "integer",
+                  "minimum": 1
                 }
               }
             }
@@ -412,7 +412,8 @@
               ],
               "properties": {
                 "strikeCentsPerUnit": {
-                  "type": "number"
+                  "type": "integer",
+                  "minimum": 1
                 }
               }
             }

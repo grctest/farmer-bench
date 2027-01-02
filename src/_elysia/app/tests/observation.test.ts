@@ -486,31 +486,18 @@ describe('market, flower and forage projections', () => {
     const run = await createRun({ seed: 'flower-ladder-projection' });
     const state = {
       ...run.state,
-      ledger: {
-        ...run.state.ledger,
-        postings: [
-          ...run.state.ledger.postings,
-          {
-            id: 'FL-LADDER-COOLER',
-            day: 1,
-            phase: 'morning' as const,
-            tick: 0,
-            memo: 'Build flower cooler FL-LADDER',
-            entries: [
-              {
-                accountId: 'structures',
-                direction: 'debit' as const,
-                amountCents: 2_000,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit' as const,
-                amountCents: 2_000,
-              },
-            ],
-          },
-        ],
-      },
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'FL-LADDER-LOT',
+          productId: 'cut_flowers',
+          quantity: 40,
+          unit: 'bunch',
+          valueCents: 10_000,
+          grade: 'florist_a',
+          storageQuality: { handlingClass: 'ornamental' },
+        },
+      ],
     };
     const session = createSession({ ...run, state });
     const context = buildTurnContext({
@@ -959,10 +946,11 @@ describe('notice, domain and cash-flow projections', () => {
     const run = await createRun({ seed: 'desk-lender-projection' });
     const session = createSession(run);
     const state = session.run.state;
+    const pledgedId = state.machinery.machines[0]?.machineId ?? '';
     const patched = {
       ...state,
       programsState: {
-        applications: ['collateral_pledge:LOT-1'],
+        applications: [`collateral_pledge:${pledgedId}`],
         funds: {},
       },
     } as typeof state;
@@ -973,9 +961,9 @@ describe('notice, domain and cash-flow projections', () => {
       round: 0,
       phase: 'morning',
     });
-    expect(context.desks?.lender?.pledgedCollateralIds).toEqual(['LOT-1']);
+    expect(context.desks?.lender?.pledgedCollateralIds).toEqual([pledgedId]);
     expect(context.desks?.lender?.pledgedLots[0]).toMatchObject({
-      lotId: 'LOT-1',
+      lotId: pledgedId,
       warehouseReceipt: false,
       payoffReady: false,
       lienReleased: false,

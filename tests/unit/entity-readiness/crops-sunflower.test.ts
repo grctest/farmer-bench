@@ -266,7 +266,14 @@ describe('SF-01 pounds-denominated oilseed storage and spoilage', () => {
       storageStructureId: undefined,
     });
     const afterNight = night(stateWithLot(recordless));
-    expect(afterNight.inventory[0]).toEqual(recordless);
+    // A recordless lb lot now joins the shared grain-weight Night pipeline, which
+    // stamps its accounting fields; the lot must still keep its quantity, value,
+    // moisture and grade — no shrink is booked without a storage record.
+    const recordlessAfter = afterNight.inventory[0];
+    expect(recordlessAfter?.quantity).toBe(recordless.quantity);
+    expect(recordlessAfter?.valueCents).toBe(recordless.valueCents);
+    expect(recordlessAfter?.moisturePct).toBe(recordless.moisturePct);
+    expect(recordlessAfter?.grade).toBe(recordless.grade);
 
     const dry = sunflowerLot({
       id: 'L-SF-DRY-NIGHT',
@@ -331,6 +338,7 @@ describe('SF-02 elevator moisture gate, drying fee and scale shrink', () => {
       id: 'L-SF-WET-SALE',
       moisturePct: 20,
       quantity: 3_000,
+      storageStructureId: 'elevator',
     });
     const before = stateWithLot(wet);
     const result = tool('sell_spot').invoke(
@@ -350,11 +358,13 @@ describe('SF-02 elevator moisture gate, drying fee and scale shrink', () => {
       id: 'L-SF-DRIED',
       moisturePct: 12,
       quantity: 3_000,
+      storageStructureId: 'elevator',
     });
     const dry = sunflowerLot({
       id: 'L-SF-CONTROL',
       moisturePct: 8,
       quantity: 3_000,
+      storageStructureId: 'elevator',
     });
     const invoke = (lot: typeof dried) =>
       tool('sell_spot').invoke(
@@ -380,7 +390,9 @@ describe('SF-02 elevator moisture gate, drying fee and scale shrink', () => {
     );
     expect(profile?.elevator_severe_moisture_pct).toBe(15);
     const dryData = tool('sell_spot').invoke(
-      stateWithLot(sunflowerLot({ moisturePct: 8 })),
+      stateWithLot(
+        sunflowerLot({ moisturePct: 8, storageStructureId: 'elevator' }),
+      ),
       {
         crop: 'sunflower',
         quantity: 3_000,
@@ -466,6 +478,8 @@ describe('SF-04 sunflower oil specialty programme', () => {
       cleanoutHoursLogged: 4,
       cleanoutHoursRequired: 3,
       offTypePct: 0.01,
+      oilPct: 42,
+      ffaPct: 1.5,
       refugeAcres: 25,
       refugeTotalAcres: 100,
       stewardshipAuditPassed: true,

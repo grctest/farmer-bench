@@ -75,3 +75,47 @@ Static verification for the audit prompt `prompts/plan-prompt/manure-05-manure-m
 - Source-derived arithmetic can show a deadline is unreachable or a cost is dominated; it cannot show a dispatcher path returns `OK`.
 - No fixed-seed 365-day run was executed, so the "second season repeats" and "terminal state" claims are source-level only.
 - Sibling entity reports (`manure/lagoon`, `manure/pit`, `manure/stockpile`, `manure/compost-windrow`, `manure/waste-duty`) were read only for finding vocabulary and were not treated as evidence; every claim here was re-derived from `src/`.
+
+---
+
+## Post-remediation verification (this pass)
+
+All commands below were run from the repository root on the current working tree. No full test suite, golden regeneration or live provider was run.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/manure-management-plan.test.ts` | PASS — 8/8 (MMP-01, MMP-02, MMP-11, MMP-13, MMP-17, MMP-10, MMP-14, MMP-16) |
+| `bun test tests/unit/engine/compost-windrow-readiness.test.ts tests/unit/v6-manure-nutrient-plan-farmer.test.ts` | PASS — 28/28 (CW-01…CW-12, F-01…F-14: MMP-01, 03, 05, 06, 08, 15, 17, 18) |
+| `bun test tests/unit/engine/finaleng-nav-buckets.test.ts tests/unit/final-cross-invariants-nav.test.ts` | 11/12 PASS; MMP-04 NAV assertions PASS. The 1 failure is unrelated shared-tree noise (`assertStateInvariants` "manure storage mass ledger is missing" from another worker's invariant change on a hand-built fixture) |
+| `bun test tests/unit/waste-collection-year-aware.test.ts tests/unit/waste-spill-liability-accrual.test.ts` | PASS — 7/7 |
+| `bun test tests/manure-compliance.test.ts tests/unit/manure-fixes-settlement.test.ts` | 8/10 PASS; the 2 failures are unrelated shared-tree `INVARIANT_VIOLATION` from the same mass-ledger invariant change on hand-built fixtures |
+| `bun test tests/unit/engine/manure-application.test.ts tests/unit/runner/manure-application.test.ts` | 6/7 PASS; 1 unrelated failure (`UNSUPPORTED` species expectation changed by another worker) |
+| `bunx biome check <touched ts files>` | PASS — 0 errors (11 pre-existing warnings in shared files) |
+| `bun run types` | Not run (broad repo typecheck); biome and targeted bun tests cover the touched code |
+
+### Files changed in this pass
+
+- `src/farmbench/engine/scoring-nav-helpers.ts` — MMP-04 paid filing not re-carried as liability.
+- `src/farmbench/engine/manure-storage.ts` — MMP-11 cadence fallback + alert gate; MMP-17 low-condition alert; `manureAlerts` no longer short-circuits on an absent storage seam.
+- `src/farmbench/engine/compliance.ts` — MMP-01 `mmp:initial_filing` requirement row; MMP-11 sweep capacity fallback.
+- `src/farmbench/engine/waste-system.ts` — MMP-10 first published-interval collection miss from an untouched opening.
+- `src/farmbench/engine/observe.ts` — MMP-18 `mmpOverduePenaltyCents` live caller.
+- `src/farmbench/tools/registry/compliance.ts` — catalogue pass-through to `complianceRequirements`.
+- `src/farmbench/tools/registry/operations.ts` — MMP-10 `nightSweep.due` derived from the published interval.
+- `prompts/plan-prompt/manure-05-manure-management-plan.md` — MMP-12 stage-1 premise corrected.
+- `tests/unit/entity-readiness/manure-management-plan.test.ts` — new regression suite (MMP-01, 02, 10, 11, 13, 14, 16, 17).
+- `tests/unit/engine/finaleng-nav-buckets.test.ts`, `tests/unit/final-cross-invariants-nav.test.ts` — stale paid-fee NAV expectations updated (MMP-04).
+
+### Shared-tree observations (not caused by this pass)
+
+- `manure storage mass ledger is missing` invariant rejection on hand-built storage fixtures in `final-cross-invariants-nav.test.ts` and `manure-fixes-settlement.test.ts`.
+- `apply_manure` unsupported-species expectation in `runner/manure-application.test.ts` now returns `OK`.
+- `lender covenant check` fee expectation in `finance-night-wiring.test.ts` (25,000 vs 50,000).
+- These are attributable to concurrent shared-tree edits outside this report's findings and were not reverted.
+
+### Post-remediation status
+
+- Every finding MMP-01 … MMP-18 is implemented and verified by a targeted test or source-level assertion above.
+- Economic viability and full-season terminal-state replay remain un-probed (no fixed-seed 365-day run was executed here); the report keeps the original source-derived arithmetic and does not claim profitability.

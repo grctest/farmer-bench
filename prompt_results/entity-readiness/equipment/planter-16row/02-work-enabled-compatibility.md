@@ -39,3 +39,7 @@ capability, grounding, service) → on pass, `advanceWorkOrder` debits
 The 150 hp floor, 0.5 h attachment switch, single-registration rule and
 seed/attachment gates are all live. The specific code and the condition-rate gap
 keep this from "fully functional".
+
+## Implementation update (2026-12-30)
+
+All findings tied to this stage are implemented and verified; see the "Implementation status" table in findings-and-fixes.md.

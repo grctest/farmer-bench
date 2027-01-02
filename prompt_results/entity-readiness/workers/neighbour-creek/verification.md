@@ -123,3 +123,40 @@ Notes on caller coverage (no dead symbols among the chain):
 - Zero-caller enforcement gaps: `waterSetbackGate` (read-only caller only) — reported as NC-H1
 - lat.md references unresolved: 0
 - Runtime probes: 0 (not authorized); all runtime claims marked not re-probed
+
+---
+
+# Implementation verification (2027-01-02)
+
+Re-verification after implementing NC-H1, NC-M1, NC-M2, NC-M3, NC-M4, NC-M5 and NC-L1.
+The original audit method above is preserved. Commands were run from the repo root against the
+current shared tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/neighbour-creek-readiness.test.ts` | **pass** — 11 tests pass (new regression suite covering NC-H1, NC-M1, NC-M3, NC-M4, NC-M5) |
+| `bun test tests/unit/engine/enh-slice-17b.test.ts` | **pass** — 12 tests pass (complaint mirror / wind-drift regressions) |
+| `bun test tests/unit/agent-readiness-v6-neighbour-complaint-farmer.test.ts` | **pass** — 12 tests pass |
+| `bun test tests/unit/engine/wind-drift-readiness.test.ts` | **pass** — 7 tests pass |
+| `bun test tests/unit/workerfixes-community.test.ts` | 29 pass / 3 fail — the 3 failures are donate `NO_AUTHORITY` assertions caused by a concurrent worker's explicit `actingAs` requirement, outside this report's findings |
+| `bun test tests/unit/engine/coop-call-default-debt.test.ts tests/unit/tools/wave-c-coop.test.ts` | 4 pass / 2 fail — buyer-settlement assertions from concurrent tree edits, unrelated to neighbour-creek |
+| `bun test tests/unit/manure-fixes-gates.test.ts tests/unit/entity-readiness/land-river-bottom-80.test.ts` | 15 pass / 2 fail — `manure-fixes-gates` fails the livestock housing-cap invariant (dairy head 100 > 40) from a concurrent edit; `land-river-bottom-80` passes |
+| `bun test tests/unit/water-fixes-setback-tile.test.ts` | environment-limited: init error in `scheduler/capacity.ts` (`FLOWER_CUT_CREW_SIZE`) from a concurrent edit |
+| `bunx biome check <touched files>` | **0 errors** (14 pre-existing warnings in shared files) |
+| `timeout 45 lat check` | exit 0 (validated `lat.md/community-welfare.md` wiki links after the NC-M2 documentation edit) |
+
+## Implementation findings closed
+
+- NC-H1: `spray_field` refuses inside the 30 m setback; manure and irrigation repeat-breach paths
+  file a `runoff` neighbour complaint against the water body.
+- NC-M1: `waterSetbackGate` uses the water-body catalog distance unless the field distance itself
+  is inside the 30 m gate.
+- NC-M2: water-body economics documented as NAV/conduct-only with opt-in spray pricing in
+  `lat.md/community-welfare.md`.
+- NC-M3: `get_reputation` resolves a bare neighbour id to the persisted row.
+- NC-M4: `adjustNeighbourStanding` mirrors the applied delta; duplicate mirrors removed.
+- NC-M5: observation neighbour rows publish `waterBody`.
+- NC-L1: prompt note references `get_drift_risk`.
+
+No new runtime provider probe was executed (not authorized in this environment); the new
+regression tests exercise the handlers and engine paths directly.

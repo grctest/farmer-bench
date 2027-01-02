@@ -77,7 +77,10 @@ import {
   collectionMissed,
   deadStockConditionSeverity,
   deadStockDeadlineHours,
+  defaultWasteDutyForState,
   hasUnmanagedFlowerCullLot,
+  MANURE_STORAGE_DUTY_FILL_PCT,
+  nextCollectionDay,
   pollutionRiderFor,
   spillReportStatus,
   WASTE_COLLECTION_INTERVAL_DAYS,
@@ -87,6 +90,8 @@ import {
   wasteCollectionDue,
   wasteDutyCostCents,
   wasteDutyRegulation,
+  wasteDutySummary,
+  wasteDutyTotalCents,
   wasteInspectionOutcome,
 } from '../../engine/waste-system.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
@@ -218,6 +223,15 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           return (previewNowOrdinal - oldest) * 24 > deadlineHours;
         });
         if (previewDeadStockOverdue) previewMissed.push('dead_stock');
+        const previewStoragePastFreeboard = (
+          state.extendedSystems?.manureStorage?.facilities ?? []
+        ).some(
+          (facility) =>
+            facility.capacityKg > 0 &&
+            facility.levelKg / facility.capacityKg >=
+              MANURE_STORAGE_DUTY_FILL_PCT,
+        );
+        if (previewStoragePastFreeboard) previewMissed.push('manure_storage');
         const previewRider = pollutionRiderFor(state);
         const previewOutcome = wasteInspectionOutcome({
           duties: [...WASTE_DUTY_KINDS],
@@ -227,7 +241,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           sampleSize: WASTE_INSPECTION_SAMPLE_SIZE,
           spillSize: 0,
           riderActive: previewRider.riderActive,
-          riderCapCents: previewRider.riderCapCents,
+          riderCapCents: previewRider.remainingCapCents,
         });
         return {
           state,
@@ -251,21 +265,22 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
                 : scheduledByState
                   ? 'state_last_collection'
                   : 'published_interval',
+            nextCollectionDay: nextCollectionDay(day, [collectionDay]),
             collectedThisYearAfterScheduledDay,
             lastCollectionDay: waste?.lastCollectionDay ?? null,
             lastCollectionYearIndex: waste?.lastCollectionYearIndex ?? null,
             nightSweep: {
               dueDay: stateCollectionDay,
               dueYearIndex: pickupDueYearIndex ?? null,
-              due:
-                pickupDueDay !== undefined &&
-                pickupDueYearIndex !== undefined &&
-                collectionMissed(
-                  day,
-                  pickupDueDay,
-                  state.clock.yearIndex,
-                  pickupDueYearIndex,
-                ),
+              // With no persisted pickup the Night pass schedules the first
+              // pick from the published interval, so the sweep matches that
+              // same authority instead of reporting not-due forever.
+              due: collectionMissed(
+                day,
+                pickupDueDay ?? WASTE_COLLECTION_INTERVAL_DAYS,
+                state.clock.yearIndex,
+                pickupDueYearIndex ?? 0,
+              ),
               scheduleAuthority: scheduledByState
                 ? 'state_last_collection'
                 : 'published_interval',
@@ -277,6 +292,16 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               regulation: wasteDutyRegulation('flower_cull'),
               enablingTool: 'dispose_flower_lot',
             },
+            // Publish the duty catalogue and the duty a pickup owes from the
+            // persisted state, so the obligation is not a hidden caller choice.
+            defaultDuty: defaultWasteDutyForState(state),
+            wasteDuty: wasteDutySummary(state),
+            dutyCatalogueTotalCents: wasteDutyTotalCents(WASTE_DUTY_KINDS),
+            dutyRegulations: WASTE_DUTY_KINDS.map((kind) => ({
+              kind,
+              costCents: wasteDutyCostCents(kind),
+              ...wasteDutyRegulation(kind),
+            })),
           },
         };
       },
@@ -351,7 +376,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const dutyKind: WasteDutyKind =
           dutyRaw === undefined
-            ? 'container_return'
+            ? defaultWasteDutyForState(state)
             : (dutyRaw as WasteDutyKind);
         const waste = state.extendedSystems?.waste;
         // A same-day repeat is a replay, not a second collection: it must not
@@ -1039,6 +1064,19 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Build a ventilated root-storage structure (cwt or short-ton capacity) for potato and sugar-beet lots. Price and owner hours come from the calibrated storage profile; caller cost arguments are ignored.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          capacity: { type: 'number' },
+          capacityUnit: { type: 'string' },
+          unit: { type: 'string' },
+          structureId: { type: 'string' },
+          structure_id: { type: 'string' },
+          name: { type: 'string' },
+          costCents: { type: 'number', readOnly: true },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const unit = stringArgAny(input, 'capacityUnit', 'unit');
@@ -1104,6 +1142,8 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           capacityUnit: unit,
           condition: 100,
           resaleValueCents: costCents,
+          costBasisCents: costCents,
+          fullResaleValueCents: costCents,
         };
         const staffedState =
           wellbeing === undefined

@@ -11,6 +11,7 @@ import { MAX_REPUTATION_EVENTS } from '../reputation.ts';
 import type { FarmState } from './types.ts';
 import {
   FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
+  FOOD_BANK_RECEIPT_WINDOW,
   type FoodBankIntakeState,
 } from './types.ts';
 
@@ -166,8 +167,11 @@ export function assertFoodBankIntake(state: FarmState): void {
     intake.resetDay < 1 ||
     intake.resetDay > 365 ||
     !Array.isArray(intake.donations) ||
-    intake.donations.length > 10_000 ||
+    intake.donations.length > FOOD_BANK_RECEIPT_WINDOW ||
     intake.donations === null ||
+    (intake.donationCount !== undefined &&
+      (!Number.isSafeInteger(intake.donationCount) ||
+        intake.donationCount < intake.donations.length)) ||
     typeof intake.donationStandingPoints !== 'object' ||
     intake.donationStandingPoints === null ||
     Array.isArray(intake.donationStandingPoints)
@@ -210,6 +214,28 @@ export function assertFoodBankIntake(state: FarmState): void {
       throw new TypeError(`donation standing neutralizer for ${id} is invalid`);
     }
   }
+  if (intake.remainingUnitsByNeighbour !== undefined) {
+    if (
+      intake.remainingUnitsByNeighbour === null ||
+      typeof intake.remainingUnitsByNeighbour !== 'object' ||
+      Array.isArray(intake.remainingUnitsByNeighbour)
+    ) {
+      throw new TypeError('foodBank per-outlet intake state is invalid');
+    }
+    for (const [id, units] of Object.entries(
+      intake.remainingUnitsByNeighbour,
+    )) {
+      if (
+        id.length === 0 ||
+        typeof units !== 'number' ||
+        !Number.isSafeInteger(units) ||
+        units < 0 ||
+        units > intake.dailyCapUnits
+      ) {
+        throw new TypeError(`donation outlet intake for ${id} is invalid`);
+      }
+    }
+  }
 }
 
 /**
@@ -228,11 +254,15 @@ export function assertCommunityEquipmentLoans(state: FarmState): void {
   const neighbourIds = new Set((state.neighbours ?? []).map((n) => n.id));
   const openMachineIds = new Set<string>();
   for (const loan of loans) {
+    // A borrowed machine leaves the fleet on return, so a closed borrow loan's
+    // machine row is expected to be gone.
+    const borrowReturned =
+      loan.direction === 'borrow' && loan.status === 'returned';
     if (
       typeof loan.id !== 'string' ||
       loan.id.length === 0 ||
       typeof loan.machineId !== 'string' ||
-      !machineIds.has(loan.machineId) ||
+      (!borrowReturned && !machineIds.has(loan.machineId)) ||
       typeof loan.neighbourId !== 'string' ||
       !neighbourIds.has(loan.neighbourId) ||
       (loan.direction !== 'lend' && loan.direction !== 'borrow') ||
@@ -248,13 +278,15 @@ export function assertCommunityEquipmentLoans(state: FarmState): void {
     ) {
       throw new TypeError(`community equipment loan ${loan.id} is invalid`);
     }
-    if (loan.direction === 'lend' && loan.status === 'on_loan') {
+    if (loan.status === 'on_loan') {
       if (openMachineIds.has(loan.machineId)) {
         throw new TypeError(
           `machine ${loan.machineId} has duplicate open loans`,
         );
       }
       openMachineIds.add(loan.machineId);
+    }
+    if (loan.direction === 'lend' && loan.status === 'on_loan') {
       const machine = state.machinery.machines.find(
         (candidate) => candidate.machineId === loan.machineId,
       );
@@ -345,6 +377,31 @@ export function assertReputation(state: FarmState): void {
           throw new TypeError(`reputation event for ${id} is invalid`);
         }
         seenEventIds.add(event.id);
+      }
+    }
+  }
+  if (reputation.violationMarks !== undefined) {
+    if (
+      reputation.violationMarks === null ||
+      typeof reputation.violationMarks !== 'object' ||
+      Array.isArray(reputation.violationMarks)
+    ) {
+      throw new TypeError('reputation.violationMarks must be a record');
+    }
+    const marks = Object.entries(reputation.violationMarks);
+    if (marks.length > 512) {
+      throw new TypeError('reputation.violationMarks is unbounded');
+    }
+    for (const [kind, mark] of marks) {
+      if (
+        kind.length === 0 ||
+        mark === null ||
+        typeof mark !== 'object' ||
+        !Number.isSafeInteger(mark.day) ||
+        mark.day < 0 ||
+        (mark.hit !== 4 && mark.hit !== 12)
+      ) {
+        throw new TypeError(`violation mark for ${kind} is invalid`);
       }
     }
   }
@@ -502,5 +559,25 @@ export function assertSubscriptions(state: FarmState): void {
       }
     }
     ids.add(record.subscriptionId);
+  }
+}
+
+/**
+ * Couples each neighbour's standing to its `neighbour:<id>` reputation mirror.
+ * Purpose: `get_reputation` masks the reputation score with `neighbour.standing`,
+ * so a single-store writer could leave the graph diverged silently. Owner:
+ * community state invariants. Sync: both stores are written together by
+ * `adjustNeighbourStanding` / `postCustomWorkStanding`.
+ */
+export function assertNeighbourStandingMirror(state: FarmState): void {
+  const counterparties = state.reputation?.counterparties;
+  if (counterparties === undefined || counterparties === null) return;
+  for (const neighbour of state.neighbours ?? []) {
+    const record = counterparties[`neighbour:${neighbour.id}`];
+    if (record !== undefined && record.score !== neighbour.standing) {
+      throw new TypeError(
+        `neighbour ${neighbour.id} standing ${neighbour.standing} does not match its reputation mirror ${record.score}`,
+      );
+    }
   }
 }

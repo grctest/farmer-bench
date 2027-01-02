@@ -22,6 +22,7 @@ import {
   revaluedLandQuoteCents,
 } from './parcel-transfers.ts';
 import type { FarmState } from './state/types.ts';
+import { landBasisKey, taxBasisKey } from './tax.ts';
 import { fieldTileDrainageValueCents } from './tile-drainage.ts';
 
 type ZoneWithStand = {
@@ -206,7 +207,18 @@ export function parcelSaleEstimate(
   const salePriceCents = Number.isSafeInteger(landQuoteCents)
     ? landQuoteCents + tileValueCents
     : landQuoteCents;
-  const basisCents = parcelCostBasisCents(pricingInput);
+  // The persisted acquisition basis (direct purchase or auction bid plus
+  // closing) is the real cost; the catalog quote is only a fallback for a
+  // parcel that has no recorded tax basis.
+  const persistedBasis =
+    state.programsState?.funds?.[taxBasisKey(landBasisKey(parcel.parcelId))] ??
+    state.programsState?.funds?.[landBasisKey(parcel.parcelId)];
+  const basisCents =
+    typeof persistedBasis === 'number' &&
+    Number.isSafeInteger(persistedBasis) &&
+    persistedBasis >= 0
+      ? persistedBasis
+      : parcelCostBasisCents(pricingInput);
   const hasBasis = Number.isSafeInteger(basisCents) && basisCents >= 0;
   const priced = Number.isSafeInteger(salePriceCents) && salePriceCents >= 0;
   const closingCostsCents = priced
@@ -249,5 +261,95 @@ export function parcelSaleEstimate(
     cashProceedsCents,
     estimatedCashCents: cashProceedsCents - outstandingRentCents,
     ...(standBlock === undefined ? {} : { standBlock }),
+  };
+}
+
+/** Persisted acquisition-price key so a sale can reconcile price + closing. */
+const LAND_ACQUISITION_PRICE_PREFIX = 'land_acquisition_price:';
+
+/** Funds key for one parcel's recorded purchase price (excl. closing). */
+export function landAcquisitionPriceKey(parcelId: string): string {
+  if (parcelId.trim().length === 0) {
+    throw new RangeError('land parcel id must not be blank');
+  }
+  return `${LAND_ACQUISITION_PRICE_PREFIX}${parcelId}`;
+}
+
+/** Recorded purchase price of a bought parcel, or null for a rented one. */
+export function landAcquisitionPriceCents(
+  state: FarmState,
+  parcelId: string,
+): number | null {
+  const raw = state.programsState?.funds?.[landAcquisitionPriceKey(parcelId)];
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0
+    ? raw
+    : null;
+}
+
+/**
+ * Records the purchase price leg of a parcel's basis. Only a purchase calls
+ * this; a rented parcel never acquires a purchase basis row.
+ */
+export function recordLandAcquisitionPrice(
+  state: FarmState,
+  parcelId: string,
+  priceCents: number,
+): FarmState {
+  if (!Number.isSafeInteger(priceCents) || priceCents <= 0) return state;
+  const funds = state.programsState?.funds ?? {};
+  const key = landAcquisitionPriceKey(parcelId);
+  if (funds[key] === priceCents) return state;
+  return {
+    ...state,
+    programsState: {
+      applications: [...(state.programsState?.applications ?? [])],
+      funds: { ...funds, [key]: priceCents },
+    },
+  };
+}
+
+/** Per-parcel profit reconciliation across the acquisition and sale legs. */
+export interface ParcelProfitReconciliation {
+  readonly parcelId: string;
+  readonly acquisitionPriceCents: number | null;
+  readonly acquisitionClosingCents: number | null;
+  readonly costBasisCents: number;
+  readonly saleQuoteCents: number;
+  readonly saleClosingCents: number;
+  readonly saleProceedsNetCents: number;
+  readonly capitalGainSignedCents: number;
+  readonly netProfitCents: number;
+}
+
+/**
+ * Per-parcel P&L row: purchase price + purchase closing = cost basis; sale
+ * quote − sale closing = net proceeds; the gain/loss is
+ * `parcelCapitalGainSignedCents(quote, basis)` so a reconciliation read can
+ * never disagree with the ledger's capital-gain posting.
+ */
+export function parcelProfitReconciliation(input: {
+  readonly parcelId: string;
+  readonly acquisitionPriceCents: number | null;
+  readonly costBasisCents: number;
+  readonly saleQuoteCents: number;
+}): ParcelProfitReconciliation {
+  const saleClosingCents = parcelClosingCostsCents(input.saleQuoteCents);
+  const saleProceedsNetCents = input.saleQuoteCents - saleClosingCents;
+  return {
+    parcelId: input.parcelId,
+    acquisitionPriceCents: input.acquisitionPriceCents,
+    acquisitionClosingCents:
+      input.acquisitionPriceCents === null
+        ? null
+        : input.costBasisCents - input.acquisitionPriceCents,
+    costBasisCents: input.costBasisCents,
+    saleQuoteCents: input.saleQuoteCents,
+    saleClosingCents,
+    saleProceedsNetCents,
+    capitalGainSignedCents: parcelCapitalGainSignedCents(
+      input.saleQuoteCents,
+      input.costBasisCents,
+    ),
+    netProfitCents: saleProceedsNetCents - input.costBasisCents,
   };
 }

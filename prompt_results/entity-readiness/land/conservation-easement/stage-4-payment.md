@@ -47,3 +47,5 @@
 
 - **CE-03 (Medium)** — published `paymentDueDay` is not honoured; payment is prorated at enrollment.
 - **CE-02** — re-audited and **closed** as a NAV double-count; residual labelling issue only (see findings-and-fixes.md).
+
+**Post-implementation note (2027-01-01):** Stage verdict is now **Pass**. The payment day is resolved by design as **enrollment-time authority**: bands and enrollments publish `paymentAuthority: 'enrollment'` and `paymentDueDayAdvisory: true`, so the advertised day is no longer a dead promise. The payment posts once under the keyed `land-payment:<id>` entry, is counted once in NAV, and `get_land_enterprise_status` now publishes a read-only `opportunityCost` comparison against the best annual-crop gross margin (CE-03 resolved, CE-05 closed). Evidence: fixed-seed probe `probes/probe-conservation-easement.seed.ts`, `tests/land-enterprise-gates.test.ts`, `v6-conservation-lease-fixes.test.ts` (CF-06, CF-10).

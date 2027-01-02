@@ -6,7 +6,23 @@ expense, saved seed, observation, and profit/repeatability. Re-derived from curr
 on 2026-12-29. Evidence class for every finding is **source-verified** unless marked
 **committed-artifact**; no runtime probe was run.
 
-## Verdict
+## Verdict (post-implementation, 2027-01-01)
+
+**Functional — all flagged defects fixed and verified by regression tests.**
+
+- **Technical support: complete.** Plug and seed SKUs both satisfy the planting
+  seed gate and population band on the default zoned path; cross-crop
+  `seedLotId` aliasing is refused; the seed identity set, saved-seed/trait
+  licence gate, observation slice, engine flower varieties, invariants,
+  `order_input` idempotency and bulk seed-cost indicator are implemented.
+- **Economic result: still not runtime-probed.** FLW-17 (flower catalog
+  provenance `estimate`/`low`) is **Blocked** on external calibration sources
+  and a 365-day fixed-seed run; profitability must not be inferred from catalog
+  arithmetic. Every code-level finding in [findings-and-fixes.md](findings-and-fixes.md)
+  now has an implementation entry and a regression test in
+  `tests/unit/entity-readiness/flower-seed-and-plugs.test.ts`.
+
+### Original audit verdict (2026-12-29, superseded)
 
 **Partially functional.**
 

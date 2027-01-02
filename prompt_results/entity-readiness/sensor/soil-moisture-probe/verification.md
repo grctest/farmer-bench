@@ -59,3 +59,36 @@ Date: 2026-12-29. Evidence classes used: `source-verified` only; no committed ar
 - No fixed-seed 365-day dispatcher run was executed, so no claim is made about observed `get_observation` payloads, actual advice values under a specific seed, or realised NAV after a season of probe use.
 - The economic conclusion (zero return in the default observation mode) is a source-derived consequence of SENS-01; if the observation is intentionally `full` for standard runs by design, the finding should be treated as a product calibration question rather than a code bug.
 - Golden/reference artifacts, tests and catalogs were not modified or regenerated in this audit.
+
+---
+
+## Implementation verification (2027-01-02)
+
+Runtime evidence for the implemented findings. All commands were run from the repo root; each `bun test` command is a single file.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/sensor-soil-moisture-probe.test.ts` | PASS — 10 pass, 0 fail (SENS-01 ×2, SENS-02 ×2, SENS-03, SENS-04, SENS-05, SENS-06, SENS-07 ×2) |
+| `bun test tests/unit/engine/sensor-service-state.test.ts` | PASS — 8 pass, 0 fail (stale "accuracy rises on a fresh sensor" assertion replaced with the capped-accuracy / drift-recovery contract) |
+| `bun test tests/unit/runner/observability-fidelity-contracts.test.ts` | PASS — 13 pass, 0 fail (get_fields now compared on its sensor-informed band) |
+| `bun test tests/unit/runner/agent-surface.test.ts` | PASS — 17 pass, 0 fail (noisy perturbation asserted on soil temperature, not removed soilWaterMm) |
+| `bun test tests/unit/entity-readiness/sensor-rain-gauge.test.ts` | PASS — 7 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/sensor-farm-weather-station.test.ts` | PASS — 6 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/sensor-market-data-terminal.test.ts` | PASS — 6 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/sensor-yield-monitor.test.ts` | PASS — 8 pass, 0 fail (YM-07 coverage scaling agrees with SENS-04) |
+| `bun test tests/unit/agent-readiness-v6-precision-agronomy-farmer.test.ts` | PASS — 13 pass, 0 fail (soil-test verification gate unchanged) |
+| `bun test tests/unit/entity-readiness/seams-soil-test-nitrate-credit-recommendation.test.ts` | PASS — 9 pass, 0 fail (get_field_status verification gate unchanged) |
+| `bunx tsc --noEmit --ignoreConfig --skipLibCheck --strict <touched engine/registry modules>` | PASS — no diagnostics |
+| `bunx biome check <touched src + test files>` | PASS on changed hunks (4 format fixes applied; only pre-existing lint warnings remain in the shared files) |
+| `bun run types` (whole repo `tsc --noEmit`) | Environment-limited — terminated at the 280 s budget on the shared machine |
+| `lat check` / `lat check md` | Environment-limited — `lat check` completed with 335 pre-existing repo-wide errors (not in the touched sections); `lat check md` timed out at 120 s |
+
+### Fresh evidence class
+
+- `runtime-probed` for the ten new entity regression tests and the ten updated/sibling test files listed above.
+- `source-verified` for the lat.md edits (`information-programs.md` Sensors paragraph, `land-water.md` Irrigation sensing).
+
+### What remains unverified
+
+- No fixed-seed 365-day economic re-probe was executed; the economic claim is now a source-derived consequence of closing the truth leak and removing the recalibration exploit.
+- Whole-repo type check and `lat check` were not completed due to the environment time budget; the scoped type check and targeted tests cover the touched modules.

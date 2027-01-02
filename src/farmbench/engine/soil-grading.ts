@@ -6,6 +6,7 @@ import {
   type EvidenceStatus,
   evidenceStatusFor,
 } from '../catalog/evidence-status.ts';
+import { DEEP_TILL_REACH_BAND } from './state/foundation-seams.ts';
 
 /**
  * the soil-class yield ceiling table lives in
@@ -141,6 +142,45 @@ export const DEEP_COMPACTION_ENABLING_TOOL = 'get_soil_report';
  * invents or drops compaction.
  */
 export const DEEP_COMPACTION_ANNUAL_PERSISTENCE = 0.9;
+
+/**
+ * Published deep-compaction layer readout. Purpose: disclose whether a field
+ * actually carries a subsoil layer and the shank working-depth band that
+ * relieves it, instead of collapsing an absent layer to a `0` compaction
+ * reading. Owner: soil-grading. Sync: shared by get_soil_report, field status
+ * and observation so all readouts agree.
+ */
+export function deepCompactionLayerView(field: {
+  readonly deepCompaction?: number;
+  readonly rootingDepthCm?: number;
+}): {
+  readonly status: 'present' | 'no-deep-compaction-layer';
+  readonly deepCompaction: number | null;
+  readonly rootingDepthCm: number | null;
+  readonly reachBandCm: {
+    readonly min: number;
+    readonly fullAt: number;
+  };
+} {
+  const reachBandCm = {
+    min: DEEP_TILL_REACH_BAND.reachStartCm,
+    fullAt: DEEP_TILL_REACH_BAND.reachFullCm,
+  };
+  if (field.deepCompaction === undefined) {
+    return {
+      status: 'no-deep-compaction-layer',
+      deepCompaction: null,
+      rootingDepthCm: field.rootingDepthCm ?? null,
+      reachBandCm,
+    };
+  }
+  return {
+    status: 'present',
+    deepCompaction: field.deepCompaction,
+    rootingDepthCm: field.rootingDepthCm ?? null,
+    reachBandCm,
+  };
+}
 
 /**
  * Clamped deep-compaction carryover across the 365-day boundary on absolute

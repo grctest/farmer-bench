@@ -136,3 +136,36 @@ Severity legend: **Critical** (core-loop blocker, state corruption, harness cras
 ## Method
 
 Every finding was derived from reading current source and grepping callers. No runtime probe, no `bun test`, no full check chain, no live provider. Committed artifacts were not used to establish status.
+
+---
+
+## Implementation status (post-remediation, 2027-01-02)
+
+Every finding below is resolved and covered by a regression test. The new regression suite is `tests/unit/entity-readiness/water-domestic-well.test.ts` (10 tests, all passing).
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| DW-01 | High | Implemented and verified | `engine/state/water-state.ts#WaterAllocationState.implicit`; `engine/water-rights.ts#defaultRight`; `engine/scoring.ts#waterRightCapitalCents` | `water-domestic-well.test.ts` DW-01 (implicit right → `waterRights` NAV 0; purchased right → 40,000¢, implicit flag cleared) |
+| DW-02 | Medium | Implemented and verified | `tools/registry/water.ts#buy_water_right` (regression only against an existing recorded well; refuses unless `allowCapacityRegression === true`) | `water-domestic-well.test.ts` DW-02; `tests/unit/engine/v3-water-irrigation-fixes.test.ts` "v3 reliable well flow" |
+| DW-03 | High | Implemented and verified | `engine/water-operations.ts#recordWateringRound` no longer stamps `lastIrrigationYearIndex`/`lastIrrigationDay` | `water-domestic-well.test.ts` DW-03; `tests/unit/entity-readiness/workers-foreman.test.ts` water round |
+| DW-04 | Medium | Implemented and verified | `tools/registry/water.ts#set_field_setbacks` now accepts bounded caller distances (`withFieldSetbacks`); omitted distances still fall back to the parcel catalog | `water-domestic-well.test.ts` DW-04 (20 m wellhead → breach, efficacy 0.7, warning) |
+| DW-05 | Medium | Implemented and verified | `engine/water-rights.ts#checkIrrigationFeasibility` payloads now carry `enablingTool` and `remedies`; `WELL_CAPACITY_EXCEEDED.enablingTool` is `null` | `water-domestic-well.test.ts` DW-05 (NO_WATER_RIGHT → `buy_water_right`; saturated → `remedies`) |
+| DW-06 | Low | Implemented and verified | `engine/state/water-state.ts#WaterAllocationState.sourceId`; `engine/water-rights.ts#acquireWaterRight`, `#droughtAvailabilityForSource`, `#wellCapacityMm` (new optional `sourceId`); callers in feasibility, settlement, status, budget view and observation; reclaimed type fallback 10% | `water-domestic-well.test.ts` DW-06 (reclaimed 0.9×, domestic_well 0.75× at severity 1) |
+| DW-07 | Low | Implemented and verified | `engine/observe-alerts.ts#fieldDecisionProjection` uses `remainingMlForRight` | `water-domestic-well.test.ts` DW-07 (20% curtailment → 19 ML; none → 24 ML) |
+| DW-08 | Low | Implemented and verified (already fixed in tree) | `engine/water-rights.ts#applyIrrigateCompletion` `deliveryFactor = uniformityFactor × setback.efficacyFactor` (stage weight no longer scales soil depth) | `tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts` "IRR-02 VRI and stage weight never mint soil water" (passing) |
+| DW-09 | Low | No code change needed | Verified by grep: no "integration-owned" claim for `applyWinteriseCompletion` exists in `lat.md/` or source; the two live callers are correct | grep over `lat.md/*.md` and `src/` |
+
+### Intentional behaviour changes
+
+- The lazily created home-yard well is now flagged `implicit: true` and contributes 0 to the `waterRights` NAV bucket (DW-01). The implicit allowance itself (25 ML/yr, 47.57 LPM) is retained so existing home-yard irrigation keeps working; only purchased rights are capitalised. `acquireWaterRight` now persists the purchased catalog `sourceId` on the right (DW-06).
+- `buy_water_right` refuses a capacity downgrade against an existing recorded well unless `allowCapacityRegression: true` is supplied (DW-02).
+- `set_field_setbacks` now honours caller-supplied (bounded) distances instead of echoing them in `ignoredArgs` (DW-04).
+- `recordWateringRound` no longer writes the annual-reset marker (DW-03).
+
+### Docs updated
+
+- `lat.md/land-water.md`: `wellCapacityMm` now described as source-graded via persisted `sourceId`; note that the implicit allowance carries no `waterRights` NAV; note that a real downgrade is refused by default unless opted in.
+
+### Golden / reference artifacts
+
+Not regenerated (per instructions). The NAV and observation changes (DW-01, DW-07) and the DW-02 refusal semantics can change golden/reference hashes for any artifact that snapshots NAV or the water-service observation; comparability should be re-baselined by the usual golden/reference workflow if those artifacts are refreshed later.

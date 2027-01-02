@@ -4,7 +4,11 @@ Audit of the single manure/waste entity **`compost windrow` (Compost windrow, co
 
 ## Verdict
 
-**Partially functional** — source-only verdict.
+**Implemented and verified** (post-remediation, 2027-01-02) — every finding CW-01..CW-14 was re-checked against current source and the remaining defects were fixed, with named regression tests in `tests/unit/engine/compost-windrow-readiness.test.ts` (13 pass / 0 fail). See the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md) and the refreshed [verification.md](verification.md).
+
+The original 2026-12-29 source-only audit verdict is retained below for the record.
+
+**Partially functional** — source-only verdict (original 2026-12-29 audit).
 
 - **Technical support: partially supported.** Registration of a storage facility, nightly fill, overflow fine, haul/export, windrow build/turn, cure, setback/winter gates, land return, alerts, mass invariants and NAV are all source-wired, and the live path genuinely reaches `soil-amendments.ts#applySoilAmendment`. Material defects remain:
 
@@ -85,3 +89,14 @@ Source-derived sizing arithmetic: `dailyManureKg` for 60 layers = 60 × 0.025 kg
 - Kept scope on `compost windrow` and the mass it handles; herds, fields, labour and buyers were read only where a manure action depends on them.
 - No `bun test`, full check chain or live model provider was run.
 - `prior/` and `probes/` were left untouched (neither exists in this directory).
+
+## Post-remediation summary (2027-01-02)
+
+| Finding | Final status |
+|---|---|
+| CW-01, CW-02, CW-03, CW-04, CW-05, CW-06, CW-07, CW-08, CW-09, CW-10, CW-11, CW-12, CW-13, CW-14 | Implemented and verified |
+
+- New regression suite: `tests/unit/engine/compost-windrow-readiness.test.ts` (13 tests).
+- `lat.md` was not changed (existing claims remained accurate).
+- No finding remains Blocked. Articulate shared-tree side-effects (unrelated concurrent edits in `invariants-livestock.ts` and other workers' unregistered tool codes) are recorded in [verification.md](verification.md) and were not caused by this report.
+- Golden/reference artifacts were not regenerated per instructions.

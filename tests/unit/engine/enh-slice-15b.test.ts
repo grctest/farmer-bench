@@ -99,7 +99,7 @@ describe('ecosystem measurement uncertainty', () => {
     expect(higher.creditsIssued).toBeLessThan(floor.creditsIssued ?? 0);
   });
 
-  test('fresh imagery is not penalised while a missing order is', () => {
+  test('a remote-sensing claim needs fresh imagery and a third-party inspection', () => {
     const base = buildStartingState(catalog);
     const bare = ecosystemEnrollmentRecordForSeason({
       id: 'ECO-UNC-BARE',
@@ -111,8 +111,36 @@ describe('ecosystem measurement uncertainty', () => {
       yearIndex: 0,
       day: 1,
     });
-    const filed = (withImagery: boolean): FarmState => ({
+    const workOrder = {
+      id: 'WO-TPV',
+      operation: 'verify_field',
+      fieldId: FIELD,
+      acres: 10,
+      machineId: null,
+      operatorId: null,
+      priority: 1,
+      createdTick: base.clock.ticks,
+      dueDay: null,
+      status: 'complete',
+      progressPct: 100,
+      totalDistanceKm: 0,
+      remainingDistanceKm: 0,
+      areaRateAcH: 10,
+      startedTick: base.clock.ticks,
+      lastProgressTick: base.clock.ticks,
+      pausedReason: null,
+      pausedDay: null,
+      pausedYearIndex: null,
+      effectData: { kind: 'verify_field', checkKind: 'dig_check' },
+    } as unknown as FarmState['workOrders'][number];
+    const filed = (options: {
+      readonly imagery: boolean;
+      readonly inspection: boolean;
+    }): FarmState => ({
       ...base,
+      workOrders: options.inspection
+        ? [...base.workOrders, workOrder]
+        : base.workOrders,
       extendedSystems: {
         ...base.extendedSystems,
         operationsLog: evidence.loggedActions.map((action, index) => ({
@@ -125,7 +153,7 @@ describe('ecosystem measurement uncertainty', () => {
           targetId: FIELD,
           filedByAgent: true,
         })),
-        ...(withImagery
+        ...(options.imagery
           ? {
               imagery: {
                 orders: [
@@ -143,22 +171,45 @@ describe('ecosystem measurement uncertainty', () => {
               },
             }
           : {}),
+        ...(options.inspection
+          ? {
+              verification: {
+                outcomes: [
+                  {
+                    key: 'WO-TPV:dig_check:0:1',
+                    workOrderId: 'WO-TPV',
+                    checkKind: 'dig_check' as const,
+                    finding: 'PASS' as const,
+                    reasons: [],
+                    reworkHours: 0,
+                    yearIndex: 0,
+                    day: 1,
+                  },
+                ],
+              },
+            }
+          : {}),
       },
     });
-    const backed = verifyEcosystemCreditsFromState(filed(true), {
-      record: bare,
-      program,
-      evidence,
-    });
+    const noImagery = verifyEcosystemCreditsFromState(
+      filed({ imagery: false, inspection: true }),
+      { record: bare, program, evidence },
+    );
+    expect(noImagery.accepted).toBe(false);
+    expect(noImagery.reasons).toContain('missing_remote_sensing');
+    const noInspection = verifyEcosystemCreditsFromState(
+      filed({ imagery: true, inspection: false }),
+      { record: bare, program, evidence },
+    );
+    expect(noInspection.accepted).toBe(false);
+    expect(noInspection.reasons).toContain('missing_third_party_verification');
+    const backed = verifyEcosystemCreditsFromState(
+      filed({ imagery: true, inspection: true }),
+      { record: bare, program, evidence },
+    );
     expect(backed.accepted).toBe(true);
-    expect(backed.record.measurementUncertaintyPct).toBe(0);
-    const advisory = verifyEcosystemCreditsFromState(filed(false), {
-      record: bare,
-      program,
-      evidence,
-    });
-    expect(advisory.accepted).toBe(true);
-    expect(advisory.record.measurementUncertaintyPct).toBe(5);
+    // Derived from a 0.9-confidence reading, never from a caller answer.
+    expect(backed.record.measurementUncertaintyPct).toBe(2.5);
   });
 });
 

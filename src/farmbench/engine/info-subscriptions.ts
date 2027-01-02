@@ -176,6 +176,39 @@ export function hasActiveSubscription(
   );
 }
 
+/**
+ * Remaining unamortised value of active prepaid subscriptions on `current`.
+ * Purpose: a prepaid feed is an asset until its term is consumed, so NAV must
+ * carry the unexpired prepaid value instead of dropping by the full price on
+ * purchase day. Value amortises linearly: the purchase day retains
+ * `durationDays - 1` days of service, and the expiry day carries no residual
+ * after that day's coverage. Cancelled records are excluded because
+ * cancellation ends coverage immediately with no refund.
+ */
+export function prepaidSubscriptionResidualCents(
+  subscriptions: readonly ActiveSubscription[] | undefined,
+  current: InfoDate,
+): number {
+  const currentOrdinal = current.yearIndex * 365 + current.day;
+  return activeSubscriptions(subscriptions, current).reduce(
+    (total, subscription) => {
+      const startedOrdinal =
+        subscription.startedAt.yearIndex * 365 + subscription.startedAt.day;
+      const expiresOrdinal =
+        subscription.expiresYearIndex * 365 + subscription.expiresDay;
+      const termDays = Math.max(1, expiresOrdinal - startedOrdinal + 1);
+      const remainingDays = Math.max(
+        0,
+        Math.min(termDays, expiresOrdinal - currentOrdinal),
+      );
+      return (
+        total + Math.round((subscription.costCents * remainingDays) / termDays)
+      );
+    },
+    0,
+  );
+}
+
 // @lat: [[information-programs#Information, programs, and insurance#Sensors and subscriptions]]
 /** Returns the combined noise multiplier from active subscriptions. */
 export function subscriptionNoiseMultiplier(

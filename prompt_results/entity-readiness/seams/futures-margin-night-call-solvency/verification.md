@@ -111,3 +111,40 @@ liquidation cannot both settle the same position.
 - `prompt_results/agent-sales-readiness-v2/futures-margin-liquidation-farmer/probes/probe-futures-margin.seed1.out`
   (`committed-artifact`) — shows the older re-arming deadline behaviour, used
   only to suggest probes; current source has the `=== undefined` guard.
+
+---
+
+# Implementation verification (2027-01-02)
+
+Focused checks run against the fixed tree (no full suite, no 365-day sweep):
+
+| Command | Outcome |
+|---|---|
+| `bun test tests/unit/entity-readiness/futures-position-readiness.test.ts` | 19 pass, 0 fail — covers FUT-04 (FMN-02), FUT-08 (FMN-06), FUT-10 (FMN-09), FUT-13/14 (FMN-07), FUT-18 (FMN-13), FUT-20 (FMN-11), FUT-21 (FMN-05), FUT-22 (FMN-08), FUT-23 (FMN-14) |
+| `bun test tests/unit/engine/sales-readiness-futures-margin.test.ts` | 9 pass, 0 fail — covers F-01 (FMN-03), F-02 (FMN-04), F-05, F-07 (FMN-07), F-09 (FMN-12), F-10 (FMN-10), F-11 |
+| `bunx biome check tests/unit/entity-readiness/futures-position-readiness.test.ts` | clean |
+| `bunx biome check src/farmbench/engine/market-system.ts src/farmbench/engine/observe-views.ts src/farmbench/tools/registry/markets.ts src/farmbench/tools/input-schema-fallbacks.ts` | only pre-existing shared-tree lint/import-order findings; none from this change |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | 8 pass, 1 fail — `the agent tool set is exactly the canonical union` fails because another concurrent worker added tools; unrelated to this seam |
+| `bun test tests/unit/tools/reference-drift.test.ts` | 0 pass, 3 fail — caused by other workers' tool additions (count 551→552, `order_imagery` missing `fieldId`); unrelated to this seam |
+
+## Changed files in this pass
+
+- `src/farmbench/engine/observe-views.ts` — `buildSalesObservationSlices`
+  derives `unrealizedCents` from the live `markCents` (FMN-08).
+- `src/farmbench/engine/market-system.ts` — `depositFuturesMargin` takes an
+  optional `depositId`, posts with a `FUTURES-DEPOSIT:<positionId>:<id>` once
+  key, returns `replayed: true` on a retry (FMN-05).
+- `src/farmbench/tools/registry/markets.ts` — `deposit_futures_margin` reads
+  `depositId`/`deposit_id`/`onceKey`/`once_key` and forwards it (FMN-05).
+- `src/farmbench/tools/input-schema-fallbacks.json` and
+  `src/farmbench/tools/input-schema-fallbacks.ts` (`AUDITED_TOOL_ARG_KEYS`) —
+  declare the new optional idempotency keys for the tool.
+- `tests/unit/entity-readiness/futures-position-readiness.test.ts` — new
+  regression tests FUT-21 (idempotent deposit), FUT-22 (live observation P&L),
+  FUT-23 (cure path: covering and token deposit).
+
+## Stale generated artifact
+
+- `docs/reference/tools/markets-11.json` was not regenerated (API manifest
+  regeneration is out of scope for this pass). Its `deposit_futures_margin` entry
+  predates the `depositId` argument.

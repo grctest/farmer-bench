@@ -29,6 +29,18 @@ export function publicNegotiationSessions(
       const markCents = persisted.markCents ?? persisted.fairPriceCents;
       const band =
         markCents === undefined ? null : negotiatedSaleBand(markCents);
+      const roundsRemaining = Math.max(
+        0,
+        session.maxRounds - session.offers.length,
+      );
+      const nextEnablingTool =
+        session.status === 'open'
+          ? 'make_negotiation_offer'
+          : session.status === 'accepted'
+            ? session.subjectKind === 'lease'
+              ? 'settle_negotiated_lease'
+              : 'settle_negotiated_sale'
+            : 'reopen_negotiation';
       return {
         id: session.id,
         counterpartyId: session.counterpartyId,
@@ -41,8 +53,13 @@ export function publicNegotiationSessions(
         expiresYearIndex: session.expiresYearIndex,
         expiresDay: session.expiresDay,
         maxRounds: session.maxRounds,
+        roundsRemaining,
+        nextEnablingTool,
         relationshipScore: session.relationshipScore,
         relationshipFactor: persisted.relationshipFactor,
+        ...(persisted.profileTerms === undefined
+          ? {}
+          : { profileTerms: persisted.profileTerms }),
         ...(markCents === undefined || band === null
           ? {}
           : { markCents, acceptedBand: band }),

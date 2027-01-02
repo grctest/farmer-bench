@@ -92,7 +92,7 @@ describe('asset fixes: loader attachment capability', () => {
     return bought.state;
   }
 
-  test('SLB-004 a loader attachment cannot bind without an operation', () => {
+  test('SLB-004 a loader attachment may be configured before a work order is bound', () => {
     const boughtForks = invoke('buy_machine', withLoader(), {
       equipmentId: 'skid_loader_forks',
     });
@@ -102,12 +102,14 @@ describe('asset fixes: loader attachment capability', () => {
       (candidate) => candidate.equipmentId === 'skid_loader',
     );
     if (loader === undefined) throw new TypeError('missing loader');
-    const refused = invoke('configure_machine', state, {
+    const prebound = invoke('configure_machine', state, {
       machineId: loader.machineId,
       attachmentId: 'skid_loader_forks',
     });
-    expect(refused.code).toBe('IMPLEMENT_INCOMPATIBLE');
-    expect(refused.state).toBe(state);
+    expect(prebound.code).toBe('OK');
+    expect(machineOf(prebound.state, loader.machineId).attachmentId).toBe(
+      'skid_loader_forks',
+    );
 
     const accepted = invoke('configure_machine', state, {
       machineId: loader.machineId,

@@ -110,10 +110,17 @@ describe('market tools', () => {
       forwardOffers: expect.arrayContaining([
         expect.objectContaining({
           crop: 'corn',
-          buyers: ['spot_elevator', 'coop_contract'],
+          buyers: [
+            'spot_elevator',
+            'coop_contract',
+            'feed_mill',
+            'export_terminal',
+          ],
           deliverySlotsByBuyer: {
             spot_elevator: ['morning', 'afternoon'],
             coop_contract: ['morning'],
+            feed_mill: ['morning', 'afternoon'],
+            export_terminal: ['morning', 'afternoon'],
           },
         }),
       ]),

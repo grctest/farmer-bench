@@ -14,6 +14,12 @@ Audit of `prompts/plan-prompt/input-01-nitrogen-fertilizer.md`, re-derived from 
 
 ## Overall verdict
 
+**Implemented and verified (2027-01-01).**
+
+All nine audit findings (F-N1..F-N9) are implemented and covered by the regression suite in `tests/unit/entity-readiness/inputs-nitrogen-fertilizer.test.ts` (16 tests, all pass). The default zoned (`realism_v1`) application path now consumes the full zone-acre inventory, posts the `fertilizer` expense once per zone, and settles the field-level crop effects (pH drift, barley protein program, P stratification, prescription marking). Expiry is produced from persisted delivery state, the inhibitor credit is a bought charge, a worn spreader scales the settled N, the application windows are published to reads with an N-sufficiency alert, and the capability refusal names a tool that can actually fix a missing machine. Economics remain a source-only statement: no fixed-seed 365-day profit run was executed in this pass.
+
+### Original audit verdict (2026-12-29, superseded)
+
 **Partially functional.**
 
 - **Technical support: partial.** The identity, catalog, purchase, application, uptake, yield coupling, observation and invariant surfaces all exist and trace end to end in source. However, the default (`realism_v1`, zoned-field) application path under-consumes fertilizer inventory (`consumeFertilizer` falls back to 1 acre per zone — free N), skips the fertilizer expense posting, and skips synthetic-N pH drift. Fertilizer expiry is a dead state field with a caller-controlled fallback. Caller hints (`springPrecipMm`, `inhibitorUsed`) set the persisted retention factor at no cost.

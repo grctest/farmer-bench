@@ -65,3 +65,36 @@ Every finding needs a positive and a negative source test. Suggested cases:
   `/ 60`, and finished goods are not capped at book value
   (`bookValueIsCostBasisOnly`).
 - Audited scope: `butter` line and its lots only.
+
+## Implementation status (2026-01-02)
+
+All 12 findings are implemented and verified by targeted tests. The original
+audit findings above are retained unchanged.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| H-01 | High | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` (butter `salePriceCentsPerKg` is `13_500`; previously recalibrated in the shared tree) | `tests/unit/engine/value-added-processing.test.ts` ("every published line clears variable cost…", "milk, produce and meat lines recover raw cost…") and `tests/unit/entity-readiness/processing-butter-line.test.ts` H-01 |
+| M-01 | Medium | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (optional `idempotencyKey`, replay lookup, `ProcessingBatchState.idempotencyKey` / `processingCostCents` / `outputValueCents`), `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries` (forwards key), `src/farmbench/tools/input-schema-fallbacks.ts#VALUE_ADDED_HANDLER_ARG_KEYS` | `tests/unit/entity-readiness/processing-butter-line.test.ts` M-01 (engine + handler + schema) |
+| M-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/markets-specialty.ts` and `src/farmbench/engine/market-system.ts` now map through `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleRefusal` (`dispose_expired_finished_good` for `EXPIRED_PRODUCT`); `sell_direct`, `sell_product`, `community.ts` already used the shared mapping | `tests/unit/agent-sales-readiness-v2-value-added.test.ts` (expiry refusal) and `tests/unit/entity-readiness/processing-butter-line.test.ts` M-02 (specialty settlement) |
+| M-03 | Medium | Implemented and verified | `src/farmbench/engine/value-added-processing.ts` — `MILK_GRADE_MULTIPLIERS` (premium 1.0, standard 0.9, utility 0.8); milk lots use persisted `netPriceMultiplier` first, else the dairy ladder; finished grade stays `PROCESSING_LINES[kind].grade` | `tests/unit/entity-readiness/processing-butter-line.test.ts` M-03 |
+| M-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` already accepted/validated `lotId` in the shared tree | `tests/unit/agent-sales-readiness-v2-value-added.test.ts` ("sell_product honours a caller lotId and rejects an unknown one") |
+| M-05 | Medium | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#MAX_PROCESSING_BATCHES` raised from 24 to 550 (covers the longest published 365-day shelf life × 1.5 cold holding) | `tests/unit/entity-readiness/processing-butter-line.test.ts` M-05 (25 daily batches coexist; full record list still returns `RECORD_CAP_EXCEEDED`) |
+| L-01 | Low | Implemented and verified | `src/farmbench/tools/registry/value-added-processing.ts#get_value_added_status` and `src/farmbench/engine/observe-alerts.ts#valueAddedObservation` publish `capacityInputKgPerDay` and `maxOutputKgPerDay` | `tests/unit/entity-readiness/processing-butter-line.test.ts` L-01 (butter `180 × 0.045 = 8.1` kg/day) |
+| L-02 | Low | Implemented and verified | `get_value_added_status` lines emit `enablingTool: process_value_added_batch` when idle with matching raw stock; every finished lot emits `sell_product` (or `dispose_expired_finished_good` when expired/spoiled); `valueAddedObservation` lines emit the same processing hint | `tests/unit/entity-readiness/processing-butter-line.test.ts` L-02 |
+| L-03 | Low | Implemented and verified | `src/farmbench/engine/postharvest.ts#processHarvestLot` refuses livestock/dairy products (`livestockProductSpeciesIds`, `honey_extracted`, `processed_*`) with `UNKNOWN_PRODUCT` before any mutation | `tests/unit/entity-readiness/processing-butter-line.test.ts` L-03 |
+| L-04 | Low | Implemented and verified | `src/farmbench/tools/registry/value-added-processing.ts#get_value_added_status` now honours `lineId`/`batchId` filters | `tests/unit/entity-readiness/processing-butter-line.test.ts` L-04 |
+| L-05 | Low | Implemented and verified | `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` already returns `TRACEABILITY_INCOMPLETE` via `finishedGoodSaleRefusal` (shared tree) | `tests/unit/agent-sales-readiness-v2-value-added.test.ts` ("traceability failure keeps TRACEABILITY_INCOMPLETE…") |
+| L-06 | Low | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts#opportunityAvailable` requires `cashCents >= MIN_PROCESSING_LINE_CAPITAL_CENTS` (cheapest line = 1,200,000¢) | `tests/unit/entity-readiness/processing-butter-line.test.ts` L-06; stale fixture updated in `tests/unit/engine/enh-w43-observation-visibility.test.ts` |
+
+### Shared-tree environment notes
+
+- `tests/unit/processing-fixes-gates.test.ts` has two unrelated `UNIT_MISMATCH`
+  failures from concurrent edits in `src/farmbench/tools/registry/market-channels.ts`
+  (not part of this report's changes); the graded-lot refusal tests could not be
+  re-run green in this shared working tree.
+- `tests/unit/tools/wave-a-schema-fallbacks.test.ts` fails for untouched tools
+  (`buy_livestock`, `manage_livestock`) from concurrent schema work.
+- `tests/unit/engine/enh-w43-observation-visibility.test.ts` has one unrelated
+  `perennial` ranking failure from concurrent relevance changes; the report's
+  `value_added_line` fixture was updated to the new capital threshold and passes.
+

@@ -1,14 +1,14 @@
 [
   {
     "name": "haul_load",
-    "description": "Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight, reports the deterministic elevator queue, and moves grain into buyer storage for settle_elevator. Lots reserved for crop-share settlement cannot be hauled until that reservation clears.",
+    "description": "Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight (185 c/km/load, a commercial transport/driver charge that applies to farm-owned and hired trucks alike — an owned truck adds throughput and burns its own fuel on top), reports the deterministic elevator queue and its idle cost, and moves grain into buyer storage for settle_elevator. Lots reserved for crop-share settlement cannot be hauled until that reservation clears.",
     "domain": "logistics",
     "action": "haul",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "haul_loadInput",
-      "description": "Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight, reports the deterministic elevator queue, and moves grain into buyer storage for settle_elevator. Lots reserved for crop-share settlement cannot be hauled until that reservation clears.",
+      "description": "Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight (185 c/km/load, a commercial transport/driver charge that applies to farm-owned and hired trucks alike — an owned truck adds throughput and burns its own fuel on top), reports the deterministic elevator queue and its idle cost, and moves grain into buyer storage for settle_elevator. Lots reserved for crop-share settlement cannot be hauled until that reservation clears.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -56,6 +56,10 @@
         "contract_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
         },
         "crop": {
           "type": "string",
@@ -118,6 +122,10 @@
           "type": "string",
           "maxLength": 65536
         },
+        "destination": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "drydownRatePctPerDay": {
           "type": "number"
         },
@@ -141,6 +149,12 @@
           "maxLength": 65536
         },
         "from_day": {
+          "type": "number"
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "fuelLitresPerBu": {
           "type": "number"
         },
         "grainKg": {
@@ -199,6 +213,9 @@
         },
         "nightMove": {
           "type": "boolean"
+        },
+        "offFarmHours": {
+          "type": "number"
         },
         "operator": {
           "type": "string",
@@ -294,6 +311,20 @@
           "type": "number"
         },
         "transition_days": {
+          "type": "number"
+        },
+        "transport": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "transportCondition": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "transportHours": {
+          "type": "number"
+        },
+        "transport_cents": {
           "type": "number"
         },
         "truck_loads": {

@@ -34,12 +34,9 @@ function plantedStand(calibrated: boolean) {
   const day = 120;
   const stamped = {
     ...planter,
-    calibrationDays: {
-      ...(planter.calibrationDays ?? {}),
-      ...(calibrated
-        ? { planter: dayOrdinal(state.clock.yearIndex, day) }
-        : {}),
-    },
+    calibrationDays: calibrated
+      ? { ...(planter.calibrationDays ?? {}), planter: dayOrdinal(state.clock.yearIndex, day) }
+      : {},
   };
   const staged: FarmState = {
     ...state,

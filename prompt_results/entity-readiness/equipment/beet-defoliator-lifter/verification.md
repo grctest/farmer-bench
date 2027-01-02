@@ -140,3 +140,26 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 
 - The sugar-beet harvest window resolves to run days 204–260 in the March-start crop year (`cropCalendarWindow` + `runDayFromCalendarDate`): Sep 20 = 185 + 19 = 204, Nov 15 = 246 + 14 = 260.
 - The planting window is Mar 25–Apr 30 = run days 25–61; `FINAL_PLANTING_DAYS.sugar_beet = 130` is Jan-based (May 10 = run day 71).
+
+---
+
+## Implementation-pass verification (2027-01-01)
+
+Commands run against the fixed tree (all from the repo root):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-beet-defoliator-lifter.test.ts` | **pass** — 31 tests, 0 fail (existing BDL-001..009 plus the new BEET-01..BEET-08 regressions) |
+| `bun test tests/unit/entity-readiness/crops-sugar-beet.test.ts` | 14 pass / 3 fail — the 3 failures are pre-existing zoned-field fixture failures (`ZONE_NOT_MATURE` / `FROST_RISK` instead of the window/plow code), unchanged by this pass |
+| `bun test tests/unit/entity-readiness/crops-pumpkin.test.ts` | 12 pass / 3 fail — all 3 pre-existing (guide text, zoned harvest fixture, produce quote) |
+| `bun test tests/contract-sale-gate.test.ts` | 7 pass / 1 fail — pre-existing straw-income assertion unrelated to this pass |
+| `bun test tests/unit/agent-readiness-root-crop-v6.test.ts` | **pass** — 19 tests (sugar-beet settlement/storage/premium paths) |
+| `bun test tests/unit/runner/zone-tools.test.ts -t "zoned frost harvest"` | fail — pre-existing fixture bug (`buildStripField` rejects a 1-strip field) |
+| `bun test tests/crop-harvest-quality.test.ts` | 6 pass / 1 fail — pre-existing zoned-fixture failure |
+| `bunx biome check src/farmbench/engine/timing-curves.ts src/farmbench/tools/registry/machinery.ts src/farmbench/engine/crop-completion-harvest.ts src/farmbench/tools/registry-work-order-harvest.ts` | no errors introduced (pre-existing empty-import warnings only) |
+| `bun run lat check` | 326 pre-existing errors repo-wide; **no** error in `lat.md/machinery-labor.md` after the new paragraph |
+| `/tmp/probe-beet.ts` (single-seed probe) | `settledLotPriceCents` → `NO_CONTRACT` / `sign_marketing_contract`; `buy_machine` at `yearIndex 1 day 45` → `OK`; `yearIndex 1 day 220` → `OUTSIDE_LIFTING_WINDOW`; day-60 buy → `OK` |
+| `/tmp/probe4.ts` (used-buy probe) | `buy_machine {used:true}` → price 4,462,500, `resaleValueCents` 3,346,875; new buy → 8,500,000 |
+
+No whole-repo type check, full test suite, golden regeneration or build was run
+(parallel-worker compute limits).

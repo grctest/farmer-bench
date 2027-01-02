@@ -47,3 +47,42 @@ Each finding needs one positive (the mechanic works) and one negative (the guard
 - `sell_structure` ignores caller prices/transport, prices from condition, and cannot pay above the recorded basis.
 - A sold shed cannot leave a `layUpStructureId` dangling (`assertStructureReferences`).
 - Structure wear runs monthly on the Night path and re-prices resale from a stable basis.
+
+## Implementation status (remediation pass)
+
+Every finding below was re-derived against the live tree, fixed at the source, and covered by a regression
+test in `tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` (blocks `F-BMS-01` ..
+`F-BMS-11`) and, where the old contract was encoded in a stale test, that test was updated instead of
+deleted (`tests/unit/engine/enh-slice-14b.test.ts` "structure sale book basis").
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-BMS-01 | High | **Implemented and verified** | `src/farmbench/engine/housing.ts#HousingState` (`structureId`), `validateHousingState`; `src/farmbench/tools/registry/housing.ts#invokeCreateHousing` (stamps `structureId: 'barn'` for non-facility housing), `invokeMoveHerd` (refuses `HOUSING_FULL` with `capacityHead: 0` when the backing structure is gone); `src/farmbench/tools/registry/structures.ts#structureInUse` (occupied pen blocks sale, `enablingTool: move_herd`); `src/farmbench/engine/state/invariants.ts#assertStructureReferences` (occupied pen must not name a missing structure) | `F-BMS-01 a structure backing an occupied pen cannot be sold` (2 tests: sale refused while occupied; vacate → sell OK → pen refuses newcomers; `assertStateInvariants` passes) |
+| F-BMS-02 | High | **Implemented and verified** | `src/farmbench/engine/infrastructure-assets.ts#STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT` (40), `applyStructureConstruction` (replaces the one-gain-per-crop-year guard with a bounded per-year total tracked in `StructureState.constructGainYearPct`) | `F-BMS-02 restoration is not throttled to one construct gain a year` (4 construct orders restore 0 → 40 in one crop year; a 5th is refused; `repair_structure` still caps at 25 → 65 in one year) |
+| F-BMS-03 | Medium | **Implemented and verified** | `src/farmbench/engine/machinery-system.ts#coveredMachineSheds` (year-aware, uses `layUpProtectionActive`), `resolveCoveredMachineShed`, `autoCoveredShedId`, `applyMachineLayUp` callers; `NO_COVERED_SHED` notice now carries `enablingTool: 'draw_machine_from_layup'` | `F-BMS-03 an expired lay-up stamp frees its shed slot` (year-0 stamp frees the slot in year 2 and re-covers with `lay_up_machine`; a current-year stamp still occupies 200 sq_ft) |
+| F-BMS-04 | Medium | **Implemented and verified (already present at re-derivation)** | `src/farmbench/tools/registry/housing.ts#create_housing` carries an explicit closed `inputSchema` (`kind` enum + `required`) in the live tree | `F-BMS-04 create_housing advertises its kind contract` (`exportToolSchemas()` exposes `kind` with the six-value enum and `required: ['kind']`; unknown kind → `VALIDATION_ERROR` with no mutation) |
+| F-BMS-05 | Medium | **Implemented and verified** | `src/farmbench/engine/infrastructure-assets.ts#STRUCTURE_BUILD_SPECS` (barn `fullResaleValueCents` 3 571 429, shed 2 857 143 = the opening basis at condition 100), `buildFixedStructure` (books `resaleValueCents`/`fullResaleValueCents` from the spec and `costBasisCents = min(cost, fullResale)`) | `F-BMS-05 rebuilt and opening structures share one valuation basis` (rebuilt barn at 100 reports the opening full-condition basis; a sale is still capped at the cost basis) |
+| F-BMS-06 | Low | **Implemented and verified** | `src/farmbench/engine/state/types.ts` (`wellbeing.deferredOwnerHours`), `src/farmbench/tools/registry/structures.ts#build_structure` (both fixed and flower-cooler branches persist the remainder), `src/farmbench/engine/labor-system.ts#advanceOwnerWellbeingTick` (works the deferred hours off on the next Night charge exactly once), `src/farmbench/engine/state/invariants-extra.ts` (bounded 0..240) | `F-BMS-06 deferred owner hours are carried and worked off` (36 deferred at 20 h worked → persisted → consumed on the Night tick; applied hours never exceed 24) |
+| F-BMS-07 | Medium | **Implemented and verified** | `src/farmbench/engine/scenario.ts#buildStartingState` (opening balance now debits `structures` 6 500 000 against `owner_equity`), `src/farmbench/tools/registry/structures.ts#sell_structure` (carrying value falls back to the condition-scaled resale when no `costBasisCents` is recorded); stale test updated in `tests/unit/engine/enh-slice-14b.test.ts` | `F-BMS-07 selling an opening structure retires book value` (barn sale: book value 2 500 000, gain 0, loss 90 000 = commission + transport; cash and `structures` postings balance) |
+| F-BMS-08 | Low | **Implemented and verified** | `src/farmbench/engine/observe-views-slices.ts` (storage-status `failed` uses `STRUCTURE_FAILED_CONDITION_PCT`; storm damage is a `watch` band) | `F-BMS-08 structure status uses the service failure threshold` (condition 25 + stormDamagePct 60 → `watch`; condition 20 → `failed`) |
+| F-BMS-09 | Low | **Implemented and verified (already present at re-derivation)** | `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` / `applyMachineStormDamageWithReport` stamp and honour `lastStormDamageEventId` | `F-BMS-09 storm damage is idempotent per event` (same event id changes condition once; a different id still applies the 40% per-event cap) |
+| F-BMS-10 | Low | **Implemented and verified** | `src/farmbench/engine/infrastructure-assets.ts#machineStormSheltered` and `src/farmbench/engine/machinery-system.ts#layUpCoverActive` (a missing `layUpStructureId` is now uncovered) | `F-BMS-10 a bare lay-up stamp is not cover` (bare `laidUp` machine is storm-damaged and not cold-covered; shed-backed lay-up is still spared) |
+| F-BMS-11 | Low | **Implemented and verified (already free at re-derivation)** | `src/farmbench/tools/registry/machinery-logistics.ts#unLayUpToolEntry` charges 0; `sell_structure` refusal names `draw_machine_from_layup` | `F-BMS-11 the documented unblock path is free and named` (sale refusal names the free draw-out; a second draw-out returns `ALREADY_DRAWN_OUT`) |
+| F-BMS-12 | Low | **No source change required** | Anchor drift only: `repairStructureToolEntries` remains a test slice, the live registration is `repairToolEntries`; `STRUCTURES` stays module-private | source reading (no behavioural gap) |
+
+### Incidental fix required to run the tests
+
+`src/farmbench/engine/weather.ts -> run-config.ts -> catalog/loader.ts -> livestock-ration.ts ->
+livestock-reserves.ts -> events.ts -> tile-drainage.ts -> water-rights.ts -> weather.ts` closed a runtime
+import cycle: importing the barn/shed test file initialised `water-rights.ts` while `weather.ts` was still
+evaluating, so `FROST_CROP_HARDINESS_C` threw a TDZ `ReferenceError`. The frost table and its two helpers
+were moved to the leaf module `src/farmbench/engine/frost-hardiness.ts`; `weather.ts` and `water-rights.ts`
+both re-export it (unchanged public API). This is a pure module-graph fix and changes no behaviour.
+
+### Intentionally unchanged
+
+- Storm damage still requires a construct-capable loader (`skid_loader`) for a non-storm repair; the
+  construct path is now bounded at +40/yr instead of +10/yr, and a storm-damaged structure keeps its
+  direct crew-gated `repair_structure` path (+25/call). No opening-fleet machine was added, so the
+  purchase decision remains a real economic choice.
+- `STRUCTURES` is still module-private in `scenario.ts` (F-BMS-12: anchor only, not public API).

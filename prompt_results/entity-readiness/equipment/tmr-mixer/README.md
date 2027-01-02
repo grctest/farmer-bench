@@ -1,32 +1,49 @@
 # The TMR mixer wagon (FarmBench individual-entity audit)
 
 Static audit of `prompts/plan-prompt/equipment-11-tmr-mixer.md`.
-Re-derived from current source on 2026-12-29. No source, test, catalog, config or `lat.md/` file was modified.
+Re-derived from current source on 2026-12-29; all findings implemented and
+regression-tested on 2026-01-02 (see [findings-and-fixes.md](findings-and-fixes.md)
+Implementation status).
 
 ## Overall verdict
 
-**Partially functional** — the catalog identity, acquisition/lease, the four-component mix/ration/completeness seam, feeding, milk top-dress, service, repair, lay-up, resale and auction paths exist and are wired. The core loop still has a blocking dead-end: the wagon's virtual tank cannot be refuelled, so the mix loop permanently stops at the 5 L reserve (TMR-F01). Several advertised gates are caller-declared rather than state-derived (pad/feed conditions, TMR-F02) and two condition consequences (breakdown rolls, work-rate slowdown) never reach the mix path (TMR-F05).
+**Ready (source + targeted regressions)** — the catalog identity, acquisition/lease,
+the four-component mix/ration/completeness seam, feeding, milk top-dress, service,
+repair, lay-up, resale and auction paths exist and are wired. All 16 findings from the
+static audit are implemented: the wagon now carries a published 100 L catalog tank and
+its fuel loop can be refuelled (TMR-F01/F09), pad/feed gates derive from the run
+weather/soil and lot state (TMR-F02), the 7-day top-dress is stamped only on feeding
+(TMR-F03), cold-start and breakdown/work-rate consequences reach the mix path
+(TMR-F04/F05), crew hours are charged (TMR-F06), burn accounting posts fuel/cash with no
+inventory drift (TMR-F07), and the schema/capability/shortfall hints are consistent
+(TMR-F08, F10–F13, F15–F16).
 
-- **Technical support: Partially supported.** 39/39 named source anchors resolve. The end-to-end mix → ration → feed → milk → cash loop exists in source, but the fuel loop dead-ends and the worst-condition / breakdown / cold-start mechanics are incomplete or advisory-only.
-- **Economic viability: Not verified.** No fixed-seed 365-day dispatcher probe was executed (not authorized). Source arithmetic alone cannot prove this entity profitable.
+- **Technical support: Supported.** 39/39 named source anchors resolve; targeted
+  regressions (`tests/unit/entity-readiness/equipment-tmr-mixer.test.ts`, 33 tests)
+  pass, plus the fuel-reserve, ration and lay-up regression suites.
+- **Economic viability: Not verified by a fixed-seed 365-day dispatcher probe.**
+  Source arithmetic and targeted tests only; no dispatcher probe was run (not
+  authorized).
 
 ## Audit parameters (recorded, not probed)
 
 - Seed: not exercised (probe requires explicit operator authorization).
 - Ruleset/detail: `realism_v1` / individual (the single fixed mode in `resolveRunConfig`).
 - Opening scenario: `standard`, horizon 365 days (four phases per day).
-- Evidence classes: `source-verified` for every claim below; no `runtime-probed` claims; no `committed-artifact` claims were needed.
+- Evidence classes: `source-verified` for every claim below; targeted `unit-tested`
+  claims added in the Implementation status section; no `committed-artifact` claims
+  were needed.
 
 ## Evidence summary
 
 | Check | Result |
 |---|---|
 | Named source symbol anchors | 39 checked, 39 resolved |
-| Catalog row `tmr_mixer` | exactly 1 entry; 3,500,000 / 1,800,000 / 78,000 c; 7-day lead; `construct` |
+| Catalog row `tmr_mixer` | exactly 1 entry; 3,500,000 / 1,800,000 / 78,000 c; 7-day lead; `construct`; `fuel_capacity_l: 100` |
 | Public tool `mix_tmr` | registered once, closed schema, livestock + phase gated, provider-visible |
 | Ration → milk loop | `evaluateRation` → `herdDiscipline` → `productUnitsPerHead` → `dairyTankTick`/collect |
-| Fuel loop | server-side refuel refuses the wagon (TMR-F01, High) |
-| Runtime probe | not performed |
+| Fuel loop | tank refuellable; reserve clears via `refuel` (TMR-F01 fixed, TM-11) |
+| Runtime probe | targeted unit tests only (33 pass) |
 
 ## Stage documents
 

@@ -156,3 +156,39 @@ status.
 - Source-derived impossibilities found: 1 (WW-01, 365-day horizon)
 - Economic unviability found: 1 (WW-02, seed price)
 
+
+---
+
+## Post-implementation verification (2027-01-02)
+
+All commands were run against the working tree after the fixes in the "Implementation
+status" section of `findings-and-fixes.md`. The 2026-12-29 evidence above is preserved
+unchanged.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-winter-wheat-impl.test.ts` | **9 pass, 0 fail** (WW-01..WW-05 regression suite) |
+| `bun test tests/unit/entity-readiness/crops-winter-wheat.test.ts tests/unit/engine/warm-winter-vernalization-readiness.test.ts` | **30 pass, 0 fail** (existing acceptance suite; fixed stale `fungicide-triazole` fixture) |
+| `bun test tests/unit/entity-readiness/crops-oats-impl.test.ts` | **13 pass, 0 fail** (year_offset 0 consumer) |
+| `bun test tests/unit/entity-readiness/crops-dry-bean.test.ts` | **31 pass, 0 fail** (year_offset 0 consumer) |
+| `bun test tests/unit/wheat-730d-replay.test.ts` | **2 pass, 1 fail** — the failing test injects a raw `field.cropStand` into the zoned opening field and receives `ZONE_NOT_MATURE`. Standalone probe confirms clearing `field.zones` returns `OUTSIDE_HARVEST_WINDOW`; pre-existing shared-tree zone behavior, not caused by these changes. |
+| `bun test tests/crop-harvest-quality.test.ts` | **6 pass, 1 fail** — same `ZONE_NOT_MATURE` pre-existing zoned-opening failure as above. |
+| `bunx biome check <touched files>` | No errors on changed lines (remaining warnings/format issues are pre-existing in shared files) |
+| `bun /tmp/probe-ww.ts` (planting horizon probe) | horizon 365 → `OUTSIDE_HARVEST_WINDOW`; horizon 730 → `INSUFFICIENT_INVENTORY` (horizon gate admitted, then normal seed inventory gate) |
+| `bun /tmp/probe-guide.ts` (guide probe) | top-level `harvestWindow` / `harvestWindowRunDays` = `{startDay: 492, endDay: 507}`, `yearOffset: 1`, `requiresMultiYear: true`; `cropGuide.harvestWindowRunDays` matches; `seed-winter_wheat` = 30¢/lb with `seed_rates: 96 lb/ac` |
+| `bun /tmp/probe-730.ts` (zone probe) | `clearZones=false` → `ZONE_NOT_MATURE`; `clearZones=true` → `OUTSIDE_HARVEST_WINDOW` |
+
+### Corrected horizon arithmetic note
+
+The audit's `551–566` absolute-day figures assumed a January-based day-of-year. The engine's
+crop-year calendar is March-based (`CORE calendar CROP_YEAR_MONTHS = [3..12, 1, 2]`), so the
+winter-wheat harvest window is run days 127–142 in its own crop year and absolute
+`{startDay: 492, endDay: 507}` when the crop is planted in year 0. The defect (start bound not
+offset, planting horizon double-offsetting, and the raw calendar window being published without
+the year offset) and its fix are unchanged; only the numeric expectation moves.
+
+### lat.md
+
+No lat.md change was needed for this pass beyond the already-present advisory and 730-day
+documentation (`lat.md/crops.md`, `lat.md/crop-operations.md`); `lat check` was not run because
+`lat.md` was not edited.

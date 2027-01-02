@@ -188,7 +188,12 @@ describe('partial-observability levels', () => {
     });
     expect(noisyA).toEqual(noisyB);
     expect(noisyA.observability?.level).toBe('noisy');
-    expect(noisyA.fields[0]?.soilWaterMm).not.toBe(full.fields[0]?.soilWaterMm);
+    // The observation publishes no exact soil water; noisy perturbs the
+    // remaining absolute soil metric instead.
+    expect(full.fields[0]?.soilWaterMm).toBeUndefined();
+    expect(noisyA.fields[0]?.soilTemperatureC).not.toBe(
+      full.fields[0]?.soilTemperatureC,
+    );
 
     const delayed = applyObservability(full, {
       level: 'delayed',

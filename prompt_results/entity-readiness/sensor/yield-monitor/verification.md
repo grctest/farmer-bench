@@ -92,3 +92,20 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - `lat.md` references unresolved: 0
 - Registrations checked: 2 (`buy_sensor`, `get_sensors`); duplicates/placeholders: 0
 - Runtime probes: 0
+
+## Post-remediation verification (2027-01-02)
+
+Scoped runtime checks run against the remediated tree. The original 2026-12-29
+source-only pass above is kept intact.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/sensor-yield-monitor.test.ts` | **8 pass, 0 fail** — covers YM-01 (band 10% → 6%, draw inside band), YM-02 (moisture visit tightened by monitor, market terminal not), YM-05 (bundle parity with `SENSOR_CATALOG`), YM-06 (expired records pruned on Night), YM-07 (coverage scales 0.6 → 0.8 on a 240-acre field), YM-08/YM-12 (`get_sensors` `noiseByFocus`/`residualBySensorId`; expired sensor dropped from observation `sensorCoverage`), YM-09 (aliases accepted, unknown id fails safe), YM-10 (residual 0 for unknown id) |
+| `bunx biome check src/farmbench/engine/info-sensors.ts src/farmbench/tools/registry/quotes.ts src/farmbench/catalog/data/sensors/sensors.json tests/unit/entity-readiness/sensor-yield-monitor.test.ts` | clean (0 errors after `biome format --write` on the test file and import sort on `quotes.ts`) |
+| `bun test tests/unit/tools/information-economy.test.ts` | 13 pass, 2 fail — unrelated shared-tree failures: `sensor-tightened tMinC keeps a signed p10 below zero` (weather forecast code concurrently edited) and `strip trials cost money and produce noisy multi-year results` (`strip-trials.ts` concurrently edited). Neither test exercises the yield-observation change. |
+| `lat check md -- lat.md` | killed after ~130 s (environment-limited shared load); the `lat.md/tool-plumbing.md` edit is a prose-only sentence change with no link or structure change |
+
+The yield observation was probed end-to-end before writing the test: a mature
+barley stand on field `F-001` reports `errorBandPct` 10 with no hardware and 6
+after `buy_sensor({ sensorId: 'yield_monitor', fieldId: 'F-001' })`, with
+`noiseMultiplier` 0.6 and `sensorIds: ['yield_monitor']`.

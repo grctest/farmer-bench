@@ -102,3 +102,46 @@ All of the above `src/farmbench/...` files exist. Additional files verified:
   `withDryerDisposed`).
 - lat.md references unresolved: 0.
 - Runtime probes: 0.
+
+---
+
+## Post-implementation verification (2026-01-02, runtime)
+
+The static counts above are preserved as the original audit snapshot. The
+following runtime checks were run against the implemented fixes.
+
+### Narrow test commands
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-grain-dryer-gd.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-grain-dryer.test.ts` | 24 pass, 0 fail |
+| `bun test tests/unit/engine/grain-dryer-controller-readiness.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/enh-drying-fuel.test.ts tests/unit/engine/enh-dryer-night.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/wire-canonical-helpers.test.ts tests/unit/engine/automation-effects-model.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/v6-markets-storage.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/ambient-humidity-aeration-farmer.test.ts` | 9 pass, 2 pre-existing unrelated failures (aeration stamp count, sell_spot DELIVERY_REQUIRED) |
+| `bunx biome check <all touched files>` | no errors in changed code (pre-existing lint warnings remain) |
+
+### Runtime probe
+
+`bun -e` invoking `get_storage_status` on a fresh session returned:
+
+```
+code: OK
+fuelRateBand: {"minGalPerBuPerPoint":0.018,"maxGalPerBuPerPoint":0.022,
+               "midpointGalPerBuPerPoint":0.02,
+               "minLitresPerBuPerPoint":0.0681,"maxLitresPerBuPerPoint":0.0833,
+               "source":"calibrated_midpoint","calibrated":true,"provisional":false}
+fuelRateSource: calibrated_midpoint
+```
+
+### New regression coverage
+
+`tests/unit/entity-readiness/equipment-grain-dryer-gd.test.ts` covers GD-01
+acquisition, GD-02 disposal + NAV, GD-03 wear/breakdown/repair/alert, GD-04
+over-ceiling (existing DRYER-006 updated to 70 °C), GD-05 storm/flood, GD-06
+band publication, GD-07 mycotoxin survival across drying, GD-08 calibrated
+fuel rate (existing DRYER-003), GD-09 owner hours, GD-10 commercial overflow
+quote, GD-11 controller scale gate, GD-12 refuel enabling tool, GD-13 invariant
+fuel band.

@@ -186,7 +186,7 @@ const SWEEP_CROPS: readonly SweepCrop[] = [
     cropId: 'sugar_beet',
     baseC: 4.4,
     upperC: 30,
-    gddTarget: 1550,
+    gddTarget: 2800,
     plantStart: [3, 25],
     plantEnd: [4, 30],
     harvestStart: [9, 20],
@@ -211,7 +211,7 @@ const GOLDEN_CURVES: Readonly<
   oats: [62, 91, 104, 120, 123],
   barley: [61, 90, 103, 118, 121],
   potato: [73, 111, 128, 150, 154],
-  sugar_beet: [69, 106, 123, 143, 147],
+  sugar_beet: [84, 139, 169, 213, 232],
 };
 
 /** Harvestable run day (maturity + drydown lag, rounded to 0.1). */
@@ -228,7 +228,7 @@ const GOLDEN_HARVESTABLE: Readonly<Record<string, number>> = {
   oats: 135.2,
   barley: 136.8,
   potato: 154,
-  sugar_beet: 147,
+  sugar_beet: 232,
 };
 
 /**
@@ -245,7 +245,7 @@ export const MATURITY_WINDOW_GAPS: Readonly<Record<string, number>> = {
   dry_bean: -16.8,
   winter_wheat: -1.9,
   potato: -14,
-  sugar_beet: -57,
+  sugar_beet: 28,
 };
 
 /** Accumulates one crop's stage curve on the sweep weather path. */

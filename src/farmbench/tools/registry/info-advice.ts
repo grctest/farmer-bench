@@ -873,9 +873,9 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         );
         const sensorMultiplier =
           weather !== null
-            ? weatherSensorMultiplier(info.sensors, current)
-            : topic === 'price'
-              ? marketSensorMultiplier(info.sensors, current)
+            ? weatherSensorMultiplier(info.sensors, current, state.sensors)
+            : cropScopedTopic
+              ? marketSensorMultiplier(info.sensors, current, state.sensors)
               : 1;
         const subscriptionMultiplier = adviceSubscriptionMultiplier(
           info.subscriptionRecords,
@@ -1227,7 +1227,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                   weatherSensorMultiplier:
                     Math.round(sensorMultiplier * 1000) / 1000,
                 }),
-            ...(topic === 'price'
+            ...(cropScopedTopic
               ? {
                   errorBandBeforeSensor: adviceObservation(
                     source.id,

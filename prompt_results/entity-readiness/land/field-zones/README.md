@@ -9,19 +9,37 @@ Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29. Source-only
 
 ## Verdict
 
-**Partially functional**
+**All flagged findings implemented and verified**
 
-- **Technical support:** the core zone loop is real and live end to end — define (`define_management_zones`),
-  per-zone stand lifecycle (`plantZone` → `advanceAllZones` → `harvestZone`), per-zone settlement
-  (`settleZonedHarvest`), zone NAV (`zoneCropValues` → `cropAssetValues`), zoned work orders and the
-  zone observation/alert readers all resolve to live callers. Several advertised pieces are only partially
-  wired: zone soil truth (`zoneSoils`) never rolls back into `field.soil`, so the soil-quality NAV bucket
-  and field-level soil reads ignore per-zone improvements; per-zone spray state (`zoneSpray`) is declared
-  and read but never written; per-zone history exists in two stores that diverge on re-plan; and several
-  exported helpers have no production caller (`rollupSoilWeighted`, `zoneStandPlanterParity`,
-  `microclimateForField`, `rotationPenaltyForZonedStore`, `nutrientMassBalance`).
-- **Economic result:** not re-probed. No fixed-seed `realism_v1` run was executed, so no profitability
-  claim is made. Source-derived arithmetic does not prove a zone season is profitable or loss-making.
+The original 2026-12-29 source-only audit returned **Partially functional**; that audit evidence is
+preserved below. The implementation pass (2027-01-01) closed every defect it named and re-verified
+each one with a targeted test:
+
+- **Zone soil truth reaches the field and NAV:** the soil-quality NAV bucket now prices the
+  acreage-weighted rollup of `field.zoneSoils` (`rollupSoilWeighted`) with a `field.soil` fallback,
+  a zone commit mirrors its acreage-weighted N/P/K and pH delta onto `field.soil`, and a re-plan
+  keeps a surviving zone's `zoneSoils` entry.
+- **Per-zone spray truth is persisted:** a zoned spray commit writes `field.zoneSpray` and the next
+  commit starts from the persisted crop-year annual rate/MOA/REI state, so the per-zone annual
+  label ceiling really blocks (`checkZoneSprayBlocks`).
+- **Per-zone history survives a re-plan:** `createFieldZones` seeds each surviving zone's
+  `priorCropHistory` from `field.zoneHistories`, so the rotation penalty no longer resets.
+- **Per-zone water is live:** the daily flux advances every zone's `zoneSoils` water and
+  temperature, irrigation recharges `zoneSoils` water, and `buildObservation` reads it.
+- **Zone advisories reach the briefing:** `buildZoneAlerts` emits `ZONE_SOIL_ALERT` and
+  `ZONE_SPRAY_RATE_ALERT` rows.
+- **Unwired helpers:** `rollupSoilWeighted` is now a production caller (NAV), `zoneStandPlanterParity`
+  is wired into the zoned planting commit, `microclimateForField` was removed as superseded,
+  `rotationPenaltyForZonedStore` is annotated `@intentional-unwired`, and `nutrientMassBalance` was
+  already live through `assertNutrientMassBalance` on the agronomy tick.
+- **Documentation-only findings** (F-10, F-11, L-01, L-02, L-03) are recorded as reviewed with no
+  behaviour change; `lat.md/spatial-realism.md` now states the zone soil, spray and water wiring.
+
+Residual limits (unchanged by this pass): there is no `standard` ruleset to compare against (L-01);
+a missed lease notice is a rent uplift rather than termination, matching `lat.md/land-water.md`
+(L-02); lease improvement compensation and early-termination quotes stay advisory-only (L-03); and
+no fixed-seed `realism_v1` economic run was executed, so no profitability claim is made.
+
 
 ## Persona and fixed evidence parameters
 

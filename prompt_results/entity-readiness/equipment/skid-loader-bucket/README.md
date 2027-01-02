@@ -8,19 +8,23 @@ Re-derived from current source on 2026-12-29.
 
 ## Verdict
 
-**Partially functional**
+**Fully functional** (source-verified and unit-verified; no 365-day dispatcher
+probe was run)
 
-- Technical support: **partially functional**. Catalog identity, acquisition,
-  configuration, the construct work-order effect, wear/fuel, service/repair,
-  lay-up, observation, resale and NAV are live in current source. Two advertised
-  loader-specific gates are dead on the public path (attachment sub-task
-  suitability, overload, tip hazard and loader operator certification), and the
-  attachment can be used as a standalone construct machine with no base loader.
-- Economic result: **not evidenced by a run, and adverse on source arithmetic**.
-  The construct condition gain is a flat 10 points per completed order
-  regardless of work performed, yielding roughly 0.93 M¢ of structure NAV for
-  ~150 k¢ of bucket plus fuel (finding SLB-C1 / EQ-C1). No fixed-seed 365-day
-  dispatcher probe was run (not authorised), so no runtime success is claimed.
+- Technical support: **fully functional**. All finding-level gates are live in
+  current source and covered by passing targeted unit tests: catalog identity,
+  acquisition (including a charged delivered tank), configuration, the
+  construct work-order effect (work-priced gain, annual cap and a matching
+  ledger cost), wear/fuel, service/repair, lay-up, observation, resale and NAV.
+  The loader attachment (`skid_loader_bucket`) is an attachment with
+  `mount: "loader"` and no longer works as a standalone construct machine; it
+  must be mounted on a `skid_loader`. Loader suitability, overload, tip-hazard
+  and operator-certification gates are reachable from the public tool path.
+- Economic result: **not evidenced by a run** (no fixed-seed 365-day dispatcher
+  probe was authorised). Source arithmetic is no longer adversarially free: a
+  completed construct job now posts a ledger debit equal to the restored
+  condition share, and the delivered loader tank is charged at the published
+  diesel quote. A runtime profitability claim is still not made.
 
 ## Persona and evidence basis
 
@@ -68,12 +72,12 @@ gate → the bucket's own `resaleValueCents` enters the machinery NAV bucket.
 | Stage | Verdict | Key evidence |
 |---|---|---|
 | 1 Identity and catalog | Fully functional | `equipment.json`, `parseEquipmentCatalog`, `get_machinery_status` |
-| 2 Acquisition and distinctness | Partially functional | catalog prices/used mint live; attachment is independent of loader (SLB-H2) |
-| 3 Configuration and mount | Partially functional | 0.5 h / 8 kph switch live; sub-task suitability unreachable (SLB-H1, SLB-M3, SLB-L1) |
-| 4 Construction work enabled | Partially functional | `applyStructureConstruction` live; flat gain (SLB-C1), once-per-year gate (SLB-M2) |
-| 5 Field conditions and wear | Fully functional (dead overload gate) | wear multipliers/fuel live; overload/tip energy dead (SLB-H1) |
+| 2 Acquisition and distinctness | Fully functional | catalog prices/used mint live; delivered tank charged at the diesel quote (SLB-L2) |
+| 3 Configuration and mount | Fully functional | 0.5 h / 8 kph switch live; bucket is `mount: "loader"` and mounts only on a loader power unit (SLB-H2); sub-task suitability/overload reachable (SLB-H1, SLB-L1) |
+| 4 Construction work enabled | Fully functional | `applyStructureConstruction` live; gain priced from worked acres with annual cap and matching ledger cost (SLB-C1, SLB-M2) |
+| 5 Field conditions and wear | Fully functional | wear multipliers/fuel live; overload/tip-hazard energy live (SLB-H1); construct exempt from field frost pauses (SLB-M1) |
 | 6 Service, repair, lay-up | Fully functional | 100 h/500 km, quote, parts delay, cold risk, `lay_up_machine` |
 | 7 Observation and alerts | Fully functional | `get_machinery_status`, `buildObservation`, alerts with enabling tools |
 | 8 Resale and NAV | Fully functional | `sell_machine`, auction, lien gate, per-machine NAV bucket |
-| 9 Failure modes and recovery | Partially functional | refusals specific; no cold-start refusal code; no data-loss paths |
-| 10 Profit, invariants, repeatability | Not verifiable (source arithmetic adverse) | hours persist; EQ-C1 exploit; no runtime probe |
+| 9 Failure modes and recovery | Fully functional | refusals specific; cold-start refusal gate live (`COLD_START_REFUSED`); no data-loss paths |
+| 10 Profit, invariants, repeatability | Source-verified (no runtime probe) | hours persist; construct jobs now cost their restored condition share; no fixed-seed dispatcher probe |

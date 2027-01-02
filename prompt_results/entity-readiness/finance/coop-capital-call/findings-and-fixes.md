@@ -155,3 +155,23 @@ and change the `dueCall` prerequisite string to "pay the scheduled co-op capital
 | COOP-05 | Low | 1 | Departed/failed membership not gated on call tools |
 | COOP-06 | Low | 5 | Exposure `debtCents` vs payable demand mismatch |
 
+
+---
+
+## Implementation status (2026-01-01)
+
+Verified against the current tree after the parallel entity-readiness fixes landed. Regression coverage lives in `tests/unit/entity-readiness/coop-capital-call.test.ts` (one or more tests per finding id).
+
+| Id | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| COOP-01 | Critical | Implemented and verified | `src/farmbench/engine/coop-system.ts` (`settleDueCoopCapitalCalls` defaults at `deferrals >= COOP_CALL_DEFERRAL_CAP`; `settleOverdueCoopCalls` uses `>=` and the shifted-due-date ordinal) — fix was already in the shared tree | `coop-capital-call.test.ts` COOP-01 (positive: default on the 4th due Night via `settlementSweepsNight`, one `COOP_CALL_DEFAULT`, 5% write-down, debt key, −10 standing, call removed; negative: solvent member pays, no default, standing unchanged); `tests/coop-call.test.ts` 6 pass |
+| COOP-02 | High | Implemented and verified | `src/farmbench/engine/observe.ts` (`preferredTool`/`prerequisite`: `defaulted → pay_coop_call`, `dueCall → coop_capital_call`, else `deliver_to_coop`) — fix already in the shared tree | `coop-capital-call.test.ts` COOP-02 (outstanding call → `coop_capital_call`; defaulted → `pay_coop_call`; none → `deliver_to_coop`) |
+| COOP-03 | Medium | Implemented and verified | `src/farmbench/engine/coop-status.ts` (`coopOutstandingCallView`, `CoopStatusView.outstandingCall`), `src/farmbench/engine/observe.ts` coop block, `src/farmbench/tools/registry/observe.ts` `get_coop_status` — fix already in the shared tree | `coop-capital-call.test.ts` COOP-03 (defer twice → `deferrals: 2`, `deferralCap: 3`, shifted `dueDay: 58` in both observation and tool; no call → field omitted) |
+| COOP-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/finance.ts` `schedule_coop_capital_call` (writes `${COOP_CALL_SCHEDULED_PREFIX}${dueYearIndex}`, refuses scheduling before `COOP_CAPITAL_CALL_ISSUE_DAY`) — fix already in the shared tree | `coop-capital-call.test.ts` COOP-04 (schedule day 30 → pay → engine pass schedules nothing; engine still issues one call when unscheduled) |
+| COOP-05 | Low | Implemented and verified | `src/farmbench/tools/registry/finance.ts` (`leave_coop` filters `COOP_CAPITAL_CALL_KIND`; `coop_capital_call` / `schedule_coop_capital_call` / `pay_coop_call` gate on `coopMembershipActive`) — fix already in the shared tree | `coop-capital-call.test.ts` COOP-05 (leave cancels the call; `coop_capital_call` returns non-OK with `enablingTool: 'join_coop'`) |
+| COOP-06 | Low | Implemented and verified | `src/farmbench/engine/coop-system.ts` (`CoopDefaultExposure.recoverableCents`, `.payableCents`; `debtCents` kept as the sum), `src/farmbench/engine/finance/obligations-night.ts` (coop-call wall item publishes the recoverable balance with `enablingTool: 'pay_coop_call'`), `tests/unit/runner/finance-obligations-tools.test.ts` updated to the new contract | `coop-capital-call.test.ts` COOP-06 (wall item and `coopDefaultExposure.recoverableCents` equal the cash `pay_coop_call` demands, `payableCents` reported separately; paying with cash equal to the recoverable balance succeeds) |
+
+### Intentional behaviour changes
+
+- `coopDefaultExposure` now publishes `recoverableCents` (what `pay_coop_call` demands in cash) and `payableCents` (the booked accounts-payable remainder) alongside the unchanged `debtCents` sum.
+- `get_upcoming_obligations` no longer repeats the accounts-payable remainder under the defaulted call id; the `coop-call-payable-<id>` wall item carries the recoverable balance and names `pay_coop_call`, while the ledger payable remains on the wall as the `accounts-payable` item.

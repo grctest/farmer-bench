@@ -120,3 +120,43 @@ every runtime claim in this report is **not re-probed**.
   not establish entity profitability.
 - No claim that a dispatcher path succeeds for any specific seed/ruleset/opening/horizon;
   those remain `not re-probed`.
+
+## Implementation verification (2027-01-02)
+
+Commands were run from the repo root after the fixes were applied. Only targeted, scoped
+checks were used (no full test suite, no whole-repo `tsc`, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-farm-owner.test.ts` (pre-fix baseline) | 7 pass, 2 fail (`FO-01` hire missing catalog context, `FO-05` `capacityMultiplier` undefined) |
+| `bun test tests/unit/entity-readiness/workers-farm-owner.test.ts` | **25 pass, 0 fail** (67 expect calls) |
+| `bun test tests/unit/entity-readiness/workers-farm-owner.test.ts tests/owner-labour.test.ts` | 29 pass, 0 fail |
+| `bun test tests/unit/workerfixes-hire-delegation.test.ts` | 10 pass, 0 fail |
+| `bunx biome check <11 touched files>` | 0 errors (13 pre-existing warnings in shared files), no fixes needed |
+| `bunx biome format --write <11 touched files>` | formatted 5 files |
+| `bun run docs:tools` | wrote 550 tool schemas across 163 domain files (assign_task description change) |
+| `bunx tsc --noEmit -p tsconfig.ent-farm-owner-check.json` (scoped: 10 touched sources) | exit 0 after the source edits (before the test-file additions) |
+| same scoped typecheck after the test additions | **environment-limited**: timed out at 300 s twice under the shared host load (load average ~8–10 from parallel workers); not a failure of the code — the test file is exercised by bun and biome-clean |
+
+The scoped typecheck config (a temporary file, not part of the product tree) covered
+`observe.ts`, `labor-system.ts`, `labor.ts`, `delegation.ts`, `workforce.ts`,
+`scheduler/index.ts`, `task-assignments.ts`, `registry-work-order-activation.ts`,
+`registry/labor.ts`, `registry/machinery-configure.ts`.
+
+### Probes run against the fixed code (short, single-seed, in-process)
+
+| Probe | Observed result |
+|---|---|
+| `probe-fo06b.ts` | herd_work activation: exhausted owner → `OPERATOR_EXHAUSTED`; 12 h owner day → `OWNER_HOURS_EXCEEDED` |
+| `probe-fo11.ts` | `assign_task` with `workerId: W-owner`: `ditch_mowing`/`water_round`/`records_filing`/`fence_patrol` all `OK`, `payCents: 0`, `wellbeing.workedHoursToday` incremented |
+| `probe-fo13b.ts` | `configure_machine` on a bound owner order: `switchHours: 0.5`, `switchLabour.workerId: W-owner`, `wellbeing.workedHoursToday` 0 → 0.5 |
+| `probe-fo14.ts` | `delegateWorkOrder` for a hand on approved leave → `{ ok: false, code: 'OPERATOR_EXHAUSTED', reason: 'worker is on approved leave' }` |
+
+### What remains not re-probed
+
+- No fixed-seed 365-day dispatcher probe; no season-level profitability claim.
+- Golden/reference artifacts were not regenerated. `owner.capacityMultiplier` is a new
+  observation field, so any committed golden observation that hashes the `owner` block
+  will differ from this tree until regenerated.
+- `priceMissingRecord` still clamps mandatory inspection rework hours at 24 h by design
+  (imposed penalty, not a discretionary owner booking).

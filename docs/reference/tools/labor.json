@@ -1,20 +1,23 @@
 [
   {
     "name": "hire_worker",
-    "description": "Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands). Certifications cannot be declared at hire; earn them through the paid exam via manage_workforce. Hiring costs a $50 base scaled by the clock-derived season phase (planting 1.35x, harvest 1.4x, calving 1.25x) plus a low-reliability upcharge; the 14-day onboarding ramp stretches to 16 days in peak phases for skill<0.8.",
+    "description": "Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands). A bare hire with no declared skill takes the best candidate in the week's seeded hire market, and every declared skill is clamped to that market ceiling; read the pool with get_hire_market. Pass specialty (spray_hand, machine_operator, milker, stockperson, flower_cutter) to hire straight into the production specialty a mapped work order requires — a field hand with no specialty can bind only unmapped operations; the result's operationReadiness names any remaining specialty/certification/PPE gate. Certifications cannot be declared at hire; earn them through the paid exam via manage_workforce. A machine_operator must also pass the $60 equipment_training certificate before any field or harvest order binds (manage_workforce action=certify), so budget that exam when hiring into the specialty. Hiring costs a $50 base scaled by the clock-derived season phase (planting 1.35x, harvest 1.4x, calving 1.25x) plus a low-reliability upcharge; the 14-day onboarding ramp stretches to 16 days in peak phases for skill<0.8.",
     "domain": "labor",
     "action": "hire",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "hire_workerInput",
-      "description": "Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands). Certifications cannot be declared at hire; earn them through the paid exam via manage_workforce. Hiring costs a $50 base scaled by the clock-derived season phase (planting 1.35x, harvest 1.4x, calving 1.25x) plus a low-reliability upcharge; the 14-day onboarding ramp stretches to 16 days in peak phases for skill<0.8.",
+      "description": "Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands). A bare hire with no declared skill takes the best candidate in the week's seeded hire market, and every declared skill is clamped to that market ceiling; read the pool with get_hire_market. Pass specialty (spray_hand, machine_operator, milker, stockperson, flower_cutter) to hire straight into the production specialty a mapped work order requires — a field hand with no specialty can bind only unmapped operations; the result's operationReadiness names any remaining specialty/certification/PPE gate. Certifications cannot be declared at hire; earn them through the paid exam via manage_workforce. A machine_operator must also pass the $60 equipment_training certificate before any field or harvest order binds (manage_workforce action=certify), so budget that exam when hiring into the specialty. Hiring costs a $50 base scaled by the clock-derived season phase (planting 1.35x, harvest 1.4x, calving 1.25x) plus a low-reliability upcharge; the 14-day onboarding ramp stretches to 16 days in peak phases for skill<0.8.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string",
           "maxLength": 65536
+        },
+        "advisoryOnly": {
+          "type": "boolean"
         },
         "age_days": {
           "type": "number"
@@ -37,6 +40,13 @@
         },
         "cdl_exempt_miles": {
           "type": "number"
+        },
+        "certificateOnFile": {
+          "type": "boolean"
+        },
+        "certificate_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "certifications": {
           "type": "array",
@@ -122,6 +132,10 @@
         "endDay": {
           "type": "number"
         },
+        "equipment_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "escalation_contact": {
           "type": "string",
           "maxLength": 65536
@@ -163,6 +177,14 @@
         "loan_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "loss_day": {
           "type": "number"
@@ -211,6 +233,14 @@
           "type": "string",
           "maxLength": 65536
         },
+        "ppe": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "ppeStock": {
+          "type": "number",
+          "minimum": 0
+        },
         "predictedFloweringDay": {
           "type": "number"
         },
@@ -223,6 +253,10 @@
           "maxLength": 65536
         },
         "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "read_back": {
           "type": "string",
           "maxLength": 65536
         },
@@ -256,6 +290,9 @@
         "smokeIndex": {
           "type": "number"
         },
+        "spray_now_override": {
+          "type": "boolean"
+        },
         "standstill_days": {
           "type": "number"
         },
@@ -269,6 +306,10 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "transitionDays": {
           "type": "number"
         },
@@ -280,6 +321,9 @@
           "maxLength": 65536
         },
         "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "weeksCarried": {
           "type": "number"
         },
         "windowDays": {
@@ -549,14 +593,14 @@
   },
   {
     "name": "promote_worker",
-    "description": "Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.",
+    "description": "Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Promotion re-bands the hourly wage into the foreman (machinery) wage band and reports bandClamped. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.",
     "domain": "labor",
     "action": "promote",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "promote_workerInput",
-      "description": "Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.",
+      "description": "Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Promotion re-bands the hourly wage into the foreman (machinery) wage band and reports bandClamped. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -575,6 +619,9 @@
         "verb": {
           "type": "string",
           "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
         },
         "worker_id": {
           "type": "string",

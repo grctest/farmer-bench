@@ -218,7 +218,8 @@ describe('wave I certification and program fixes', () => {
     const acres = Math.min(10, field.acres);
     const order = createWorkOrder({
       id: 'WO-EQIP-COVER',
-      operation: 'plant',
+      operation: 'till',
+      practice,
       fieldId: field.id,
       acres: 1,
       plan: {
@@ -231,17 +232,16 @@ describe('wave I certification and program fixes', () => {
       },
       createdTick: 0,
     });
-    const session = createSession({
+    const workedState: FarmState = {
+      ...run.state,
+      workOrders: [{ ...order, status: 'complete' as const, progressPct: 100 }],
+      programsState: { applications: [], funds: {} },
+    };
+    const workFirstSession = createSession({
       ...run,
-      state: {
-        ...run.state,
-        workOrders: [
-          { ...order, status: 'complete' as const, progressPct: 100 },
-        ],
-        programsState: { applications: [], funds: {} },
-      },
+      state: workedState,
     });
-    const early = await invokeTool(session, 'apply_grant', {
+    const early = await invokeTool(workFirstSession, 'apply_grant', {
       programId: 'eqip',
       fieldId: field.id,
       practice,
@@ -249,12 +249,30 @@ describe('wave I certification and program fixes', () => {
       practiceStarted: true,
     });
     expect(early.code).toBe('PRACTICE_BEFORE_APPROVAL');
+    const retroactive = await invokeTool(
+      workFirstSession,
+      'apply_eqip_preapproval',
+      { fieldId: field.id, practice },
+    );
+    expect(retroactive.code).toBe('PRACTICE_BEFORE_APPROVAL');
+
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        programsState: { applications: [], funds: {} },
+      },
+    });
     const preapproval = await invokeTool(session, 'apply_eqip_preapproval', {
       fieldId: field.id,
       practice,
     });
     expect(preapproval.code).toBe('OK');
-    const approved = await invokeTool(session, 'apply_grant', {
+    const approvedSession = createSession({
+      ...run,
+      state: { ...session.run.state, workOrders: workedState.workOrders },
+    });
+    const approved = await invokeTool(approvedSession, 'apply_grant', {
       programId: 'eqip',
       fieldId: field.id,
       practice,

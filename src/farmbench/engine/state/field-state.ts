@@ -225,6 +225,13 @@ export interface FieldState {
   readonly lastTillageYearIndex?: number;
   readonly lastTillageDay?: number;
   /**
+   * Bounded record of completed tillage passes keyed by work-order id.
+   * Purpose: makes a replayed till completion idempotent and gives the field a
+   * readable per-pass history without overloading the crop-rotation history.
+   * Owner: engine crop-operations (the till completion is the only writer).
+   */
+  readonly tillageHistory?: readonly TillageHistoryEntry[];
+  /**
    * Seedbed readiness stamped by a completed cultivation pass. Owner:
    * crop-operations (the till completion is the only writer). Sync: only a
    * same-year flag earns a planting bonus; `seedbedYearIndex` is the authority
@@ -240,6 +247,13 @@ export interface FieldState {
   readonly frostRiskFlag?: boolean;
   readonly winterisedYearIndex?: number;
   readonly winterisedDay?: number;
+  /**
+   * Owned irrigation pivot that carried the field's winterisation. Purpose:
+   * binds the winterisation fee to a delivered, installed pivot asset instead
+   * of a field-only stamp. Owner: engine/water-rights applyWinteriseCompletion.
+   * Sync: must resolve to a machine in `state.machinery.machines`.
+   */
+  readonly winterisedMachineId?: string;
   readonly pivotUniformityPct?: number;
   /** Crop-year ordinal (year*365+day) of the last armed frost-protection night. */
   readonly frostGuardOrdinal?: number;
@@ -405,6 +419,11 @@ export interface AmendmentRecord {
    * amendment record must not credit the same nitrogen a second time.
    */
   readonly nitrogenCreditKgHa?: number;
+  /**
+   * Applied mass (kg) when the caller spreads its own amendment (an on-farm
+   * compost windrow). Absent for catalog-priced per-acre applications.
+   */
+  readonly appliedKg?: number;
 }
 
 /** One bounded installed wildlife control on a field. */
@@ -427,6 +446,8 @@ export interface WildlifeObservationRecord {
 export interface WildlifeFieldState {
   readonly controls: readonly WildlifeControlRecord[];
   readonly observations: readonly WildlifeObservationRecord[];
+  /** Expired controls retired by a later install, kept readable as history. */
+  readonly controlHistory?: readonly WildlifeControlRecord[];
 }
 
 /** One bounded management zone within a field. */
@@ -472,6 +493,16 @@ export interface ScoutingObservationState {
   readonly zoneId?: string;
   /** Observed pest/weed/disease pressure 0..1. */
   readonly pressure: number;
+  /**
+   * Per-guild noised observation 0..1. Purpose: a mixed-guild walk stores the
+   * disease reading beside the weed reading so a higher weed pressure never
+   * hides a disease threshold (or misnames the alert profile).
+   */
+  readonly guildPressure?: {
+    readonly weeds: number;
+    readonly insects: number;
+    readonly disease: number;
+  };
   /** Observation noise band 0..1; lower is more confident. */
   readonly uncertainty: number;
   readonly source: 'walk' | 'trap' | 'sensor' | 'drone' | 'report';
@@ -491,8 +522,16 @@ export interface FieldCropQualityState {
   readonly standAgeYears?: number;
   /** Potato curing days accumulated since lifting. */
   readonly curingDays?: number;
-  /** Potato blight pressure 0..1. */
+  /** Potato blight pressure 0..1 (latest Night reading). */
   readonly blightPressure?: number;
+  /**
+   * Season-peak potato blight pressure 0..1. Purpose: the harvest blight-timing
+   * grade and cure penalty must remember a wet blight season even if the final
+   * night is dry, so the nightly writer ratchets this to the maximum seen.
+   */
+  readonly peakBlightPressure?: number;
+  /** Day of the season-peak blight reading (crop-year run day). */
+  readonly peakBlightDay?: number;
   /** Sugar-beet sugar content share 0..1. */
   readonly sugarContentPct?: number;
   /** Sugar-beet tare/soil share 0..1. */
@@ -512,4 +551,14 @@ export interface FieldHistoryEntry {
    * engine cover termination; Sync: legacy rows fall back to `yieldPerAcre`.
    */
   readonly nitrogenCreditLbAc?: number;
+}
+
+/** One bounded completed tillage pass record (depth, passes, seedbed). */
+export interface TillageHistoryEntry {
+  readonly orderId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly depthCm: number;
+  readonly passes: number;
+  readonly seedbedQuality: number;
 }

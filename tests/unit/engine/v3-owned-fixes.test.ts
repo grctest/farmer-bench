@@ -16,6 +16,7 @@ import {
 } from '../../../src/farmbench/engine/land-enterprises.ts';
 import {
   createLeaseAgreement,
+  leaseAuctionReserveCentsPerAcre,
   renewLeasesOnNoticeDay,
   settleDueCropShare,
 } from '../../../src/farmbench/engine/lease-engine.ts';
@@ -68,7 +69,15 @@ describe('v3 lease settlement fixes', () => {
     const agreement = session.run.state.leases?.agreements.find(
       (candidate) => candidate.leaseId === 'FLX',
     );
-    expect(agreement?.annualRentCents ?? 0).toBe(3_920_000);
+    // create_lease charges the same soil/cycle reserve the rent auction gates
+    // on, so a C-class hill quarter is no longer flattened to the band floor.
+    expect(agreement?.annualRentCents ?? 0).toBe(
+      leaseAuctionReserveCentsPerAcre({
+        purchasePriceCentsPerAcre: 340_000,
+        soilClass: 'C',
+        commodityCycleIndex: 1,
+      }) * 160,
+    );
     expect(data.landlordCents).toBe(agreement?.annualRentCents ?? 0);
     const state = session.run.state;
     const before = rentDebits(state);

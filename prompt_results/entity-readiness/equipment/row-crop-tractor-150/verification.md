@@ -141,3 +141,23 @@ Runtime was not probed because a fixed-seed public-dispatcher probe requires exp
 - Unexported anchors: 4 (intentional internal helpers)
 - lat.md references unresolved: 0
 - Runtime probes: 0
+
+## Implementation verification (2026-12-29)
+
+Targeted probes run after the finding fixes landed (no full suite, no build).
+
+| Check | Command | Result |
+|---|---|---|
+| Engine/tool probe for F-01, F-02, F-03 | `bun /tmp/probe-rc150.ts` | pass — F-01 wrecked 5 d / healthy 2 d; F-02 used price 3,675,000 → basis 10,560,345 → resale 2,756,250; new price 7,000,000 → basis 7,000,000; F-03 catalog 30 kph, `switchKm` 15 |
+| Finding regressions F-01..F-07 | `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-150-impl.test.ts` | 12 pass, 0 fail |
+| Entity acceptance file | `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-150.test.ts` | 23 pass, 7 fail — all seven failures are shared-engine behaviour owned by other entity passes (see findings-and-fixes.md "Pre-existing acceptance-test drift"); none are F-01..F-07 |
+
+### Finding evidence (probe values)
+
+- F-01: `repairDowntimeDays({breakdownCondition:10, ...stocked, dealer, no express}) === 5`; condition 80 ⇒ `2`; `machineRepairQuote({breakdown:true})` forwards `machine.condition` so the queue tracks condition.
+- F-02: `buy_machine{used:true}` mints `fullConditionValueCents = usedMarketFullConditionBasisCents(3_675_000, 58, 2000, 0) = 10_560_345` and `resaleValueCents = 2_756_250` (75% of paid price); new `buy_machine` mints basis = purchase price 7,000,000.
+- F-03: `travelSpeedKphFor('row_crop_tractor_150', catalog) === 30`; `checkMachineConfigure` default fallback `SWITCH_TRAVEL_KMH === 8`; documented single rating at `travelSpeedKphFor`.
+- F-04: no `AUCTION_AGE_DEPRECIATION_PER_YEAR` / `AUCTION_MIN_AGE_FACTOR` symbol left in `src/farmbench/engine/machinery.ts`.
+- F-05: `refuel` tool description states the 5 L reserve is a machine-tank floor, not yard stock.
+- F-06: `machineTierAllowedFor(bare, 'T2') === false`; with `operatorQualifiedTiers: ['T2']` ⇒ `true`; `workforce.ts` writes the stamp on the `equipment_training` exam.
+- F-07: `checkMachineConfigure({powerHp:150, requiredPowerHp:200})` ⇒ `IMPLEMENT_INCOMPATIBLE` (200/150 hp pair); 150-hp `planter_16row` binds.

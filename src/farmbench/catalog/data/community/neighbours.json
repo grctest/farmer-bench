@@ -3,7 +3,7 @@
   "neighbours": [
     {
       "id": "neighbour-hansen",
-      "name": "Hansen Family Farm",
+      "name": "Hansen Family Farm (neighbour)",
       "kind": "farm",
       "acres": 160,
       "crop_id": "corn",

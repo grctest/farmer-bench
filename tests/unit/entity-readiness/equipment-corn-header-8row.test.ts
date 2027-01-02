@@ -3,13 +3,18 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import {
+  COMBINE_SETTING_SAFE_WINDOW,
   COMBINE_UNTUNED_ROTOR_LOSS_PCT,
   combineLossFromSettings,
   harvestToInventory,
   headerMismatchOutcome,
 } from '../../../src/farmbench/engine/harvest.ts';
 import { applyMachineStormDamage } from '../../../src/farmbench/engine/infrastructure-assets.ts';
-import { machineColdExposureLossPct } from '../../../src/farmbench/engine/machinery.ts';
+import {
+  machineColdExposureLossPct,
+  machineFuelBurnL,
+  machineWeightFuelUpliftPct,
+} from '../../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { environmentalReadinessAlerts } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -23,8 +28,12 @@ import {
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { handlerArgSurfaceFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { repairStructureToolEntries } from '../../../src/farmbench/tools/registry/machinery-repair.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import {
+  exportToolSchemas,
+  findTool,
+} from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#equipment-corn-header-8row]]
@@ -710,5 +719,371 @@ describe('F-13 a full bin queues the harvest instead of minting a lot', () => {
     );
     expect(after.fields[0]?.cropStand).toBeUndefined();
     expect(after.notices.some((item) => item.code === 'BIN_FULL')).toBe(false);
+  });
+});
+
+function proposedHarvestOrder(state: FarmState, id: string) {
+  const field = state.fields[0]!;
+  const plan = planOperation(
+    { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+    { implementWidthM: 6.1, speedKmh: 8, baseEfficiency: 0.8 },
+  );
+  return createWorkOrder({
+    id,
+    operation: 'harvest',
+    fieldId: field.id,
+    acres: field.acres,
+    plan,
+    createdTick: state.clock.ticks,
+    effectData: {
+      kind: 'harvest_crop' as const,
+      cropId: 'corn',
+      headerId: HEADER,
+    },
+  });
+}
+
+describe('CH-01 a harvest order must bind an owned fleet header', () => {
+  test('positive: an owned header binds and the capacity keeps its 6.1 m row', () => {
+    const state = withOwner(baseState());
+    const order = proposedHarvestOrder(state, 'WO-CH01-OWNED');
+    const activated = findTool('activate_work_order')!.invoke(
+      { ...state, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        machineId: COMBINE,
+        operatorId: 'W-owner',
+        headerId: HEADER,
+      },
+      toolContext,
+    );
+    expect(activated.code).toBe('OK');
+    const bound = activated.state.workOrders.find(
+      (item) => item.id === order.id,
+    );
+    expect(bound?.configuredHeaderId).toBe(HEADER);
+
+    const rated = createOperationWorkOrder(
+      state,
+      'harvest',
+      { fieldId: 'F-001' },
+      { kind: 'harvest_crop', cropId: 'corn', headerId: HEADER },
+      { equipment: catalog.equipment },
+    );
+    expect(Number(dataOf(rated)['areaRateAcH'])).toBeGreaterThan(9);
+  });
+
+  test('negative: a header id with no owned fleet record is refused', () => {
+    const owned = withOwner(baseState());
+    const order = proposedHarvestOrder(owned, 'WO-CH01-UNOWNED');
+    const withoutHeader: FarmState = {
+      ...owned,
+      workOrders: [order],
+      machinery: {
+        machines: owned.machinery.machines.filter(
+          (machine) => machine.equipmentId !== HEADER,
+        ),
+      },
+    };
+    const refused = findTool('activate_work_order')!.invoke(
+      withoutHeader,
+      {
+        workOrderId: order.id,
+        machineId: COMBINE,
+        operatorId: 'W-owner',
+        headerId: HEADER,
+      },
+      toolContext,
+    );
+    expect(refused.code).toBe('UNKNOWN_MACHINE');
+    expect(refused.state).toBe(withoutHeader);
+    expect(
+      refused.state.workOrders.find((item) => item.id === order.id)?.status,
+    ).toBe('proposed');
+
+    const unownedRate = createOperationWorkOrder(
+      withoutHeader,
+      'harvest',
+      { fieldId: 'F-001' },
+      { kind: 'harvest_crop', cropId: 'corn', headerId: HEADER },
+      { equipment: catalog.equipment },
+    );
+    const ownedRate = createOperationWorkOrder(
+      owned,
+      'harvest',
+      { fieldId: 'F-001' },
+      { kind: 'harvest_crop', cropId: 'corn', headerId: HEADER },
+      { equipment: catalog.equipment },
+    );
+    expect(Number(dataOf(unownedRate)['areaRateAcH'])).toBeLessThan(
+      Number(dataOf(ownedRate)['areaRateAcH']),
+    );
+  });
+
+  test('negative: an undelivered header is refused at activation', () => {
+    const owned = withOwner(baseState());
+    const order = proposedHarvestOrder(owned, 'WO-CH01-UNDELIVERED');
+    const pending = withHeader(owned, {
+      availableDay: owned.clock.day + 5,
+      availableYearIndex: owned.clock.yearIndex,
+    });
+    const refused = findTool('activate_work_order')!.invoke(
+      { ...pending, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        machineId: COMBINE,
+        operatorId: 'W-owner',
+        headerId: HEADER,
+      },
+      toolContext,
+    );
+    expect(refused.code).toBe('MACHINE_NOT_DELIVERED');
+  });
+
+  test('negative: machine capability fails closed for an unowned header id', () => {
+    const owned = baseState();
+    const order = proposedHarvestOrder(owned, 'WO-CH01-CAP');
+    const withoutHeader: FarmState = {
+      ...owned,
+      machinery: {
+        machines: owned.machinery.machines.filter(
+          (machine) => machine.equipmentId !== HEADER,
+        ),
+      },
+    };
+    const verdict = machineCapabilityVerdict(
+      withoutHeader,
+      order,
+      withoutHeader.machinery.machines.find(
+        (machine) => machine.machineId === COMBINE,
+      )!,
+      catalog.equipment,
+    );
+    expect(verdict.code).toBe('UNKNOWN_MACHINE');
+  });
+});
+
+describe('CH-02 a second header acquisition is allowed', () => {
+  test('positive: buy_machine stocks a second corn header with the 7-day lead', () => {
+    const state = baseState();
+    const bought = findTool('buy_machine')!.invoke(
+      state,
+      { equipmentId: HEADER },
+      toolContext,
+    );
+    expect(bought.code).toBe('OK');
+    expect(Number(dataOf(bought)['leadTimeDays'])).toBe(7);
+    expect(
+      bought.state.machinery.machines.filter(
+        (machine) => machine.equipmentId === HEADER,
+      ).length,
+    ).toBe(2);
+    expect(state.finance.cashCents - bought.state.finance.cashCents).toBe(
+      2_200_000,
+    );
+  });
+
+  test('negative: a non-header duplicate is still refused with no cash movement', () => {
+    const state = baseState();
+    const duplicated = findTool('buy_machine')!.invoke(
+      state,
+      { equipmentId: COMBINE },
+      toolContext,
+    );
+    expect(duplicated.code).toBe('DUPLICATE_EQUIPMENT');
+    expect(duplicated.state).toBe(state);
+    expect(dataOf(duplicated)['enablingTool']).toBe('sell_machine');
+  });
+});
+
+describe('CH-03 configure_machine advertises its combine settings', () => {
+  test('positive: the exported schema covers the combine and binding keys', () => {
+    const schema = exportToolSchemas().find(
+      (entry) => entry.name === 'configure_machine',
+    );
+    const properties = Object.keys(
+      ((schema?.inputSchema as Record<string, unknown> | undefined)
+        ?.properties ?? {}) as Record<string, unknown>,
+    );
+    const candidatesFor = (key: string): readonly string[] => [
+      key,
+      key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`),
+    ];
+    for (const key of [
+      'cylinderConcaveMm',
+      'fanRpm',
+      'groundSpeedKph',
+      'rotorSpeedRpm',
+      'sieveOpeningMm',
+      'machineId',
+      'headerId',
+      'cropId',
+      'operation',
+      'attachmentId',
+      'options',
+      'mismatchOverride',
+    ]) {
+      expect(candidatesFor(key).some((name) => properties.includes(name))).toBe(
+        true,
+      );
+    }
+  });
+
+  test('negative: every handler-read key is admitted by the validation schema', () => {
+    const tool = findTool('configure_machine')!;
+    const validation = tool.validationInputSchema as
+      | { readonly properties?: Record<string, unknown> }
+      | undefined;
+    const validationKeys = Object.keys(validation?.properties ?? {});
+    for (const key of handlerArgSurfaceFor('configure_machine', {
+      strict: true,
+    })) {
+      expect(validationKeys).toContain(key);
+    }
+  });
+});
+
+describe('CH-04 one published combine-setting window authority', () => {
+  test('positive: an in-window setting carries no rotor loss above the baseline', () => {
+    const tuned = combineLossFromSettings({
+      cylinderConcaveMm: COMBINE_SETTING_SAFE_WINDOW.minCylinderConcaveMm,
+      fanRpm: COMBINE_SETTING_SAFE_WINDOW.maxFanRpm,
+      groundSpeedKph: COMBINE_SETTING_SAFE_WINDOW.maxGroundSpeedKph,
+    });
+    expect(tuned.rotorLossPct).toBe(0);
+    expect(tuned.crackedGrainPct).toBe(0);
+  });
+
+  test('negative: one step past the published speed ceiling is penalised', () => {
+    const atCeiling = combineLossFromSettings({
+      groundSpeedKph: COMBINE_SETTING_SAFE_WINDOW.maxGroundSpeedKph,
+    });
+    const overCeiling = combineLossFromSettings({
+      groundSpeedKph: COMBINE_SETTING_SAFE_WINDOW.maxGroundSpeedKph + 1,
+    });
+    expect(overCeiling.rotorLossPct).toBeGreaterThan(atCeiling.rotorLossPct);
+  });
+});
+
+describe('CH-05 lodging is a persisted stand condition', () => {
+  function matureCornState(lodgingPct?: number): FarmState {
+    const base = baseState();
+    return {
+      ...base,
+      fields: base.fields.map((field) =>
+        field.id === 'F-001'
+          ? ({
+              ...field,
+              cropStand: {
+                cropId: 'corn',
+                plantingYear: base.clock.yearIndex,
+                plantingDay: 121,
+                stage: 'mature',
+                populationFactor: 1,
+                seedQuality: 1,
+                cumulativeQuality: 1,
+                dailyQuality: 1,
+                biologicalYieldPerAcre: 180,
+                yieldPotentialPerAcre: 180,
+                yieldUnit: 'bu',
+                qualityHistory: [],
+                ...(lodgingPct === undefined ? {} : { lodgingPct }),
+                valuation: {
+                  kind: 'annual',
+                  referencePriceCentsPerUnit: 500,
+                  harvestCostCentsPerUnit: 40,
+                  expectedCutsPerYear: 1,
+                  standLifeYears: 1,
+                  establishmentCostCentsPerAcre: 100,
+                },
+              },
+            } as unknown as typeof field)
+          : field,
+      ),
+    } as unknown as FarmState;
+  }
+
+  function settledLotQuantity(lodgingPct?: number, day = 1): number {
+    const state = matureCornState(lodgingPct);
+    const clock = { ...state.clock, day };
+    const ordered: FarmState = { ...state, clock };
+    const order = completeWorkOrder({
+      ...harvestOrder(ordered, 'WO-CH05-LODGE', HEADER, 'W-owner'),
+      progressPct: 100,
+    });
+    const staged: FarmState = { ...ordered, workOrders: [order] };
+    const after = applyCropWorkOrderCompletion(
+      staged,
+      order,
+      catalog.crops,
+      staged.clock,
+      catalog.grainHandling,
+      'corn-header-lodging',
+    );
+    return (
+      after.inventory.find((lot) => lot.id === `L-${order.id}`)?.quantity ?? 0
+    );
+  }
+
+  test('positive: a persisted lodged stand still settles fewer bushels on a calm cut day', () => {
+    expect(settledLotQuantity(60, 3)).toBeLessThan(settledLotQuantity(0, 3));
+  });
+
+  test('negative: an unstormed stand keeps no lodging penalty on a calm cut day', () => {
+    expect(settledLotQuantity(undefined, 3)).toBe(settledLotQuantity(0, 3));
+  });
+});
+
+describe('CH-06 a mounted header draws extra fuel', () => {
+  test('positive: mounting the header raises the burn over a bare combine', () => {
+    const bare = machineWeightFuelUpliftPct({});
+    const mounted = machineWeightFuelUpliftPct({ headerMounted: true });
+    expect(mounted).toBeGreaterThan(bare);
+    expect(machineFuelBurnL(10, 32, mounted)).toBeGreaterThan(
+      machineFuelBurnL(10, 32, bare),
+    );
+  });
+
+  test('negative: an unmounted header raises nothing', () => {
+    expect(machineWeightFuelUpliftPct({ headerMounted: false })).toBe(
+      machineWeightFuelUpliftPct({}),
+    );
+  });
+});
+
+describe('CH-08 routine service is reachable from day 1', () => {
+  test('positive: a due header services at Night for the quoted cost', () => {
+    const due: FarmState = {
+      ...withHeader(baseState(), {
+        engineHours: 200,
+        lastServiceEngineHours: 0,
+      }),
+      clock: clockAtTick(3),
+    };
+    const scheduled = findTool('schedule_maintenance')!.invoke(
+      due,
+      { machineId: HEADER },
+      toolContext,
+    );
+    expect(scheduled.code).toBe('OK');
+    const after = createMachinerySystem().run(scheduled.state, {
+      completedClock: scheduled.state.clock,
+      seed: 'corn-header-service',
+    });
+    expect(headerMachine(after).condition).toBe(100);
+    expect(headerMachine(after).lastServiceEngineHours).toBe(200);
+    expect(headerMachine(after).maintenanceScheduled).toBe(false);
+  });
+
+  test('negative: a not-due header is refused and the 100 h clock starts at day 1', () => {
+    const fresh = baseState();
+    const refused = findTool('schedule_maintenance')!.invoke(
+      fresh,
+      { machineId: HEADER },
+      toolContext,
+    );
+    expect(refused.code).toBe('SERVICE_NOT_DUE');
+    expect(refused.state).toBe(fresh);
+    expect(Number(dataOf(refused)['hoursUntilService'])).toBe(100);
   });
 });

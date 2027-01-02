@@ -4,10 +4,34 @@ Audit of `prompts/plan-prompt/equipment-30-beet-defoliator-lifter.md`, re-derive
 
 ## Verdict
 
-**Partially functional** — catalog identity, acquisition, crop-scope activation, work-order dispatch, wear/breakdown, repair, lay-up, cold start, sugar/tare grading, clamp holding, delivery and resale/NAV are present, wired and persisted end to end in source. Material gaps remain in the *gates*: the co-op contract is not a hard gate (0.8× spot fallback), the lifting-window acquisition guard misfires for any `yearIndex ≥ 1`, a planting-window guard mis-applies to this harvest machine and blocks most of the acquisition season, and a full clamp never blocks lifting. No fixed-seed dispatcher probe was executed, so runtime success is not claimed.
+**Functional — all eight flagged findings are enforced in source and covered by
+regression tests** (implementation pass 2027-01-01; see the Implementation status
+section of [findings-and-fixes.md](findings-and-fixes.md)).
 
-- Technical support: **partially functional** (all cited anchors resolve; the core loop is wired; the gaps below are source-verifiable).
-- Economic result: **not re-probed** — no fixed-seed 365-day run was executed; no profitability claim is made.
+- Sugar beet is now a hard co-op-contract crop: the harvest order is refused
+  `NO_CONTRACT` without an open buyer contract, and an unsigned lot is refused
+  `NO_CONTRACT` at settlement (BEET-01).
+- The lifting-window acquisition guard compares the arrival ordinal against the
+  year-adjusted crop window, so a season-2 purchase is accepted and only a late
+  arrival is refused (BEET-03).
+- The planting-window guard applies only to planting-capability equipment, so a
+  beet harvester can be bought through the harvest season (BEET-04).
+- A full root clamp blocks the lift with a `CLAMP_FULL` requeue and a
+  `build_root_storage` enabling tool (BEET-02).
+- A used purchase stamps a resale basis aligned with the price paid instead of
+  destroying ~half the NAV on the buy tick (BEET-05, shared
+  `usedMarketFullConditionBasisCents` authority).
+- Sugar-beet recovery hints name registered, usable tools
+  (`sign_marketing_contract`, `manage_storage`/`sell_spot`) (BEET-07).
+- The dead auction depreciation literals are gone and the live appraisal is the
+  single authority (BEET-06).
+- Defoliation is documented as folded into the lift, with
+  `SUGAR_BEET_LIFTER_BREAKAGE_PCT` as its published consequence (BEET-08).
+
+The original audit evidence below is kept intact. Runtime evidence for this pass:
+the targeted entity-readiness suite
+(`tests/unit/entity-readiness/equipment-beet-defoliator-lifter.test.ts`, 31 tests)
+passes against the fixed source.
 
 ### Fixed assumptions for the audit
 

@@ -1,6 +1,7 @@
 /** Acceptance regressions for the `field` Field worker readiness fixes (FW-01..FW-10). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { absoluteRunDay } from '../../../src/farmbench/core/calendar.ts';
 import {
   ORG_OWNER_ID,
   verifyTask,
@@ -15,11 +16,14 @@ import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts
 import { onboardingRampDays } from '../../../src/farmbench/engine/labour-ramp.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { crewPayRampProjection } from '../../../src/farmbench/engine/observe-alerts.ts';
+import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   capacityResourcesForState,
   phaseCapacity,
 } from '../../../src/farmbench/engine/scheduler/capacity.ts';
+import { operatorQualifiedForOperation } from '../../../src/farmbench/engine/scheduler/index.ts';
+import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { TaskAssignmentState } from '../../../src/farmbench/engine/state/foundation-seams.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -604,5 +608,276 @@ describe('FW-13 onboarding ramp reaches the harvest skill factor', () => {
     expect(workerSkillFactor(fresh, 'W-NEW', 'harvest')).toBeLessThan(
       workerSkillFactor(ramped, 'W-NEW', 'harvest'),
     );
+  });
+});
+
+describe('FW-01 soil_test rejection names the action that clears it', () => {
+  test('a hand past the daily shift cap is told to change its schedule', () => {
+    const hired = hire(base(), 'W-F1', { skill: 1 });
+    const atCap = {
+      ...hired,
+      workerSeams: (hired.workerSeams ?? []).map((seam) =>
+        seam.workerId === 'W-F1'
+          ? {
+              ...seam,
+              choreHoursToday: 12,
+              choreHoursTodayDay: absoluteRunDay(
+                hired.clock.yearIndex,
+                hired.clock.day,
+              ),
+            }
+          : seam,
+      ),
+    };
+    const result = invoke('soil_test', atCap, {
+      fieldId: 'F-001',
+      workerId: 'W-F1',
+    });
+    expect(result.code).toBe('OPERATOR_EXHAUSTED');
+    expect(dataOf(result)['enablingTool']).toBe('set_worker_schedule');
+    expect(result.state).toBe(atCap);
+  });
+
+  test('an injured hand inside the cap is told to rest and the state is unchanged', () => {
+    const injured = withWorker(hire(base(), 'W-F1', { skill: 1 }), 'W-F1', {
+      injury: { kind: 'strain', severity: 'minor', daysRemaining: 2 },
+    });
+    const result = invoke('soil_test', injured, {
+      fieldId: 'F-001',
+      workerId: 'W-F1',
+    });
+    expect(result.code).toBe('OPERATOR_EXHAUSTED');
+    expect(dataOf(result)['enablingTool']).toBe('rest_worker');
+    expect(result.state).toBe(injured);
+    expect(result.state.ledger.postings.length).toBe(
+      injured.ledger.postings.length,
+    );
+  });
+
+  test('an unemployed hand is told to hire', () => {
+    const fired = withWorker(hire(base(), 'W-F1', { skill: 1 }), 'W-F1', {
+      employed: false,
+    });
+    const result = invoke('soil_test', fired, {
+      fieldId: 'F-001',
+      workerId: 'W-F1',
+    });
+    expect(result.code).toBe('OPERATOR_EXHAUSTED');
+    expect(dataOf(result)['enablingTool']).toBe('hire_worker');
+  });
+});
+
+describe('FW-02 ramp projection follows the onboarding phase', () => {
+  test('peak planting days add the two extra onboarding days', () => {
+    const state = hire(base(), 'W-F1', { skill: 0.5 });
+    const worker = state.labour!.workers[0]!;
+    const peakDay = { ...state, clock: { ...state.clock, day: 70 } };
+    expect(
+      crewPayRampProjection(
+        { ...worker, hiredDay: 70, hiredYearIndex: 0 },
+        peakDay,
+      ).rampDaysRemaining,
+    ).toBe(16);
+    const quietDay = { ...state, clock: { ...state.clock, day: 210 } };
+    expect(
+      crewPayRampProjection(
+        { ...worker, hiredDay: 210, hiredYearIndex: 0 },
+        quietDay,
+      ).rampDaysRemaining,
+    ).toBe(14);
+  });
+});
+
+function cropWorkOrder(
+  id: string,
+  operation: 'harvest' | 'plant',
+  operatorId: string | null,
+) {
+  return createWorkOrder({
+    id,
+    operation,
+    fieldId: 'F-001',
+    acres: 10,
+    plan: planOperation(
+      { acres: 10, widthM: 100, lengthM: 400 },
+      { implementWidthM: 3, speedKmh: 8, baseEfficiency: 0.8 },
+    ),
+    createdTick: 0,
+    operatorId,
+  });
+}
+
+describe('FW-03 verify_task reviews any bound crop work order', () => {
+  test('the owner can stamp a bad harvest review and it reaches performance', () => {
+    const hired = hire(base(), 'W-F1', { skill: 1 });
+    const state = {
+      ...hired,
+      workOrders: [cropWorkOrder('WO-HARVEST', 'harvest', 'W-F1')],
+    };
+    const reviewed = invoke('verify_task', state, {
+      taskId: 'WO-HARVEST',
+      outcome: 'bad',
+    });
+    expect(reviewed.code).toBe('OK');
+    const seam = reviewed.state.workerSeams?.find(
+      (entry) => entry.workerId === 'W-F1',
+    );
+    expect(seam?.haulReview).toMatchObject({
+      orderId: 'WO-HARVEST',
+      outcome: 'bad',
+    });
+    const performance = invoke('get_worker_performance', reviewed.state, {
+      workerId: 'W-F1',
+    });
+    expect(dataOf(performance)['lastWorkOrderReview']).toMatchObject({
+      orderId: 'WO-HARVEST',
+      outcome: 'bad',
+    });
+  });
+
+  test('an unknown order or a non-manager reviewer is rejected cleanly', () => {
+    const hired = hire(base(), 'W-F1', { skill: 1 });
+    const state = {
+      ...hired,
+      workOrders: [cropWorkOrder('WO-HARVEST', 'harvest', 'W-F1')],
+    };
+    const unknown = invoke('verify_task', state, {
+      taskId: 'WO-NOPE',
+      outcome: 'ok',
+    });
+    expect(unknown.code).toBe('UNKNOWN_TASK');
+    expect(unknown.state).toBe(state);
+
+    const foreman = invoke('hire_worker', state, {
+      workerId: 'W-FM',
+      role: 'foreman',
+      skill: 1,
+    });
+    const wrongManager = invoke('verify_task', foreman.state, {
+      taskId: 'WO-HARVEST',
+      outcome: 'ok',
+      reviewerId: 'W-FM',
+    });
+    expect(wrongManager.code).toBe('NOT_TASK_MANAGER');
+    expect(wrongManager.state).toBe(foreman.state);
+  });
+});
+
+describe('FW-04 field specialty is hireable in one action and published', () => {
+  test('hire_worker accepts a specialty and the field hand binds harvest', () => {
+    const result = invoke('hire_worker', base(), {
+      workerId: 'W-SPEC',
+      role: 'field',
+      skill: 0.7,
+      specialty: 'machine_operator',
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['specialty']).toBe('machine_operator');
+    const equipped = {
+      ...withWorker(result.state, 'W-SPEC', {
+        certifications: ['equipment_training'],
+      }),
+      extendedSystems: {
+        ...result.state.extendedSystems,
+        labourCompliance: {
+          filings: [],
+          ppe: [{ ppeId: 'respirator', quantity: 1 }],
+        },
+      },
+    };
+    expect(operatorQualifiedForOperation(equipped, 'W-SPEC', 'harvest')).toBe(
+      true,
+    );
+  });
+
+  test('a plain field hire publishes the specialty gate and refuses harvest binding', () => {
+    const hired = invoke('hire_worker', base(), {
+      workerId: 'W-PLAIN',
+      role: 'field',
+      skill: 0.7,
+    });
+    expect(hired.code).toBe('OK');
+    const readiness = dataOf(hired)['operationReadiness'] as {
+      readonly missingGates: readonly { readonly gate: string }[];
+      readonly enablingTool: string | null;
+    };
+    expect(
+      readiness.missingGates.some((gate) => gate.gate === 'specialty'),
+    ).toBe(true);
+    expect(readiness.enablingTool).toBe('manage_workforce');
+    expect(
+      operatorQualifiedForOperation(hired.state, 'W-PLAIN', 'harvest'),
+    ).toBe(false);
+
+    const funded = {
+      ...hired.state,
+      workOrders: [cropWorkOrder('WO-PLANT', 'plant', null)],
+      workerSeams: (hired.state.workerSeams ?? []).map((seam) =>
+        seam.workerId === 'W-PLAIN'
+          ? { ...seam, spendLimitCents: 10_000_000 }
+          : seam,
+      ),
+    };
+    const delegated = invoke('delegate_work_order', funded, {
+      workOrderId: 'WO-PLANT',
+      workerId: 'W-PLAIN',
+    });
+    expect(delegated.code).toBe('OPERATOR_NOT_QUALIFIED');
+    expect(dataOf(delegated)['enablingTool']).toBe('manage_workforce');
+  });
+});
+
+describe('FW-05 market wage asks stay hirable inside the field band', () => {
+  test('every harvest-market candidate ask is inside the band and admits a field hire', () => {
+    const day250 = { ...base(), clock: { ...base().clock, day: 250 } };
+    const market = invoke('get_hire_market', day250, {});
+    expect(market.code).toBe('OK');
+    const candidates = dataOf(market)['candidates'] as readonly {
+      readonly index: number;
+      readonly skill: number;
+      readonly wageAskCents: number;
+    }[];
+    expect(candidates.length).toBeGreaterThan(0);
+    for (const candidate of candidates) {
+      expect(candidate.wageAskCents).toBeGreaterThanOrEqual(1500);
+      expect(candidate.wageAskCents).toBeLessThanOrEqual(2600);
+    }
+    const best = [...candidates].sort(
+      (left, right) => right.skill - left.skill,
+    )[0]!;
+    const hired = invoke('hire_worker', day250, {
+      workerId: 'W-MKT',
+      role: 'field',
+      index: best.index,
+      hourlyWageCents: best.wageAskCents,
+    });
+    expect(hired.code).toBe('OK');
+    expect(hired.state.labour?.workers[0]?.hourlyWageCents).toBe(
+      best.wageAskCents,
+    );
+  });
+});
+
+describe('FW-06 set_worker_schedule preserves approved leave', () => {
+  test('editing shiftHours keeps timeOffDays and an explicit zero still clears it', () => {
+    const hired = hire(base(), 'W-F1', { skill: 1 });
+    const booked = invoke('set_worker_schedule', hired, {
+      workerId: 'W-F1',
+      timeOffDays: 3,
+    });
+    expect(booked.code).toBe('OK');
+    const shifted = invoke('set_worker_schedule', booked.state, {
+      workerId: 'W-F1',
+      shiftHours: 9,
+    });
+    expect(shifted.code).toBe('OK');
+    expect(shifted.state.labour?.workers[0]?.shiftHours).toBe(9);
+    expect(shifted.state.labour?.workers[0]?.timeOffDays).toBe(3);
+    const cleared = invoke('set_worker_schedule', shifted.state, {
+      workerId: 'W-F1',
+      timeOffDays: 0,
+    });
+    expect(cleared.code).toBe('OK');
+    expect(cleared.state.labour?.workers[0]?.timeOffDays).toBe(0);
   });
 });

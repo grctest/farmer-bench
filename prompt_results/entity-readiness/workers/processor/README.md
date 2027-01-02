@@ -6,24 +6,30 @@ Audit of **`processor`** (processor counterparty, welfare/quality reputation cou
 
 ## Verdict
 
-**Partially functional.**
+**Functional (implemented; all findings fixed and regression-verified on 2026-01-02).**
 
-- **Technical support: partially functional.** The processor catalog identity, the base
-  `COUNTERPARTY.processor` reputation key, standing band/multipliers, the `send_to_processing`
-  pricing/terms/slot/receivable loop, welfare-reputation writes, pickup-miss and ecosystem-clawback
-  writers, Night receivable settlement, observation of `processor` standing, and the invariant hub
-  are all live in current source. However, the catalog per-processor reputation key
-  (`processor:prairie_processing`) is never seeded or written (PR-M1), two other processor outlets
-  (`sell_product` with `channel: processor` and the undocumented
-  `manage_livestock action: processor_delivery`) bypass processor standing, blacklist and the
-  welfare-reputation write, `sell_product` credits the processor key for non-processor sales,
-  processor standing is not volume-scaled (splitting deliveries farms trust), and the advertised
-  standing `enablingTool` does not show reputation.
-- **Economic result: not re-probed.** No fixed-seed dispatcher probe or 365-day run was executed
-  (no operator authorization). Source-derived arithmetic shows bounded multipliers (`price` 0.95–1.05,
-  `terms` 0.90–1.10) and a dated receivable that settles once at Night, but also a cheap standing
-  ratchet and an outlet that ignores standing. Processor standing is deliberately not valued into
-  NAV, so no processor-specific terminal economic result can be asserted.
+Original audit status was "Partially functional". All seven findings (PR-H1, PR-M1, PR-M2, PR-M3,
+PR-L1, PR-L2, PR-L3) are now IMPLEMENTED in `src/` and covered by
+`tests/unit/entity-readiness/processor-counterparty.test.ts` (18 pass) plus
+`tests/unit/partial-delivery-blacklist.test.ts` (9 pass). See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-02).
+
+- **Technical support: functional.** The processor catalog identity, the per-processor reputation key
+  (`processor:<id>` seeded for every catalog processor and resolved through the catalog
+  `reputation_key`), and the shared standing authority now gate all three processor outlets
+  (`send_to_processing`, `sell_product` channel `processor`, `manage_livestock action:
+  processor_delivery`): blacklist/band refusals, price and terms multipliers, welfare-reputation
+  writes, and slot booking. Non-processor sales no longer credit the processor key. Standing gain is
+  volume-scaled and capped once per day; below-standard refusals dock once per day. Observation
+  publishes `sales.processing.processorStanding` with `nextEnablingTool: 'get_reputation'`, a watch
+  alert, and `get_processor_queue` reports the standing block. Optional `processorId` selects the
+  second catalog processor (`county_lockup`).
+- **Economic result: re-probed (targeted).** No 365-day full-horizon run was executed (shared-box /
+  environment limits); a fixed-seed targeted probe was run (`probe-processor.ts`), confirming
+  per-key standing moves, blacklist isolation per processor id, and `UNKNOWN_PROCESSOR` refusals.
+  Bounded multipliers (`price` 0.95–1.05, `terms` 0.90–1.10) and the dated Night settlement remain
+  unchanged; the standing ratchet and bypass outlet findings are closed. Processor standing is still
+  deliberately not valued into NAV.
 
 ## Fixed probe specification (not executed)
 
@@ -34,7 +40,7 @@ Audit of **`processor`** (processor counterparty, welfare/quality reputation cou
 | Opening scenario | `buildStartingState` standard opening (`configId: 'standard'`, 60-head `layer` herd `H-001`, shipped neighbours) |
 | Horizon | 365 days / 1,460 ticks |
 | Livestock detail | `individual` (default) |
-| Runtime probe | **not performed** — no operator authorization |
+| Runtime probe | **targeted probe executed** (`probe-processor.ts`, 2026-01-02); no 365-day full run |
 
 ## Evidence classes used
 

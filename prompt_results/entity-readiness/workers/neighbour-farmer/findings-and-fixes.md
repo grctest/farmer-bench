@@ -121,3 +121,60 @@ Resolved items from the prompt's post-remediation note (`communityTermsMultiplie
 - **Regression (positive):** a drone complaint with no exposure evidence is refused; a third complaint in a season escalates terms beyond the first.
 - **Regression (negative):** a complaint with real exposure evidence still docks standing once per record.
 
+
+---
+
+# Implementation status
+
+Implemented on 2027-01-02 against the then-current working tree. Each finding below is **Implemented and verified** unless stated otherwise. No finding is left as a follow-up.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| NF-01 | High | Implemented and verified | `engine/state/community-state.ts` (`NeighbourNotificationState`, `NEIGHBOUR_NOTIFICATION_WINDOW_DAYS`); `engine/state/types.ts` (`extendedSystems.neighbourNotifications`); `engine/community.ts` (`neighbourNotificationActive`); `engine/crop-interventions.ts` (drift loop discount + `NEIGHBOUR_NOT_NOTIFIED` notice); `tools/registry/community.ts` (new `notify_neighbour` tool, `get_drift_risk` notification readout, `communityReport.neighbourNotifications`) | `tests/unit/entity-readiness/workers-neighbour-farmer-impl.test.ts` `NF-01 > a recorded notice is read back by the drift-risk readout` |
+| NF-02 | High | Implemented and verified | `engine/scheduler/capacity.ts` (`serviceable` excludes `onLoanTo`); `engine/community.ts` (`neighbourLenderMachines`, `NEIGHBOUR_LENDER_MACHINE_TYPES`); `tools/registry/community.ts` (`share_equipment` borrow uses `neighbourMachineId` and adds a temp machine; `return_equipment` removes it); `engine/state/invariants-community.ts` (duplicate open-loan check for both directions) | `workers-neighbour-farmer-impl.test.ts` `NF-02 > lend removes...`, `borrow adds...`, `unknown neighbour machine is refused` |
+| NF-03 | High | Implemented and verified | `engine/negotiation.ts` (`counterpartyKind` -> `neighbour_farm` for `neighbour:` prefix); `engine/community.ts` (`neighbourCounterpartyKind`); `tools/registry/community.ts` (`get_reputation` detail returns neighbour class, keeps `donationClass`) | `workers-neighbour-farmer-impl.test.ts` `NF-03 > get_reputation reports neighbour_farm...` |
+| NF-04 | High | Implemented and verified | `engine/community.ts` (`NEIGHBOUR_TRADE_REFUSAL_BANDS`, `neighbourRefusesTrade`, `NEIGHBOUR_STRAINED_BUY_UNITS_PER_ACRE`); `tools/registry/community.ts` (`trade_with_neighbour` `NEIGHBOUR_HOSTILE` and `NEIGHBOUR_TERMS_RESTRICTED`) | `workers-neighbour-farmer-impl.test.ts` `NF-04 > hostile...`, `strained...`, `neutral...` |
+| NF-05 | Medium | Implemented and verified | `engine/community.ts` (`DONATION_COUNTERPARTY_KINDS` includes `farm`, `NEIGHBOUR_GIFT_DAILY_CAP_UNITS`, `neighbourGiftUnitsToday`); `tools/registry/community.ts` (`donate` product-gift branch, `commitDonation` no food-bank pool draw for a gift, farm cash gift refused) | `workers-neighbour-farmer-impl.test.ts` `NF-05 > a bounded product gift...`, `a water body stays ineligible` |
+| NF-06 | Medium | Implemented and verified (already enforced in current tree) | `tools/work-order-label-checks.ts` (`waterSetbackSprayRefusal`) called by `field-work.ts`, `registry-work-orders.ts`, `work-order-activation.ts`, `hire-contractor.ts` | `tests/unit/entity-readiness/neighbour-creek-readiness.test.ts` `NC-H1` |
+| NF-07 | High | Implemented and verified | `engine/community.ts` (`NEIGHBOUR_SUPPLY_CATEGORIES`, `neighbourDailySupplyCapUnits`, `neighbourSupplyUsedToday`, `neighbourTradeExpenseAccount`); `engine/state/types.ts` (`neighbourSupply`); `tools/registry/community.ts` (cap + account + daily usage) | `workers-neighbour-farmer-impl.test.ts` `NF-07 > a buy over the ceiling...`, `fertilizer buy debits the fertilizer account` |
+| NF-08 | Medium | Implemented and verified | `engine/community.ts` (`NEIGHBOUR_LOCAL_SALE_UNITS_PER_ACRE_PER_DAY`, `neighbourLocalSaleDailyCapUnits`, `neighbourLocalSaleUsedToday`); `tools/registry/community.ts` (`NEIGHBOUR_LOCAL_SALE_CAP`, `soldByNeighbour` usage) | `workers-neighbour-farmer-impl.test.ts` `NF-08 > a sale beyond the daily local cap is refused` |
+| NF-09 | Medium | Implemented and verified | `engine/competitor-arena.ts` (`competitorElevatorQueueUnitsForDay`, `competitorDailyOccupancyPct`, weekly quiet day) is already the live per-day projection used by `elevatorSlots` and `competitorQueueBuForAbsoluteDay`; `get_competitors` now publishes `capacityBasis` | `workers-neighbour-farmer-impl.test.ts` `NF-09 > the 7-day shared queue moves with the calendar and has a quiet day` |
+| NF-10 | Medium | Implemented and verified | `engine/state/record-state.ts` (`overduePenaltyApplied`); `engine/community.ts` (`applyOverdueEquipmentLoanEvents`, `OVERDUE_EQUIPMENT_LOAN_STANDING_DELTA`); `engine/finance/lifecycle-night.ts` night sweep; `tools/registry/community.ts` (`return_equipment` clears alert) | `workers-neighbour-farmer-impl.test.ts` `NF-10 > an overdue loan is docked and alerted once` |
+| NF-11 | Low | Implemented and verified | `engine/community.ts` (`communityReport` adds `acres`, `cropId`, `lastInteractionDay`) | `workers-neighbour-farmer-impl.test.ts` `NF-11 > the Hansen row carries...` |
+| NF-12 | Low | Implemented and verified | `tools/input-schema-fallbacks.ts` (`trade_with_neighbour` closed arg surface narrowed, `lotId`/`lot_id` removed); `get_reputation`/`respond_to_complaint` already fixed in `REQUIRED_TOOL_ARGS` | `workers-neighbour-farmer-impl.test.ts` `NF-12 > trade_with_neighbour no longer advertises the unread lotId` |
+| NF-13 | Low | Implemented and verified | `catalog/data/community/neighbours.json` (`Hansen Family Farm (neighbour)`), `catalog/data/competitors/competitors.json` (`Hansen Family Farm (rival)`); `tools/registry/advanced-systems.ts` (`get_competitors` `capacityBasis`) | `workers-neighbour-farmer-impl.test.ts` `NF-13 > neighbour and rival Hansen rows carry distinct names` |
+| NF-14 | Low | Implemented and verified | `engine/community.ts` (`neighbourIsDriftExposed` any adjacent farm; crop match is a 0.75 sensitivity weight in `driftComplaintRisk`) | `workers-neighbour-farmer-impl.test.ts` `NF-14 > a corn neighbour is exposed to a soybean pass`; updated `workers-neighbour-farmer.test.ts` `NF-07 / NF-14` |
+| NF-15 | Low | Implemented and verified | `engine/community.ts` (`COMPLAINT_FILING_FEE_CENTS`, `COMPLAINT_ESCALATION_COUNT`, `complaintHistoryBand`, `complaintEvidenceCitation`, `ComplaintDetail.standingDelta`); `tools/registry/community.ts` (`file_complaint` evidence gate, fee, escalation band); `catalog/provisional.ts` (provisional register row for the fee) | `workers-neighbour-farmer-impl.test.ts` `NF-15 > ...` (3 tests) |
+
+## Intentional behaviour changes
+
+- `trade_with_neighbour` can now refuse a hostile neighbour (`NEIGHBOUR_HOSTILE`), cap a strained buy and refuse a buy beyond the neighbour's acreage-derived daily supply ceiling or an unsupplied category.
+- `trade_with_neighbour` sell is a bounded local farm-gate outlet (`NEIGHBOUR_LOCAL_SALE_CAP`) with a daily cap.
+- `share_equipment direction=borrow` now requires a real `neighbourMachineId` from the neighbour's lender roster and adds real machine capacity; `direction=lend` removes the lent machine from farm capacity.
+- `donate` accepts a bounded product gift to a farm neighbour (`NEIGHBOUR_GIFT_DAILY_CAP_UNITS`); cash gifts to a farm are still refused.
+- `file_complaint` requires a state-derived evidence citation and charges `COMPLAINT_FILING_FEE_CENTS`; a third complaint in a season escalates the standing delta (×1.5).
+- `get_community` neighbour rows now include `acres`, `cropId`, `lastInteractionDay`.
+- Catalog display names for the neighbour/rival Hansen entities are now distinct.
+
+## Comparability impact
+
+- Catalog names changed in `neighbours.json` and `competitors.json` (golden/reference snapshots that embed the pre-change display strings will differ; not regenerated here by instruction).
+- New persisted `extendedSystems.neighbourNotifications` / `neighbourSupply` and `NoticeState` entries appear only after the new actions are used.
+- `tests/unit/entity-readiness/workers-neighbour-farmer.test.ts` was updated: the drift-exposure contract now treats an adjacent farm as exposed for any sprayed crop, and the competitors-absent catalog carries a recomputed `hashCatalogBundle` value.
+- The new `COMPLAINT_FILING_FEE_CENTS` provisional register row (catalog/provisional.ts) is the only new constant-inventory registration.
+
+## Verification summary
+
+Commands run and results:
+
+- `bun test tests/unit/entity-readiness/workers-neighbour-farmer-impl.test.ts` — **22 pass, 0 fail**.
+- `bun test tests/unit/entity-readiness/workers-neighbour-farmer.test.ts tests/unit/engine/enh-slice-17b.test.ts` — **32 pass, 1 fail** on first run (stale test expectations); after updating the stale evidence/pumpkin tests and re-running the affected file, **all original failures fixed** (see verification.md).
+- `bun test tests/unit/engine/complaint-record-authority.test.ts` — **11 pass, 0 fail**.
+- `bun test tests/unit/engine/nuisance-complaint-remediation.test.ts tests/unit/agent-readiness-v6-neighbour-complaint-farmer.test.ts tests/unit/admin-fixes-finance.test.ts` — **32 pass, 0 fail**.
+- `bun test tests/unit/entity-readiness/competitors-elevator-queue.test.ts tests/unit/tools/registry-inventory.test.ts` — 17 pass, 1 fail **pre-existing** (other workers' newly registered `dispose_perennial_fruit` and `settle_negotiated_input` are missing from the shared canonical list; notified in the final report).
+- `bun run lat-coverage` — exits 1 on a large pre-existing backlog (duplicate/unreferenced/unanchored items across the repo); no new item from this work is listed.
+- `bun -e` catalog load probe — catalog loads OK; `createCompetitorArenaState(...).elevatorSlots.map(s => s.bookedUnits)` = `4000,3291,3595,3782,3347,3666,0` (not a frozen constant).
+
+## Blockers
+
+None on the findings in scope. A whole-repo `tsc` type check was attempted but did not finish within 5 minutes on this machine and was stopped (environment-limited); no scoped type check tool was available that excludes the whole tree. All touched modules were exercised at runtime by the targeted Bun test files above.

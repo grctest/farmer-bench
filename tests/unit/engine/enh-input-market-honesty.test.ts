@@ -249,7 +249,8 @@ describe('lime booking is advisory above sufficiency', () => {
       state,
       {
         field_id: state.fields[0]?.id,
-        tonsPerAcre: 2,
+        // One 400 kg hopper load over the opening 40 acre field.
+        tonsPerAcre: 0.01,
         incorporationPlanned: true,
         spreaderId: SPREADER_ID,
       },
@@ -257,18 +258,17 @@ describe('lime booking is advisory above sufficiency', () => {
     );
   }
 
-  test('a sufficient field books with a warning, never a block', () => {
+  test('a sufficient field is refused at the agronomic window', () => {
     const state = limeState();
     expect(state.fields[0]?.soil.ph).toBe(6.5);
-    const booked = invokeLime(state);
-    expect(['OK', 'QUEUED']).toContain(booked.code);
-    const warnings = (booked.data as { warnings?: readonly string[] }).warnings;
-    expect(warnings?.some((row) => row.includes('sufficiency band'))).toBe(
-      true,
+    const refused = invokeLime(state);
+    expect(refused.code).toBe('LIME_AGRONOMIC_WINDOW_CLOSED');
+    expect((refused.data as { enablingTool?: string }).enablingTool).toBe(
+      'get_soil_status',
     );
   });
 
-  test('stale lime warns but still books', () => {
+  test('stale lime on an acidic field warns and names the retest', () => {
     const run = limeState();
     const field = run.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -278,6 +278,7 @@ describe('lime booking is advisory above sufficiency', () => {
       fields: [
         {
           ...field,
+          soil: { ...field.soil, ph: 5.6 },
           lime: {
             status: 'incorporated',
             appliedYearIndex: 0,
@@ -291,6 +292,10 @@ describe('lime booking is advisory above sufficiency', () => {
     expect(['OK', 'QUEUED']).toContain(booked.code);
     const warnings = (booked.data as { warnings?: readonly string[] }).warnings;
     expect(warnings?.some((row) => row.includes('stale'))).toBe(true);
+    expect(
+      (booked.data as { agronomicEnablingTools?: readonly string[] })
+        .agronomicEnablingTools,
+    ).toContain('soil_test');
   });
 
   test('the pH ceiling remains a real engine block', () => {

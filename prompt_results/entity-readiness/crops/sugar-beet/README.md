@@ -4,10 +4,11 @@ Audit of `prompts/plan-prompt/crops-13-sugar-beet.md`, re-derived from current s
 
 ## Overall verdict
 
-**Partially functional** (source-verified; no runtime probe).
+**Fully functional (source + regression-tested)** — every finding F-01 … F-12 from the original audit is now implemented and verified by tests; no item is left partially implemented or as a follow-up.
 
-- **Technical support:** the sugar-beet entity has a real, exposed and substantially wired loop — catalog row (`1550 °C-days`, 55,000 seeds/ac, 0.65 stand), GDD/stand advance, planting calendar and 4 °C seedbed gate, 3-year rotation pressure, mandatory post-root plow, crop-scoped `beet_defoliator_lifter` gate, `sugarBeetQuality` grading, `sugarBeetStorability`/clamp storage, and the 0.8× contract fallback. Several advertised mechanics are broken, partially wired or unreachable (see findings), and the delay penalty clock makes the US No.1/US No.2 grade bands effectively unreachable at the legal harvest window under typical weather.
-- **Economic result:** **not verified**. No fixed-seed 365-day dispatcher run was performed (no operator authorization), so realised profit, the paper gross (`35 t/ac × 4,800¢/t`) and repeat-season economics are not claimed.
+- **Technical support:** the sugar-beet entity is a real, exposed and wired loop — catalog row (2,800 °C-days realigned to the Sep 20–Nov 15 window, 55,000 seeds/ac, 0.65 stand), GDD/stand advance, planting calendar and 4 °C seedbed gate, 3-year rotation pressure, mandatory post-root plow, crop-scoped `beet_defoliator_lifter` gate (with off-season acquisition now rolling to next season), `sugarBeetQuality` grading, `sugarBeetStorability`/clamp storage with a live `clampHoldDays` clock and non-compounding nightly decay, the 0.8× contract fallback, and forward/co-op delivery priced through the same sugar/tare value factor and root storage dock as spot. The harvest-delay clock now starts at the later of maturity and the catalog window opening, so on-time lifting is not penalised.
+- **Economic result:** **not runtime-probed**. No fixed-seed 365-day dispatcher run was performed, so realised profit, the paper gross (`35 t/ac × 4,800¢/t`) and repeat-season economics are not claimed.
+- **Original audit snapshot (kept for provenance):** the pre-fix audit read "partially functional" with `F-01…F-12` open; see [findings-and-fixes.md](findings-and-fixes.md) for the original findings and the appended *Implementation status* table.
 
 ## Scope and method
 
@@ -18,7 +19,9 @@ Audit of `prompts/plan-prompt/crops-13-sugar-beet.md`, re-derived from current s
 - `prior/` and `probes/` did not exist and were not touched.
 - No source, tests, catalogs, config or `lat.md/` files were modified.
 
-## Evidence summary
+## Evidence summary (original pre-fix audit snapshot)
+
+The per-stage verdicts below are the pre-implementation audit snapshot, preserved for provenance. Every flagged defect is now implemented and verified — see the appended implementation status in [findings-and-fixes.md](findings-and-fixes.md).
 
 | Stage | Result |
 |---|---|

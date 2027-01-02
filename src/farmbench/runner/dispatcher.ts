@@ -50,6 +50,7 @@ import {
 import { assertNoCatalogReferences } from '../engine/state/catalog-reference.ts';
 import {
   assertStateInvariants,
+  parcelFeatureContext,
   stateInvariantVerdicts,
 } from '../engine/state/invariants.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
@@ -104,7 +105,10 @@ import {
   recordTranscriptEntry,
   transcriptDeltas,
 } from './dispatcher-transcript.ts';
-import { isTerminatedCallBlocked } from './invoke-guards.ts';
+import {
+  isTerminatedCallBlocked,
+  isTerminatedLoanDefaultCure,
+} from './invoke-guards.ts';
 import {
   createReflectionTracker,
   type ReflectionTracker,
@@ -1480,7 +1484,9 @@ function invokeToolCoreInner(
   // Terminated runs must keep `reflect` and `get_*` reads callable even
   // though the frozen clock can never reach the reflection phase.
   const terminalCallAllowed =
-    terminalReason !== null && !isTerminatedCallBlocked(tool);
+    terminalReason !== null &&
+    (!isTerminatedCallBlocked(tool) ||
+      isTerminatedLoanDefaultCure(tool, session.run.state));
   // Dry-run previews run on cloned state, so they remain callable in the
   // non-interactive night window even when their phase declaration is M/A/E.
   const nightDryRunPreview =
@@ -1603,7 +1609,7 @@ function invokeToolCoreInner(
     return result;
   }
 
-  if (terminalReason !== null && isTerminatedCallBlocked(tool)) {
+  if (terminalReason !== null && !terminalCallAllowed) {
     const result = rejectedToolEnvelope(
       session,
       'BANKRUPT',
@@ -1954,6 +1960,7 @@ function invokeToolCoreInner(
   try {
     assertStateInvariants(nextState, {
       grainHandling: session.run.catalog.grainHandling,
+      parcelFeatures: parcelFeatureContext(session.run.catalog.parcels.parcels),
     });
     // The hub validates shape, not provenance: a handler can return state that
     // is structurally valid yet still aliases catalog objects (by identity or
@@ -1963,6 +1970,7 @@ function invokeToolCoreInner(
   } catch (error) {
     const failingVerdicts = stateInvariantVerdicts(nextState, {
       grainHandling: session.run.catalog.grainHandling,
+      parcelFeatures: parcelFeatureContext(session.run.catalog.parcels.parcels),
     }).filter((verdict) => !verdict.ok);
     const rejected = rejectedToolEnvelope(
       session,

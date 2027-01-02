@@ -53,6 +53,14 @@ Power status, outage reporting, generator fuel and standing Night automation sha
 
 `[[src/farmbench/tools/registry/operations.ts#operationsToolEntries]]` exposes `get_automation_status` (order 78, phase `*`), `report_grid_outage` (order 79, phase `*`), `get_power_status` (order 80, phase `*`) and the automation purchase/service lifecycle (`buy_automation`, `sell_automation`, `service_automation`, orders 76–77, phase `M/A/E`). `[[src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries]]` exposes `refuel_generator` (order 59.99, phase `M/A/E`). `report_grid_outage` is capped per crop year by `[[src/farmbench/engine/power-system.ts#MAX_OUTAGE_DAYS_PER_YEAR]]` and requires `[[src/farmbench/engine/power-system.ts#outageExtendBacked]]` for `extend: true`; `get_power_status` publishes `[[src/farmbench/engine/power-system.ts#powerContinuitySummary]]` and the generator burn policy. The enabling-tool chain is `report_grid_outage` → `get_power_status` → `buy_automation` (`generator_auto_transfer`) → `refuel_generator`, with `get_automation_status` explaining why a standing rule was skipped. `[[src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries]]` adds `open_incident`/`respond_to_incident` for the `power_outage` playbook (`start_generator`, `check_cold_chain`).
 
+## Infrastructure
+
+Drainage, access, storage and flood-protection assets are registered, inspected, repaired and disposed per field.
+
+`[[src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries]]` spans orders 59.91–61: `register_infrastructure_asset` (59.91), `inspect_infrastructure_asset` (59.92), `repair_infrastructure_asset` (59.93), `get_infrastructure_status` (59.94, phase `*`), `dispose_infrastructure_asset` (61) and `protect_flood_assets` (60). A registered asset carries a published condition, an annual inspection due day and a recorded repair cost; a failed drainage asset blocks crop work on its field except for its own `construct` repair order, and a healthy drainage asset lifts the field service factor.
+
+- [[src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries]] manages ditch, culvert, lane, field-entrance, fence, gate, well, pump, silo, bin and generator assets.
+
 ## Money and risk
 
 Finance, credit, filings, insurance, programs, leases, and land auctions cover capital decisions.
@@ -66,7 +74,7 @@ Finance, credit, filings, insurance, programs, leases, and land auctions cover c
 Ledger, lending and credit tools drive cash decisions, cooperative equity, collateral pledges and supplier holds.
 
 - [[src/farmbench/tools/registry/finance.ts#financeToolEntries]] handles financial decisions, cooperative equity, lending and the payable wall.
-- [[src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries]] adds credit products, collateral pledges and supplier holds.
+- [[src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries]] adds credit products, collateral pledges and supplier holds, including `record_warehouse_receipt`, `pledge_collateral`, `pay_off_lien` and `release_lien`.
 
 ### Tax and filings
 

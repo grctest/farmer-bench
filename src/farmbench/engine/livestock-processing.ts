@@ -10,7 +10,7 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { kilogramsToPounds } from '../core/units.ts';
 import { CULL_PRODUCT_BY_SPECIES } from './animal-enterprises.ts';
-import { getBuyerStanding } from './buyer-standing.ts';
+import { buyerStandingBlock, getBuyerStanding } from './buyer-standing.ts';
 import { herdCullProductId } from './calibrated-livestock.ts';
 import {
   DEFAULT_CULL_WEIGHT_KG,
@@ -44,6 +44,7 @@ import {
   welfarePremiumMultiplier,
 } from './livestock-welfare.ts';
 import { gradeMultiplier } from './market-sale-paths.ts';
+import { processorReputationKey } from './reputation.ts';
 import type { GeneticsRecordState } from './state/advanced-systems-state.ts';
 import type { ScheduledItemState } from './state/record-state.ts';
 import type { FarmState, HerdState } from './state/types.ts';
@@ -363,6 +364,99 @@ declare module './state/types.ts' {
 
 /** Fallback processor id when the catalog names no processor. */
 export const DEFAULT_PROCESSOR_ID = 'processor';
+
+/**
+ * One authority for every processor-facing outlet: resolved processor id,
+ * standing key, blacklist block, price/terms multipliers and settlement lag.
+ * Purpose: `send_to_processing`, `sell_product` (channel processor) and
+ * `manage_livestock processor_delivery` all price and gate through this, so no
+ * outlet can accept a blacklisted processor or skip the standing multiplier.
+ * Owner: livestock-processing. Sync: mirrors `processorReputationKey`.
+ */
+export interface ProcessorDeliveryTerms {
+  readonly processorId: string;
+  readonly standingKey: string;
+  readonly standing: ReturnType<typeof getBuyerStanding>;
+  readonly block: {
+    readonly code: 'BUYER_SUSPENDED';
+    readonly enablingTool: string;
+  } | null;
+  readonly priceMultiplier: number;
+  readonly termsMultiplier: number;
+  readonly settlementLagDays: number;
+}
+
+/**
+ * The standing key a catalog processor declares. Purpose: the catalog
+ * `reputation_key` is the published authority, so the tools no longer
+ * re-derive it; an uncatalogued processor falls back to the naming scheme.
+ */
+export function catalogProcessorStandingKey(
+  processors:
+    | readonly { readonly id: string; readonly reputation_key?: string }[]
+    | undefined,
+  processorId: string,
+): string {
+  const entry = processors?.find((processor) => processor.id === processorId);
+  return entry?.reputation_key ?? processorReputationKey(processorId);
+}
+
+/** Resolves the processor standing terms every processor outlet shares. */
+export function resolveProcessorDeliveryTerms(
+  state: FarmState,
+  processorId?: string,
+  catalogProcessors?: readonly {
+    readonly id: string;
+    readonly reputation_key?: string;
+  }[],
+): ProcessorDeliveryTerms {
+  const id =
+    typeof processorId === 'string' && processorId.length > 0
+      ? processorId
+      : DEFAULT_PROCESSOR_ID;
+  const standingKey = catalogProcessorStandingKey(catalogProcessors, id);
+  const standing = getBuyerStanding(state, standingKey);
+  return {
+    processorId: id,
+    standingKey,
+    standing,
+    block: buyerStandingBlock(state, standingKey),
+    priceMultiplier: standing.priceMultiplier,
+    termsMultiplier: standing.termsMultiplier,
+    settlementLagDays: Math.max(
+      1,
+      Math.round(PROCESSOR_PICKUP_DEFAULT_DAYS / standing.termsMultiplier),
+    ),
+  };
+}
+
+/**
+ * Validates an optional caller `processorId` against the catalog. Unknown ids
+ * return the stable `UNKNOWN_PROCESSOR` refusal so no head or ledger moves.
+ */
+export function resolveCatalogProcessorId(
+  processorIds: readonly string[] | undefined,
+  requested?: string,
+): { readonly ok: true; readonly processorId: string } | {
+  readonly ok: false;
+  readonly requested: string;
+} {
+  const ids =
+    processorIds !== undefined && processorIds.length > 0
+      ? processorIds
+      : [DEFAULT_PROCESSOR_ID];
+  const requestedId =
+    typeof requested === 'string' && requested.length > 0
+      ? requested
+      : undefined;
+  if (requestedId === undefined) {
+    return { ok: true, processorId: ids[0] ?? DEFAULT_PROCESSOR_ID };
+  }
+  if (!ids.includes(requestedId)) {
+    return { ok: false, requested: requestedId };
+  }
+  return { ok: true, processorId: requestedId };
+}
 
 // @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
 /** Persisted slot-ledger key for one processor and calendar day. */

@@ -6,7 +6,13 @@ import {
   CALIBRATION_KINDS,
   CALIBRATION_WORKER_HOURS,
   type CalibrationKind,
+  MOWER_CUTTING_HEIGHT_BOUNDS_MM,
+  MOWER_WINDROW_WIDTH_BOUNDS_M,
 } from '../../engine/calibration.ts';
+import {
+  haulBushelWeightLbForCrop,
+  haulLoadGate,
+} from '../../engine/crop-haul.ts';
 import { binOccupancyBu } from '../../engine/crop-quality.ts';
 import {
   DIESEL_PRICE_CENTS_PER_L,
@@ -18,7 +24,7 @@ import {
   fuelLotContaminationShare,
   fuelLotExitGate,
 } from '../../engine/fuel-pricing.ts';
-import { updateWorkerDay } from '../../engine/labor.ts';
+import { ownerDailyHourCeiling, updateWorkerDay } from '../../engine/labor.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   dayOrdinal,
@@ -129,7 +135,7 @@ export const calibrateToolEntry: OrderedToolDefinition = {
     action: 'calibrate',
     phase: 'M/A/E',
     description:
-      'Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). The published worker-hour cost is accrued as pay through the labour path; no separate cash or repairs line is posted. A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality. Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits. This is machine maintenance calibration and is unrelated to the calibration bands and registry that validity evidence uses.',
+      'Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). The published worker-hour cost is accrued as pay through the labour path; no separate cash or repairs line is posted. A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality. Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits. For kind mower, cuttingHeightMm, conditionerEngaged and windrowWidthM persist the mower setup that drives the bounded forage-quality debit (target cutting height 70 mm ± 20 mm). This is machine maintenance calibration and is unrelated to the calibration bands and registry that validity evidence uses.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArg(input, 'machineId');
@@ -176,6 +182,77 @@ export const calibrateToolEntry: OrderedToolDefinition = {
           },
         };
       }
+      // Mower cutting-height/conditioner/windrow setup is a closed-schema
+      // calibration input: a stored out-of-tolerance band is what the mower
+      // quality loss reads, so the setting must be enterable (F-01).
+      const cuttingHeightRaw =
+        input['cuttingHeightMm'] ?? input['cutting_height_mm'];
+      const conditionerRaw =
+        input['conditionerEngaged'] ?? input['conditioner_engaged'];
+      const windrowWidthRaw =
+        input['windrowWidthM'] ?? input['windrow_width_m'];
+      const hasMowerSettings =
+        cuttingHeightRaw !== undefined ||
+        conditionerRaw !== undefined ||
+        windrowWidthRaw !== undefined;
+      if (hasMowerSettings && kind !== 'mower') {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'mowerSettings',
+            kind,
+            reason:
+              'mower settings (cuttingHeightMm, conditionerEngaged, windrowWidthM) require kind mower',
+          },
+        };
+      }
+      if (
+        cuttingHeightRaw !== undefined &&
+        (typeof cuttingHeightRaw !== 'number' ||
+          !Number.isFinite(cuttingHeightRaw) ||
+          cuttingHeightRaw < MOWER_CUTTING_HEIGHT_BOUNDS_MM.min ||
+          cuttingHeightRaw > MOWER_CUTTING_HEIGHT_BOUNDS_MM.max)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'cuttingHeightMm',
+            cuttingHeightMm: cuttingHeightRaw,
+            min: MOWER_CUTTING_HEIGHT_BOUNDS_MM.min,
+            max: MOWER_CUTTING_HEIGHT_BOUNDS_MM.max,
+          },
+        };
+      }
+      if (conditionerRaw !== undefined && typeof conditionerRaw !== 'boolean') {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'conditionerEngaged',
+            reason: 'conditionerEngaged must be boolean',
+          },
+        };
+      }
+      if (
+        windrowWidthRaw !== undefined &&
+        (typeof windrowWidthRaw !== 'number' ||
+          !Number.isFinite(windrowWidthRaw) ||
+          windrowWidthRaw < MOWER_WINDROW_WIDTH_BOUNDS_M.min ||
+          windrowWidthRaw > MOWER_WINDROW_WIDTH_BOUNDS_M.max)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'windrowWidthM',
+            windrowWidthM: windrowWidthRaw,
+            min: MOWER_WINDROW_WIDTH_BOUNDS_M.min,
+            max: MOWER_WINDROW_WIDTH_BOUNDS_M.max,
+          },
+        };
+      }
       // Lay-up and frozen ground are real gates, not hidden state: both
       // reject before any worker hours or calibration stamp are written.
       if (
@@ -216,6 +293,35 @@ export const calibrateToolEntry: OrderedToolDefinition = {
           },
         };
       }
+      // Once-per-interval guard: the persisted calibration stamp is the
+      // authority. A repeat calibration inside the published interval is an
+      // idempotent no-op and cannot re-charge the 1 h worker cost. Mower
+      // setup changes stay allowed.
+      const currentCalibrationOrdinal = dayOrdinal(
+        state.clock.yearIndex,
+        state.clock.day,
+      );
+      const lastCalibrationOrdinal = machine.calibrationDays?.[kind];
+      if (
+        !hasMowerSettings &&
+        lastCalibrationOrdinal !== undefined &&
+        currentCalibrationOrdinal >= lastCalibrationOrdinal &&
+        currentCalibrationOrdinal - lastCalibrationOrdinal <
+          CALIBRATION_INTERVAL_DAYS[kind]
+      ) {
+        return {
+          state,
+          code: 'ALREADY_CALIBRATED',
+          data: {
+            machineId,
+            kind,
+            calibratedOrdinal: lastCalibrationOrdinal,
+            nextDueOrdinal:
+              lastCalibrationOrdinal + CALIBRATION_INTERVAL_DAYS[kind],
+            workerHoursCharged: 0,
+          },
+        };
+      }
       // Worker hours through the existing labour path: a named
       // hired hand accrues pay + fatigue for the ritual; the owner default
       // is unpriced but recorded. Unknown or unavailable hands fail closed.
@@ -233,6 +339,24 @@ export const calibrateToolEntry: OrderedToolDefinition = {
       // The owner default is not free: it consumes the same published worker
       // hours against the owner-day budget as a hired hand does against pay.
       const ownerHoursCharged = labourWorkerId === 'W-owner' ? workerHours : 0;
+      // The owner's published daily band is the same authority every other
+      // owner-hour writer reads; a full day cannot be overrun by a calibration.
+      if (ownerHoursCharged > 0) {
+        const worked = state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+        const ceiling = ownerDailyHourCeiling();
+        if (worked + ownerHoursCharged > ceiling) {
+          return {
+            state,
+            code: 'OWNER_HOURS_EXCEEDED',
+            data: {
+              operatorId: labourWorkerId,
+              projectedHours: worked + ownerHoursCharged,
+              maxHoursPerDay: ceiling,
+              enablingTool: 'advance_one_day',
+            },
+          };
+        }
+      }
       if (workerIdRaw.length > 0 && workerIdRaw !== 'W-owner') {
         const found = state.labour?.workers.find(
           (candidate) => candidate.id === workerIdRaw,
@@ -299,6 +423,25 @@ export const calibrateToolEntry: OrderedToolDefinition = {
           [kind]: dayOrdinal(state.clock.yearIndex, state.clock.day),
         },
         ...(kind === 'milking_parlor' ? { vacuumKpa: 42, linerHours: 0 } : {}),
+        // Calibrating the sprayer restores the RTK guidance signal: the
+        // overlap charge reads guidance strength off this lapse stamp.
+        ...(kind === 'sprayer' ? { rtkLapsedDays: 0 } : {}),
+        ...(hasMowerSettings
+          ? {
+              mowerSettings: {
+                ...(machine.mowerSettings ?? {}),
+                ...(typeof cuttingHeightRaw === 'number'
+                  ? { cuttingHeightMm: cuttingHeightRaw }
+                  : {}),
+                ...(typeof conditionerRaw === 'boolean'
+                  ? { conditionerEngaged: conditionerRaw }
+                  : {}),
+                ...(typeof windrowWidthRaw === 'number'
+                  ? { windrowWidthM: windrowWidthRaw }
+                  : {}),
+              },
+            }
+          : {}),
       };
       const machines = [...state.machinery.machines];
       machines[index] = stamped;
@@ -338,6 +481,9 @@ export const calibrateToolEntry: OrderedToolDefinition = {
             payCents: labourPayCents,
             ownerHoursCharged,
           },
+          ...(hasMowerSettings
+            ? { mowerSettings: stamped.mowerSettings ?? null }
+            : {}),
           calibratedDay: state.clock.day,
           calibratedYearIndex: state.clock.yearIndex,
           nextDueDay: ((nextDueOrdinal - 1) % 365) + 1,
@@ -601,9 +747,11 @@ export const cleanImplementToolEntry: OrderedToolDefinition = {
 };
 
 /**
- * Unloads a combine's onboard grain tank into a bushel bin, clearing a
- * `GRAIN_TANK_FULL` gate without minting phantom grain: bound to lots real harvests
- * minted, capped by tank and bin capacity, and a rejection changes nothing.
+ * Unloads a combine's onboard grain tank into a bushel bin or onto a haul truck,
+ * clearing a `GRAIN_TANK_FULL` gate without minting phantom grain: bound to lots
+ * real harvests minted, capped by the destination capacity, and a rejection
+ * changes nothing. The movable quantity comes from the onboard lots, never the
+ * tank counter alone, so a remainder above the counter is never stranded.
  */
 export const unloadGrainToolEntry: OrderedToolDefinition = {
   order: 71.5,
@@ -613,7 +761,7 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
     action: 'unload_grain',
     phase: 'M/A/E',
     description:
-      'Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the bin stay in balance.',
+      'Move grain from a combine tank into a bushel bin or onto an owned haul truck: binds the graded harvest lots still onboard to the named destination, subject to its free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the destination stay in balance. Repeat until the onboard lots are gone.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -633,7 +781,7 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
       const machineId = stringArgAny(input, 'machineId', 'machine_id');
       const structureId =
         stringArg(input, 'structureId') ||
-        stringArgAny(input, 'binId', 'bin_id');
+        stringArgAny(input, 'structure_id', 'binId', 'bin_id');
       const index = state.machinery.machines.findIndex(
         (machine) => machine.machineId === machineId,
       );
@@ -644,27 +792,61 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
       if (machine === undefined) {
         return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
       }
-      if (machine.grainTankCapacityBu === undefined) {
+      // A combine unloads its onboard grain tank; a haul truck unloads its
+      // cargo bed. The catalog row decides which, so the truck's advertised
+      // `unload_grain` capability is reachable instead of failing the
+      // grain-tank gate with no way to clear the load.
+      const machineEntry = context?.catalog?.equipment.machines.find(
+        (candidate) => candidate.id === machine.equipmentId,
+      );
+      const hasGrainTank = machine.grainTankCapacityBu !== undefined;
+      const isCargoTruck =
+        !hasGrainTank &&
+        machineEntry?.capabilities.includes('haul') === true &&
+        (machineEntry.payload_tons ?? 0) > 0;
+      if (!hasGrainTank && !isCargoTruck) {
         return {
           state,
           code: 'VALIDATION_ERROR',
           data: { machineId, reason: 'machine has no grain tank' },
         };
       }
+      // Destination may be a bushel bin (a structure) or an owned haul truck
+      // (a machine whose catalog row carries `haul` and a payload rating).
       const destination = state.structures.find(
         (candidate) => candidate.id === structureId,
       );
-      if (destination === undefined || destination.capacityUnit !== 'bu') {
+      const binDestination =
+        destination !== undefined && destination.capacityUnit === 'bu'
+          ? destination
+          : undefined;
+      const truck = state.machinery.machines.find(
+        (candidate) =>
+          candidate.machineId === structureId &&
+          candidate.machineId !== machineId,
+      );
+      const truckEntry =
+        truck === undefined || truck.equipmentId === undefined
+          ? undefined
+          : context?.catalog?.equipment.machines.find(
+              (entry) => entry.id === truck.equipmentId,
+            );
+      const truckDestination =
+        truck !== undefined &&
+        truckEntry?.capabilities.includes('haul') === true
+          ? truck
+          : undefined;
+      if (binDestination === undefined && truckDestination === undefined) {
         return {
           state,
           code: 'VALIDATION_ERROR',
           data: {
             structureId,
-            reason: 'a bushel-capacity storage structure must exist',
+            reason:
+              'a bushel-capacity storage structure or an owned haul truck must exist',
           },
         };
       }
-      const held = Math.max(0, machine.grainTankBu ?? 0);
       const requestedRaw = input['bushels'] ?? input['bushels_bu'];
       if (
         requestedRaw !== undefined &&
@@ -681,30 +863,6 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
           },
         };
       }
-      const requested = typeof requestedRaw === 'number' ? requestedRaw : held;
-      if (held <= 0 || requested > held) {
-        return {
-          state,
-          code: 'GRAIN_TANK_EMPTY',
-          data: { machineId, grainTankBu: held, requested },
-        };
-      }
-      const occupiedBu = binOccupancyBu(state.inventory, structureId);
-      const availableBu = storageCapacityAvailable(
-        occupiedBu,
-        destination.capacity,
-      );
-      if (requested > availableBu) {
-        return {
-          state,
-          code: 'TANK_CAPACITY',
-          data: {
-            structureId,
-            requested,
-            availableBu,
-          },
-        };
-      }
       const onboardLotIds = new Set(
         state.workOrders
           .filter(
@@ -715,25 +873,100 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
       );
       // A split remainder keeps its lineage stamp, so it still resolves to the
       // harvest order that filled the tank after any number of partial unloads.
+      // A lot already loaded onto a truck is not onboard any more; for a truck
+      // the cargo bed itself is the source, keyed by `truckLoadMachineId`.
       const isOnboardLot = (lot: InventoryLotState): boolean =>
-        lot.storageStructureId === undefined &&
-        lot.unit === 'bu' &&
-        (onboardLotIds.has(lot.id) ||
-          (lot.grainTankRemainderOf !== undefined &&
-            onboardLotIds.has(lot.grainTankRemainderOf)));
+        isCargoTruck
+          ? lot.truckLoadMachineId === machineId && lot.unit === 'bu'
+          : lot.storageStructureId === undefined &&
+            lot.truckLoadMachineId === undefined &&
+            lot.unit === 'bu' &&
+            (onboardLotIds.has(lot.id) ||
+              (lot.grainTankRemainderOf !== undefined &&
+                onboardLotIds.has(lot.grainTankRemainderOf)));
       const onboardBu = state.inventory
         .filter(isOnboardLot)
         .reduce((total, lot) => total + lot.quantity, 0);
+      const held = isCargoTruck
+        ? Math.ceil(onboardBu)
+        : Math.max(0, machine.grainTankBu ?? 0);
       if (onboardBu <= 0) {
+        if (held <= 0) {
+          return {
+            state,
+            code: 'GRAIN_TANK_EMPTY',
+            data: { machineId, grainTankBu: held },
+          };
+        }
         return {
           state,
           code: 'NO_GRAIN_TO_UNLOAD',
           data: { machineId, grainTankBu: held },
         };
       }
+      const ceiling = isCargoTruck
+        ? onboardBu
+        : Math.max(held, Math.min(onboardBu, machine.grainTankCapacityBu ?? 0));
+      // Default unload moves one tank load (capacity-bounded), so a large
+      // onboard lot is drained by repeated calls rather than one over-tank move.
+      const requested =
+        typeof requestedRaw === 'number'
+          ? requestedRaw
+          : Math.min(ceiling, Math.floor(onboardBu));
+      // The tank counter and the onboard lots are the same grain: the movable
+      // ceiling is the tank capacity clamped to the grain actually onboard, so
+      // an over-request above the tank is refused rather than minting grain.
+      if (requested > ceiling + 1e-9) {
+        return {
+          state,
+          code: 'GRAIN_TANK_EMPTY',
+          data: {
+            machineId,
+            grainTankBu: held,
+            onboardBu: Math.floor(onboardBu),
+            requested,
+          },
+        };
+      }
+      if (binDestination !== undefined) {
+        const occupiedBu = binOccupancyBu(state.inventory, binDestination.id);
+        const availableBu = storageCapacityAvailable(
+          occupiedBu,
+          binDestination.capacity,
+        );
+        if (requested > availableBu) {
+          return {
+            state,
+            code: 'TANK_CAPACITY',
+            data: {
+              structureId: binDestination.id,
+              requested,
+              availableBu,
+            },
+          };
+        }
+      } else if (truckDestination !== undefined) {
+        // Existing load already riding on this truck counts against its payload.
+        const existingTruckLoadBu = state.inventory
+          .filter(
+            (lot) => lot.truckLoadMachineId === truckDestination.machineId,
+          )
+          .reduce((total, lot) => total + lot.quantity, 0);
+        const gate = haulLoadGate(
+          truckDestination,
+          existingTruckLoadBu + requested,
+          state.clock.day,
+          context?.catalog?.equipment,
+          haulBushelWeightLbForCrop(
+            state.inventory.find(isOnboardLot)?.productId,
+          ),
+        );
+        if (!gate.ok) {
+          return { state, code: gate.code, data: gate.data };
+        }
+      }
       // Move exactly what leaves the tank: never more than the request and
-      // never more than the onboard lots hold. A tank counter above the lots
-      // (harvest caps it at capacity) stays behind instead of minting grain.
+      // never more than the onboard lots hold.
       const targetBu = Math.min(requested, onboardBu);
       const unloadedIds = new Set<string>();
       const remainders: InventoryLotState[] = [];
@@ -757,32 +990,54 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
           remainders.push(split.remainder);
           inventory.push(split.remainder);
         }
-        // A combine-tank unload is bin entry: stamp the storage-quality record
-        // so the Night aging clock starts here instead of waiting for a second
-        // `store_grain` call on the already-binned lot.
-        const handlingProfile = context?.catalog?.grainHandling.profiles.find(
-          (profile) =>
-            profile.crop_id === split.moved.productId ||
-            profile.crop_id === marketCrop(split.moved.productId),
-        );
-        const entryQuality = storageQualityAtBinEntry(
-          split.moved,
-          handlingProfile?.handling_class ?? 'grain',
-          state.clock,
-        );
-        inventory.push({
-          ...split.moved,
-          storageStructureId: structureId,
-          ...(entryQuality === undefined
-            ? {}
-            : { storageQuality: entryQuality }),
-        });
+        if (binDestination !== undefined) {
+          // A combine-tank or truck-bed unload is bin entry: stamp the
+          // storage-quality record so the Night aging clock starts here instead
+          // of waiting for a second `store_grain` call on the already-binned
+          // lot, and drop the truck-load stamp so it rides in the bin.
+          const binnedLot = isCargoTruck
+            ? (({
+                truckLoadMachineId: _loadedOnTruck,
+                ...rest
+              }: InventoryLotState) => rest)(split.moved)
+            : split.moved;
+          const handlingProfile = context?.catalog?.grainHandling.profiles.find(
+            (profile) =>
+              profile.crop_id === binnedLot.productId ||
+              profile.crop_id === marketCrop(binnedLot.productId),
+          );
+          const entryQuality = storageQualityAtBinEntry(
+            binnedLot,
+            handlingProfile?.handling_class ?? 'grain',
+            state.clock,
+          );
+          inventory.push({
+            ...binnedLot,
+            storageStructureId: binDestination.id,
+            ...(entryQuality === undefined
+              ? {}
+              : { storageQuality: entryQuality }),
+          });
+        } else {
+          // A truck load stays unstored and carries the truck stamp so it is no
+          // longer onboard the combine; a haul_grain order can pick it up by id.
+          inventory.push({
+            ...split.moved,
+            truckLoadMachineId: truckDestination?.machineId,
+          });
+        }
       }
       const machines = [...state.machinery.machines];
-      machines[index] = {
-        ...machine,
-        grainTankBu: Math.max(0, held - movedBu),
-      };
+      machines[index] = isCargoTruck
+        ? machine
+        : {
+            ...machine,
+            // The counter equals the grain still onboard, capped at tank capacity.
+            grainTankBu: Math.min(
+              machine.grainTankCapacityBu ?? 0,
+              Math.max(0, Math.floor(onboardBu - movedBu)),
+            ),
+          };
       const noticeId = uniqueNoticeId(
         `NOTICE-GRAIN-UNLOADED-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
         state.notices,
@@ -800,7 +1055,9 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
               yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
               code: 'GRAIN_TANK_UNLOADED',
-              message: `Unloaded ${movedBu} bu from ${machineId} into ${structureId}`,
+              message:
+                `Unloaded ${movedBu} bu from ${machineId} into ` +
+                `${binDestination?.id ?? truckDestination?.machineId ?? structureId}`,
             },
           ],
         },
@@ -808,8 +1065,10 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
         data: {
           machineId,
           structureId,
+          destinationKind: binDestination !== undefined ? 'bin' : 'truck',
           bushels: movedBu,
           grainTankBu: machines[index]?.grainTankBu ?? 0,
+          onboardBu: Math.max(0, Math.floor(onboardBu - movedBu)),
           lotIds: [...unloadedIds],
         },
       };
@@ -826,7 +1085,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
     action: 'refuel',
     phase: 'M/A/E',
     description:
-      'Refuel a machine from the 2,000 L yard tank (next-morning delivery when the yard runs short) or the elevator pump at a premium. Yard deliveries earn bulk tiers (2% from 500 L, 5% from 1,000 L). Winter grade protects cold starts; pass drainFirst: true to dispose of an existing summer tank and refill with winter grade.',
+      'Refuel a machine from the 2,000 L yard tank (next-morning delivery when the yard runs short) or the elevator pump at a premium. Yard deliveries earn bulk tiers (2% from 500 L, 5% from 1,000 L). Winter grade protects cold starts; pass drainFirst: true to dispose of an existing summer tank and refill with winter grade. The 5 L fuel reserve is a floor on the machine\'s own tank, not on the yard stock: the yard tank may draw down to 0 L and then triggers the next-morning delivery.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArg(input, 'machineId');
@@ -1211,20 +1470,35 @@ export const refuelToolEntry: OrderedToolDefinition = {
       }
       // Yard source: draw the tank down FIFO, then schedule next-morning
       // delivery for any shortfall.
+      const yardTank = baseState.structures.find(
+        (item) => item.id === 'fuel_tank',
+      );
+      if (yardTank === undefined) {
+        return {
+          state: baseState,
+          code: 'FUEL_TANK_MISSING',
+          data: {
+            machineId,
+            structureId: 'fuel_tank',
+            enablingTool: 'get_structure_status',
+            reason:
+              'the yard fuel_tank structure is missing; no yard stock or delivery can settle without it',
+          },
+        };
+      }
+      const yardCapacityL =
+        yardTank.capacity > 0 ? yardTank.capacity : YARD_TANK_CAPACITY_L;
       const yardStock = yardDieselLitres(baseState);
       const fromYard = Math.min(fill, yardStock);
       const shortfall = fill - fromYard;
       const pendingIncoming = pendingFuelLitres(baseState);
       const yardAfter = yardStock - fromYard;
-      if (
-        yardAfter + pendingIncoming + shortfall >
-        YARD_TANK_CAPACITY_L + 1e-9
-      ) {
+      if (yardAfter + pendingIncoming + shortfall > yardCapacityL + 1e-9) {
         return {
           state: baseState,
           code: 'TANK_CAPACITY',
           data: {
-            capacityL: YARD_TANK_CAPACITY_L,
+            capacityL: yardCapacityL,
             onHandL: yardStock,
             incomingL: pendingIncoming,
             requestedL: litres,
@@ -1566,7 +1840,7 @@ function catalogFuelCapacity(
 }
 
 /** Schedules a prepaid next-morning yard delivery, returning the new state. */
-function scheduleFuelDelivery(
+export function scheduleFuelDelivery(
   state: MachineryFarmState,
   litres: number,
   machineId: string,
@@ -1679,14 +1953,29 @@ function orderYardFuel(
       },
     };
   }
+  const yardTank = state.structures.find((item) => item.id === 'fuel_tank');
+  if (yardTank === undefined) {
+    return {
+      state,
+      code: 'FUEL_TANK_MISSING',
+      data: {
+        structureId: 'fuel_tank',
+        enablingTool: 'get_structure_status',
+        reason:
+          'the yard fuel_tank structure is missing; no diesel delivery can be scheduled without it',
+      },
+    };
+  }
+  const yardCapacityL =
+    yardTank.capacity > 0 ? yardTank.capacity : YARD_TANK_CAPACITY_L;
   const onHand = yardDieselLitres(state);
   const incoming = pendingFuelLitres(state);
-  if (onHand + incoming + litres > YARD_TANK_CAPACITY_L + 1e-9) {
+  if (onHand + incoming + litres > yardCapacityL + 1e-9) {
     return {
       state,
       code: 'TANK_CAPACITY',
       data: {
-        capacityL: YARD_TANK_CAPACITY_L,
+        capacityL: yardCapacityL,
         onHandL: onHand,
         incomingL: incoming,
         requestedL: litres,
@@ -1735,7 +2024,7 @@ function orderYardFuel(
       source: 'delivery',
       grade: 'summer',
       delivery,
-      yardCapacityL: YARD_TANK_CAPACITY_L,
+      yardCapacityL,
       yardOnHandL: onHand,
       fuelPricing: {
         ...(quote ?? {

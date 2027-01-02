@@ -4,6 +4,13 @@ Audit of the single **weed seedbank** entity (0–1 soil seedbank that grows, is
 
 ## Overall verdict
 
+**Enforced and verified** (all findings WD-01..WD-08 implemented and covered by committed regression tests; see "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md)).
+
+- **Technical support — Complete.** The seedbank is persisted bounded field state (0–1); the live Night dynamics now stop escape growth on cover stands (WD-02) and count a completed full-rate weed-guild herbicide as chemical weed control (WD-03); a zoned spray now debits the field seedbank through the shared `weedSeedbankAfterSpray` helper on both the per-zone spray outcome and the whole-field settlement (WD-01); zone-scoped mechanical `weed` orders apply the reduction exactly once (WD-04); the mechanical rejections publish `enablingTool` (WD-05); the alert and status projections use the same uncontrolled assumption (WD-06); the weed ladder is loaded from the catalog row (WD-07); and the advisory labour hour is labelled as advisory (WD-08).
+- **Economics — source-derived, regression-tested.** Mechanical passes charge the published per-acre cost through `weedCompletionCharges` / `weedPassChargeCents` exactly once per order and the per-zone herbicide now reduces the field seedbank on the canonical opening. No fixed-seed 365-day dispatcher run was executed in this pass, so terminal state and entity profitability are not claimed.
+
+### Original audit verdict (kept for history)
+
 **Partially functional** (source-verified; runtime not re-probed).
 
 - **Technical support — Partial.** The seedbank exists as persisted field state (0–1), `advanceWeedSeedbank` has a live Night writer in `agronomy.ts`, `weedToolDecision` / `WEED_TOOL_ECONOMICS` price the mechanical and chemical ladder, mechanical control reduces the persisted field seedbank through a real work order, cross-season state persists, and observations/alerts disclose it. However, on the canonical zoned opening a completed herbicide spray debits **no** persisted seedbank (zone path skips the whole-field 50 % kill and never rolls the field value up), cover crops still grow the seedbank net, and recent chemical control is not counted by the escape gate.

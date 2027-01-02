@@ -35,3 +35,52 @@ localized schema/document/helper drift.
   regressions is the recommended next step.
 - No Critical finding (no core-loop blocker, state corruption, harness crash or money mint)
   was identified in source.
+
+---
+
+## Implementation status (remediation pass, 2027-01-02)
+
+All eleven findings were re-checked against the current `src/` tree and the
+committed regression test
+`tests/unit/entity-readiness/equipment-second-grain-truck.test.ts`.
+Test run: `bun test tests/unit/entity-readiness/equipment-second-grain-truck.test.ts`
+→ **25 pass / 0 fail**.
+
+| Id | Status | Files changed this pass | Verification (test in `equipment-second-grain-truck.test.ts`) |
+|---|---|---|---|
+| SGT-F-01 | IMPLEMENTED (already in tree, verified) | none (source already settles `queueIdleCents` at completion; `haul_load` carries it in `effectData` and sets `switchHoursPending`) | `SGT-F-01 owned-truck haul settles elevator queue idle once` — one once-keyed idle debit (9,000c), `receivingDeliveries` carries `queueIdleCents`/`queueWaitHours`, replay is a no-op |
+| SGT-F-02 | IMPLEMENTED (already in tree, verified) | none (`hire_contractor` `hauling`/`trucking` with `lotId`+`bushels`+`dest` settles via `applyHaulWorkOrder`) | `SGT-F-02 contractor hauling moves grain with both trucks out of service` — 400 bu reach an elevator receipt lot with both grain trucks `outOfService` |
+| SGT-F-03 | IMPLEMENTED (already in tree, verified) | none (`roadHaulBurnL` uses `haulDistanceKmForDest` whenever a `haul_grain` effect exists) | `SGT-F-03 road-haul fuel reads the buyer route, not field geometry` — widening `totalDistanceKm` from 0 to 400 does not change the burn |
+| SGT-F-04 | IMPLEMENTED (already in tree, verified) | none (`buy_machine` stamps `usedMarketFullConditionBasisCents`, so used NAV = 75% of the paid price, not 978,750c) | `SGT-F-04 used acquisition books NAV at the paid-price basis` — 2,362,500c used purchase mints resale ≈ 1,771,875c (0.74–0.76 × cost) |
+| SGT-F-05 | IMPLEMENTED (already in tree, verified) | none (`unload_grain` handles a truck cargo bed; `transport_machine` is in `WORK_ORDER_OPERATIONS` and the `start_work_order` enum) | `SGT-F-05 truck unload_grain and transport_machine are reachable` (2 tests) |
+| SGT-F-06 | IMPLEMENTED (already in tree, verified) | none (`configure_machine` stamps `configure.trailer`; `trailerRatedPayloadTons`/`trailerAxlesForMachine` feed the load gates) | `SGT-F-06 trailer configuration is persisted per truck` — per-unit persistence, unknown trailer refused with unchanged state, flatbed tightens the payload cap |
+| SGT-F-07 | IMPLEMENTED (documented alternative) | `src/farmbench/tools/registry/logistics.ts` (`haul_load` result adds `freightBasis: 'transport_driver_charge'` and `machineOwned`; tool description updated), `lat.md/marketing-channels.md` | `SGT-F-07 freight is a disclosed transport-driver charge` — a bound second-truck haul pays the full `freightCostCents(distance, loads)` line and names the basis. **Design decision:** the 185c/km/load line is a commercial transport/driver charge that applies to farm-owned and hired trucks alike (pinned by `tests/unit/engine/physical-delivery-hauling.test.ts:198-213`); ownership adds throughput and its own fuel burn, never a discount. |
+| SGT-F-08 | IMPLEMENTED (already in tree, verified) | none (`repairDowntimeDays` takes `breakdownCondition`; <20 → 5 days, else 2) | `SGT-F-08 breakdown downtime widens below condition 20` |
+| SGT-F-09 | IMPLEMENTED (docs) | `lat.md/machinery-labor.md` — names `haulLoadGate` + `haulComplianceVerdict` as the haul binding authorities and keeps `checkMachineConfigure` as the attachment/header/factory-option check | `SGT-F-09 lat.md names the haul binding authorities` |
+| SGT-F-10 | IMPLEMENTED (already in tree, verified) | none (`AUCTION_AGE_DEPRECIATION_PER_YEAR` / `AUCTION_MIN_AGE_FACTOR` removed from `src/`) | `SGT-F-10 the legacy auction age constants are gone` — source guard on `src/farmbench/engine/machinery.ts` |
+| SGT-F-11 | IMPLEMENTED (already in tree, verified) | none (`haulBushelWeightLbForCrop` from `publishedTestWeightBandForCrop` is threaded into `haulLoadGate`, `haulComplianceVerdict` and `roadHaulBurnL`) | `SGT-F-11 payload compliance weighs the crop test weight` — 834 bu of 60 lb/bu soybeans refused `PAYLOAD_EXCEEDED`, 833 bu passes, 892 bu corn (56 lb/bu) still passes |
+
+### Test-file repairs in the same pass
+
+The committed acceptance test had four stale fixtures (`scheduleHaulBooking`
+now requires the source lot to exist in inventory), which were fixed without
+weakening any assertion:
+
+- `F-SGT-03`/`F-SGT-05`/`F-SGT-07` fixtures seed the named inventory lot before booking.
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/equipment-second-grain-truck.test.ts` → 25 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-grain-truck-25t.test.ts` → 25 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/workers-logistics-driver.test.ts` → 36 pass / 0 fail.
+- `bun test tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts` → 16 pass / 0 fail.
+- `bun test tests/unit/engine/physical-delivery-hauling.test.ts` → 4 pass / 2 fail; both failures
+  are pre-existing, unrelated drift in the shared tree (`queuedBu` 4500 vs expected 2250 from a
+  competitor-arena default, and an `INVARIANT_VIOLATION` in the wholesale `sell_spot` path). They
+  do not touch haul freight or the truck gate.
+
+### Not done / environment limits
+
+- A fixed-seed 365-day with/without dispatcher probe was not run (no provider run in this pass,
+  same as the audit). The economics remain source + unit-test derived rather than simulated.
+- No whole-repo typecheck, full suite, build or golden regeneration was run (per task limits).

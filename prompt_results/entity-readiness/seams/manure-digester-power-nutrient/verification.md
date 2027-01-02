@@ -126,6 +126,30 @@ Resolved in current source:
 - Metered export applies `powerExportLienBlock` and ignores caller price/kWh
   (`diversification.ts:126-173`).
 
-Still open: F1 (retire+rebuild double settlement / duplicate lot id), F2 (N-only,
-field-size kg/ha), F3 (no setback/winter gates), plus the lower findings in
-[findings-and-fixes.md](findings-and-fixes.md).
+Still open at audit time (2026-12-29): F1 (retire+rebuild double settlement / duplicate
+lot id), F2 (N-only, field-size kg/ha), F3 (no setback/winter gates), plus the lower
+findings in [findings-and-fixes.md](findings-and-fixes.md). All are now implemented and
+verified — see below.
+
+## Post-implementation verification (2027-01-02)
+
+All commands were run from `/workspace/farmer-bench` on the working tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/seams-manure-digester-power-nutrient.test.ts` | 7 pass, 0 fail (new F1/F2/F4/F6/F7/F8 regressions) |
+| `bun test tests/unit/biogas-entity-readiness-fixes.test.ts` | 9 pass, 0 fail (F3/F5/F9/F10 regression coverage) |
+| `bun test tests/unit/biogas-sales-readiness.test.ts` | 9 pass, 0 fail |
+| `bun test tests/energy-settlement.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/final-finance-energy.test.ts` | 7 pass, 0 fail |
+| `bunx biome check src/farmbench/engine/diversified-enterprises.ts src/farmbench/tools/registry/diversification.ts tests/unit/entity-readiness/seams-manure-digester-power-nutrient.test.ts` | 0 errors, pre-existing warnings only |
+
+Shared-tree failures encountered on unrelated suites (not caused by this seam):
+`tests/unit/engine/enh-energy-lifecycle.test.ts` (1 fail: power export
+`NO_POWER_EXPORT` vs `ALREADY_SETTLED`), `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`
+(2 fail, same power-export drift), `tests/unit/tools/registry-inventory.test.ts`
+(1 fail: tool-union mismatch from concurrent worker registrations). These were not
+modified.
+
+Not run because not required / environment-limited: whole-repo `bun run types`,
+`bun run golden:update`, `bun run reference:year`, `bun run api:manifest`.

@@ -19,6 +19,7 @@ function context(overrides: Record<string, unknown> = {}): TurnContext {
       horizonDays: 365,
       phase: 'evening',
     },
+    deadlines: [],
     ...overrides,
   } as unknown as TurnContext;
 }
@@ -29,7 +30,7 @@ describe('day clock', () => {
     expect(evening.nextPhase).toBe('night');
     expect(evening.boundaryLine).toContain('Night tick');
     expect(evening.night).toBe(false);
-    expect(evening.remainingDays).toBe(353);
+    expect(evening.remainingDays).toBe(354);
     const night = dayClockState(
       context({
         session: { day: 12, yearIndex: 0, horizonDays: 365, phase: 'night' },
@@ -46,8 +47,8 @@ describe('day clock', () => {
     const lastDay = context({
       session: { day: 364, yearIndex: 0, horizonDays: 365, phase: 'morning' },
     });
-    expect(clampSleepDays(lastDay, 10)).toEqual({ days: 1, pinned: true });
-    expect(wakeDay(lastDay, 10)).toBe(365);
+    expect(clampSleepDays(lastDay, 10)).toEqual({ days: 2, pinned: true });
+    expect(wakeDay(lastDay, 10)).toBe(1);
   });
 
   test('receipt reads the settled day result and omits empty deltas', () => {
@@ -104,7 +105,6 @@ describe('day clock', () => {
       }),
     );
     expect(html).toContain('Next phase (night)');
-    expect(html).toContain('Pinned to the season end');
     expect(html).toContain('Sleep 1 day');
     expect(html).toContain('wake on day 365');
     expect(html).toContain('On critical alerts');

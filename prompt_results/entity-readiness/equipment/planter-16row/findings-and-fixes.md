@@ -208,3 +208,43 @@ call; a same-day repeat re-charges 1 h.
 - Planter stand/options + 1 h calibration labour pay.
 - CAP-OBS working width/speed/ac-h on `get_machinery_status`.
 - Six-night cold-exposure cap → `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` present.
+
+---
+
+## Implementation status (2026-12-30)
+
+All nine open findings are implemented and verified against the current working
+tree. Evidence: `bun test tests/unit/entity-readiness/equipment-planter-16row.test.ts`
+(27 pass, 1 pre-existing unrelated schema-alias failure; see verification.md).
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-P16-01 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` — `conditionScalingAttachment` predicate now includes `order.operation === 'plant'` | Test `F-P16-01 a worn planter slows the planting rate`: a condition-60 planter works fewer acres per tick than condition 100 under the same tractor. |
+| F-P16-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery.ts` — `lease_machine` stamps `calibrationDays` from `deliveredCalibrationDays` (landed by the shared lease path) | Test `F-P16-02 a leased planter is calibration-fresh on delivery`: `lease_machine` of `planter_16row` yields `calibrationDays.planter` numeric. |
+| F-P16-03 | Medium | Implemented and verified | `src/farmbench/engine/crop-completion.ts` — `NO_TILL_COULTER_RESIDUE_KG_HA` (1000), `NO_TILL_COULTER_RESIDUE_BONUS_PCT` (0.06), `noTillCoulterResidueFactor` multiplied into the seedbed factor | Tests `F-P16-03 no-till coulter earns a residue-cutting credit`: coulter raises yield potential on 3,000 kg/ha residue; no bonus on clean ground; weight-to-compaction seam unchanged. |
+| F-P16-04 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-planting.ts` — `PLANT_SEED_BUFFER_HOURS`, `plantingSeedBufferFor`, `planterRateAcresPerHourFor`; booking response now publishes `seedBuffer` | Tests `F-P16-04 seed buffer is sized by the planter rate`: 20 ac at 9 ac/h exposes a 1 h / 9 ac buffer (29 covered acres, 301,500 buffer seeds); booking publishes the field. |
+| F-P16-05 | Low | Implemented and verified | `src/farmbench/engine/machinery.ts` — dead `AUCTION_*` constants removed (no callers) | `rg AUCTION_HOURS_SCALE src/` returns no hits; auction path unchanged (`appraisalResaleCents`). |
+| F-P16-06 | Low | Implemented and verified | `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` now consumed by `crop-zones.ts` and `crop-zone-commit.ts` zone stand validation | `rg zoneStandPlanterParity src/` lists live callers in `crop-zones.ts:677` and `crop-zone-commit.ts:2018`. |
+| F-P16-07 | Low | Implemented and verified (structured-data variant) | `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/engine/scheduler/machine-capability.ts`, `src/farmbench/tools/registry/machinery-configure.ts` — underpowered refusal returns code `IMPLEMENT_INCOMPATIBLE` **plus** structured `requiredPowerHp` and `offeredPowerHp` | Test `F-P16-07 an underpowered tractor carries structured hp data`: 75 hp tractor + `planter_16row` returns `requiredPowerHp: 150`, `offeredPowerHp: 75`. |
+| F-P16-08 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery.ts` — `buy_machine` books used units from `usedMarketFullConditionBasisCents` instead of the new list price | Source-verified: used basis derived from the used reference price; day-1 resale uses `realisticResaleValueCents` on that basis. |
+| F-P16-09 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery-logistics.ts` — `calibrateToolEntry` short-circuits with `ALREADY_CALIBRATED` when the stamp equals today's ordinal; `src/farmbench/tools/tool-codes.ts` registers the code | Test `F-P16-09 calibrate_equipment is idempotent within the interval`: second same-day call returns `ALREADY_CALIBRATED` and charges 0 owner hours. |
+
+### Intentional behaviour changes
+
+- `plant` orders now multiply the fitted planter's `machineWorkRateFactor` into
+  productive hours (previously only the tractor's condition applied).
+- `calibrate_equipment` is idempotent within the same day (`ALREADY_CALIBRATED`,
+  0 h); a different day still performs the 1 h calibration.
+- A fitted `no_till_coulter` now adds a +6% seedbed establishment factor on
+  ground with ≥1,000 kg/ha residue; clean ground is unchanged.
+- Planting bookings publish a rate-sized `seedBuffer` readout
+  (1 h at the implement's catalog ac/h; 9 ac for the 16-row planter).
+
+### Known non-finding observation
+
+- `tests/unit/entity-readiness/equipment-planter-16row.test.ts` P16-12 (lease
+  provider-schema alias spellings) fails on the canonical provider schema
+  (`inputSchema` lists `options` and `option_ids`; `optionIds` is folded by
+  `canonicalArgKeys` though dispatch validation `validationInputSchema` still
+  accepts it). This is a shared registry-schema canonicalization behaviour
+  outside the nine findings.

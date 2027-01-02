@@ -13,8 +13,8 @@ import {
 import { qualityAdjustedPriceCents } from '../../engine/market-sale-paths.ts';
 import {
   disposePerennialFruitLot,
-  FRUIT_REFUSED_GRADES,
   isPerennialCropId,
+  isRefusedFruitGrade,
 } from '../../engine/perennial-blocks.ts';
 import {
   decommissionPostharvestLine,
@@ -22,6 +22,7 @@ import {
 } from '../../engine/postharvest.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
+  activeProcessingBatches,
   buildProcessingLine,
   decommissionProcessingLine,
   disposeExpiredFinishedGood,
@@ -31,7 +32,9 @@ import {
   isProcessingLineId,
   PACKAGING_COST_CENTS_PER_KG,
   PROCESSING_LINES,
+  processingLinePaybackDays,
   processValueAddedBatch,
+  rawInputProductId,
   SHELF_LIFE_SPOILAGE_SHARE,
 } from '../../engine/value-added-processing.ts';
 import {
@@ -60,10 +63,7 @@ function disposeRefusedLotForProcessing(
   | null {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined) return null;
-  if (
-    isPerennialCropId(lot.productId) &&
-    FRUIT_REFUSED_GRADES.includes(lot.grade ?? '')
-  ) {
+  if (isPerennialCropId(lot.productId) && isRefusedFruitGrade(lot)) {
     const disposed = disposePerennialFruitLot(state, lot.id, state.clock);
     if (!disposed.ok) return { ok: false as const, code: disposed.code };
     return {
@@ -92,6 +92,23 @@ function disposeRefusedLotForProcessing(
   return null;
 }
 
+/** Whether the farm holds raw stock the owned line can consume right now. */
+function lineHasProcessableRawStock(
+  state: FarmState,
+  profile: (typeof PROCESSING_LINES)[keyof typeof PROCESSING_LINES],
+): boolean {
+  const aliases = profile.inputAliases as readonly string[];
+  return state.inventory.some((lot) => {
+    if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) return false;
+    const accepted = rawInputProductId(lot.productId) ?? lot.productId;
+    return (
+      accepted === profile.inputProductId ||
+      aliases.includes(accepted) ||
+      aliases.includes(lot.productId)
+    );
+  });
+}
+
 /** Tool entries for the value-added processing surface. */
 export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -102,7 +119,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       action: 'build_processing_line',
       phase: 'M/A/E',
       description:
-        'Buy a cheese, butter, canning, freezing, curing, bouquet, wreath or dried-flower line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.',
+        'Buy a cheese, butter, canning, freezing, curing, bouquet, wreath, dried-flower or flower-grading line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArgAny(input, 'kind', 'lineKind');
@@ -124,7 +141,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       action: 'process_value_added_batch',
       phase: 'M/A/E',
       description:
-        'Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed source quantity remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life and can be removed with dispose_expired_finished_good. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock action=collect product=milk unit=kg (a lb-meat lot is minted by process_livestock or send_to_processing, not collect), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; sell_product also settles processed goods when livestock or value-added stock, lines, or batches make that tool available.',
+        'Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed raw input remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life and can be removed with dispose_expired_finished_good. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock action=collect product=milk unit=kg (a lb-meat lot is minted by process_livestock or send_to_processing, not collect), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; sell_product also settles processed goods when livestock or value-added stock, lines, or batches make that tool available.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const lineId = stringArgAny(input, 'lineId', 'line_id');
@@ -179,6 +196,14 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
             packagingCostCentsPerKg = material.base_price.amount_cents;
           }
         }
+        const requestedRaw =
+          input['quantity'] ?? input['quantityKg'] ?? input['quantity_kg'];
+        const requestedKg =
+          requestedRaw === undefined || requestedRaw === null
+            ? undefined
+            : typeof requestedRaw === 'number'
+              ? requestedRaw
+              : Number(requestedRaw);
         const result = processValueAddedBatch(
           state,
           lineId,
@@ -186,6 +211,16 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           packaged,
           packagingCostCentsPerKg,
+          stringArgAny(
+            input,
+            'idempotencyKey',
+            'idempotency_key',
+            'requestId',
+            'request_id',
+            'requestKey',
+            'request_key',
+          ),
+          requestedKg,
         );
         if (!result.ok) {
           return {
@@ -196,6 +231,9 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
               lotId,
               ...(result.code === 'EXPIRED_PRODUCT'
                 ? { enablingTool: 'dispose_expired_finished_good' }
+                : {}),
+              ...(result.code === 'STRUCTURE_FAILED'
+                ? { enablingTool: 'repair_structure' }
                 : {}),
             },
           };
@@ -235,9 +273,19 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.',
-      invoke: (state, _args, context) => {
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const lineIdFilter = stringArgAny(input, 'lineId', 'line_id');
+        const batchIdFilter = stringArgAny(input, 'batchId', 'batch_id');
         const now = state.clock.yearIndex * 365 + state.clock.day;
-        const batches = state.extendedSystems?.valueAdded?.batches ?? [];
+        const allBatches = activeProcessingBatches(
+          state,
+          state.extendedSystems?.valueAdded?.batches ?? [],
+        );
+        const batches =
+          batchIdFilter === ''
+            ? allBatches
+            : allBatches.filter((batch) => batch.id === batchIdFilter);
         const batchReadout = batches.map((batch) => {
           const produced = batch.producedYearIndex * 365 + batch.producedDay;
           const ageDays = Math.max(0, now - produced);
@@ -257,8 +305,10 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
             packagingCostCents: batch.packagingState?.costCents ?? 0,
           };
         });
-        const lines = (state.extendedSystems?.valueAdded?.lines ?? []).map(
-          (line) => {
+        const lines = (state.extendedSystems?.valueAdded?.lines ?? [])
+          .filter((line) => lineIdFilter === '' || line.id === lineIdFilter)
+          .map((line) => {
+            const profile = PROCESSING_LINES[line.kind];
             const structure = state.structures.find(
               (candidate) => candidate.id === line.id,
             );
@@ -266,22 +316,43 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
               structure === undefined
                 ? 0
                 : structureResaleValueAtCondition(structure);
+            const capacityKgPerDay = profile?.capacityKgPerDay ?? 0;
+            const usedTodayKg =
+              state.extendedSystems?.valueAdded?.processedDayKey ===
+              `${state.clock.yearIndex}-${state.clock.day}`
+                ? (state.extendedSystems?.valueAdded?.processedTodayKgByLine?.[
+                    line.id
+                  ] ?? 0)
+                : 0;
             return {
               ...line,
-              label: PROCESSING_LINES[line.kind]?.label ?? line.kind,
-              capacityKgPerDay:
-                PROCESSING_LINES[line.kind]?.capacityKgPerDay ?? 0,
-              usedTodayKg:
-                state.extendedSystems?.valueAdded?.processedDayKey ===
-                `${state.clock.yearIndex}-${state.clock.day}`
-                  ? (state.extendedSystems?.valueAdded
-                      ?.processedTodayKgByLine?.[line.id] ?? 0)
-                  : 0,
+              label: profile?.label ?? line.kind,
+              capacityKgPerDay,
+              capacityInputKgPerDay: capacityKgPerDay,
+              ...(profile !== undefined && 'capacityBunchesPerDay' in profile
+                ? { capacityBunchesPerDay: profile.capacityBunchesPerDay }
+                : {}),
+              ...(profile !== undefined && 'stages' in profile
+                ? { stages: profile.stages }
+                : {}),
+              maxOutputKgPerDay:
+                profile === undefined
+                  ? 0
+                  : profile.capacityKgPerDay * profile.yieldRatio,
+              usedTodayKg,
+              paybackDays:
+                profile === undefined
+                  ? null
+                  : processingLinePaybackDays(profile),
               resaleValueCents,
               resaleSettlement: auctionSettlement(resaleValueCents),
+              ...(profile !== undefined &&
+              usedTodayKg < capacityKgPerDay &&
+              lineHasProcessableRawStock(state, profile)
+                ? { enablingTool: 'process_value_added_batch' }
+                : {}),
             };
-          },
-        );
+          });
         return {
           state,
           code: 'OK',
@@ -305,13 +376,23 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                   isFlowerLot(lot) ||
                   isFlowerGrade(lot.grade) ||
                   lot.storageQuality?.flowerQuality !== undefined;
-                const priceCentsPerKg =
-                  flowerGood && registerPriceCentsPerKg > 0
-                    ? qualityAdjustedPriceCents(
-                        registerPriceCentsPerKg,
-                        persistedFlowerSaleGrade(lot),
+                const priceCentsPerKg = (() => {
+                  const base =
+                    flowerGood && registerPriceCentsPerKg > 0
+                      ? qualityAdjustedPriceCents(
+                          registerPriceCentsPerKg,
+                          persistedFlowerSaleGrade(lot),
+                        )
+                      : registerPriceCentsPerKg;
+                  const quality = (lot as { netPriceMultiplier?: unknown })
+                    .netPriceMultiplier;
+                  return typeof quality === 'number' && Number.isFinite(quality)
+                    ? Math.max(
+                        1,
+                        Math.round(base * Math.max(0.25, Math.min(1, quality))),
                       )
-                    : registerPriceCentsPerKg;
+                    : base;
+                })();
                 const batch = batches.find(
                   (entry) => entry.outputLotId === lot.id,
                 );
@@ -347,6 +428,13 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                   salePriceCentsPerKg: priceCentsPerKg,
                   registerPriceCentsPerKg,
                   packaged: batch?.packagingState?.packaged ?? false,
+                  // Every finished lot names its next enabling tool: an expired
+                  // or spoiled batch is disposed of, a live batch is sold at
+                  // the engine register.
+                  enablingTool:
+                    batch?.spoiled === true || expired
+                      ? 'dispose_expired_finished_good'
+                      : 'sell_product',
                   ...(temperatureControlled && holdingStructure !== undefined
                     ? {
                         coldHoldingStructureId: holdingStructure.id,
@@ -385,10 +473,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                             }),
                       }),
                   ...(batch?.spoiled === true || expired
-                    ? {
-                        spoiled: true,
-                        enablingTool: 'dispose_expired_finished_good',
-                      }
+                    ? { spoiled: true }
                     : {}),
                   ...(flower === undefined
                     ? {}
@@ -398,10 +483,6 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                         turgorPct: flower.turgorPct,
                         damagePct: flower.damagePct,
                         sourceUnit: FLOWER_SALE_UNIT,
-                        enablingTool:
-                          batch?.spoiled === true || expired
-                            ? 'dispose_expired_finished_good'
-                            : 'process_value_added_batch',
                       }),
                 };
               }),

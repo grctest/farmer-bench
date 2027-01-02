@@ -72,3 +72,36 @@ Method: static source verification. Evidence class `source-verified` only — ru
 - `sensorResidualCents`'s mapping still maps `soil_moisture` and `field_sensor` to `rain_gauge` and `imagery` to `market_terminal` (`info-sensors.ts:274-280`). This does not affect the weather station (`weather_station → farm_weather_station` is correct), so it is recorded here only for the next sensor audit.
 - The 3,650-day station has no depreciation curve; NAV carries full 65,000¢ while live (`scoring.ts:389-406`). That is deliberate ("at or below cost"), so this is an economics note, not a finding.
 
+
+## Implementation status (2026-12-29 re-run, verified)
+
+Every open finding in this report is now implemented and covered by a regression
+test in `tests/unit/entity-readiness/sensor-farm-weather-station.test.ts`.
+No finding is left partially implemented.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| WST-04 | High | Implemented and verified (already fixed in the tree when the implementation pass started) | `engine/observe-alerts.ts#publishedForecastBand` / `#forecastBandDay` (optional `sensorMultiplier`), `engine/observe-views.ts` (weather, per-field spray and `weatherOutlook.band` pass `forecastSensorMultiplier`) | `tests/unit/engine/owned-sensor-noise-farmer.test.ts` "F-02: an owned weather station narrows observation forecast bands" (pass); tracked here because the audit predates that fix |
+| WST-05 | Medium | Implemented and verified | `engine/info-sensors.ts#sensorServiceNoiseMultiplier` (new), `#sensorNoiseMultiplier` / `#scoutingSensorMultiplier` / `#weatherSensorMultiplier` / `#marketSensorMultiplier` (optional `serviceSensors`), `engine/sensor-irrigation.ts#moistureNoiseMultiplier` (now reads the shared curve); callers thread `state.sensors`: `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/observe.ts`, `engine/imagery.ts`, `tools/registry/observe.ts#get_weather_forecast`, `tools/registry/info-advice.ts#get_advice`, `tools/registry/info-economy.ts#get_sensors`, `tools/registry/field-work.ts#scout_field` | "WST-05: station drift widens the weather band and recalibration narrows it" (pass) |
+| WST-06 | Medium | Implemented and verified | `tools/registry/info-economy.ts#scout_field_visit` now calls `scoutingSensorMultiplier(info.sensors, focus, field.id, current, state.sensors)` instead of inlining a sensor-kind ternary (drops the duplicated list; a `field_sensor`/rain gauge now tightens a moisture visit) | "WST-06: a rain gauge tightens a moisture scouting visit" (pass) |
+| WST-07 | Low | Implemented and verified | `tools/registry/info-economy.ts#buy_sensor` response now returns `fieldId: fieldScope`; `engine/info-sensors.ts#createInstalledSensor` coerces `fieldId` to `null` when `coverageAcres === null`; `engine/state/invariants-sensing-marketing-water.ts#assertSensors` rejects a farm-wide catalog device that carries a `fieldId` | "WST-07: farm-wide purchase reports and stores a null field scope" and "WST-07: createInstalledSensor coerces a farm-wide device to a null field" (pass) |
+| WST-08 | Low | Implemented and verified | `tools/registry/info-economy.ts#get_sensors` — `noiseByFocus` already published (kept, now drift-aware); `residualBySensorId` is now keyed by the catalog `sensorId` over live sensors with `sensorResidualCents(kind, sensorId)` (65,000¢ for `farm_weather_station`) instead of the install id + raw catalog cost | "WST-08: get_sensors publishes a real residual by catalog id and the focus multipliers" (pass) |
+| WST-09 | Low | Implemented and verified | `tools/input-schema-fallbacks.ts` — new `SENSOR_SHOP_HANDLER_ARG_KEYS` (`buy_sensor: ['sensor','field']`, `get_sensors: ['field']`) spread into `fallbackArgKeysFor`, plus `AUDITED_TOOL_ARG_KEYS` `honoured` entries for both tools; `tools/registry.ts#PER_TOOL_READ_ARG_EXTRA_KEYS.get_sensors` keeps the `field` alias through read narrowing | "WST-09: buy_sensor accepts the bare sensor/field aliases and keeps its guards" (pass) |
+
+### Intentional behaviour changes
+
+- A drifted weather station now widens `get_weather_forecast`, `get_advice`
+  (weather topics), `get_observation` forecast bands and imagery noise, then
+  `recalibrate_sensor` narrows them again. A fresh station is unchanged
+  (multiplier stays exactly 0.5); an expired station still reverts to 1.
+- A `rain_gauge` (`field_sensor`) now tightens a `scout_field_visit` with
+  `focus: 'moisture'`, matching the published `sensorKindsForFocus('moisture')`
+  list.
+- `buy_sensor` reports `fieldId: null` for a farm-wide device even when the
+  caller passes a field id (matching the persisted scope).
+- `get_sensors.residualBySensorId` is now keyed by catalog `sensorId` over live
+  units, not by install id over every row.
+- The generated provider schema for `buy_sensor` now advertises `sensor`/`field`
+  (and `get_sensors` advertises `field`). A golden API manifest /
+  `docs/reference/tools.json` regeneration is out of scope for this pass; see
+  verification.md.

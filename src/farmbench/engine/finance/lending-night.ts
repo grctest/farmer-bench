@@ -44,8 +44,13 @@ import {
   settleDueCreditDisbursements,
 } from '../finance.ts';
 import { settleDuePreventedPlanting } from '../insurance-engine.ts';
-import { renewLeasesOnNoticeDay, settleDueCropShare } from '../lease-engine.ts';
 import {
+  renewLeasesOnNoticeDay,
+  scheduleDueLeaseStructureSettlements,
+  settleDueCropShare,
+} from '../lease-engine.ts';
+import {
+  borrowingBaseFromState,
   checkLenderCovenants,
   covenantDefaultOnLine,
   deriveCollateralFunds,
@@ -53,6 +58,7 @@ import {
   lenderLineLimitCents,
   lenderLineSpreadPts,
   rolloverOperatingLine,
+  uncountedCollateralHeadroomCents,
 } from '../lender.ts';
 import { settleDueNonCropPremiums } from '../non-crop-insurance.ts';
 import { postFsaArcPlc } from '../programs.ts';
@@ -65,19 +71,29 @@ import { postUnderpaymentPenalty, postYearEndTaxExtension } from '../tax.ts';
 import { advanceWasteNightTick } from '../waste-system.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+/**
+ * Explicit risk premium for a D rating. `creditRateSpreadPct` only covers
+ * A/B/C, so a D-rated farm is priced one notch above C instead of being
+ * silently mapped onto C's spread.
+ */
+const D_RATING_SPREAD_PCT = 8;
+
 // @lat: [[finance-night#Night finance internals#Lending and covenants]]
 /**
  * The rate actually charged on the operating line: prime plus the
- * rating/step-up/package spread scaled by standing. Published credit readouts
- * must delegate here instead of quoting a different product's rate.
+ * rating/package spread scaled by standing and fitted inside the calibrated
+ * band, then any covenant step-up above the band. Published credit readouts
+ * must delegate here instead of quoting a different product's rate; an
+ * explicit rating override prices a what-if readout through the same formula.
  */
 export function operatingLineRateBps(
   state: FarmState,
   clock: FarmState['clock'] = state.clock,
+  ratingOverride?: 'A' | 'B' | 'C' | 'D',
 ): number {
-  const rating = creditRatingFromApplications(
-    state.programsState?.applications ?? [],
-  );
+  const rating =
+    ratingOverride ??
+    creditRatingFromApplications(state.programsState?.applications ?? []);
   const stepUpPts =
     state.programsState?.funds?.['lender_spread_step_up_pts'] ?? 0;
   const packageSpreadPts = lenderLineSpreadPts(
@@ -85,17 +101,26 @@ export function operatingLineRateBps(
     clock.yearIndex,
   );
   const standingFactor = lenderStandingTermFactor(state);
+  const band = CALIBRATED_LENDERS.commercialOperating;
+  // The calibrated band is the published all-in range for the commercial
+  // operating line, so the rating and package spreads are risk premiums that
+  // span the band's headroom above prime. Adding the raw spread points to
+  // prime put every rating, package and standing above the band ceiling and
+  // pinned the charged rate to the ceiling.
+  const ratingSpreadPct =
+    rating === 'D' ? D_RATING_SPREAD_PCT : creditRateSpreadPct(rating);
+  const riskSpreadPts = (ratingSpreadPct + packageSpreadPts) * standingFactor;
+  const bandHeadroomPct = Math.max(0, band.maxRatePct - DEFAULT_PRIME_PCT);
   const allInPct =
     DEFAULT_PRIME_PCT +
-    (creditRateSpreadPct(rating === 'D' ? 'C' : rating) + packageSpreadPts) *
-      standingFactor;
-  // The calibrated commercial operating lender band bounds the line's base
-  // rate; the rating spread is a bounded adjustment inside that band.
-  const band = CALIBRATED_LENDERS.commercialOperating;
-  const bandedPct = Math.min(
-    band.maxRatePct,
-    Math.max(band.minRatePct, allInPct),
-  );
+    (riskSpreadPts * bandHeadroomPct) / creditRateSpreadPct('C');
+  // A D rating has no credit available, so its quote is allowed above the
+  // normal band ceiling (still bounded by the crisis max) to stay strictly
+  // above a C-rated quote.
+  const bandedPct =
+    rating === 'D'
+      ? Math.min(band.crisisMaxRatePct, Math.max(band.minRatePct, allInPct))
+      : Math.min(band.maxRatePct, Math.max(band.minRatePct, allInPct));
   // A covenant-breach step-up lands on top of the banded rate instead of
   // being swallowed by the band ceiling, capped at the published crisis max
   // so a breach always moves the quoted and charged rate.
@@ -119,8 +144,13 @@ export function interestAccrualNight(
   next = serviceDueTermLoans(next, clock);
   next = settleDueCreditDisbursements(next, clock);
   // A line in covenant default cannot draw, even after a partial repayment
-  // leaves room under the frozen limit.
-  const availableCreditCents = covenantDefaultOnLine(next)
+  // leaves room under the frozen limit. A D-rated farm has no new credit
+  // available, so a downgrade also blocks the Night auto-draw.
+  const drawBlocked =
+    covenantDefaultOnLine(next) ||
+    creditRatingFromApplications(next.programsState?.applications ?? []) ===
+      'D';
+  const availableCreditCents = drawBlocked
     ? 0
     : Math.max(0, next.finance.operatingLineCents - next.finance.debtCents);
   if (next.finance.cashCents < 0 && availableCreditCents > 0) {
@@ -139,7 +169,12 @@ export function interestAccrualNight(
         ? availableCreditCents
         : Math.max(
             0,
-            limitCents + collateralHeadroomCents - next.finance.debtCents,
+            limitCents +
+              uncountedCollateralHeadroomCents(
+                borrowingBaseFromState(next),
+                collateralHeadroomCents,
+              ) -
+              next.finance.debtCents,
           );
     const drawCents = Math.min(
       -next.finance.cashCents,
@@ -182,6 +217,7 @@ export function settlementSweepsNight(
   next = postUnderpaymentPenalty(next, clock);
   next = postYearEndTaxExtension(next, clock);
   next = postFsaArcPlc(next, clock);
+  next = scheduleDueLeaseStructureSettlements(next, clock);
   next = settleDueCropShare(next, clock);
   next = renewLeasesOnNoticeDay(next, clock);
   const certifications = next.extendedSystems?.certifications;
@@ -266,6 +302,7 @@ export function covenantsNight(
     next.finance.mandatoryPaymentFailure ??
     (ctx.paymentFailureCandidate !== undefined &&
     next.finance.cashCents < -200_000 &&
+    next.finance.operatingLineCents > 0 &&
     next.finance.debtCents >= next.finance.operatingLineCents
       ? ctx.paymentFailureCandidate
       : undefined);

@@ -2,15 +2,22 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { fieldPestQuality } from '../../../src/farmbench/engine/agronomy.ts';
-import { MAX_BENEFICIAL_RELEASES_PER_FIELD } from '../../../src/farmbench/engine/beneficials.ts';
+import {
+  BENEFICIAL_PROFILES,
+  MAX_BENEFICIAL_RELEASES_PER_FIELD,
+} from '../../../src/farmbench/engine/beneficials.ts';
+import { zoneHarvestYieldPerAcre } from '../../../src/farmbench/engine/crop-zones.ts';
 import {
   advanceGreenhouseNight,
   disableGreenhouseClimate,
   enableGreenhouseClimate,
+  GREENHOUSE_BENEFICIAL_RELEASE_OWNER_HOURS,
+  GREENHOUSE_SCOUT_OWNER_HOURS,
   greenhouseAlerts,
   greenhouseDiseaseFactor,
   greenhouseDiseaseFactorForDay,
   greenhouseFor,
+  greenhouseFrostBufferC,
   greenhouseSettlementDiseaseFactor,
   releaseGreenhouseBeneficials,
   STICKY_PEST_ALERT_THRESHOLD,
@@ -19,7 +26,10 @@ import {
   setGreenhouseClimate,
 } from '../../../src/farmbench/engine/greenhouse-climate.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
-import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import {
+  type CropStand,
+  createCropStand,
+} from '../../../src/farmbench/engine/phenology.ts';
 import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit-opportunities.ts';
 import {
   buildProtectedStructure,
@@ -31,6 +41,7 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   raiseTransplants,
+  transplantBenchCapacityCells,
   useTransplantBatch,
 } from '../../../src/farmbench/engine/transplants.ts';
 import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
@@ -464,9 +475,23 @@ describe('GH-04 sticky-card scouting is consumed', () => {
         scoutGreenhouse(built.state, built.fieldId, built.state.clock, SEED),
       ),
     ).toBe('NOT_FOUND');
+    // The first scout after enable is allowed immediately; a second scout on
+    // the same day hits the three-day sticky-card cooldown (F-09).
+    const firstScout = scoutGreenhouse(
+      enabledState,
+      built.fieldId,
+      enabledState.clock,
+      SEED,
+    );
+    expect(firstScout.ok).toBe(true);
     expect(
       resultCode(
-        scoutGreenhouse(enabledState, built.fieldId, enabledState.clock, SEED),
+        scoutGreenhouse(
+          firstScout.state,
+          built.fieldId,
+          firstScout.state.clock,
+          SEED,
+        ),
       ),
     ).toBe('ENABLING_TOOL_REQUIRED');
     const noPest: FarmState = {
@@ -771,5 +796,271 @@ describe('GH-09 transplant bonus is not banked on a proposed order', () => {
       raised.state.extendedSystems?.transplants?.batches?.length ?? 0,
     );
     expect(result.state.fields[0]?.transplantBonusPct).toBeUndefined();
+  });
+});
+
+describe('GH-13 entity-readiness implementations', () => {
+  test('F-01 zoned harvest applies the protected yield lift', async () => {
+    const built = buildGreenhouse(await base());
+    const field = built.state.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    const factor = protectedYieldFactor(field);
+    expect(factor).toBeGreaterThan(1);
+    const stand = {
+      cropId: 'pumpkin',
+      biologicalYieldPerAcre: 10_000,
+    } as unknown as CropStand;
+    const baseYield = zoneHarvestYieldPerAcre(stand).harvestedYieldPerAcre;
+    const lifted = zoneHarvestYieldPerAcre(stand, {
+      protectedYieldFactor: factor,
+    }).harvestedYieldPerAcre;
+    expect(lifted).toBeGreaterThan(baseYield);
+    expect(lifted / baseYield).toBeCloseTo(factor, 1);
+  });
+
+  test('F-02 humid cover raises sticky-card pressure', async () => {
+    const built = buildGreenhouse(await base());
+    const enabled = enable(built.state, built.fieldId);
+    const withHumidity = (humidityPct: number): FarmState => ({
+      ...enabled,
+      fields: enabled.fields.map((field) =>
+        field.id === built.fieldId
+          ? {
+              ...field,
+              greenhouseClimate: {
+                ...field.greenhouseClimate!,
+                humidityPct,
+                degreeHours: 0,
+              },
+            }
+          : field,
+      ),
+    });
+    const dry = scoutGreenhouse(
+      withHumidity(65),
+      built.fieldId,
+      enabled.clock,
+      SEED,
+    );
+    const humid = scoutGreenhouse(
+      withHumidity(98),
+      built.fieldId,
+      enabled.clock,
+      SEED,
+    );
+    expect(dry.ok && humid.ok).toBe(true);
+    if (dry.ok && humid.ok) {
+      expect(
+        greenhouseFor(humid.state, built.fieldId)?.stickyCount ?? 0,
+      ).toBeGreaterThan(
+        greenhouseFor(dry.state, built.fieldId)?.stickyCount ?? 0,
+      );
+    }
+  });
+
+  test('F-03 repair_structure restores a damaged cover without a construct order', async () => {
+    const built = buildGreenhouse(await base());
+    const damaged: FarmState = {
+      ...built.state,
+      structures: built.state.structures.map((item) =>
+        item.id === built.structureId ? { ...item, condition: 60 } : item,
+      ),
+    };
+    const result = invoke(
+      findTool(repairStructureToolEntries, 'repair_structure'),
+      damaged,
+      { structureId: built.structureId, conditionGain: 20 },
+    );
+    expect(result.code).toBe('OK');
+    const repaired = result.state.structures.find(
+      (item) => item.id === built.structureId,
+    );
+    expect(repaired?.condition ?? 0).toBeGreaterThan(60);
+  });
+
+  test('F-05 changing mode keeps a stored humidity target', async () => {
+    const built = buildGreenhouse(await base());
+    const enabled = enable(built.state, built.fieldId);
+    const tool = findTool(greenhouseToolEntries, 'manage_greenhouse');
+    const set = invoke(tool, enabled, {
+      action: 'climate',
+      fieldId: built.fieldId,
+      mode: 'heat',
+      setpointC: 20,
+      targetHumidityPct: 60,
+    });
+    expect(set.code).toBe('OK');
+    const changed = invoke(tool, set.state, {
+      action: 'climate',
+      fieldId: built.fieldId,
+      mode: 'vent',
+      setpointC: 18,
+    });
+    expect(changed.code).toBe('OK');
+    expect(greenhouseFor(changed.state, built.fieldId)?.targetHumidityPct).toBe(
+      60,
+    );
+  });
+
+  test('F-04 a heater fault removes the frost buffer on a heated cover', async () => {
+    const built = buildGreenhouse(await base());
+    const enabled = enable(built.state, built.fieldId);
+    const field = enabled.fields.find((item) => item.id === built.fieldId);
+    if (field === undefined || field.greenhouseClimate === undefined) {
+      throw new TypeError('missing greenhouse');
+    }
+    const ordinal = 10;
+    expect(greenhouseFrostBufferC(field, ordinal)).toBeGreaterThan(0);
+    const faulted: FarmState['fields'][number] = {
+      ...field,
+      greenhouseClimate: {
+        ...field.greenhouseClimate,
+        mode: 'heat',
+        fault: { kind: 'heater', untilDay: ordinal + 3 },
+      },
+    };
+    expect(greenhouseFrostBufferC(faulted, ordinal)).toBe(0);
+    expect(greenhouseFrostBufferC(faulted, ordinal + 5)).toBeGreaterThan(0);
+    const vented: FarmState['fields'][number] = {
+      ...faulted,
+      greenhouseClimate: {
+        ...faulted.greenhouseClimate!,
+        mode: 'vent',
+      },
+    };
+    expect(greenhouseFrostBufferC(vented, ordinal)).toBeGreaterThan(0);
+  });
+
+  test('F-06 owner hours are charged and under-cover release prices covered acres', async () => {
+    const built = buildGreenhouse(await base());
+    const cropped: FarmState = {
+      ...enable(built.state, built.fieldId),
+      fields: enable(built.state, built.fieldId).fields.map((field) =>
+        field.id === built.fieldId
+          ? {
+              ...field,
+              cropStand: {
+                cropId: 'soybean',
+              } as unknown as FarmState['fields'][number]['cropStand'],
+            }
+          : field,
+      ),
+    };
+    const before = cropped.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+    const tool = findTool(greenhouseToolEntries, 'manage_greenhouse');
+    const scouted = invoke(tool, cropped, {
+      action: 'scout',
+      fieldId: built.fieldId,
+    });
+    expect(scouted.code).toBe('OK');
+    expect(
+      (scouted.state.extendedSystems?.wellbeing?.workedHoursToday ?? 0) -
+        before,
+    ).toBeCloseTo(GREENHOUSE_SCOUT_OWNER_HOURS, 5);
+    const hoursAfterScout =
+      scouted.state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+    const released = invoke(tool, scouted.state, {
+      action: 'beneficials',
+      fieldId: built.fieldId,
+      beneficialId: 'lady_beetle',
+    });
+    expect(released.code).toBe('OK');
+    expect(
+      (released.state.extendedSystems?.wellbeing?.workedHoursToday ?? 0) -
+        hoursAfterScout,
+    ).toBeCloseTo(GREENHOUSE_BENEFICIAL_RELEASE_OWNER_HOURS, 5);
+    const paidCents = (released.data as { costCents?: number }).costCents ?? 0;
+    expect(paidCents).toBe(
+      Math.max(
+        1,
+        Math.round(1 * BENEFICIAL_PROFILES.lady_beetle.costCentsPerAcre),
+      ),
+    );
+    expect(paidCents).toBeLessThan(
+      Math.round(40 * BENEFICIAL_PROFILES.lady_beetle.costCentsPerAcre),
+    );
+  });
+
+  test('F-07 transplant bench scales with covered acres and refuses overflow', async () => {
+    const built = buildGreenhouse(await base());
+    const field = built.state.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    expect(transplantBenchCapacityCells(field)).toBe(100_000);
+    const ok = raiseTransplants(
+      built.state,
+      built.fieldId,
+      'pumpkin',
+      100_000,
+      built.state.clock,
+    );
+    expect(ok.ok).toBe(true);
+    const over = raiseTransplants(
+      built.state,
+      built.fieldId,
+      'pumpkin',
+      100_001,
+      built.state.clock,
+    );
+    expect(over.ok).toBe(false);
+    if (!over.ok) expect(over.code).toBe('BENCH_CAPACITY_EXCEEDED');
+    if (field.protectedStructure === undefined) {
+      throw new TypeError('missing protected structure');
+    }
+    const widened = {
+      ...field,
+      protectedStructure: {
+        ...field.protectedStructure,
+        coveredAcres: 2,
+      },
+    };
+    expect(transplantBenchCapacityCells(widened)).toBe(200_000);
+  });
+
+  test('F-08 status publishes the nightly energy rate', async () => {
+    const built = buildGreenhouse(await base());
+    const enabled = enable(built.state, built.fieldId);
+    const status = invoke(
+      findTool(greenhouseToolEntries, 'manage_greenhouse'),
+      enabled,
+      { action: 'status' },
+    );
+    expect(status.code).toBe('OK');
+    const row = (
+      status.data as {
+        fields: readonly {
+          energyRateCentsPerNight?: number | null;
+          transplantBenchCells?: number;
+        }[];
+      }
+    ).fields[0];
+    expect(row?.energyRateCentsPerNight ?? 0).toBeGreaterThan(0);
+    expect(row?.transplantBenchCells).toBe(100_000);
+  });
+
+  test('F-11 manage_greenhouse advertises a closed schema', () => {
+    const tool = TOOL_REGISTRY.find(
+      (item) => item.name === 'manage_greenhouse',
+    );
+    if (tool === undefined) throw new TypeError('missing registry tool');
+    const schema = (
+      tool as unknown as {
+        inputSchema?: {
+          additionalProperties?: boolean;
+          properties?: Record<string, unknown>;
+        };
+      }
+    ).inputSchema;
+    expect(schema?.additionalProperties).toBe(false);
+    expect(Object.keys(schema?.properties ?? {})).not.toContain('buffer');
+    const { validationInputSchema: _openSchema, ...closedTool } = tool;
+    void _openSchema;
+    expect(
+      validateToolArgs(closedTool, {
+        action: 'climate',
+        fieldId: 'F-001',
+        mode: 'heat',
+        setpointC: 20,
+      }).ok,
+    ).toBe(true);
   });
 });

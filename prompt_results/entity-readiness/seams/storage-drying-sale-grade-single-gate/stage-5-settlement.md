@@ -21,3 +21,5 @@
 ## Stage verdict
 
 **Fully functional on the elevator path (source-verified); settlement credit is partial across outlets (F2).** The ticket prices the persisted grade/moisture once and reconciles to posted cash; NAV counts the lot once. Prepaid drying credit is only applied at the elevator/spot-with-elevator outlet, and it is not consumed after being credited (F2). Not runtime-probed.
+
+**Post-implementation status:** F2 is closed and verified — settlement applies each prepaid drying credit once across outlets. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

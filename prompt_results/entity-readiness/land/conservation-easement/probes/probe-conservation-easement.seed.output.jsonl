@@ -1,0 +1,9 @@
+{"label":"stage-1 orientation","seed":"audit-ce-20261229","ruleset":"realism_v1","fieldId":"F-001","acres":40,"bands":"OK","status":{"fieldId":"F-001","acres":40,"tenureEligible":true,"enrolledAcres":0,"croppableAcres":40}}
+{"label":"stage-3 enroll","code":"OK","enrollmentId":"LAND-conservation_easement-0-1","amountCents":260000,"cashDelta":260000,"govPaymentDelta":260000,"enrolledAcres":40,"enterpriseUse":"conservation_easement","navDelta":260000,"navReceivable":0,"onceKeyBooked":true}
+{"label":"stage-4 opportunity cost","code":"OK","opportunityCost":[{"fieldId":"F-001","kind":"conservation_easement","enrolledAcres":40,"annualPaymentCents":260000,"paymentCentsPerAcre":6500,"bestCropId":"corn","bestCropGrossMarginCentsPerAcre":82940,"marginDifferenceCentsPerAcre":-76440,"direction":"below_best_crop_margin","basis":"catalog gross-margin estimate for annual field crops (yield ceiling x base price less seed and nitrogen cost); an estimate, not a forecast"}],"clawbackPreviews":[{"enrollmentId":"LAND-conservation_easement-0-1","clawbackCents":259288}]}
+{"label":"stage-2 planted on enrolled field","code":"PRECONDITION_FAILED","enablingTool":"terminate_land_enterprise"}
+{"label":"stage-2 harvest on enrolled field","code":"PRECONDITION_FAILED","data":{"fieldId":"F-001","enterpriseUse":"conservation_easement","enablingTool":"terminate_land_enterprise","cashBeforeCents":10260000,"cashAfterCents":10260000}}
+{"label":"stage-4 honour duty","code":"OK"}
+{"label":"stage-5 terminate","code":"OK","cashDelta":-259288,"clawbackCents":259288,"enterpriseUse":null,"enrolledAcres":null}
+{"label":"stage-5 same-year re-enroll","code":"DUPLICATE_ENROLLMENT","enablingTool":"get_land_enterprise_status"}
+{"label":"stage-5 plant after exit","code":"FROST_RISK"}

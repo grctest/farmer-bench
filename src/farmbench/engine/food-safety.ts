@@ -6,9 +6,11 @@
 import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { cropQualityRefusal } from './crop-quality.ts';
 import { accountBalanceCents, postOnceKeyedLedgerEntry } from './ledger.ts';
 import {
   bushelOnlyLotBlock,
+  lotQualityPricingInputs,
   type NonBushelLotBlock,
 } from './market-sale-paths.ts';
 import { sprayResidueRefusal } from './sprayer-hygiene.ts';
@@ -773,12 +775,31 @@ export type LotConsumptionBlockCode =
   | 'RESIDUE_REFUSAL'
   | 'TRACEABILITY_INCOMPLETE'
   | 'UNSOUND_LOT'
-  | 'WITHDRAWAL_BLOCKED';
+  | 'WITHDRAWAL_BLOCKED'
+  | 'CROP_QUALITY_REFUSED';
 
 /** A named gate failure with a provider-visible recovery tool. */
 export interface LotConsumptionBlock {
   readonly code: LotConsumptionBlockCode;
   readonly enablingTool: string;
+}
+
+/**
+ * Crop-explicit refusal (DON, severe moisture, splits, malting decay) as a
+ * shared consumption-gate predicate. Purpose: a lot a spot buyer would refuse
+ * on crop quality today must not slip through a weaker outlet such as donation
+ * or feed; the same persisted facts are re-read through the shared pricing
+ * inputs and caller grade labels are never read. Owner: food-safety gate.
+ */
+export function lotCropQualityRefusal(
+  lot: InventoryLotState,
+): LotConsumptionBlock | null {
+  const decision = cropQualityRefusal({
+    ...lotQualityPricingInputs(lot, false),
+    ...(typeof lot.grade === 'string' ? { grade: lot.grade } : {}),
+  });
+  if (decision === null || decision.zeroPayable !== true) return null;
+  return { code: 'CROP_QUALITY_REFUSED', enablingTool: 'sample_lot' };
 }
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover]]
@@ -825,7 +846,10 @@ export function lotGradeHoldQuarantineBlock(
   if (typeof refusalReason === 'string' && refusalReason.length > 0) {
     return { code: 'UNSOUND_LOT', enablingTool: 'dispose_refused_lot' };
   }
-  return null;
+  // A crop-quality refusal (DON, severe moisture, splits) is evaluated live
+  // from the persisted quality so a lot the spot buyer would refuse today
+  // cannot slip through a weaker outlet before any sale persisted the reason.
+  return lotCropQualityRefusal(lot);
 }
 
 // @lat: [[crop-operations#Crop operations#Value-added processing]]

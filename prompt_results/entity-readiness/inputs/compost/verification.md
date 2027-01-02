@@ -103,3 +103,34 @@ dispatcher invocation) confirmed:
 - Unregistered handler codes found: 2 (`OUT_OF_WINDOW`, `MISSING_INVENTORY`).
 - Runtime probe: not performed.
 
+## Post-implementation verification (2027-01-01)
+
+The two unregistered codes (`OUT_OF_WINDOW`, `MISSING_INVENTORY`) are now
+registered in `src/farmbench/tools/tool-codes.ts` (closed unions, boundary,
+canonical and error-code sets). The remaining findings are implemented as
+recorded in the Implementation status section of
+[findings-and-fixes.md](findings-and-fixes.md).
+
+Commands and results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/soil-amendments.test.ts` | 36 pass, 0 fail |
+| `bunx biome check src/farmbench/engine/agronomy.ts src/farmbench/engine/soil-amendments.ts src/farmbench/tools/registry/soil-amendments.ts src/farmbench/tools/input-schema-fallbacks.ts tests/unit/engine/soil-amendments.test.ts` | No format errors (pre-existing lint warnings) |
+| `bunx tsc --noEmit -p tsconfig.compost-check.json` | exit 0 |
+| `bun test tests/unit/runner/enh-ignored-args-policy.test.ts` | 7 pass, 2 fail — pre-existing shared-tree failures from a parallel worker's edits to `tool-validation.ts`/`registry-types.ts`, unrelated to soil amendments |
+
+Runtime probes (single-seed, no dispatcher run):
+- `apply_soil_amendment {field_id:'F-001', amendment_id:'compost'}` on a
+  flowering stand → `OUT_OF_WINDOW`, `status: rejected`, `harnessErrors: 0`,
+  `enablingTool: get_amendment_status`.
+- `apply_soil_amendment {requireInventory: true}` with no compost lot →
+  `MISSING_INVENTORY`, `enablingTool: order_input`.
+- `apply_soil_amendment` with `priceCents/price_cents/costCents/quantity/qty/rate/acres`
+  → `VALIDATION_ERROR` with `ignoredArgs: ['priceCents','price_cents']` and all
+  keys in `unsupportedArgs`.
+- `applyFinishedCompost` on a 5,500 kg cured windrow → `costCents: 27,500`
+  (5,500 × 5¢/kg), record `nitrogenCreditKgHa: 0`.
+- Zoned vegetative corn with a wind event → zoned `physicalQuality` ratio
+  `1.04` with compost and zone-soil N higher than the unamended control.
+

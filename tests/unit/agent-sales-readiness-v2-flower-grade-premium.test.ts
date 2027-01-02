@@ -35,13 +35,24 @@ function flowerState(
     inventory: [
       ...cooled.inventory,
       ...lots.map((lot) => ({
-        id: lot.id,
+        id:
+          lot.grade === 'cull' || lot.grade === undefined
+            ? lot.id
+            : `${lot.id}-GRADED`,
         productId: lot.productId ?? 'cut_flowers',
         quantity: lot.quantity,
         unit: lot.unit ?? FLOWER_SALE_UNIT,
         ...(lot.grade === undefined ? {} : { grade: lot.grade }),
         valueCents: lot.quantity * 650,
         storageStructureId: 'flower_cooler',
+        ...(lot.grade === 'cull' || lot.grade === undefined
+          ? {}
+          : {
+              gradedAtYearIndex: base.clock.yearIndex,
+              gradedAtDay: base.clock.day,
+              gradedShelfLifeDays: 7,
+              gradedSpoiled: false,
+            }),
         storageQuality: {
           handlingClass: 'ornamental',
           ...(lot.grade === undefined
@@ -83,7 +94,7 @@ describe('get_quality_schedule exposes the flower grade ladder and combined quot
     ]);
     const result = invoke('get_quality_schedule', state, {
       cropId: 'cut_flowers',
-      lotId: 'FL-C',
+      lotId: 'FL-C-GRADED',
     });
     expect(result.code).toBe('OK');
     const data = dataOf<{
@@ -166,7 +177,9 @@ describe('settle_florist_demand matches the direct channel sale contract', () =>
       quantity: cap,
     });
     expect(settled.code).toBe('OK');
-    const leftover = settled.state.inventory.find((lot) => lot.id === 'FL-C');
+    const leftover = settled.state.inventory.find(
+      (lot) => lot.id === 'FL-C-GRADED',
+    );
     expect(leftover?.quantity).toBe(50);
     // The live lot keeps the grade it earned; it is not relabelled cull just
     // because the day's demand was filled.
@@ -175,7 +188,7 @@ describe('settle_florist_demand matches the direct channel sale contract', () =>
       channel: 'flower_cull',
       crop: 'cut_flowers',
       quantity: 50,
-      lotId: 'FL-C',
+      lotId: 'FL-C-GRADED',
     });
     expect(cullSale.code).not.toBe('OK');
   });
@@ -241,7 +254,7 @@ describe('caller grade and price attestations never settle a flower sale', () =>
       channel: 'florist_direct',
       crop: 'cut_flowers',
       quantity: 50,
-      lotId: 'FL-C',
+      lotId: 'FL-C-GRADED',
       grade: 'florist_a',
       premiumCents: 50000,
       priceCentsPerUnit: 99999,
@@ -272,16 +285,19 @@ describe('caller grade and price attestations never settle a flower sale', () =>
   });
 });
 
-describe('post-harvest grading floors an ungraded flower lot', () => {
-  test('hand grading a grade-less flower lot stamps cull, not florist_c', () => {
+describe('post-harvest grading refuses an unsound flower lot', () => {
+  test('grading a grade-less flower lot is refused as UNSOUND_LOT without minting a lot', () => {
     const state = flowerState([{ id: 'FL-U', quantity: 10 }]);
     const result = processHarvestLot(state, 'FL-U', 'hand', state.clock);
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error('expected grading to succeed');
-    const graded = result.state.inventory.find(
-      (lot) => lot.productId === 'cut_flowers' && lot.id !== 'FL-U',
-    );
-    expect(graded?.grade).toBe('cull');
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected the cull lot to be refused');
+    expect(result.code).toBe('UNSOUND_LOT');
+    expect(result.data?.['enablingTool']).toBe('dispose_flower_lot');
+    expect(
+      state.inventory.some(
+        (lot) => lot.productId === 'cut_flowers' && lot.id !== 'FL-U',
+      ),
+    ).toBe(false);
   });
 });
 

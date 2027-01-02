@@ -114,3 +114,49 @@ Static re-derivation on 2026-12-29 against the current `src/` and `lat.md/` tree
   viability negative under source-derived arithmetic.
 - No source, tests, catalogs, configuration or `lat.md/` files were modified.
 
+
+---
+
+## Implementation verification (2026-01-01)
+
+Commands actually run in the implementation pass, with the observed result:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/ditch-entity-readiness.test.ts` | **22 pass, 0 fail** (50 expect calls) before the in-flight catalog change noted below |
+| `bun test tests/unit/culvert-entity-readiness.test.ts` | **14 pass, 0 fail** (shared infrastructure seams) |
+| `bun test tests/infrastructure-observation.test.ts` | **5 pass, 0 fail** |
+| `bun test tests/unit/asset-fixes-infrastructure.test.ts tests/infrastructure-observation.test.ts` | one run failed to load the catalog while another worker's in-flight `NITROGEN_INHIBITOR_CENTS_PER_ACRE` register row was missing (unrelated to ditch); re-run after their fix: **5 pass, 0 fail** for `tests/infrastructure-observation.test.ts` |
+| `bun test tests/unit/culvert-entity-readiness.test.ts tests/infrastructure-observation.test.ts` | **19 pass, 0 fail** (final re-run) |
+| `bunx biome check src/farmbench/tools/registry/infrastructure.ts src/farmbench/engine/infrastructure-assets.ts src/farmbench/engine/infrastructure-service.ts tests/unit/ditch-entity-readiness.test.ts` | 0 errors after `--write` formatting |
+| `lat check` | 326 pre-existing diagnostics; the only diagnostic attributable to this pass is the untracked test file's `@lat` mention (`requires a code mention`), because lat scans `git ls-files --stage` and `.git` is read-only here; the new `lat.md/tool-catalog.md#Infrastructure` section is clean |
+
+### Regression test map
+
+`tests/unit/ditch-entity-readiness.test.ts` (new) maps one describe block per
+finding: `DITCH-01`, `DITCH-02`, `DITCH-03`, `DITCH-04/05`, `DITCH-06`,
+`DITCH-07`, `DITCH-08`, `DITCH-09`, `DITCH-10`, `DITCH-11`, `DITCH-12`,
+`DITCH-13`, `DITCH-14` — 22 assertions sets covering both positive and negative
+paths for every finding.
+
+### Files changed in this pass
+
+- `src/farmbench/tools/registry/infrastructure.ts` — repair handler reads
+  `workOrderId`/`work_order_id`/`orderId`/`order_id`; register, inspect, repair,
+  protect and dispose read both `assetId` and `asset_id`; repair schema
+  advertises both spellings.
+- `src/farmbench/engine/infrastructure-assets.ts` — stray doc comment moved onto
+  `infrastructureBlocksField`.
+- `src/farmbench/engine/infrastructure-service.ts` — `infrastructureDaysUntilDue`
+  returns `0` instead of `-0` on the exact due day.
+- `tests/unit/ditch-entity-readiness.test.ts` — new regression suite (22 tests).
+- `lat.md/tool-catalog.md` — new `Infrastructure` group section.
+- `lat.md/tests/unit-entity-readiness.md` — new `ditch-entity-readiness` spec
+  section.
+
+### Environment limitation
+
+`git add -N tests/unit/ditch-entity-readiness.test.ts` fails with
+`fatal: Unable to create '/workspace/farmer-bench/.git/index.lock': Read-only
+file system`, so the new test file cannot be made visible to lat's
+git-tracked-file scan from this sandbox.

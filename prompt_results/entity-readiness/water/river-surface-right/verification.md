@@ -51,3 +51,32 @@
 - The `bun -e` schema projection imported the registry in a read-only process; it did not mutate
   state, run a tick, or contact a provider.
 - All counts and citations reflect the working tree on 2026-12-29.
+
+## Post-implementation verification (2027-01-02)
+
+Targeted checks only (no full suite, no golden/reference regeneration). The working tree is shared
+with concurrent entity-readiness workers, so several files differ from the audited snapshot.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/water-river-surface-right.test.ts` | **16 pass, 0 fail** (RS-02..RS-12 regressions) |
+| `bun test tests/unit/engine/water-rights.test.ts tests/unit/engine/enh-water-service-status.test.ts` | **10 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/water-domestic-well.test.ts tests/unit/entity-readiness/water-irrigation-window-and-energy.test.ts tests/unit/entity-readiness/water-frost-and-winterisation.test.ts` | **35 pass, 0 fail** |
+| `bun test tests/unit/water-fixes-drought-acquisition.test.ts tests/unit/water-fixes-tariff-observation.test.ts tests/unit/water-fixes-setback-tile.test.ts` | **20 pass, 2 fail** — both failures pre-date this remediation and are unrelated to the river-surface changes: `water-fixes-setback-tile` WF-02 expects the canonical opening to have missing setback distances (the opening now seeds them from parcel features), and WF-14 expects a nightly tile drain that a concurrent tile-drainage edit does not produce. No assertion in this file touches the RS-02..RS-12 code paths. |
+| `bun test tests/unit/entity-readiness/water-river-surface-right.test.ts tests/unit/crossfixes-observation.test.ts` | **22 pass, 2 fail** — `crossfixes-observation` failures are unrelated certification/postharvest hints from other concurrent edits. |
+| `./node_modules/.bin/biome check src/farmbench/engine/water-rights.ts src/farmbench/engine/observe-alerts.ts src/farmbench/engine/scoring.ts tests/unit/entity-readiness/water-river-surface-right.test.ts` | **0 errors** (14 pre-existing warnings in the shared engine files; my test file formatted cleanly with `--write`) |
+| `lat check` | 335 pre-existing shared-tree errors across other workers' `lat.md` edits; **no error references `lat.md/catalog-domains.md`** (the file edited for RS-11) |
+
+### Files changed by this remediation
+
+- `src/farmbench/engine/water-rights.ts` — exclusive expiry predicate in `ensureFieldWater`,
+  `checkIrrigationFeasibility`, `applyIrrigateCompletion`; integer-litre `volumeMl` with clamped
+  `usedMl`; surface-aware `WELL_CAPACITY_EXCEEDED` prose.
+- `src/farmbench/engine/observe-alerts.ts` — drought-aware `waterService.status`; `waterBudget.remainingLitres`
+  honours drought/curtailment; exclusive expiry check in the observation.
+- `src/farmbench/engine/scoring.ts` — `waterRightCapitalCents` expiry predicate aligned to `<=`.
+- `lat.md/catalog-domains.md` — `selectWaterSource` prose corrected to the drought-adjusted filter.
+- `tests/unit/entity-readiness/water-river-surface-right.test.ts` — new regression suite.
+
+No golden/reference artifacts were regenerated (prohibited for this pass); see the findings file for
+the affected artifact classes.

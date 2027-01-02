@@ -11,6 +11,7 @@ import { nextSequenceAfter } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { greenhouseDiseaseFactorForDay } from './greenhouse-climate.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { protectedCoverAcres } from './protected-cultivation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -185,6 +186,25 @@ export interface TransplantState {
 /** Upper bound on retained batches and cells per batch. */
 export const MAX_TRANSPLANT_BATCHES = 12;
 export const MAX_TRANSPLANT_CELLS = 5_000_000;
+/** Bench density: plug cells one covered acre of nursery/greenhouse holds. */
+export const TRANSPLANT_CELLS_PER_COVERED_ACRE = 100_000;
+
+/**
+ * Bench capacity for one field's covered footprint. Purpose: a transplant
+ * batch cannot exceed the physical bench space the cover provides. Owner:
+ * engine transplants. Sync: reads `protectedCoverAcres` so a larger cover
+ * raises proportionally more cells.
+ */
+export function transplantBenchCapacityCells(
+  field: FarmState['fields'][number],
+): number {
+  const coveredAcres = protectedCoverAcres(field);
+  if (!Number.isFinite(coveredAcres) || coveredAcres <= 0) return 0;
+  return Math.min(
+    MAX_TRANSPLANT_CELLS,
+    Math.floor(coveredAcres * TRANSPLANT_CELLS_PER_COVERED_ACRE),
+  );
+}
 /**
  * Night minimum (°C) at or below which an unprotected nursery batch freezes
  * out. Published so the alert, forecast and nightly health pass share one
@@ -235,6 +255,7 @@ export type TransplantResult =
       readonly ok: false;
       readonly code: string;
       readonly enablingTool?: string;
+      readonly reason?: string;
     };
 
 export function transplantHealthPopulationFactor(batch: {
@@ -275,6 +296,14 @@ export function raiseTransplants(
     cells > MAX_TRANSPLANT_CELLS
   ) {
     return { ok: false, code: 'INVALID_QUANTITY' };
+  }
+  const benchCapacityCells = transplantBenchCapacityCells(field);
+  if (cells > benchCapacityCells) {
+    return {
+      ok: false,
+      code: 'BENCH_CAPACITY_EXCEEDED',
+      reason: `batch of ${cells} cells exceeds the ${benchCapacityCells}-cell bench for ${protectedCoverAcres(field)} covered acre(s)`,
+    };
   }
   const resolvedHealthPct = healthPct ?? 100;
   if (

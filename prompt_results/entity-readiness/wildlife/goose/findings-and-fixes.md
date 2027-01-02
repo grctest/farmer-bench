@@ -79,3 +79,38 @@ Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/wildlife
 
 - Prior report contents in this folder were replaced by this re-derivation. No `prior/` or `probes/` directory existed in the folder.
 - Runtime probes were not run; all claims are `source-verified`.
+
+## Implementation status
+
+All seven open findings are implemented and verified. The current working tree
+already carried the engine/registry fixes for WLD-GOOSE-01..06 from prior
+concurrent work in `src/farmbench/engine/wildlife.ts` and
+`src/farmbench/tools/registry/wildlife.ts`; this pass re-verified each one with
+goose-specific regression tests and completed the remaining status/alert and
+catalogue-echo items.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| WLD-GOOSE-01 | High | Implemented and verified | `src/farmbench/engine/wildlife.ts#wildlifeMeanDailyDeficit`, `#wildlifeSeasonLossShare`, `#wildlifeProtectedSeasonShare`, `#economicThresholdForSpecies`, `#wildlifeTreatmentDecision` (season-loss threshold already replaced the `min(0.18, damagePerDay × exposureDays)` formula) | `tests/unit/entity-readiness/wildlife-goose.test.ts` → `WLD-GOOSE-01`: goose threshold for `repellent`/`bird_netting` is unattainable (`> 1`), `netBenefitCentsPerAcre < 0` at pressure 1.0, `wildlifeSeasonLossShare('goose', 1) < 0.03`, `treat === false` at 0.1 and 1.0 |
+| WLD-GOOSE-02 | High | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts#get_wildlife_status` (decision values only from fresh observation; `wildlifeObservedDamageBreakdown`; top-level `enablingTool`), `src/farmbench/engine/wildlife.ts#installWildlifeControl` (`SCOUT_REQUIRED` when payback enforced and no fresh sighting), `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` (fresh-only `fieldFactor`) | `WLD-GOOSE-02` (stale sighting: `fieldDamageFactor: null`, no recommendations, `staleRecommendations.enablingTool`, `enablingTool`), `WLD-GOOSE-02` install (`SCOUT_REQUIRED`, cash unchanged) |
+| WLD-GOOSE-03 | Medium | Implemented and verified | `src/farmbench/engine/wildlife.ts#wildlifeDamageBreakdownFromPressures`, `#wildlifeFieldFactor` (economic-threshold skip removed; proportional damage everywhere) | `WLD-GOOSE-03`: a sub-threshold 0.12 goose sighting yields a positive `damageShare` (~0.0036) and `wildlifeSeasonLossShare` grows monotonically; the existing engine test `sub-threshold pressure still settles proportional damage` also passes |
+| WLD-GOOSE-04 | Low | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts#install_wildlife_control` (reads `enforcePayback`/`enforce_payback`; `advisoryOnly` takes precedence; effective flag echoed) | `WLD-GOOSE-04`: `enforcePayback: false` bypasses the gate and echoes `{enforcePayback: false, advisoryOnly: false}`; `advisoryOnly: true` + `enforcePayback: true` resolves to `enforcePayback: false` |
+| WLD-GOOSE-05 | Low | Implemented and verified | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (wildlife entries), `src/farmbench/tools/registry/wildlife.ts` (`UNKNOWN_PRODUCT` now returns `allowedControlIds`) | `WLD-GOOSE-05`: empty `install_wildlife_control` fails `VALIDATION_ERROR` with multiple issues; empty `get_wildlife_status` fails `VALIDATION_ERROR`; unknown control returns `UNKNOWN_PRODUCT` with `allowedControlIds` |
+| WLD-GOOSE-06 | Low | Implemented and verified | `src/farmbench/engine/wildlife.ts#installWildlifeControl` (`INSUFFICIENT_FUNDS` carries `enablingTool: 'borrow_operating_line'`, `requiredCents`, `cashCents`), `registry/wildlife.ts` merges the payload | `WLD-GOOSE-06`: insufficient cash returns the recovery tool and positive shortfall; ledger object unchanged |
+| WLD-GOOSE-07 | Low | Implemented and verified | `src/farmbench/engine/wildlife.ts#wildlifeAlerts` (new low-severity `wildlife:<field>:rescout` alert for a stale sighting on an in-season seamed field, no pressure %, no complaint), `registry/wildlife.ts#get_wildlife_status` (top-level `enablingTool: 'scout_wildlife'`) | `WLD-GOOSE-07`: stale field raises the rescout alert with `enablingTool: 'scout_wildlife'`, severity low and no `crop_damage` alert; fresh field does not |
+
+No intentional economic contract changes beyond the fixes themselves: a goose
+control remains economically unattractive at any attainable pressure, and the
+threshold/payback surface now agrees with that.
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/wildlife-goose.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/engine/wildlife.test.ts` — 18 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/wildlife-crow.test.ts` — 11 pass, 0 fail.
+- `bunx biome check --write tests/unit/entity-readiness/wildlife-goose.test.ts` — formatting fixed.
+- `bunx biome check src/farmbench/engine/wildlife.ts src/farmbench/tools/registry/wildlife.ts tests/unit/entity-readiness/wildlife-goose.test.ts` — 0 errors (3 pre-existing lint warnings).
+
+### Blockers
+
+None.

@@ -4,7 +4,16 @@ Report for `prompts/plan-prompt/workers-14-elevator-buyer.md`. Re-derived from c
 
 ## Verdict
 
-**Partially functional** — the elevator buyer is an end-to-end working sale outlet (slots, booking, haul, grading, settlement ticket, standing, invariants), but one High gate-bypass and several Medium/Low gaps remain.
+**Functional.** All nine audit findings are implemented and verified (see [Implementation status](findings-and-fixes.md#implementation-status-2026-01-01) and [verification.md](verification.md)).
+
+- **Technical support:** functional. `settle_negotiated_sale` now runs the same severe-moisture/bushel-only gate (`ELEVATOR_REJECTED`) and shared lot settlement guard (`lotSettlementGuard`) as `settle_elevator`/`sell_spot`; the buyer contact is a named catalog person (`markets.contacts[]`); the matrix preview no longer prints a moisture discount it never charges; negotiation sessions publish their `profileTerms`; `get_elevator_slots` exposes the `day` filter through its declared schema; `counterpartyKind('spot_elevator')` is `buyer`.
+- **Economic result:** not re-probed. No fixed-seed 365-day dispatcher run was executed; no runtime success is claimed. Source-derived arithmetic only.
+
+Evidence classes: `source-verified` for the audit pass; `committed-artifact` where a checked-in test is cited; `test-verified` for the implementation pass (EB-01..EB-21 executed).
+
+### Original audit verdict (retained for the record)
+
+**Partially functional** — the elevator buyer is an end-to-end working sale outlet (slots, booking, haul, grading, settlement ticket, standing, invariants), but one High gate-bypass and several Medium/Low gaps remained.
 
 - **Technical support:** partially functional. The slot/queue, haul, grading and settlement loop is wired and reachable. `settle_negotiated_sale` settles an output lot without the severe-moisture, lien or food-safety/outlet guards the elevator/spot paths enforce (`ELEV-H1`).
 - **Economic result:** not re-probed. No fixed-seed 365-day dispatcher run was executed; no runtime success is claimed. Source-derived arithmetic only.

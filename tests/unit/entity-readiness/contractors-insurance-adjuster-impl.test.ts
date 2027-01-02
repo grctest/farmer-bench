@@ -97,6 +97,28 @@ function withCompliance(state: FarmState): FarmState {
   };
 }
 
+/** A qualifying natural event is the persisted evidence that dates a loss. */
+function withLossEvent(state: FarmState, day: number): FarmState {
+  return {
+    ...state,
+    events: [
+      ...state.events,
+      {
+        id: `EVT-LOSS-${day}`,
+        eventId: 'drought',
+        name: 'Drought',
+        day,
+        yearIndex: state.clock.yearIndex,
+        phase: 'morning',
+        startTick: state.clock.yearIndex * 1460,
+        expiresAtTick: state.clock.yearIndex * 1460 + 400,
+        severity: 'high' as const,
+        affectedSystems: ['fields'],
+      },
+    ],
+  };
+}
+
 function enrollCrop(state: FarmState, policyId: string): FarmState {
   const result = invoke('enroll_insurance', state, {
     policyId,
@@ -120,7 +142,7 @@ function settleYear(
 describe('C-1 renewal clears prior settlement markers', () => {
   test('a year-1 claim after a paid year-0 settlement keeps invariants', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-C1');
-    const filed = invoke('report_crop_loss', enrolled, {
+    const filed = invoke('report_crop_loss', withLossEvent(enrolled, 1), {
       policyId: 'POL-C1',
       lossDay: 1,
       reportedDay: 1,
@@ -147,7 +169,7 @@ describe('C-1 renewal clears prior settlement markers', () => {
 
     const year1Claim = invoke(
       'report_crop_loss',
-      withDocuments(renewed.state),
+      withLossEvent(withDocuments(renewed.state), 5),
       { policyId: 'POL-C1', lossDay: 5, reportedDay: 5 },
     );
     expect(year1Claim.code).toBe('OK');
@@ -170,11 +192,15 @@ describe('C-1 renewal clears prior settlement markers', () => {
 describe('H-1 denial stays appealable across the year boundary', () => {
   test('a year-0 final-Night denial is found and paid in year 1', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-H1');
-    const filedLate = invoke('report_crop_loss', inYear(enrolled, 0, 200), {
-      policyId: 'POL-H1',
-      lossDay: 100,
-      reportedDay: 200,
-    });
+    const filedLate = invoke(
+      'report_crop_loss',
+      inYear(withLossEvent(enrolled, 100), 0, 200),
+      {
+        policyId: 'POL-H1',
+        lossDay: 100,
+        reportedDay: 200,
+      },
+    );
     expect(filedLate.code).toBe('CLAIM_LATE');
     const harvested: FarmState = {
       ...withCompliance(filedLate.state),
@@ -250,14 +276,15 @@ describe('H-2 notice clock is pinned to state-dated losses', () => {
     expect(timely.code).toBe('OK');
   });
 
-  test('omitting lossDay with no evidence is a validation error', async () => {
+  test('an unevidenced report is a NO_LOSS_RECORD refusal', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-H2N');
     const result = invoke('report_crop_loss', inYear(enrolled, 0, 50), {
       policyId: 'POL-H2N',
       reportedDay: 50,
     });
-    expect(result.code).toBe('VALIDATION_ERROR');
-    expect(String(dataOf(result)['reason'])).toContain('lossDay');
+    expect(result.code).toBe('NO_LOSS_RECORD');
+    expect(String(dataOf(result)['reason'])).toContain('harvest record');
+    expect(dataOf(result)['enablingTool']).toBe('harvest_field');
   });
 });
 
@@ -392,7 +419,7 @@ describe('M-3 prevented-planting identity preserves hyphenated ids', () => {
 describe('M-4 zero-denial and missing-evidence outcomes are reachable', () => {
   test('a zero-indemnity settlement records a denial appealable as not_denied', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-M4');
-    const filed = invoke('report_crop_loss', enrolled, {
+    const filed = invoke('report_crop_loss', withLossEvent(enrolled, 1), {
       policyId: 'POL-M4',
       lossDay: 1,
       reportedDay: 1,
@@ -493,11 +520,15 @@ describe('M-5 claim windows surface in observation deadlines and alerts', () => 
 
   test('after filing, the hold deadline shows until it clears', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-M5H');
-    const filed = invoke('report_crop_loss', inYear(enrolled, 0, 101), {
-      policyId: 'POL-M5H',
-      lossDay: 100,
-      reportedDay: 101,
-    });
+    const filed = invoke(
+      'report_crop_loss',
+      inYear(withLossEvent(enrolled, 100), 0, 101),
+      {
+        policyId: 'POL-M5H',
+        lossDay: 100,
+        reportedDay: 101,
+      },
+    );
     expect(filed.code).toBe('OK');
     const held = buildObservation(filed.state);
     const holdDeadline = held.deadlines.find(
@@ -545,7 +576,7 @@ describe('L-4 published RMA calendar is visible beside run days', () => {
 describe('L-5 recovery-cap block is discoverable and appealable', () => {
   test('a recovery-cap block records a denial with the policy id', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-L5');
-    const filed = invoke('report_crop_loss', enrolled, {
+    const filed = invoke('report_crop_loss', withLossEvent(enrolled, 1), {
       policyId: 'POL-L5',
       lossDay: 1,
       reportedDay: 1,

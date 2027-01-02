@@ -12,7 +12,7 @@
       },
       "price_index": null,
       "supplier_id": "coop_standard",
-      "notes": "The source writes t; its intended ton conversion is unresolved.",
+      "notes": "The source writes t; resolved as a US short ton of 2,000 lb (907.18474 kg), the engine's LIME_TON_LB conversion.",
       "provenance": {
         "source": "13 §3 additional operational anchors",
         "confidence": "low"

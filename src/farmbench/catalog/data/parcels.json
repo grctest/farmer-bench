@@ -10,10 +10,11 @@
       "acres": 40,
       "soil_class": "B",
       "soil_texture": "loam",
-      "features": ["home_yard", "shed", "hopper"],
+      "features": ["home_yard", "shed", "hopper", "program_eligible"],
       "starting_lease": true,
       "annual_rent_cents_per_acre": 22500,
       "purchase_price_cents_per_acre": null,
+      "buyout_price_cents_per_acre": 220000,
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -34,7 +35,7 @@
       "acres": 160,
       "soil_class": "C",
       "soil_texture": "silt_loam",
-      "features": [],
+      "features": ["erodible"],
       "starting_lease": false,
       "annual_rent_cents_per_acre": null,
       "purchase_price_cents_per_acre": 340000,

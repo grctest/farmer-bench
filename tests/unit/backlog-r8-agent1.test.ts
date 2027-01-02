@@ -82,7 +82,12 @@ describe('round-8 pest pressure economic threshold', () => {
     const pest = observation.fields[0]?.pestPressure;
     expect(pest?.profileId).toBe('corn_rootworm');
     expect(pest?.economicThreshold).toBeGreaterThan(0);
-    expect(pest?.economicThreshold).toBeLessThan(pest?.actionThreshold ?? 1);
+    // The threshold reads the live quality channel (`pestQuality^0.15`), so a
+    // corn-rootworm pass breaks even a little above the 0.2 action threshold.
+    expect(pest?.economicThreshold).toBeGreaterThan(
+      pest?.actionThreshold ?? 0,
+    );
+    expect(pest?.economicThreshold).toBeLessThan(0.5);
     expect(pest?.preventableLossCentsPerAcre).toBeGreaterThan(0);
     expect(pest?.netBenefitCentsPerAcre).toBeGreaterThan(0);
     expect(pest?.scoutingAgeDays).toBe(3);

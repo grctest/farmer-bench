@@ -20,6 +20,7 @@ import {
 } from './machinery.ts';
 import type { CropStand } from './phenology.ts';
 import { generatorInfrastructureFactor } from './power-system.ts';
+import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState, MachineState } from './state/types.ts';
 
@@ -894,6 +895,47 @@ function floodActionTargetIds(
   return undefined;
 }
 
+/** Bounded positive regulator standing credited for reporting a spill. */
+export const REGULATOR_SPILL_REPORT_CREDIT = 1;
+
+/** Full-state helper: persists the reported spill marker and credits standing once. */
+function markSpillReported(
+  state: FarmState,
+  incidentId: string,
+  clock: SimClock,
+): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  const marker = `spill_reported:${incidentId}`;
+  if (applications.includes(marker)) return state;
+  const reported = adjustReputation(
+    {
+      ...state,
+      programsState: {
+        applications: [...applications, marker],
+        funds: state.programsState?.funds ?? {},
+      },
+    },
+    COUNTERPARTY.regulator,
+    REGULATOR_SPILL_REPORT_CREDIT,
+    'chemical spill reported',
+    clock,
+  );
+  return {
+    ...reported,
+    notices: [
+      ...reported.notices,
+      {
+        id: `NOTICE-SPILL-REPORTED-${incidentId}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'SPILL_REPORTED',
+        message: `Chemical spill ${incidentId} reported to the regulator; standing credited`,
+      },
+    ],
+  };
+}
+
 /** Performs one playbook action, charging its cost to the farm. */
 export function respondToIncident(
   state: FarmState,
@@ -1074,22 +1116,28 @@ export function respondToIncident(
     clock,
     resolvedAssetIds,
   );
+  let nextState: FarmState = {
+    ...withAssets,
+    ledger,
+    finance: {
+      ...withAssets.finance,
+      cashCents: settlement.posted
+        ? accountBalanceCents(ledger, 'cash')
+        : withAssets.finance.cashCents,
+    },
+    extendedSystems: {
+      ...withAssets.extendedSystems,
+      incidents: nextIncidents,
+    },
+  };
+  // Reporting a chemical spill to the regulator is a real interaction: persist
+  // the report (once per incident) and credit a small positive standing change.
+  if (incident.kind === 'chemical_spill' && action === 'notify') {
+    nextState = markSpillReported(nextState, incident.id, clock);
+  }
   return {
     ok: true,
-    state: {
-      ...withAssets,
-      ledger,
-      finance: {
-        ...withAssets.finance,
-        cashCents: settlement.posted
-          ? accountBalanceCents(ledger, 'cash')
-          : withAssets.finance.cashCents,
-      },
-      extendedSystems: {
-        ...withAssets.extendedSystems,
-        incidents: nextIncidents,
-      },
-    },
+    state: nextState,
     data: {
       incidentId,
       contained,

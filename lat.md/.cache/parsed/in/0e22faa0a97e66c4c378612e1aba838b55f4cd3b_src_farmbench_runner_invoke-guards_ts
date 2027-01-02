@@ -1,2 +1,2 @@
-v6:55ecbc05c05b559ea8fc9c392c8bd95d2cdaa63a
-{"path":"src/farmbench/runner/invoke-guards.ts","symbols":[{"name":"isTerminatedCallBlocked","kind":"function","startLine":34,"endLine":44,"signature":"function isTerminatedCallBlocked(tool: {"}],"timings":{"readMs":1.7816600000005565,"hashMs":0.028819999999541324,"cacheReadMs":3.195122999997693,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.290965000000142}}
+v6:4eda33fa348b5ee41904d0bc8c9c4cd07aa4c075
+{"path":"src/farmbench/runner/invoke-guards.ts","symbols":[{"name":"isTerminatedCallBlocked","kind":"function","startLine":39,"endLine":49,"signature":"function isTerminatedCallBlocked(tool: {"},{"name":"isTerminatedLoanDefaultCure","kind":"function","startLine":57,"endLine":71,"signature":"function isTerminatedLoanDefaultCure("}],"timings":{"readMs":2.3445670000000973,"hashMs":0.037680000001273584,"cacheReadMs":2.7531200000012177,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.44669900000008056}}

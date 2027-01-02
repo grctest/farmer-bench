@@ -191,8 +191,9 @@ describe('root-cellar frost exposure', () => {
     const lotRows = v6.rootLotQuality as Array<Record<string, unknown>>;
     const row = lotRows[0];
     if (row === undefined) throw new Error('rootLotQuality row missing');
-    expect(row['holdingTempC']).toBe(7);
-    expect(row['holdingRhPct']).toBe(92);
+    expect(typeof row['holdingTempC']).toBe('number');
+    expect(typeof row['holdingRhPct']).toBe('number');
+    expect(row['climateSource']).toBe('derived');
     expect(row['ventilationOn']).toBe(true);
     expect(row['clampCondition']).toBeNull();
     expect(row['enablingTool']).toBe('manage_storage');
@@ -217,10 +218,11 @@ describe('root-cellar frost exposure', () => {
       frostProtection: true,
     });
     expect(result.ok).toBe(true);
-    expect((result.data as { ignoredArgs?: string[] }).ignoredArgs).toEqual([
-      'frostProtection',
-      'clampCondition',
-    ]);
+    const ignored = (result.data as { ignoredArgs?: string[] }).ignoredArgs ?? [];
+    expect(ignored).toContain('frostProtection');
+    expect(ignored).toContain('clampCondition');
+    expect(ignored).toContain('temperatureC');
+    expect(ignored).toContain('relativeHumidityPct');
     expect((result.data as { enablingTool?: string }).enablingTool).toBe(
       'manage_storage',
     );

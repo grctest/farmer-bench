@@ -397,6 +397,14 @@
           },
           "maxItems": 256
         },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
         "practice": {
           "type": "string",
           "maxLength": 65536

@@ -1,14 +1,14 @@
 [
   {
-    "name": "terminate_lease",
-    "description": "Terminate a lease immediately, stopping all future cash-rent installments and scheduled share settlements.",
+    "name": "give_lease_notice",
+    "description": "Give termination notice for a lease on or before its notice day; a timely notice ends the lease at renewal instead of auto-renewing.",
     "domain": "leases",
-    "action": "terminate_lease",
+    "action": "give_lease_notice",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "terminate_leaseInput",
-      "description": "Terminate a lease immediately, stopping all future cash-rent installments and scheduled share settlements.",
+      "title": "give_lease_noticeInput",
+      "description": "Give termination notice for a lease on or before its notice day; a timely notice ends the lease at renewal instead of auto-renewing.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -610,6 +610,9 @@
         "filed_acres": {
           "type": "number"
         },
+        "filed_day": {
+          "type": "number"
+        },
         "floralPurityPct": {
           "type": "number"
         },
@@ -839,6 +842,10 @@
         },
         "magnitude": {
           "type": "number"
+        },
+        "manager_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "manureKg": {
           "type": "number"
@@ -1593,7 +1600,7 @@
       ]
     },
     "outputSchema": {
-      "title": "terminate_leaseOutput",
+      "title": "give_lease_noticeOutput",
       "type": "object",
       "properties": {
         "ok": {

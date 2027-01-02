@@ -12,30 +12,43 @@ Audit of `potato_late_blight` (disease, potato; 7.2/29 °C band, 320 degree-days
 
 ## Overall verdict
 
-**Partially functional**
+**Fully functional** (implementation pass 2027-01-02; see
+`findings-and-fixes.md#implementation-status`).
 
-The whole-field potato late-blight loop exists end to end: the published profile
-is unambiguous, weather/GDD infection pressure is seeded and bounded, daily
-pressure reaches yield via the quality product, and harvest applies a
-protectant-window grade/value adjustment to the lot that sale outlets read.
-Three material gaps and several localized gaps remain (see
-`findings-and-fixes.md`):
+The whole-field and zoned potato late-blight loop exist end to end: the
+published profile is unambiguous, weather/GDD infection pressure is seeded and
+bounded, daily pressure reaches yield via the quality product, and both the
+whole-field and zoned harvest apply the protectant-window grade/value
+adjustment to the lot that sale outlets read. The implementation pass closed
+the previously open gaps:
 
-- Zoned potato harvest drops the protectant-window settlement entirely (F-01).
-- Two independent blight-pressure models disagree about what "pressure" is, and
-  the harvest grade path uses the model that does **not** implement the
-  published 320 GDD / 10 h leaf-wetness terms (F-02).
-- The free `scout_field` pressure read records a weather-blind generic disease
-  ramp rather than the persisted infection pressure, and alerts are driven from
-  that (F-03).
-- No beneficial organism targets `potato_late_blight`; `release_beneficials`
-  refuses on potato (F-04).
-- The spray booking gate does not enforce `susceptibleStages` (F-05).
+- Zoned potato harvest now runs the protectant-window settlement (F-01).
+- Potato harvest grading and the crop spray-window alert use the profile-driven
+  `stand.infectionPressure` (7.2/29 °C, 320 GDD, 10 h leaf wetness) as the
+  blight authority, with the legacy `cropQuality.blightPressure` only as a
+  fallback (F-02).
+- `scout_field` records the persisted infection pressure and alerts follow it
+  (F-03).
+- A `bacillus_subtilis` biofungicide beneficial targets `potato_late_blight`
+  (F-04).
+- The spray booking gate enforces `susceptibleStages` and refuses out-of-stage
+  potato fungicides (F-05).
+- `pestDailyGrowth` is wired into the advisory output (F-06).
+- The disease-profile `pestSettledValueFactor` bypass is documented (F-07).
+- The potato spray-window alert names its 0.3 window floor as "spray-window
+  action pressure" rather than an unqualified action threshold (F-08).
+- The stale potato blight record is scoped to potato and cannot leak into a
+  following non-potato lot (F-09).
+
+Regression coverage lives in
+`tests/unit/entity-readiness/pests-potato-late-blight.test.ts` (12 tests) and
+`tests/unit/engine/potato-late-blight-zoned.test.ts` (5 tests).
 
 ## Separate results
 
-- **Technical support:** Partially functional. 3 of 11 stages fully pass (1, 3, 5);
-  stages 2, 4, 6, 7, 8, 9 and 10 are partial; stage 11 is not runtime-verified.
+- **Technical support:** Fully functional. All 11 stages are wired and verified
+  by source and targeted regression tests; stage 11 remains source-derived for
+  the seeded 365-day economics (no fixed-seed dispatcher run was executed).
 - **Economic result:** Not measured. No fixed-seed 365-day run was probed.
   Source arithmetic only: potato catalog value = 550 cwt/ac × 1,200 ¢/cwt =
   660,000 ¢/acre, so the published breakeven pressure is

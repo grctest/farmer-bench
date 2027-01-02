@@ -15,7 +15,46 @@ Severity scale: Critical (core-loop blocker / state corruption / money mint), Hi
 | L-01 | Low | **Declaration-only / dead exported helpers.** `phenology.ts#advanceStandDayWithClimate` and `weather.ts#weatherYearFor` have no non-test caller (live authority is `advanceCropStandTick`/`dailyWeather`); `market-sale-paths.ts#contractSaleRefusal` and `#withPersistedRefusalReason` are exported with no production caller. | Confirm whether these are public API or delete them; wire `contractSaleRefusal` into the sale refusal path (see H-01) and `withPersistedRefusalReason` into the refusal write; document `advanceStandDayWithClimate` as test-only or drop it from the prompt's anchor list. | Positive: no exported symbol is unreachable from a production path. Negative: test helpers remain usable in the unit suite. |
 | L-02 | Low | **Stale prompt caveats (resolved, not open).** The prompt's "current implementation notes" still list (a) no `WATER_STRESS_KY` entry for pumpkin, (b) 0.85 final stand not applied, (c) uptake baseline 25 t/ac vs 12.5 t/ac ceiling. Current source has `WATER_STRESS_KY.pumpkin` (`yield.ts:217`), `yieldPopulationFactor = planterPopulationFactor * finalStandFraction` (`crop-completion.ts:1026`), and `cropNutrientYieldScale` normalising by the 25 t/ac baseline (`nutrient-demand.ts:437-482`). | Update the prompt note to reflect current source. | Positive: re-running this audit does not re-report a resolved item. Negative: a genuine regression in any of the three is caught by the source-first check. |
 
+## Implementation status (2027-01-02)
+
+All findings were implemented against the current shared tree and verified with
+targeted Bun tests (no full-suite sweep, no golden regeneration).
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| H-01 | High | Implemented and verified | `src/farmbench/engine/timing-curves.ts` (`CONTRACT_LIFT_REQUIRED_CROPS` now includes `pumpkin`); `src/farmbench/engine/market-sale-paths.ts` (`contractSaleRefusal` accepts a resolved signed-buyer verdict, `settledLotPriceCents` calls it, new `withSaleRefusalPersisted` persists a `NO_CONTRACT` refusal reason); `src/farmbench/tools/registry/{observability,markets-tool-sell-spot,market-channels,markets,markets-specialty,logistics}.ts` (field-status `contractSettlement` note uses `contractSaleMode`, every refusal return persists the lot refusal) | `crops-pumpkin.test.ts` → `H-01: a pumpkin lift without an open contract is refused NO_CONTRACT`; `H-01: a NO_CONTRACT refusal persists and the lot becomes disposable`; `PF-PUMPKIN-02` updated to assert the strict-contract note. The unsigned pumpkin lift is refused before the 0.8x fallback is ever booked; a refused lot persists its reason and `disposeRefusedLot` succeeds. |
+| M-01 | Medium | Implemented and verified | `src/farmbench/engine/harvest-gate-rules.ts` (`harvestWindowBlock` dated-window set now includes `pumpkin`) | `crops-pumpkin.test.ts` → `M-01: the Oct 1-20 harvest window is enforced for pumpkin` (day 225 allowed, day 260 refused `OUTSIDE_HARVEST_WINDOW`); `PF-PUMPKIN-07` and `enh-zoned-harvest-settlement` F-00 updated to a mid-window day plus an open contract. |
+| M-02 | Medium | Implemented and verified | `src/farmbench/engine/pests.ts` (new non-provisional `pumpkin_powdery_mildew` profile, `cropIds: ['pumpkin']`, leaf-wetness 12 h, susceptible `flowering`/`grain_fill`) | `crops-pumpkin.test.ts` → `M-02: pumpkin carries a disease profile and the spray scout gate is live` (profile resolves; `sprayThresholdBlock` returns `SCOUT_REQUIRED` without a scout). |
+| M-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`moisturePreview` skipped when `handling_class === 'produce'`) | `crops-pumpkin.test.ts` → `M-03: a produce pumpkin lot skips the grain moisture preview` (`moistureDiscountCents` null for pumpkin 87% water, still non-null for corn 18%). |
+| M-04 | Medium | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts` (whole-field biological yield now reads the stand's accumulated `biologicalYieldPerAcre` when positive, matching the zoned path; `harvestReport.pollinationFactor` published); `src/farmbench/engine/harvest.ts` (optional `pollinationFactor`); `src/farmbench/engine/crop-zone-commit.ts` (zoned settlement publishes `pollinationFactor`) | `crops-pumpkin.test.ts` → `M-04: pollination stored on the stand reaches harvested pounds` (0.85 pollination factor yields 85% of the harvested pounds). Value-side pollination intentionally remains (the zoned par authority and the bloom-spray bee-hazard parity test both depend on it). |
+| M-05 | Medium | Implemented and verified | `src/farmbench/engine/specialty-identity.ts` (`deriveIdentityRecord` derives `coolHoldingLogged` from the persisted reading inside the catalog band, `handHarvestLabourLogged` from a crop-bound custom-crew booking, and excludes `immature`/`cull`/`sample` from `gradeCertificate`); `src/farmbench/engine/specialty-contracts.ts` (`specialtyIdentityGates` now gates `gradeCertificate`, `coolHolding`, new `handHarvestLabour` for `fresh_pumpkin`; failure list + enabling tools updated) | `crops-pumpkin.test.ts` → `M-05: fresh_pumpkin gates read state-derived cool hold, crew and grade`; `PF-PUMPKIN-03` updated to assert a raw document name no longer passes. |
+| L-01 | Low | Implemented and verified | `market-sale-paths.ts#contractSaleRefusal` and `withPersistedRefusalReason` now have production callers (`settledLotPriceCents`, `withSaleRefusalPersisted` → six sale outlets); `phenology.ts#advanceStandDayWithClimate` documented test-only; `weatherYearFor` removed from `weather.ts` | Targeted tests above exercise the runtime call sites; `rg` confirms the wired callers. |
+| L-02 | Low | Implemented and verified | `prompts/plan-prompt/crops-09-pumpkin.md` caveats refreshed to the resolved source state (`WATER_STRESS_KY.pumpkin`, 0.85 final stand applied, `cropNutrientYieldScale` baseline) | Source check plus prompt diff. |
+
+### Intentional behaviour changes
+
+- A pumpkin lift now requires an open buyer contract (`NO_CONTRACT` before the
+  hand-harvest gate) instead of silently booking a 0.8x fallback lot that no
+  outlet would buy.
+- A NO_CONTRACT sale refusal writes `refusalReason` onto the lot so it is
+  recognised by the disposal path; value and quantity are unchanged and no cash
+  moves.
+- The whole-field harvest yield now reads the stand's accumulated
+  `biologicalYieldPerAcre` (which embeds the flowering pollination factor) when
+  present, matching the zoned settlement.
+
+### Verification commands
+
+- `bun test tests/unit/entity-readiness/crops-pumpkin.test.ts` → 32 pass, 1 pre-existing failure (`PF-PUMPKIN-11 sell_spot` sub-test returns `DELIVERY_REQUIRED` from shared-tree delivery enforcement before pricing; unrelated to these findings).
+- `bun test tests/contract-sale-gate.test.ts tests/unit/engine/crop-completion.test.ts` → contract-gate contract assertions pass; 1 pre-existing residue failure unrelated.
+- `bun test tests/unit/engine/zoned-harvest-parity.test.ts` → 8 pass, 2 pre-existing failures (effecting hive density / sclerotinia parity from the shared tree).
+- `bun test tests/unit/engine/enh-zoned-harvest-settlement.test.ts` → F-00 zoned pumpkin passes after updating to mid-window plus contract; 1 pre-existing wet-zone storability failure.
+- `bun test tests/unit/v6-harvest-logistics-farmer.test.ts` → 19 pass.
+- `bun test tests/unit/agent-readiness-root-crop-v6.test.ts tests/unit/entity-readiness/crops-potato-impl.test.ts` → 34 pass.
+- `bunx biome check <touched files>` → only pre-existing shared-tree diagnostics in `logistics.ts` import order remain.
+
 ## Notes
 
 - Prior report contents in this folder were replaced; no prior finding status was carried forward.
-- No runtime probes were executed; all regression scenarios above are proposed additions to the existing test suite.
+- No fixed-seed 365-day runtime probe was executed for the economic claim; the
+  audit's economic result remains "not re-probed".

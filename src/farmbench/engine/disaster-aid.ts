@@ -1,5 +1,6 @@
 /** Event-linked feed and grazing disaster aid with a 30-day notice clock. */
 import { PHASES_PER_DAY } from '../core/calendar.ts';
+import { forageFor } from './forage.ts';
 import { claimNoticeMet } from './non-crop-insurance.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -93,6 +94,8 @@ export interface AidFiling {
   /** Day the filing was recorded; the notice clock runs from loss to filed. */
   readonly filedDay?: number;
   readonly acres: number;
+  /** Field the filing is anchored to; caps acres when state changed later. */
+  readonly fieldId?: string;
   readonly documents: readonly string[];
 }
 
@@ -138,28 +141,12 @@ export function recordAidFiling(
       entry.eventId === recorded.eventId &&
       entry.yearIndex === recorded.yearIndex,
   );
-  let next: AidFiling = recorded;
   if (prior !== undefined) {
-    // A paid claim fixes the recorded loss and filing days; later re-filings
-    // can never rewrite evidence the settlement already priced.
-    if (
-      (state.programsState?.applications ?? []).includes(
-        disasterAidDedupeKey(recorded.eventId, recorded.yearIndex),
-      )
-    ) {
-      return state;
-    }
-    const priorFiledDay =
-      prior.filedDay ?? recorded.filedDay ?? state.clock.day;
-    const earliestFiledDay = Math.min(
-      priorFiledDay,
-      recorded.filedDay ?? state.clock.day,
-    );
-    if (earliestFiledDay - recorded.lossDay < priorFiledDay - prior.lossDay) {
-      return state;
-    }
-    next = { ...recorded, filedDay: earliestFiledDay };
+    // The first filing fixes the loss day, filed day, acres and documents a
+    // later settlement prices; a re-filing may add nothing and rewrites nothing.
+    return state;
   }
+  const next = recorded;
   const filings = [
     ...existing.filter(
       (entry) =>
@@ -182,6 +169,97 @@ export function farmAcreageForAid(state: FarmState): number {
       total + Math.max(0, field.acres ?? 0, field.pastureAcres ?? 0),
     0,
   );
+}
+
+/**
+ * Acre ceiling for one aid filing, derived from persisted field state. A
+ * named field caps the filing at that field's area; without a field id the
+ * whole-farm total is the hard bound. Grazing aid is capped by the persisted
+ * pasture acreage instead, so a crop-only farm cannot claim a grazing loss.
+ */
+export function aidAcreageCeilingFor(
+  state: FarmState,
+  fieldId: string | undefined,
+  kind: DisasterAidKind = 'feed',
+): number {
+  if (kind === 'grazing') return pastureAcreageFor(state, fieldId);
+  if (fieldId === undefined) return farmAcreageForAid(state);
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return 0;
+  return Math.max(0, field.acres ?? 0, field.pastureAcres ?? 0);
+}
+
+/** Persisted pasture acreage on the farm, optionally for a single field. */
+export function pastureAcreageFor(
+  state: FarmState,
+  fieldId: string | undefined,
+): number {
+  const fields =
+    fieldId === undefined
+      ? state.fields
+      : state.fields.filter((field) => field.id === fieldId);
+  return fields.reduce(
+    (total, field) => total + Math.max(0, field.pastureAcres ?? 0),
+    0,
+  );
+}
+
+/** State-derived evidence backing one aid kind instead of a caller string. */
+export interface AidEvidence {
+  readonly kind: DisasterAidKind;
+  readonly fieldId?: string | undefined;
+  /** Persisted acreage that bounds the claim for this kind. */
+  readonly acres: number;
+  /** True when a persisted pasture/forage record exists for the field. */
+  readonly pastureRecord: boolean;
+}
+
+/** True when persisted state carries a pasture record for the filed field. */
+function hasPersistedPastureRecord(
+  state: FarmState,
+  fieldId: string | undefined,
+): boolean {
+  const fields =
+    fieldId === undefined
+      ? state.fields
+      : state.fields.filter((field) => field.id === fieldId);
+  const yearIndex = state.clock.yearIndex;
+  const forageFields = forageFor(state)?.fields ?? [];
+  return fields.some(
+    (field) =>
+      (field.pastureAcres ?? 0) > 0 &&
+      (field.forageKgHa !== undefined ||
+        forageFields.some(
+          (record) =>
+            record.fieldId === field.id && record.cutYearIndex === yearIndex,
+        )),
+  );
+}
+
+/**
+ * Resolves the persisted evidence for one aid kind. Grazing aid is grounded in
+ * the state's own pasture acreage and standing-forage record; a caller's
+ * `pasture_records` document string cannot substitute for either.
+ */
+export function aidEvidenceForKind(
+  state: FarmState,
+  kind: DisasterAidKind,
+  fieldId: string | undefined,
+): AidEvidence {
+  if (kind === 'feed') {
+    return {
+      kind,
+      ...(fieldId === undefined ? {} : { fieldId }),
+      acres: aidAcreageCeilingFor(state, fieldId, 'feed'),
+      pastureRecord: false,
+    };
+  }
+  return {
+    kind,
+    ...(fieldId === undefined ? {} : { fieldId }),
+    acres: pastureAcreageFor(state, fieldId),
+    pastureRecord: hasPersistedPastureRecord(state, fieldId),
+  };
 }
 
 function eventCoversLossDay(
@@ -302,6 +380,7 @@ export interface DisasterAidStatusRow {
   readonly eventId: string;
   readonly documents: readonly string[];
   readonly requiredDocuments: readonly string[];
+  readonly missingDocuments: readonly string[];
   readonly acres: number;
   readonly lossDay: number;
   readonly maxAcres: number;
@@ -310,6 +389,7 @@ export interface DisasterAidStatusRow {
   readonly recoveryCapCents: number;
   readonly daysToNoticeDeadline: number;
   readonly claimed: boolean;
+  readonly enablingTool: 'file_disaster_aid_documents';
 }
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
@@ -327,32 +407,47 @@ export function disasterAidStatus(
   const yearIndex = state.clock.yearIndex;
   const requiredDocuments = aidRequiredDocuments(kind);
   const poolRemainingCents = disasterAidPoolRemaining(state, kind);
-  const maxAcres = farmAcreageForAid(state);
+  const maxAcres = aidAcreageCeilingFor(state, undefined, kind);
   const applications = state.programsState?.applications ?? [];
   const events = state.events.flatMap((event) => {
     if (event.yearIndex !== yearIndex) {
       return [];
     }
-    // The filed loss day, not the readout day, decides whether the event
-    // window covers the loss — the same anchor evaluateDisasterAid uses.
-    const filing = aidFilingFor(state, event.eventId, yearIndex);
     if (
-      filing === undefined ||
-      requiredDocuments.some((document) => !filing.documents.includes(document))
+      !(FORAGE_DISASTER_EVENTS as readonly string[]).includes(event.eventId)
     ) {
       return [];
     }
-    if (!disasterEventActiveOnDay(state, event.eventId, filing.lossDay)) {
+    const activeNow =
+      event.startTick <= state.clock.ticks &&
+      event.expiresAtTick > state.clock.ticks;
+    // The filed loss day, not the readout day, decides whether the event
+    // window covers the loss — the same anchor evaluateDisasterAid uses.
+    const filing = aidFilingFor(state, event.eventId, yearIndex);
+    const filed =
+      filing !== undefined &&
+      requiredDocuments.every((document) =>
+        filing.documents.includes(document),
+      ) &&
+      disasterEventActiveOnDay(state, event.eventId, filing.lossDay);
+    if (!filed && !activeNow) {
       return [];
     }
+    const documents = filed ? filing.documents : [];
+    const missingDocuments = requiredDocuments.filter(
+      (document) => !documents.includes(document),
+    );
+    const lossDay = filed ? filing.lossDay : event.day;
+    const acres = filed ? filing.acres : 0;
     const encodedEvent = encodeURIComponent(event.eventId);
     return [
       {
         eventId: event.eventId,
-        documents: filing.documents,
+        documents,
         requiredDocuments,
-        acres: filing.acres,
-        lossDay: filing.lossDay,
+        missingDocuments,
+        acres,
+        lossDay,
         maxAcres,
         poolRemainingCents,
         priorRecoveryCents: disasterRecoveryPaidCents(
@@ -361,16 +456,17 @@ export function disasterAidStatus(
           undefined,
           yearIndex,
         ),
-        recoveryCapCents: disasterRecoveryCapCents(filing.acres),
+        recoveryCapCents: disasterRecoveryCapCents(acres),
         daysToNoticeDeadline: Math.max(
           0,
-          DISASTER_AID_NOTICE_DAYS - (state.clock.day - filing.lossDay),
+          DISASTER_AID_NOTICE_DAYS - (state.clock.day - lossDay),
         ),
         claimed: applications.some(
           (application) =>
             application.startsWith('disaster_aid:') &&
             application.includes(`:${encodedEvent}:`),
         ),
+        enablingTool: 'file_disaster_aid_documents' as const,
       },
     ];
   });
@@ -505,7 +601,9 @@ export function evaluateDisasterAid(
     if (
       filing.lossDay !== input.lossDay ||
       input.acres !== filing.acres ||
-      input.acres > farmAcreageForAid(state)
+      input.acres > farmAcreageForAid(state) ||
+      input.acres >
+        aidAcreageCeilingFor(state, filing.fieldId, input.kind)
     ) {
       return {
         eligible: false,
@@ -516,11 +614,26 @@ export function evaluateDisasterAid(
       };
     }
   }
+  // Grazing aid is grounded in persisted pasture state: the acreage and the
+  // standing-forage record come from the farm, never from caller strings.
+  if (input.kind === 'grazing') {
+    const evidence = aidEvidenceForKind(state, 'grazing', filing?.fieldId);
+    if (!evidence.pastureRecord || evidence.acres <= 0) {
+      return {
+        eligible: false,
+        code: 'UNVERIFIED_DOCUMENT',
+        paymentCents: 0,
+        poolRemainingCents,
+        dueDay: input.reportedDay,
+      };
+    }
+  }
   if (
     !Number.isFinite(input.acres) ||
     input.acres <= 0 ||
     (input.maxAcres !== undefined && input.acres > input.maxAcres) ||
-    input.acres > farmAcreageForAid(state)
+    input.acres > farmAcreageForAid(state) ||
+    input.acres > aidAcreageCeilingFor(state, filing?.fieldId, input.kind)
   ) {
     return {
       eligible: false,

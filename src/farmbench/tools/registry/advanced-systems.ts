@@ -49,6 +49,7 @@ import {
   ecosystemSettlementOnceKey,
   verifyEcosystemCreditsFromState,
 } from '../../engine/ecosystem-markets.ts';
+import { assertLotSaleable } from '../../engine/elevator.ts';
 import {
   activeHazardCount,
   compoundEventFactor,
@@ -64,6 +65,7 @@ import {
   type ZonePlanSpec,
   type ZoneSample,
 } from '../../engine/field-zones.ts';
+import { placeInputOrder } from '../../engine/input-market.ts';
 import {
   ROLE_WAGE_BAND,
   type WorkerRole,
@@ -130,11 +132,12 @@ import {
   optionHedgeExposure,
   optionInTheMoney,
   optionIntrinsicValueCents,
+  optionMaintenanceFloorCents,
   optionMaintenanceMarginPct,
-  optionMaintenanceRequiredCents,
   optionMarginCallCents,
   optionMarkValueCents,
   optionSettlementCashFlowCents,
+  optionSettlementUnderlyingCents,
   settleOptionPosition,
   structuredMarketingPayoffCents,
 } from '../../engine/options.ts';
@@ -197,6 +200,7 @@ import {
 } from './certification.ts';
 import {
   catalogLeaseRentPerAcreCents,
+  leasesToolEntries,
   resolveLeaseNegotiationLandlordId,
 } from './leases.ts';
 import { contractorContext } from './machinery/hire-contractor.ts';
@@ -257,11 +261,14 @@ export const PUBLISHED_CONTRACTOR_SERVICES: readonly ContractorService[] = [
   'plant',
   'drill',
   'combine_harvest',
+  'potato_harvest',
   'spraying',
   'hauling',
   'trucking',
   'tiling',
   'baling',
+  'irrigation',
+  'construct',
 ];
 
 const negotiationTool: OrderedToolDefinition = {
@@ -351,17 +358,22 @@ const optionsTool: OrderedToolDefinition = {
           hedgeExposure: optionHedgeExposure(state, position.underlyingCropId),
           maintenanceMarginPct,
           maintenanceRequiredCents: shortOpen
-            ? optionMaintenanceRequiredCents({
+            ? optionMaintenanceFloorCents(
+                state,
                 position,
                 underlyingPriceCents,
-                maintenancePct: maintenanceMarginPct,
-              })
+                maintenanceMarginPct,
+              )
             : 0,
           marginCallCents: shortOpen
             ? optionMarginCallCents({
                 position,
                 underlyingPriceCents,
                 maintenancePct: maintenanceMarginPct,
+                standingScore: getReputationScore(
+                  state,
+                  COUNTERPARTY.processor,
+                ),
               })
             : 0,
           enablingTool: 'settle_option',
@@ -405,11 +417,29 @@ const ecosystemTool: OrderedToolDefinition = {
           evidenceLogged: evidenceSummary.evidenceLogged,
           requiredActions: evidenceSummary.requiredActions,
           navCents:
-            program === undefined ? 0 : ecosystemNavCents(record, program),
+            program === undefined
+              ? 0
+              : hasLedgerOnceKey(
+                    state.ledger,
+                    ecosystemSettlementOnceKey(record),
+                  )
+                ? // A ledger settlement without the record marker is already
+                  // cash, so the read tool must not report it as NAV.
+                  0
+                : ecosystemNavCents(record, program),
           pendingClawbackCents:
             program === undefined
               ? 0
-              : ecosystemPendingClawbackCents(record, program, state.clock),
+              : ecosystemPendingClawbackCents(
+                  record,
+                  program,
+                  state.clock,
+                  ecosystemCreditsSettled(record) ||
+                    hasLedgerOnceKey(
+                      state.ledger,
+                      ecosystemSettlementOnceKey(record),
+                    ),
+                ),
         };
       });
       return {
@@ -475,13 +505,6 @@ const openNegotiationTool: OrderedToolDefinition = {
       const profiles = context?.catalog?.negotiation?.profiles ?? [];
       const profileId = stringArg(input, 'profileId');
       const kind = stringArg(input, 'counterpartyKind');
-      const profile =
-        profileId.length > 0
-          ? profiles.find((candidate) => candidate.id === profileId)
-          : profiles.find((candidate) => candidate.counterparty_kind === kind);
-      if (profile === undefined) {
-        return { state, code: 'UNKNOWN_PROFILE', data: { profileId, kind } };
-      }
       const subjectKind = stringArg(input, 'subjectKind') || 'input';
       if (!['input', 'output', 'lease', 'wage'].includes(subjectKind)) {
         return {
@@ -490,6 +513,41 @@ const openNegotiationTool: OrderedToolDefinition = {
           data: { subjectKind },
         };
       }
+      const requestedProfile =
+        profileId.length > 0
+          ? profiles.find((candidate) => candidate.id === profileId)
+          : profiles.find((candidate) => candidate.counterparty_kind === kind);
+      if (requestedProfile === undefined) {
+        return { state, code: 'UNKNOWN_PROFILE', data: { profileId, kind } };
+      }
+      const leaseProfile = profiles.find(
+        (candidate) => candidate.counterparty_kind === 'landlord',
+      );
+      if (
+        subjectKind === 'lease' &&
+        profileId.length > 0 &&
+        requestedProfile.counterparty_kind !== 'landlord'
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            subjectKind,
+            profileId,
+            expectedProfileId: leaseProfile?.id ?? 'neg-landlord-standard',
+            reason:
+              'a lease negotiation must use the landlord profile; the requested profile is for another counterparty kind',
+            enablingTool: 'open_negotiation',
+          },
+        };
+      }
+      // A lease subject always prices with the landlord profile regardless of
+      // a caller kind, so the session cannot mix supplier terms and landlord
+      // standing.
+      const profile =
+        subjectKind === 'lease' && leaseProfile !== undefined
+          ? leaseProfile
+          : requestedProfile;
       const market = state.market ?? createMarketState();
       const subjectId = stringArg(input, 'subjectId');
       let fairPriceCents =
@@ -734,7 +792,9 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
                 acceptExpiresYearIndex: result.session.expiresYearIndex,
                 acceptExpiresDay: result.session.expiresDay,
                 acceptExpiryNote:
-                  'settle_negotiated_sale before this window closes; the Night sweep expires accepted sessions',
+                  result.session.subjectKind === 'input'
+                    ? 'settle_negotiated_input before this window closes; the Night sweep expires accepted sessions'
+                    : 'settle_negotiated_sale before this window closes; the Night sweep expires accepted sessions',
               }
             : {}),
           ignoredArgs: Number.isFinite(callerFairPriceCents)
@@ -853,6 +913,18 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
             expectedLotId: subjectLotId,
             reason: 'settled lot must match the negotiated subject lot',
           },
+        };
+      }
+      // The shared severe-moisture/bushel-only gate runs before the lot
+      // settlement guard: a negotiated output sale must refuse a wet or
+      // non-bushel lot with the same `ELEVATOR_REJECTED` shape every other
+      // elevator outlet returns, and never reach sellSpotLot.
+      const saleGate = assertLotSaleable(lot, context?.catalog?.grainHandling);
+      if (saleGate !== null) {
+        return {
+          state,
+          code: 'ELEVATOR_REJECTED',
+          data: { sessionId, lotId: lot.id, ...saleGate },
         };
       }
       // A negotiated output sale consumes the subject lot through sellSpotLot,
@@ -1068,6 +1140,257 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
   },
 };
 
+const settleNegotiatedInputTool: OrderedToolDefinition = {
+  order: 120.6,
+  tool: {
+    name: 'settle_negotiated_input',
+    domain: 'negotiation',
+    action: 'settle',
+    phase: 'M/A/E',
+    description:
+      'Settle an accepted supplier input negotiation into a prepaid input order: the agreed unit price (inside the published engine-mark band) is applied to the order, the ledger posts the prepaid debit, delivery is scheduled and supplier standing is credited when the order delivers. The accepted session price is the only price authority; caller priceCents is ignored, and an out-of-band price is refused before any order posts.',
+    inputSchema: schemaWithExtraArgs('settle_negotiated_input', 'negotiation', {
+      sessionId: { type: 'string' },
+      productId: { type: 'string' },
+      quantity: { type: 'number' },
+      priceCents: { type: 'number' },
+    }),
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const sessionId = stringArg(input, 'sessionId');
+      const sessions = state.negotiation?.sessions ?? [];
+      const session = sessions.find((candidate) => candidate.id === sessionId);
+      if (session === undefined) {
+        return { state, code: 'UNKNOWN_SESSION', data: { sessionId } };
+      }
+      const liveSession = expireNegotiationSession(
+        session,
+        state.clock.yearIndex,
+        state.clock.day,
+      );
+      if (liveSession.status !== session.status) {
+        return {
+          state: {
+            ...state,
+            negotiation: {
+              ...state.negotiation,
+              sessions: sessions.map((candidate) =>
+                candidate.id === session.id ? liveSession : candidate,
+              ),
+            },
+          },
+          code: 'EXPIRED',
+          data: {
+            sessionId,
+            expiresYearIndex: session.expiresYearIndex,
+            expiresDay: session.expiresDay,
+            enablingTool: 'reopen_negotiation',
+          },
+        };
+      }
+      if (session.subjectKind !== 'input') {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            reason: 'only input negotiations settle as input orders',
+          },
+        };
+      }
+      if (session.counterpartyKind !== 'supplier') {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            counterpartyKind: session.counterpartyKind,
+            reason: 'only a supplier negotiation settles into an input order',
+          },
+        };
+      }
+      const acceptedOffer = negotiationAcceptedOffer(session);
+      const agreedPriceCents = negotiationAgreedPriceCents(session);
+      if (acceptedOffer === null || agreedPriceCents === null) {
+        return {
+          state,
+          code: 'PRECONDITION_FAILED',
+          data: { sessionId, status: session.status },
+        };
+      }
+      if (session.note === 'settled') {
+        return { state, code: 'ALREADY_SETTLED', data: { sessionId } };
+      }
+      const products = context?.catalog?.products.products ?? [];
+      const suppliers = context?.catalog?.products.supplier_policies ?? [];
+      const subjectProductId =
+        stringArg(input, 'productId') ||
+        stringArg(input, 'product_id') ||
+        session.subjectId ||
+        '';
+      const product = products.find(
+        (candidate) => candidate.id === subjectProductId,
+      );
+      if (product === undefined) {
+        return {
+          state,
+          code: 'UNKNOWN_ID',
+          data: { sessionId, productId: subjectProductId },
+        };
+      }
+      const supplier =
+        suppliers.find(
+          (candidate) => candidate.id === session.counterpartyId,
+        ) ??
+        suppliers.find((candidate) => candidate.id === product.supplier_id);
+      if (supplier === undefined) {
+        return {
+          state,
+          code: 'UNKNOWN_ID',
+          data: { sessionId, supplierId: product.supplier_id },
+        };
+      }
+      const offerQuantity =
+        acceptedOffer.quantity !== undefined && acceptedOffer.quantity > 0
+          ? acceptedOffer.quantity
+          : undefined;
+      const callerQuantity =
+        input['quantity'] !== undefined
+          ? numberArg(input, 'quantity', 0)
+          : undefined;
+      const quantity = offerQuantity ?? callerQuantity ?? 0;
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            reason:
+              'accepted input offer must record a positive quantity before settlement',
+            enablingTool: 'make_negotiation_offer',
+          },
+        };
+      }
+      const offerUnit = acceptedOffer.unit;
+      if (offerUnit !== undefined && offerUnit !== product.base_price.unit) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            productId: product.id,
+            offerUnit,
+            productUnit: product.base_price.unit,
+            reason: 'offer unit must match the input product unit',
+          },
+        };
+      }
+      // The session persists the catalogue mark resolved at open; the agreed
+      // price must sit inside the published band around that mark.
+      const persistedSession = session as PersistedNegotiationSession;
+      const markCents =
+        persistedSession.markCents ?? persistedSession.fairPriceCents ?? 0;
+      if (!negotiatedSalePriceWithinBand(markCents, agreedPriceCents)) {
+        return {
+          // Return the session to refused so `reopen_negotiation` can recover.
+          state: {
+            ...state,
+            negotiation: {
+              ...state.negotiation,
+              sessions: sessions.map((candidate) =>
+                candidate.id === session.id
+                  ? { ...candidate, status: 'refused', note: 'out_of_band' }
+                  : candidate,
+              ),
+            },
+          },
+          code: 'PRICE_OUT_OF_BAND',
+          data: {
+            sessionId,
+            agreedPriceCents,
+            marketMarkCents: markCents,
+            reason: 'agreed price is outside the published engine-mark band',
+            enablingTool: 'reopen_negotiation',
+          },
+        };
+      }
+      const callerPriceCents = numberArg(input, 'priceCents', Number.NaN);
+      const seed = typeof context?.seed === 'string' ? context.seed : undefined;
+      // Price the order through the one input-market order path: a trial at
+      // list terms gives the gross/discount basis, then the agreed total is
+      // expressed as the order-value premium that path already honours.
+      const trial = placeInputOrder(state, product, supplier, quantity, {
+        ...(seed === undefined ? {} : { seed }),
+      });
+      const trialData = asRecord(trial.data);
+      if (trial.code !== 'OK' && trial.code !== 'PARTIAL_FILL') {
+        return trial;
+      }
+      const trialGrossCents = numberArg(trialData, 'grossCostCents', 0);
+      const trialDiscountCents = numberArg(trialData, 'discountCents', 0);
+      const trialFulfilled = numberArg(
+        trialData,
+        'fulfilledQuantity',
+        quantity,
+      );
+      if (
+        trialGrossCents <= 0 ||
+        trialFulfilled <= 0 ||
+        !Number.isSafeInteger(agreedPriceCents * trialFulfilled)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            agreedPriceCents,
+            quantity: trialFulfilled,
+            reason: 'agreed input price cannot be priced into an order',
+          },
+        };
+      }
+      const agreedTotalCents = Math.max(1, agreedPriceCents * trialFulfilled);
+      const premiumPct =
+        ((agreedTotalCents + trialDiscountCents) / trialGrossCents - 1) * 100;
+      const placed = placeInputOrder(state, product, supplier, quantity, {
+        orderValuePremiumPct: premiumPct,
+        ...(seed === undefined ? {} : { seed }),
+      });
+      if (placed.code !== 'OK' && placed.code !== 'PARTIAL_FILL') {
+        return placed;
+      }
+      const orderData = asRecord(placed.data);
+      return {
+        state: {
+          ...placed.state,
+          negotiation: {
+            ...placed.state.negotiation,
+            sessions: sessions.map((candidate) =>
+              candidate.id === session.id
+                ? { ...candidate, note: 'settled' }
+                : candidate,
+            ),
+          },
+        },
+        code: placed.code,
+        data: {
+          ...orderData,
+          sessionId,
+          supplierId: supplier.id,
+          productId: product.id,
+          negotiatedPriceCents: agreedPriceCents,
+          negotiatedQuantity: trialFulfilled,
+          agreedTotalCents,
+          ignoredPriceCents: Number.isFinite(callerPriceCents)
+            ? callerPriceCents
+            : null,
+          ignoredQuantity: callerQuantity ?? null,
+        },
+      };
+    },
+  },
+};
+
 const withdrawNegotiationTool: OrderedToolDefinition = {
   order: 120.2,
   tool: {
@@ -1207,7 +1530,11 @@ const openOptionTool: OrderedToolDefinition = {
     description:
       'Open a long or short call/put position with catalog premium and short-option margin; premium and margin post to the ledger.',
     inputSchema: schemaWithExtraArgs('open_option', 'options', {
-      floorPriceCentsPerUnit: { type: 'number' },
+      // Quantity is whole bushels and the strike is whole cents: state the
+      // integer contract at the boundary instead of rejecting a fraction only
+      // inside the handler.
+      quantity: { type: 'integer', minimum: 1 },
+      strikeCentsPerUnit: { type: 'integer', minimum: 1 },
     }),
     invoke: (state, args, context) => {
       const input = asRecord(args);
@@ -1617,14 +1944,13 @@ const settleOptionTool: OrderedToolDefinition = {
           };
         }
       }
-      const market = state.market ?? createMarketState();
       // Settlement marks to the engine market: a caller-supplied underlying price
       // would let the agent set its own payout, so it is never used. There is no
       // counterparty/OTC path; any future off-market settlement needs a contract record and a published band.
       const callerMark = numberArg(input, 'underlyingPriceCents', Number.NaN);
-      const underlyingPriceCents = marketPrice(
-        market,
-        position.underlyingCropId,
+      const underlyingPriceCents = optionSettlementUnderlyingCents(
+        state,
+        position,
       );
       const exercise = optionInTheMoney(position, underlyingPriceCents);
       const ignoredArgs = [
@@ -1726,7 +2052,9 @@ const settleOptionTool: OrderedToolDefinition = {
         code: 'OK',
         data: {
           reason: settlement.reason,
-          cashCents: settlement.cashCents,
+          // Lifetime position cash (premium paid at open included). The
+          // incremental cash moved by this call is `cashDeltaCents`.
+          lifetimeCashCents: settlement.cashCents,
           cashDeltaCents: flows.totalCashDeltaCents - fee.feeCents,
           settlementCashDeltaCents: flows.settlementCashDeltaCents,
           marginReleasedCents: flows.marginReleaseCents,
@@ -2573,6 +2901,8 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         };
       }
       const allocation = allocateEcosystemRecordId(state);
+      // Measurement uncertainty is derived from persisted evidence at
+      // verification; a caller-supplied percentage is ignored (and echoed).
       let record: EcosystemMarketRecordState;
       try {
         record = ecosystemEnrollmentRecord({
@@ -2584,15 +2914,6 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           acres,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
-          ...(input['measurementUncertaintyPct'] === undefined
-            ? {}
-            : {
-                measurementUncertaintyPct: numberArg(
-                  input,
-                  'measurementUncertaintyPct',
-                  0,
-                ),
-              }),
         });
       } catch (error) {
         return {
@@ -2652,7 +2973,9 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         data: {
           record,
           feeCents,
-          ...(requestedRecordId === '' && loggedActions.length === 0
+          ...(requestedRecordId === '' &&
+          loggedActions.length === 0 &&
+          input['measurementUncertaintyPct'] === undefined
             ? {}
             : {
                 ignoredArgs: [
@@ -2660,6 +2983,11 @@ const enrollEcosystemTool: OrderedToolDefinition = {
                   // Caller-declared actions never substitute for a completed
                   // work order in the evidence seam; echo the discard.
                   ...(loggedActions.length === 0 ? [] : ['loggedActions']),
+                  // Measurement uncertainty is derived from persisted
+                  // evidence at verification, never from the caller.
+                  ...(input['measurementUncertaintyPct'] === undefined
+                    ? []
+                    : ['measurementUncertaintyPct']),
                 ] as const,
               }),
         },
@@ -2685,6 +3013,7 @@ const verifyEcosystemTool: OrderedToolDefinition = {
         fieldId: { type: 'string' },
         field_id: { type: 'string' },
         loggedActions: { type: 'array', items: { type: 'string' } },
+        logged_actions: { type: 'array', items: { type: 'string' } },
         practice: { type: 'string' },
       },
       required: ['recordId'],
@@ -2708,7 +3037,8 @@ const verifyEcosystemTool: OrderedToolDefinition = {
           data: { programId: record.programId },
         };
       }
-      const fieldId = stringArg(input, 'fieldId') || record.fieldId || '';
+      const fieldId =
+        stringArgAny(input, 'fieldId', 'field_id') || record.fieldId || '';
       const crpConflict = crpConservationConflict(
         state,
         fieldId,
@@ -2726,8 +3056,10 @@ const verifyEcosystemTool: OrderedToolDefinition = {
           },
         };
       }
-      const loggedActions = Array.isArray(input['loggedActions'])
-        ? (input['loggedActions'] as unknown[]).filter(
+      const rawLoggedActions =
+        input['loggedActions'] ?? input['logged_actions'];
+      const loggedActions = Array.isArray(rawLoggedActions)
+        ? (rawLoggedActions as unknown[]).filter(
             (action): action is string => typeof action === 'string',
           )
         : [];
@@ -2763,7 +3095,20 @@ const verifyEcosystemTool: OrderedToolDefinition = {
           reasons: outcome.reasons,
           ...(outcome.accepted && verified.status === 'verified'
             ? {}
-            : { enablingTool: 'plant_field', evidenceTool: 'file_log_entry' }),
+            : outcome.reasons.includes('missing_remote_sensing')
+              ? {
+                  enablingTool: 'order_imagery',
+                  evidenceTool: 'order_imagery',
+                }
+              : outcome.reasons.includes('missing_third_party_verification')
+                ? {
+                    enablingTool: 'verify_field',
+                    evidenceTool: 'verify_field',
+                  }
+                : {
+                    enablingTool: 'plant_field',
+                    evidenceTool: 'file_log_entry',
+                  }),
         },
       };
     },
@@ -3996,7 +4341,13 @@ const competitorsTool: OrderedToolDefinition = {
                     0,
                   ),
                 };
-          return { ...row, ...provenance, ...acreage };
+          return {
+            ...row,
+            ...provenance,
+            ...acreage,
+            capacityBasis:
+              'contractorCapacityPct governs the shared contractor/elevator share; labourCrew and machineCount are roster metadata only',
+          };
         },
       );
       const market = state.market ?? createMarketState();
@@ -4110,6 +4461,7 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   makeNegotiationOfferTool,
   withdrawNegotiationTool,
   settleNegotiatedSaleTool,
+  settleNegotiatedInputTool,
   rollForwardContractTool,
   rollFuturesTool,
   cancelForwardContractTool,
@@ -4130,7 +4482,13 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   supplyShocksTool,
 ];
 
-/** Negotiation-only view of the advanced systems entries, for named callers. */
-export const negotiationToolEntries = advancedSystemsToolEntries.filter(
-  ({ tool }) => tool.domain === 'negotiation',
-);
+/**
+ * Negotiation-only view of the advanced systems entries, for named callers.
+ * This is a public projection: the registry consumes `advancedSystemsToolEntries`
+ * directly, and this filtered list exists so a caller can read the negotiation
+ * subset without re-filtering the full list.
+ */
+export const negotiationToolEntries = [
+  ...advancedSystemsToolEntries,
+  ...leasesToolEntries,
+].filter(({ tool }) => tool.domain === 'negotiation');

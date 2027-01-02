@@ -87,3 +87,35 @@ so runtime behaviour remains **not re-probed**.
   FRZ-13 calibration) — see [findings-and-fixes.md](findings-and-fixes.md).
 - Overall verdict: **Partially functional** (technical support present; several gates
   incomplete; economics source-derived only).
+
+---
+
+## Implementation verification (2026-01-02)
+
+Commands run after the fixes (targeted, not a full suite):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/processing-freezing-line.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/processing-freezing-line.test.ts tests/unit/engine/structure-line-lifecycle.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/structure-line-lifecycle.test.ts tests/unit/engine/value-added-processing.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/processing-canning-line.test.ts tests/unit/entity-readiness/processing-butter-line.test.ts tests/unit/entity-readiness/processing-cheese-line.test.ts tests/unit/entity-readiness/processing-curing-line.test.ts` | 39 pass, 2 fail (unrelated: canning F-02 absolute price vs current direct-channel premium; shared tree) |
+| `bunx biome check tests/unit/entity-readiness/processing-freezing-line.test.ts` | warnings only (same `Function` pattern as sibling tests) |
+| Scoped `tsc --noEmit` (temp tsconfig over the 7 touched source files + new test) | exit 0 |
+
+Source files touched in this pass:
+
+- `src/farmbench/engine/value-added-processing.ts` (`finishedGoodSaleGrade`, structure-condition gate, `...valueAdded` high-water preservation, `valueAddedDeadlineRowIsLive`, disposal mirror pruning)
+- `src/farmbench/engine/state/invariants-extra.ts` (`assertValueAddedState` line high-water floor)
+- `src/farmbench/engine/observe-views.ts` (deadline wall liveness filter)
+- `src/farmbench/engine/observe-alerts.ts` (`dueYesterday` liveness filter)
+- `src/farmbench/tools/registry/market-channels.ts` (uses shared `finishedGoodSaleGrade`)
+- `src/farmbench/tools/registry/markets.ts` (shared grade helper, oldest-first lot ordering)
+- `src/farmbench/tools/registry/value-added-processing.ts` (`STRUCTURE_FAILED` enabling tool)
+- `tests/unit/entity-readiness/processing-freezing-line.test.ts` (new regression suite)
+
+Notes on environment/shared-tree noise observed while verifying: a concurrent worker left a
+transient syntax error in `src/farmbench/tools/registry/machinery/hire-contractor.ts` during one
+test invocation (a re-run passed), and the canning F-02 failure is caused by a current
+`direct_local` channel premium that predates this pass. Neither is part of this report’s scope.

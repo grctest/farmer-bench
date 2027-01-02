@@ -179,3 +179,34 @@ All findings are ranked by severity and are **source-verified** against current 
 2. **WD-02 / WD-03** — both edit the single `advanceWeedSeedbank` call in `agronomy.ts`; land together.
 3. **WD-04** — single-line ownership fix for zone-scoped weed orders.
 4. **WD-05 / WD-06 / WD-07 / WD-08** — Low payload/consistency/cleanup items.
+
+---
+
+## Implementation status (verified)
+
+All findings were re-checked against the current `src/` tree and closed as **Implemented and verified**. WD-01..WD-04 required code changes in this pass; WD-05..WD-08 had already been closed in the shared tree by parallel work and are now covered by committed regression tests. No finding is left open or blocked.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+| --- | --- | --- | --- | --- |
+| WD-01 | High | Implemented and verified | `src/farmbench/engine/application-constraints.ts` (new `weedSeedbankAfterSpray` shared helper); `src/farmbench/engine/crop-operations.ts` (`applySprayWorkOrderCore` calls the helper); `src/farmbench/engine/spatial-nutrients-spray-health.ts` (`sprayOutcomeForCell` calls the helper so the zoned path applies the 50 % herbicide kill). The field-level zoned debit already ran through `applyZonedSprayFieldSettlement` in the shared tree. | `tests/unit/entity-readiness/weeds-weed-seedbank.test.ts` > WD-01 tests: a full-rate herbicide halves the targeted zone (0.4 → 0.2) and leaves the untargeted zone at 0.4; the shared helper returns the medium 50 % kill, large-weed 0.35 floor, and leaves non-herbicide seedbank unchanged; a whole-field `applySprayWorkOrder` lowers `field.weedSeedbank`. |
+| WD-02 | Medium | Implemented and verified | `src/farmbench/engine/agronomy.ts` (`coverCrop` computed once before `advanceWeedSeedbank`; `escaped` now excludes cover crops) | `...weeds-weed-seedbank.test.ts` > WD-02 tests: a `cover_mix` stand with no weed pass loses seedbank over one Night tick (0.6 → < 0.6); a corn stand with no weed pass still grows it (> 0.6). |
+| WD-03 | Medium | Implemented and verified | `src/farmbench/engine/agronomy.ts` (new `sprayedWeedRecently`, `WEED_SPRAY_CONTROL_MIN_EFFICACY = 0.85`; `weedControl` ORs mechanical and chemical control) | `...weeds-weed-seedbank.test.ts` > WD-03 tests: `sprayedWeedRecently` accepts a full-rate weed-guild herbicide in the 21-day window and rejects under-dosed, non-weed and stale passes; a completed herbicide pass lowers next-tick seedbank growth vs the untreated control. |
+| WD-04 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/zone-commit.ts` (`weed` removed from `ZONE_COMMITTABLE_OPS`, so the whole-field completion is the sole owner of the mechanical reduction) | `...weeds-weed-seedbank.test.ts` > WD-04 test: `isZoneCommittableOp('weed')` is false; `tests/unit/engine/work-orders-zones.test.ts` still proves the `zoneFactor` composition invariant for the remaining committable ops (28 pass). |
+| WD-05 | Low | Implemented and verified (closed in shared tree) | `src/farmbench/tools/registry-work-order-activation.ts` (`HOE_NON_ROW_CROP`/`ROW_SPACING_MISMATCH` → `configure_machine`, `CANOPY_CLOSED` → `scout_field`, `WEED_TOO_LARGE_FOR_MECHANICAL` → `spray_field`); `src/farmbench/tools/registry-work-orders.ts` booking-time weed gate also publishes `enablingTool` | `...weeds-weed-seedbank.test.ts` > `mechanical weed rejection payloads carry an enablingTool`: a large-seedbank hoe pass returns `WEED_TOO_LARGE_FOR_MECHANICAL` with `enablingTool` present and state unchanged. |
+| WD-06 | Low | Implemented and verified (closed in shared tree) | `src/farmbench/engine/observe-alerts.ts` (`weedManagementAlerts` now passes `escapesPerSeason: 1, controlsPerSeason: 0` and a `projectionBasis`, matching `weedRiskView`/observation) | `...weeds-weed-seedbank.test.ts` > `weed alert projections use the same uncontrolled assumption as status`: alert `projectedSeedbank` equals `projectWeedSeedbank({ seasons: 1, escapesPerSeason: 1, controlsPerSeason: 0 })[0]` and `settlementInput` is false. |
+| WD-07 | Low | Implemented and verified (closed in shared tree) | `src/farmbench/catalog/weed-ladder.ts` (`loadWeedLadderCatalog`), `src/farmbench/catalog/loader.ts` (`weedLadder`), `src/farmbench/engine/application-constraints.ts` (`WEED_LADDER_CATALOG_ROW`, `weedEconomicsFromCatalogRow`) | `...weeds-weed-seedbank.test.ts` > `weed ladder loads from the catalog and publishes the expected economics`: `weedEconomicsFromCatalogRow(loadWeedLadderCatalog())` is defined and `weedToolEconomics` matches the published constants. `tests/unit/entity-readiness/weeds-weed-resistance.test.ts` (WR-05) also passes. |
+| WD-08 | Low | Implemented and verified (closed in shared tree) | `src/farmbench/tools/registry/field-work.ts` (`scout_field` sets `labourHoursBasis: 'advisory'` on every rung and publishes `weedLadderLabourNote`) | `...weeds-weed-seedbank.test.ts` > `scout_field labels the labour hours as advisory`: every ladder rung reports `labourHoursBasis === 'advisory'` and the note names machine capacity as the booking authority. |
+
+### Intentional behaviour changes
+
+- The zoned per-cell spray outcome now applies the same post-spray seedbank math as the whole-field path (50 % herbicide kill, large-weed 0.35 escape floor, under-dose escape), instead of leaving the zone seedbank untouched on a normal pass.
+- A cover-crop stand now draws the seedbank down each Night tick (`+0.01 − 0.05 = −0.04/day`) rather than banking `+0.01/day`.
+- A completed, full-rate, weed-guild herbicide pass now counts as `weedControl` for the 21-day escape window (`0.01/day` baseline instead of `0.06/day`); under-dosed, stale, or non-weed sprays still escape.
+- A zone-scoped `weed` order no longer applies a partial field effect at zone commit; the whole-field completion applies the mechanical reduction once.
+
+### Shared-tree / environment notes
+
+- `tests/unit/final-bio-weeds.test.ts` fails to load with `ReferenceError: Cannot access 'observeToolEntries' before initialization` (latent module cycle from concurrent shared-tree edits, not this scope).
+- `tests/unit/engine/spray-treadmill-regression.test.ts` has 5 setup failures (`BELOW_ACTION_THRESHOLD` / missing spray order) from concurrent spray-gating changes in the shared tree; the engine-level WD-01 assertions are covered by the new test file instead.
+- `tests/unit/engine/enh-slice-19b.test.ts` has 1 pre-existing failure in `mask fallback reasons` (`coverage cellM must be 1, 5 or 10` in `work-orders.ts`), unrelated to this report.
+

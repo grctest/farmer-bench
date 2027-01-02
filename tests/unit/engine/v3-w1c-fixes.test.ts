@@ -362,7 +362,7 @@ describe('v3 W1c regressions', () => {
     expect(() => assertStateInvariants(session.run.state)).not.toThrow();
   });
 
-  test('late root storage does not restart the decay clock', async () => {
+  test('late root storage restarts the holding clock at cellaring entry', async () => {
     const run = await createRun({ seed: 'v3-root-store' });
     const session = createSession(run);
     (session.run as { state: FarmState }).state = withLot(session.run.state, {
@@ -380,6 +380,7 @@ describe('v3 W1c regressions', () => {
         curingDays: 20,
       },
     });
+    const entryDay = session.run.state.clock.day;
     const stored = await invokeTool(session, 'store_root_crop', {
       lotId: 'LOT-ROOT-LATE',
     });
@@ -387,7 +388,9 @@ describe('v3 W1c regressions', () => {
     const lot = session.run.state.inventory.find(
       (item) => item.id === 'LOT-ROOT-LATE',
     );
-    expect(lot?.storageQuality?.storedDay).toBe(154);
+    expect(lot?.storageQuality?.storedDay).toBe(entryDay);
+    expect(lot?.storageQuality?.harvestDay).toBe(154);
+    expect(lot?.storageQuality?.storageLossPct).toBe(0.33);
     expect(() => assertStateInvariants(session.run.state)).not.toThrow();
   });
 

@@ -28,6 +28,7 @@ import {
   MAX_REPUTATION_EVENTS,
   recordDefaultReputation,
   recordSaleReputation,
+  REGULATOR_CLEAN_YEAR_CREDIT,
   regulatorStandingView,
 } from '../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
@@ -291,14 +292,14 @@ describe('REP-04 regulator standing has a positive writer and right remedy', () 
       },
     };
     expect(regulatorStandingView(withViolation).nextEnablingTool).toBe(
-      'get_notices',
+      'awaiting_night_inspection',
     );
     expect(regulatorStandingView(state).nextEnablingTool).toBe(
       'get_nmp_status',
     );
   });
 
-  test('a clean audited compliance year lifts regulator standing by one', () => {
+  test('a clean audited compliance year lifts regulator standing by the published credit', () => {
     const state = base();
     const clock = { ...state.clock, day: 335, phase: 'night' as const };
     const withSnapshot: FarmState = {
@@ -324,7 +325,9 @@ describe('REP-04 regulator standing has a positive writer and right remedy', () 
     };
     const before = getReputationScore(withSnapshot, COUNTERPARTY.regulator);
     const clean = auditComplianceFilings(withSnapshot, clock);
-    expect(getReputationScore(clean, COUNTERPARTY.regulator)).toBe(before + 1);
+    expect(getReputationScore(clean, COUNTERPARTY.regulator)).toBe(
+      before + REGULATOR_CLEAN_YEAR_CREDIT,
+    );
     expect(clean.programsState?.applications).toContain(
       complianceAuditedKey(0),
     );

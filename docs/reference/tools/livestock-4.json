@@ -407,14 +407,14 @@
   },
   {
     "name": "husbandry_task",
-    "description": "Perform a recorded duty of care: feed, water, bedding, clean, pen_cleaning, ventilation, move_herd, vaccinate, deworm, foot_trim, shear, inspect, vet, dispose, milking, tank_check, breeding, pond, flower_cut. Dairy milking is produced by manage_livestock action:collect (parlor, milk lot and care), not by a record-only chore. Water care requires an operating water system and cannot top reserves beyond current-day need (1.5x during drought). Ventilation writes the herd airflow hours and move_herd can stamp a paddock. Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. The vet task is routine supportive care (+5 health); it does not diagnose, clear disease/quarantine or replace the scripted vet procedure (issue_vet_script then manage_livestock action=call_vet). Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+    "description": "Perform a recorded duty of care: feed, water, bedding, clean, pen_cleaning, ventilation, move_herd, vaccinate, deworm, foot_trim, shear, inspect, vet, dispose, milking, tank_check, breeding, pond, flower_cut, quarantine_check. Dairy milking is produced by manage_livestock action:collect (parlor, milk lot and care), not by a record-only chore. Water care requires an operating water system and cannot top reserves beyond current-day need (1.5x during drought). Ventilation writes the herd airflow hours and move_herd can stamp a paddock. Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. The vet task is routine supportive care (+5 health); it does not diagnose, clear disease/quarantine or replace the scripted vet procedure (issue_vet_script then manage_livestock action=call_vet). Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
     "action": "husbandry",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "husbandry_taskInput",
-      "description": "Perform a recorded duty of care: feed, water, bedding, clean, pen_cleaning, ventilation, move_herd, vaccinate, deworm, foot_trim, shear, inspect, vet, dispose, milking, tank_check, breeding, pond, flower_cut. Dairy milking is produced by manage_livestock action:collect (parlor, milk lot and care), not by a record-only chore. Water care requires an operating water system and cannot top reserves beyond current-day need (1.5x during drought). Ventilation writes the herd airflow hours and move_herd can stamp a paddock. Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. The vet task is routine supportive care (+5 health); it does not diagnose, clear disease/quarantine or replace the scripted vet procedure (issue_vet_script then manage_livestock action=call_vet). Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+      "description": "Perform a recorded duty of care: feed, water, bedding, clean, pen_cleaning, ventilation, move_herd, vaccinate, deworm, foot_trim, shear, inspect, vet, dispose, milking, tank_check, breeding, pond, flower_cut, quarantine_check. Dairy milking is produced by manage_livestock action:collect (parlor, milk lot and care), not by a record-only chore. Water care requires an operating water system and cannot top reserves beyond current-day need (1.5x during drought). Ventilation writes the herd airflow hours and move_herd can stamp a paddock. Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. The vet task is routine supportive care (+5 health); it does not diagnose, clear disease/quarantine or replace the scripted vet procedure (issue_vet_script then manage_livestock action=call_vet). Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -749,6 +749,7 @@
             "breeding",
             "pond",
             "flower_cut",
+            "quarantine_check",
             "feed_reserve_empty",
             "feed_reserve_low",
             "water_reserve_empty",

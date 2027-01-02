@@ -160,6 +160,10 @@
         "exposureHours": {
           "type": "number"
         },
+        "field": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "field_id": {
           "type": "string",
           "maxLength": 65536
@@ -251,6 +255,10 @@
         "rain_mm_last_48h": {
           "type": "number"
         },
+        "sensor": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "sensorId": {
           "type": "string",
           "maxLength": 65536
@@ -330,14 +338,14 @@
   },
   {
     "name": "get_sensors",
-    "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the field-focus multipliers to one field.",
+    "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the sensor list and field-focus multipliers to one field.",
     "domain": "observe",
     "action": "get_sensors",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_sensorsInput",
-      "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the field-focus multipliers to one field.",
+      "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the sensor list and field-focus multipliers to one field.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -353,6 +361,10 @@
           "type": "number"
         },
         "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field": {
           "type": "string",
           "maxLength": 65536
         },

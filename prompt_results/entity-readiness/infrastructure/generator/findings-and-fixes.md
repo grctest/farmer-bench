@@ -382,3 +382,35 @@ repair tool.
 - `structureProvidesService`/`failedStorageSpoilageFactor` are correctly scoped and do not pretend
   to consume generator condition; the real consumer is `generatorInfrastructureFactor` →
   `powerAvailable` → automation/security.
+
+---
+
+## Implementation status
+
+Updated 2027-01-02. All 13 findings are **Implemented and verified**.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-GEN-01 | High | Implemented and verified | `src/farmbench/engine/infrastructure-service.ts` `infrastructureDueOrigin` (prior tree fix), `infrastructureDaysUntilDue` | `tests/unit/r45-agent3-due-date.test.ts`; `tests/unit/generator-entity-readiness.test.ts` F-GEN-01 |
+| F-GEN-02 | High | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` `finalizeInfrastructureMutation` (new) wraps `applyInfrastructureServiceDerates` + `applyPowerAvailabilityBucket`; every mutation return uses it; `dispose_infrastructure_asset` wraps `applyPowerAvailabilityBucket` | `tests/unit/generator-entity-readiness.test.ts` F-GEN-02 (bucket enabled, repair during outage, `assertInfrastructureState` parity) |
+| F-GEN-03 | Medium | Implemented and verified | `INFRASTRUCTURE_MONTHLY_WEAR_PCT` + 30-day wear pass in `advanceInfrastructureNight` (prior tree fix) | `tests/unit/generator-entity-readiness.test.ts` F-GEN-03 |
+| F-GEN-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts` `dispose_infrastructure_asset` rebuilds `extendedSystems.power` (kw/fuel/autoTransfer) from remaining generators and transfer switches; `AUTOMATION_ASSET_PROFILES` import | `tests/unit/generator-entity-readiness.test.ts` F-GEN-04 |
+| F-GEN-05 | Medium | Implemented and verified | `src/farmbench/engine/power-system.ts` `PowerUnavailableReason` adds `generator_failed`/`repair_infrastructure_asset`/`failedGeneratorAssetIds`; `powerUnavailableReason` checks a failed generator first; `powerLoadSheddingPolicy` names the live recovery tool | `tests/unit/generator-entity-readiness.test.ts` F-GEN-05 |
+| F-GEN-06 | Medium | Implemented and verified | `src/farmbench/engine/power-system.ts` `generatorInfrastructureFactor` now proportional `(condition−20)/80` between the failure floor and 100 (best healthy source) | `tests/unit/generator-entity-readiness.test.ts` F-GEN-06 |
+| F-GEN-07 | Low | Implemented and verified | `get_infrastructure_status` `daysUntilDue` uses `infrastructureDaysUntilDue` (prior tree fix) | `tests/unit/r45-agent3-due-date.test.ts`; `tests/unit/generator-entity-readiness.test.ts` F-GEN-07 |
+| F-GEN-08 | Low | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` `assertInfrastructureState` bounds inspection/failure/dust-sweep date pairs (safe int, day 1–365, year 0..clock.yearIndex) and `registeredYearIndex` | `tests/unit/generator-entity-readiness.test.ts` F-GEN-08 |
+| F-GEN-09 | Low | Implemented and verified | `register_infrastructure_asset` returns `powerPrerequisite`; `get_infrastructure_status` exposes `transferSwitchReady`/`requiresTool`/`enablingTool: buy_automation` and `serviceAvailable` from `generatorUsable` | `tests/unit/generator-entity-readiness.test.ts` F-GEN-09 |
+| F-GEN-10 | Low | Implemented and verified | `refuel_generator` uses `generatorReserveCapacityL` (prior tree fix) | `tests/unit/generator-entity-readiness.test.ts` F-GEN-10; `tests/unit/tools/infrastructure-registration.test.ts` |
+| F-GEN-11 | Low | Implemented and verified | `applyFloodAssetExposure` uses `floodProtectionActive` for infrastructure assets (prior tree fix) | `tests/unit/generator-entity-readiness.test.ts` F-GEN-11 |
+| F-GEN-12 | Medium | Implemented and verified | `validatePastureAssignment` filters to `fence`/`gate` (prior tree fix) | `tests/unit/generator-entity-readiness.test.ts` F-GEN-12 |
+| F-GEN-13 | Low | Implemented and verified | `applyStructureWeatherDamage` notice includes `damagedAssetIds` and ids in the message; `NoticeState.damagedAssetIds` declaration | `tests/unit/generator-entity-readiness.test.ts` F-GEN-13 |
+
+### Additional notes
+
+- `tests/unit/final-assets-infrastructure.test.ts`'s synthetic `power` seam now carries
+  `autoTransferSource: 'installed_generator'` so `generatorUsable` resolves the transfer capability
+  (the test previously failed against the existing `generatorUsable` contract).
+- `src/farmbench/engine/power-system.ts#powerLoadSheddingPolicy.enablingTools` is now a dynamic
+  `readonly string[]` naming the live recovery tool rather than a fixed `refuel_generator` tuple.
+- `lat.md/land-water.md` was updated to document the proportional factor, monthly wear, dispose power
+  rebuild and recovery hint.

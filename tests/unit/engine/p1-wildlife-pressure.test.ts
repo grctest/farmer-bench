@@ -4,7 +4,9 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   economicThresholdPressure,
   PEST_PROFILES,
+  pestEconomicThresholdPressure,
   pestLossBand,
+  pestStressSensitivity,
   pestTreatmentDecision,
 } from '../../../src/farmbench/engine/pests.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -84,14 +86,24 @@ describe('P1 hidden wildlife pressure', () => {
       profile,
       pressure: 0.8,
       cropValueCentsPerAcre: 100_000,
+      cropId: 'corn',
     });
-    const threshold = economicThresholdPressure({
+    const threshold = pestEconomicThresholdPressure({
+      profile,
       cropValueCentsPerAcre: 100_000,
-      maxYieldLossPct: profile.maxYieldLossPct,
-      treatmentCostCentsPerAcre: profile.treatmentCostCentsPerAcre,
-      treatmentEfficacy: profile.treatmentEfficacy,
+      pestSensitivity: pestStressSensitivity('corn'),
     });
     expect(decision.economicThreshold).toBeCloseTo(threshold, 3);
+    // The threshold follows the live `pestQuality` exponent channel, so it
+    // sits above the linear break-even the old helper would have published.
+    expect(decision.economicThreshold).toBeGreaterThan(
+      economicThresholdPressure({
+        cropValueCentsPerAcre: 100_000,
+        maxYieldLossPct: profile.maxYieldLossPct,
+        treatmentCostCentsPerAcre: profile.treatmentCostCentsPerAcre,
+        treatmentEfficacy: profile.treatmentEfficacy,
+      }),
+    );
     expect(
       pestLossBand({
         profile,

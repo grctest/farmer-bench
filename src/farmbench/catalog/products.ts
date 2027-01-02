@@ -98,6 +98,9 @@ export const InputProductSchema = Type.Object(
       ),
     ),
     notes: Type.Optional(Type.String({ minLength: 1 })),
+    seeds_per_unit: Type.Optional(Type.Number({ minimum: 0 })),
+    saved_seed_allowed: Type.Optional(Type.Boolean()),
+    trait_seed: Type.Optional(Type.Boolean()),
     copper_mg_per_kg: Type.Optional(Type.Number({ minimum: 0 })),
     species_scope: Type.Optional(
       Type.Array(Type.String({ minLength: 1 }), {

@@ -356,7 +356,7 @@ describe('observability fidelity contracts', () => {
     );
   });
 
-  test('noisy get_fields soil water matches the observation draw', async () => {
+  test('noisy get_fields soil water band matches the observation draw', async () => {
     const run = await createRun({ seed: '1' });
     const noisy = createSession(run, undefined, undefined, {
       observability: 'noisy',
@@ -365,20 +365,44 @@ describe('observability fidelity contracts', () => {
       .data as {
       fields: readonly {
         id: string;
-        soilWaterMm: number;
+        soilWaterMm?: number;
+        soilWaterBandMm?: {
+          minMm: number;
+          maxMm: number;
+          errorMm: number;
+          noiseMultiplier: number;
+        } | null;
         soilTemperatureC: number;
       }[];
     };
     const fields = (await invokeTool(noisy, 'get_fields', {})).data as {
       items: readonly {
         id: string;
-        soil: { waterMm: number; temperatureC: number };
+        soil: {
+          waterMm?: number;
+          waterBandMm: {
+            minMm: number;
+            maxMm: number;
+            errorMm: number;
+            noiseMultiplier: number;
+          };
+          temperatureC: number;
+        };
       }[];
     };
     const field = fields.items[0];
     const observed = observation.fields.find((entry) => entry.id === field?.id);
     expect(observed).toBeDefined();
-    expect(field?.soil.waterMm).toBe(observed?.soilWaterMm);
+    // The exact hidden moisture is never published; both reads carry the same
+    // sensor-informed band so a probe is what narrows an irrigation decision.
+    expect(observed?.soilWaterMm).toBeUndefined();
+    expect(field?.soil.waterMm).toBeUndefined();
+    expect(field?.soil.waterBandMm).toEqual({
+      minMm: observed?.soilWaterBandMm?.minMm,
+      maxMm: observed?.soilWaterBandMm?.maxMm,
+      errorMm: observed?.soilWaterBandMm?.errorMm,
+      noiseMultiplier: observed?.soilWaterBandMm?.noiseMultiplier,
+    });
     expect(field?.soil.temperatureC).toBe(observed?.soilTemperatureC);
   });
 

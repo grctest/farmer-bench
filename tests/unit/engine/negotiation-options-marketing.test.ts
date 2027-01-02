@@ -561,7 +561,7 @@ describe('/ action-tool execution', () => {
     );
     expect(settled.code).toBe('OK');
     expect(settled.data).toMatchObject({
-      cashCents: expectedIntrinsic - 100_000,
+      lifetimeCashCents: expectedIntrinsic - 100_000,
       reason: 'expired',
     });
     const settleFeeCents = (settled.data as { feeCents: number }).feeCents;

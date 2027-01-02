@@ -52,7 +52,6 @@
   "src/farmbench/engine/crop-zone-commit.ts:deterministicDraw01",
   "src/farmbench/engine/crop-zones.ts:appendZoneHistory",
   "src/farmbench/engine/crop-zones.ts:microclimateForField",
-  "src/farmbench/engine/crop-zones.ts:settledIrrigationMmForZone",
   "src/farmbench/engine/dairy-operations.ts:coolerForHerd",
   "src/farmbench/engine/dairy-operations.ts:tankCoolingOk",
   "src/farmbench/engine/drying.ts:dryerBatchHours",

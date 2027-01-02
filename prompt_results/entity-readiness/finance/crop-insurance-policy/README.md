@@ -4,10 +4,10 @@ Source-first audit of the `crop insurance policy` instrument (a per-crop RMA-sty
 
 ## Verdict
 
-**Partially functional** — source-verified. No fixed-seed dispatcher probe was executed, so runtime success is not claimed.
+**Fully functional — all twelve findings implemented and verified.** The original 2026-12-29 audit was source-verified only; the 2026-01-01 implementation pass fixed every reported finding (CI-05..CI-16) and verified each with targeted tests (see [Implementation status](findings-and-fixes.md#implementation-status-2026-01-01)).
 
-- **Technical support:** the open → premium bill → claim notice → year-end settlement → observation loop is implemented and wired through the tool registry, Night finance, ledger, invariants and observation. Several material defects remain: the 60-day denial appeal is unreachable across the year boundary, the payable wall double-subsidises the crop premium and reports lapsed policies, the `enroll_insurance` schema misstates required/mutating arguments, and crop insurance has no reputation consequence.
-- **Economic result:** not evidenced. Source-derived unit arithmetic only; no fixed-seed 365-day run was probed (no operator authorization).
+- **Technical support:** the open → premium bill → claim notice → year-end settlement → observation loop is implemented and wired through the tool registry, Night finance, ledger, invariants and observation. All reported defects are resolved: the denial appeal resolves across the crop-year boundary, the payable wall shows the producer-paid premium once and excludes lapsed policies, the `enroll_insurance` schema no longer requires `crop` on cancel/renew and echoes the ignored caller premium/deadline keys, the policy `fields` scope the year-end yield, hyphenated policy ids survive prevented-planting recompute, `report_crop_loss` requires persisted loss evidence, `get_insurance_status` publishes claim counts/next actions and the prevented-planting factor, `MISSING_DOCUMENT` names the missing document and its tool, the sales-closing marker is year-scoped, and a fraud finding records a persisted insurer standing consequence.
+- **Economic result:** not evidenced by a fixed-seed 365-day dispatcher run; the source-derived arithmetic in the stage reports is unchanged and the unit regressions in [Implementation status](findings-and-fixes.md#implementation-status-2026-01-01) cover the contract behavior.
 
 ## Audit context (intended scenario; not runtime-probed)
 

@@ -4,6 +4,10 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { ORG_OWNER_ID } from '../../../src/farmbench/engine/delegation.ts';
 import { combineSettingsInBounds } from '../../../src/farmbench/engine/harvest.ts';
 import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
+import {
+  breakdownHazard,
+  operatorSkillBreakdownMultiplier,
+} from '../../../src/farmbench/engine/machinery.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -20,8 +24,19 @@ import {
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
+  noShowProbFor,
+  recordWorkOrderAttendance,
+  reliabilityScoreFor,
+  rollWorkerReliabilityNight,
+} from '../../../src/farmbench/engine/task-assignments.ts';
+import {
   advanceStandingDuties,
+  dutyHoursForWorkerOnDay,
+  equipmentOperationSafetyGate,
+  setMachineryStandingDuty,
   setStandingDuty,
+  setWorkerSpecialty,
+  WORKER_SPECIALTIES,
   workerSkillFactor,
 } from '../../../src/farmbench/engine/workforce.ts';
 // Imported before the registry graph on purpose: `tool-validation` owns the
@@ -167,10 +182,27 @@ function matureCornField(): FarmState {
       establishmentCostCentsPerAcre: 0,
     },
   });
+  const matureStand = { ...stand, stage: 'mature' as const };
   return {
     ...base,
+    // The shared harvest-window gate opens corn from 20 Sep to 10 Nov; place
+    // the mature stand inside that window so the harvest path is reachable.
+    clock: { ...base.clock, day: 230 },
     fields: [
-      { ...field, cropStand: { ...stand, stage: 'mature' as const } },
+      {
+        ...field,
+        cropStand: matureStand,
+        // A zoned field harvests its zones, so the mature stand must sit on
+        // each zone as well as the whole-field summary.
+        ...(field.zones === undefined
+          ? {}
+          : {
+              zones: field.zones.map((zone) => ({
+                ...zone,
+                cropStand: matureStand,
+              })),
+            }),
+      },
       ...base.fields.slice(1),
     ],
   };
@@ -681,5 +713,317 @@ describe('MOS-13 standing-duty rotation is per duty', () => {
       (entry) => entry.dutyId === duty.id,
     );
     expect(completion?.workerId).toBe('W-1');
+  });
+});
+
+describe('MOS-14 operator skill modulates the breakdown hazard (F-01)', () => {
+  test('positive: a higher skill yields a strictly lower hazard multiplier', () => {
+    expect(operatorSkillBreakdownMultiplier(1.5)).toBeLessThan(
+      operatorSkillBreakdownMultiplier(0.6),
+    );
+    expect(operatorSkillBreakdownMultiplier(1)).toBe(1);
+    expect(operatorSkillBreakdownMultiplier(undefined)).toBe(1);
+    // Bounded: no operator collapses the hazard to zero or doubles it.
+    expect(operatorSkillBreakdownMultiplier(0)).toBeGreaterThanOrEqual(0.5);
+    expect(operatorSkillBreakdownMultiplier(10)).toBeGreaterThanOrEqual(0.5);
+  });
+
+  test('negative: the unskilled hazard stays under the published cap', () => {
+    const base = buildStartingState(catalog);
+    const machine = base.machinery.machines[0];
+    if (machine === undefined) throw new TypeError('missing machine fixture');
+    const worn = { ...machine, condition: 0 };
+    expect(breakdownHazard(worn, 10)).toBeLessThanOrEqual(0.25);
+    expect(
+      breakdownHazard(worn, 10) * operatorSkillBreakdownMultiplier(0.6),
+    ).toBeLessThanOrEqual(0.25 * 1.5);
+  });
+});
+
+describe('MOS-15 work-order no-shows feed the reliability EWMA (F-07)', () => {
+  test('positive: a work-order no-show lowers reliability and raises no-show odds', () => {
+    const state = withOperator(0.7, 'machine_operator');
+    const before = reliabilityScoreFor(state, 'W-1');
+    const recorded = recordWorkOrderAttendance(state, {
+      workerId: 'W-1',
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      status: 'no_show',
+    });
+    const rolled = rollWorkerReliabilityNight(recorded);
+    expect(reliabilityScoreFor(rolled, 'W-1')).toBeLessThan(before);
+    expect(noShowProbFor(rolled, 'W-1')).toBeGreaterThan(
+      noShowProbFor(state, 'W-1'),
+    );
+  });
+
+  test('negative: an attended day leaves the reliability score untouched', () => {
+    const state = withOperator(0.7, 'machine_operator');
+    const rolled = rollWorkerReliabilityNight(state);
+    expect(rolled).toBe(state);
+    expect(reliabilityScoreFor(rolled, 'W-1')).toBe(
+      reliabilityScoreFor(state, 'W-1'),
+    );
+  });
+});
+
+describe('MOS-16 machinery field duty roster (F-03)', () => {
+  test('positive: a rostered machine operator accrues duty hours on the day', () => {
+    const base = withOperator(0.7, 'machine_operator');
+    const booked = setMachineryStandingDuty(
+      base,
+      ['W-1'],
+      1,
+      base.clock,
+      'F-001',
+    );
+    expect(booked.ok).toBe(true);
+    if (!booked.ok) return;
+    const dueClock = { ...base.clock, day: base.clock.day + 1 };
+    const advanced = advanceStandingDuties(
+      { ...booked.state, clock: dueClock },
+      'mos-field-duty-present',
+    );
+    const seam = advanced.extendedSystems?.machineryStandingDuties;
+    expect(seam?.completions.length).toBeGreaterThan(0);
+    const completion = seam?.completions[0];
+    if (completion?.status === 'no_show') {
+      // The roll named a no-show for this seed: the attendance penalty is the
+      // observable outcome and no hours are claimed.
+      expect(
+        advanced.notices.some((notice) => notice.code === 'DUTY_NO_SHOW'),
+      ).toBe(true);
+      expect(
+        dutyHoursForWorkerOnDay(
+          advanced,
+          'W-1',
+          dueClock.yearIndex,
+          dueClock.day,
+        ),
+      ).toBe(0);
+    } else {
+      expect(
+        dutyHoursForWorkerOnDay(
+          advanced,
+          'W-1',
+          dueClock.yearIndex,
+          dueClock.day,
+        ),
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  test('negative: a wrong-specialty or non-employed hand cannot be rostered', () => {
+    const wrongSpecialty = withOperator(0.7, 'spray_hand');
+    expect(
+      setMachineryStandingDuty(wrongSpecialty, ['W-1'], 1, wrongSpecialty.clock)
+        .code,
+    ).toBe('SPECIALTY_REQUIRED');
+    const unroutedWorker = withOperator(0.7, 'machine_operator');
+    expect(
+      setMachineryStandingDuty(
+        unroutedWorker,
+        ['W-MISSING'],
+        1,
+        unroutedWorker.clock,
+      ).code,
+    ).toBe('UNKNOWN_WORKER');
+    const unpaid = withOperator(0.7, 'machine_operator');
+    const fired: FarmState = {
+      ...unpaid,
+      labour: {
+        wagesPayableCents: 0,
+        workers: (unpaid.labour?.workers ?? []).map((hand) => ({
+          ...hand,
+          employed: false,
+        })),
+      },
+    };
+    expect(setMachineryStandingDuty(fired, ['W-1'], 1, fired.clock).code).toBe(
+      'WORKER_NOT_EMPLOYED',
+    );
+  });
+
+  test('positive: manage_workforce action=field_duty books the same roster', () => {
+    const base = withOperator(0.7, 'machine_operator');
+    const booked = invoke('manage_workforce', base, {
+      action: 'field_duty',
+      workerId: 'W-1',
+      intervalDays: 2,
+      fieldId: 'F-001',
+    });
+    expect(booked.code).toBe('OK');
+    expect(
+      booked.state.extendedSystems?.machineryStandingDuties?.duties.length,
+    ).toBe(1);
+  });
+});
+
+describe('MOS-17 hire-market candidate carries role, specialty and band (F-04)', () => {
+  test('positive: every market candidate exposes its role and banded ask', () => {
+    const market = invoke('get_hire_market', buildStartingState(catalog), {});
+    expect(market.code).toBe('OK');
+    const data = market.data as {
+      candidates: readonly {
+        wageAskCents: number;
+        wageAskRawCents: number;
+        role: string;
+        specialty: string | null;
+        wageBand: { minCents: number; maxCents: number };
+      }[];
+    };
+    expect(data.candidates.length).toBeGreaterThan(0);
+    for (const candidate of data.candidates) {
+      expect(typeof candidate.role).toBe('string');
+      expect(candidate.role.length).toBeGreaterThan(0);
+      expect(
+        candidate.specialty === null || typeof candidate.specialty === 'string',
+      ).toBe(true);
+      expect(candidate.wageAskRawCents).toBeGreaterThan(0);
+      expect(candidate.wageAskCents).toBeLessThanOrEqual(
+        candidate.wageBand.maxCents,
+      );
+      expect(candidate.wageAskCents).toBeGreaterThanOrEqual(
+        candidate.wageBand.minCents,
+      );
+    }
+  });
+
+  test('positive: an indexed hire follows the candidate role and published ask', () => {
+    const base = buildStartingState(catalog);
+    const market = invoke('get_hire_market', base, {});
+    const candidates = (
+      market.data as {
+        candidates: readonly { wageAskCents: number; role: string }[];
+      }
+    ).candidates;
+    const candidate = candidates[0];
+    if (candidate === undefined) throw new TypeError('empty market');
+    const hired = invoke('hire_worker', base, {
+      workerId: 'W-MKT',
+      index: 0,
+    });
+    expect(hired.code).toBe('OK');
+    expect(hired.state.labour?.workers[0]?.hourlyWageCents).toBe(
+      candidate.wageAskCents,
+    );
+    expect(hired.state.labour?.workers[0]?.role).toBe(candidate.role);
+  });
+});
+
+describe('MOS-18 specialty description, mirror and equipment gate (F-05, F-09)', () => {
+  test('positive: the specialty carries a description naming the equipment certificate', () => {
+    expect(WORKER_SPECIALTIES.machine_operator.description).toContain(
+      'equipment_training',
+    );
+    const base = withOperator(0.7);
+    const assigned = setWorkerSpecialty(base, 'W-1', 'machine_operator');
+    expect(assigned.ok).toBe(true);
+    if (!assigned.ok) return;
+    expect(assigned.state.workerSeams?.[0]?.specialty).toBe('machine_operator');
+    expect(assigned.state.labour?.workers[0]?.specialty).toBe(
+      'machine_operator',
+    );
+  });
+
+  test('negative: a missing worker cannot be specialized', () => {
+    const base = withOperator(0.7);
+    expect(setWorkerSpecialty(base, 'W-NOBODY', 'machine_operator').code).toBe(
+      'UNKNOWN_WORKER',
+    );
+  });
+
+  test('positive: the equipment gate exempts spray, milking, haul and transport', () => {
+    const base = withOperator(0.7, 'machine_operator');
+    const uncertified: FarmState = {
+      ...base,
+      labour: {
+        wagesPayableCents: 0,
+        workers: (base.labour?.workers ?? []).map((hand) => ({
+          ...hand,
+          certifications: [],
+        })),
+      },
+    };
+    expect(equipmentOperationSafetyGate(uncertified, 'W-1', 'haul').ok).toBe(
+      true,
+    );
+    expect(equipmentOperationSafetyGate(uncertified, 'W-1', 'spray').ok).toBe(
+      true,
+    );
+    expect(equipmentOperationSafetyGate(uncertified, 'W-1', 'milking').ok).toBe(
+      true,
+    );
+    expect(
+      equipmentOperationSafetyGate(uncertified, 'W-1', 'transport_machine').ok,
+    ).toBe(true);
+    expect(equipmentOperationSafetyGate(uncertified, 'W-1', 'till').ok).toBe(
+      false,
+    );
+  });
+});
+
+describe('MOS-19 capacity shortfall carries an executable contractor fallback (F-02)', () => {
+  test('positive: the notice exposes a machine-readable hire_contractor action', () => {
+    const base = buildStartingState(catalog);
+    const state: FarmState = {
+      ...base,
+      workOrders: [{ ...proposedOrder(base), status: 'queued' }],
+    };
+    const result = runScheduler(
+      state,
+      4,
+      state.clock,
+      { crew: 3, machines: 0, trucks: 1, overheadReserveHours: 0 },
+      catalog.crops,
+      'mos-fallback',
+      catalog.equipment,
+    );
+    const notice = result.state.notices.find(
+      (candidate) => candidate.code === 'CAPACITY_SHORTFALL',
+    );
+    const action = notice?.fallbackAction as
+      | {
+          readonly tool: string;
+          readonly args: {
+            readonly service: string;
+            readonly fieldId: string;
+            readonly acres: number;
+          };
+        }
+      | undefined;
+    expect(action?.tool).toBe('hire_contractor');
+    expect(action?.args.service).toBe('till');
+    expect(action?.args.fieldId).toBe('F-001');
+    if (action === undefined) return;
+    const booked = invoke('hire_contractor', result.state, action.args);
+    expect(booked.code).toBe('OK');
+  });
+
+  test('negative: a non-contractor operation carries no fallback action', () => {
+    const base = buildStartingState(catalog);
+    const state: FarmState = {
+      ...base,
+      workOrders: [
+        {
+          ...proposedOrder(base, 'WO-WEED'),
+          operation: 'weed' as const,
+          status: 'queued',
+        },
+      ],
+    };
+    const result = runScheduler(
+      state,
+      4,
+      state.clock,
+      { crew: 3, machines: 0, trucks: 1, overheadReserveHours: 0 },
+      catalog.crops,
+      'mos-fallback-weed',
+      catalog.equipment,
+    );
+    const notice = result.state.notices.find(
+      (candidate) => candidate.code === 'CAPACITY_SHORTFALL',
+    );
+    expect(notice?.fallbackAction).toBeUndefined();
   });
 });

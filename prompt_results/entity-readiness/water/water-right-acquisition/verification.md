@@ -109,3 +109,29 @@ All present: `catalog/water.ts`, `engine/agronomy-field-weather.ts`,
 - No `bun test`, no full check chain and no live model provider was run. No source,
   tests, catalogs, config or `lat.md/` were modified.
 
+
+---
+
+## Post-implementation verification (2027-01-02)
+
+Commands run against the fixed tree (targeted only; no full suite or golden regeneration):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/water-right-acquisition.test.ts` | 11 pass, 0 fail (WRA-01..07 regression coverage) |
+| `bun test tests/unit/water-fixes-tariff-observation.test.ts` | 9 pass, 0 fail (WF-08 updated to the new drought refusal contract) |
+| `bun test tests/unit/water-fixes-drought-acquisition.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/water-domestic-well.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/water-river-surface-right.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/water-pivot-irrigation-field-seam.test.ts` | 20 pass, 0 fail |
+| `bunx biome check tests/unit/entity-readiness/water-right-acquisition.test.ts` | clean (0 errors, 0 warnings) |
+| `bun test tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts` | 14 pass, 1 fail (`IRR-01` → `paused_operator`, shared-tree operator scheduling, unrelated and reproducing identically on re-run) |
+
+No `lat.md` changes were made (`lat check` not needed). No golden/reference artifacts
+were regenerated; the water-right expiry boundary and `SOURCE_UNAVAILABLE_DROUGHT`
+refusal are covered by the new regression test instead.
+
+### Remaining runtime gaps
+
+- The fixed-seed 365-day economic probe is still not run (out of scope for this pass);
+  economics remain unestablished by runtime, as in the original audit.

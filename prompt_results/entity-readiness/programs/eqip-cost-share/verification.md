@@ -94,3 +94,66 @@ re-exports, callers).
 - Finding IDs reported: EQ-01, EQ-02, EQ-03 (High), EQ-04, EQ-05, EQ-06, EQ-07,
   EQ-08, EQ-09, EQ-10, EQ-11, EQ-12
 
+
+---
+
+# Post-implementation verification (2027-01-02)
+
+The checks below were run against the fixed tree after implementing EQ-01..EQ-12.
+The original audit checks above are historical evidence and are superseded by
+this section where they differ.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/eqip-cost-share.test.ts tests/unit/tools/enh-eqip-binding.test.ts tests/unit/tools/enh-eqip-cost-basis.test.ts` | PASS — 19 pass, 0 fail (new regression suite plus the two existing EQIP suites) |
+| `bun test tests/unit/engine/wave-i-certifications-programs.test.ts -t "EQIP routes"` | PASS — 1 pass, 0 fail (dispatcher-end-to-end EQIP claim after preapproval) |
+| `bun test tests/programs-authority.test.ts` | PASS — 8 pass, 0 fail |
+| `bunx biome check --write <touched files>` | Completed; formatting fixed in 3 files; 17 non-blocking warnings (pre-existing non-null assertions) |
+| `bun run lat check` | Exit 1 with 331 repository-wide pre-existing errors. Filtered output contains **no** error for `lat.md/information-programs.md` or the new EQIP symbols. Saved at `/tmp/lat-check.out`. |
+
+## New regression coverage (`tests/unit/entity-readiness/eqip-cost-share.test.ts`)
+
+11 tests, all passing, one per finding group:
+
+- EQ-01: live lag is 90 days (band midpoint) and `dueDay = applicationDay + 90`.
+- EQ-02: only practice-matching work orders and eligible expense accounts price
+  the 50% share; unrelated work rejects rather than pricing the claim.
+- EQ-03: retroactive preapproval returns `PRACTICE_BEFORE_APPROVAL`; a claim
+  whose approval day postdates earliest practice work is refused; on-time work
+  pays.
+- EQ-06: a current-year `manure_runoff` violation blocks with
+  `CONSERVATION_NONCOMPLIANCE`; a prior-year `crp_planting` violation does not.
+- EQ-07: unknown practice returns `VALIDATION_ERROR` with `allowedPractices`.
+- EQ-08: paid `eqip:` claim produces no `PROGRAM_APPLICATION_PENDING` notice
+  while an `arc_plc:` application still does.
+- EQ-09: `declaredCostCents` returns `CALLER_COST_REJECTED` (echoed in
+  `ignoredArgs`); an unapproved claim returns `PREAPPROVAL_REQUIRED` with
+  `enablingTool: apply_eqip_preapproval`.
+- EQ-10: `crp:<other-parcel>` does not block; `crp:<field-parcel>` returns
+  `PROGRAM_CONFLICT`.
+- EQ-11: two practices on one field share the field acreage cap
+  (`remainingAcres: 10` on the second claim).
+- EQ-12/EQ-04: `get_programs` returns the EQIP readout (per-field enabling tool)
+  and `allocation.advisoryOnly: true`.
+- EQ-05: a failed ditch asset degrades `infrastructureServiceFactor` and scales
+  the EQIP eligible cost/payment down.
+
+## Probe note
+
+`apply_grant`'s generated input schema previously rejected `practice`,
+`fieldId`, `declaredCostCents` and the echoed caller assertions at the dispatcher
+as `UNSUPPORTED`. The schema now declares those arguments, and the wave-i EQIP
+dispatcher test exercises a real `apply_eqip_preapproval` → completed work →
+`apply_grant` sequence end to end.
+
+## Residual / environment-limited checks
+
+- Whole-repo typecheck and full test suite were not run (parallel-work
+  environment guidance).
+- Golden/reference artifacts were not regenerated. Artifacts that pinned the old
+  60-day lag or old preapproval error codes will compare differently; this is
+  intentional.
+- `lat check` still exits 1 due to unrelated pre-existing repository errors and
+  in-progress edits from other workers; no error implicates this report's files.

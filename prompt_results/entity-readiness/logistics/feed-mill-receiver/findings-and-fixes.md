@@ -198,3 +198,112 @@ Residual adjacent nuance (not a reproduced L-02): `rankHaulDestinations` filters
 current-day `remainingReceivingBu`, while `schedule_delivery` supports a future `deliveryDay`; a
 future-day booking can still hit `SLOT_FULL` after ranking. This is outside the feed-mill-only
 scope but worth a follow-up when ranking gains day awareness.
+
+---
+
+## Implementation status (remediation pass, 2027-01-02)
+
+Implementation pass against the current working tree. Every finding below was re-read against
+current source first: FM-03 and FM-06 were already corrected in the shared tree before this pass
+(`unifiedReceivingQueue` passes the canonical destination and a per-destination unloading rate;
+`scheduleHaulBooking` passes `bookingDest` into `withFarmSlotReservation`). The rest were fixed
+and covered by a new regression file
+`tests/unit/entity-readiness/logistics-feed-mill-receiver.test.ts` (10 tests).
+
+| ID | Severity | Status | Files / symbols |
+|---|---|---|---|
+| FM-01 | High | Implemented and verified | `catalog/data/markets/markets.json` (`feed_mill` channel); `tools/registry/logistics.ts#receivingCapacityBu` |
+| FM-02 | Medium | Implemented and verified | `engine/state/types.ts#ReceivingDeliveryRecord`, `engine/crop-haul.ts#applyHaulWorkOrder`, `tools/registry/logistics.ts#receivedReceivingBu` |
+| FM-03 | Medium | Already implemented; verified | `tools/registry/logistics.ts#unifiedReceivingQueue`, `#receivingUnloadingRateBuPerHour` |
+| FM-04 | Low | Implemented and verified | `catalog/data/markets/markets.json` (`feed_mill.delivery_slots`) |
+| FM-05 | Low | Implemented and verified | `catalog/grain-handling.ts#ReceivingCatalogSchema`, `#parseReceivingCatalog`, `#loadReceivingCatalog`; `tools/registry/logistics.ts#receivingDestinationCapacities` |
+| FM-06 | Low | Already implemented; verified | `tools/registry/logistics.ts#scheduleHaulBooking` (`bookingDest` in `withFarmSlotReservation`) |
+| FM-07 | Low | Implemented and verified | `tests/unit/entity-readiness/logistics-feed-mill-receiver.test.ts` |
+
+### FM-01 — `feed_mill` is now a ranked market channel
+
+- Added a `feed_mill` row to `src/farmbench/catalog/data/markets/markets.json#channels`:
+  `channel_type: "elevator"`, `crop_ids: [corn, corn_early, barley, oats, sorghum, winter_wheat,
+  soybean]`, `delivery_slots: ["morning", "afternoon"]`, provenance `estimate/low`.
+- `schedule_delivery dest=feed_mill` is now accepted (the channel also enters
+  `deliverableDestinationIds`); `get_elevator_matrix {crop: 'corn', bushels: 1000, dest:
+  'feed_mill'}` returns `OK` with `dest: "feed_mill"`, `destinations[]` includes `feed_mill`, and
+  the settlement path now resolves the channel's ranked offer (basis/premium terms path live).
+- Intentional behavior change: `get_market_offers` now lists `feed_mill` in the forward-offer
+  `buyers` for the feed-grain crops (`buyers: [spot_elevator, coop_contract, feed_mill]` for corn);
+  two committed tests that asserted the old two-buyer list were updated:
+  `tests/unit/runner/tool-dispatcher-continued.test.ts` and `tests/unit/runner/markets-tools.test.ts`.
+- Feed-mill pricing: the channel publishes the exchange quote (no `price_premium_pct`), so the
+  settlement reports `buyerId: "feed_mill"` and `premiumCentsPerBu: 0`; the freight-only economic
+  gap noted by the audit remains arithmetic (24 km vs 18 km), but a second truck can now be routed
+  to `feed_mill` by ranking once the 18 km elevator is full.
+- Evidence: new tests `FM-01 feed mill is a ranked market channel` (3 tests) pass; probe
+  `get_elevator_matrix dest=feed_mill` returned `OK`.
+
+### FM-02 — the delivered day band stays charged
+
+- New `ReceivingDeliveryRecord` (`engine/state/types.ts`) on `elevator.receivingDeliveries`
+  (bounded to the completion day), written by `applyHaulWorkOrder` on haul completion and keyed to
+  the haul work-order id; a replay is already refused by `hasHaulReceipt`.
+- New `receivedReceivingBu` in `logistics.ts`, subtracted in `remainingReceivingBu`,
+  `schedule_delivery` (gate + `nextAvailableDay` scan) and `scheduleHaulBooking`.
+- `SLOT_FULL` now reports `deliveredBu` and includes delivered bushels in `booked`.
+- Evidence: new tests `FM-02 the delivered day band stays charged` (2 tests) pass —
+  `remainingReceivingBu('feed_mill') === 0` after a 6,000 bu haul, same-day 1 bu booking returns
+  `SLOT_FULL` with `booked: 6000` and `deliveredBu: 6000`, `spot_elevator` untouched, band resets
+  to 6,000 the next day.
+
+### FM-03 — queue readout uses the feed mill's own band
+
+- Verified in current source only (no code change needed in this pass):
+  `unifiedReceivingQueue` passes `canonicalDest` to `competitorQueueBuForDay` and uses
+  `receivingUnloadingRateBuPerHour(catalog, canonicalDest)`.
+- Evidence: new test `FM-03 queue readout uses the feed mill own band` passes: under a shared
+  arena state, `feed_mill` matrix `npcBookedBu` is 0 while `spot_elevator`'s is > 0, and a
+  feed-mill booking raises `farmBookedBu`.
+
+### FM-04 — feed-mill delivery slots are published
+
+- The new `feed_mill` channel carries `delivery_slots: ["morning", "afternoon"]`, so
+  `deliverySlotsForDest(catalog, 'feed_mill')` resolves the feed-mill channel instead of falling
+  back to `spot_elevator`.
+- Evidence: new test `FM-04 feed mill publishes its own delivery slots` passes — slots are
+  `["morning","afternoon"]` and an evening `schedule_delivery` to `feed_mill` returns
+  `OUT_OF_HOURS`.
+
+### FM-05 — receiving bands load through the validated catalog
+
+- Added `ReceivingBandSchema` / `ReceivingCatalogSchema`, `parseReceivingCatalog` (rejects
+  duplicate `receiving_key` and non-positive `capacity_bu_per_day`) and `loadReceivingCatalog` in
+  `src/farmbench/catalog/grain-handling.ts`. `loadGrainHandlingCatalog` now loads and attaches the
+  validated receiving table to `GrainHandlingCatalog.receiving` (optional field; the grain-handling
+  table itself stays schema-valid), so the bundle's catalog hash now covers the receiving bands.
+- `receivingCapacityBu` reads the catalog-loaded band first and falls back to the module table;
+  `receivingDestinationCapacities` (the `get_elevator_matrix.receivingDestinations` rows) now
+  publishes the catalog `provenance` string.
+- Evidence: new tests `FM-05 receiving bands load through the validated catalog` (2 tests) pass —
+  the loaded catalog carries the receiving table + provenance, `receivingDestinations` rows carry
+  the same provenance, and malformed receiving tables throw.
+- Behaviour note: `loadCatalogBundle` now validates `receiving.json`; a malformed receiving file
+  fails catalog loading rather than silently producing a bad band.
+
+### FM-06 — the shared arena is not stamped by a feed-mill booking
+
+- Verified in current source only: `scheduleHaulBooking` passes `bookingDest` to
+  `withFarmSlotReservation`.
+- Evidence: new test `FM-06 a feed-mill booking does not stamp the shared arena` passes — a
+  feed-mill `scheduleHaulBooking` leaves `elevatorSlots[].farmBookedUnits` unchanged while a
+  `spot_elevator` booking increases it.
+
+### FM-07 — regression test coverage
+
+- Added `tests/unit/entity-readiness/logistics-feed-mill-receiver.test.ts` with 10 tests covering
+  FM-01..FM-06 (including the schedule → haul → complete → settle feed-mill path via
+  `applyHaulWorkOrder` + `settle_elevator`).
+- Also added the test spec section `logistics feed mill receiver` to
+  `lat.md/tests/unit-entity-readiness.md`.
+
+### Prior caveat L-02 — still not reproduced
+
+`remainingReceivingBu` still subtracts `competitorQueueBuForDay(state, state.clock.day, dest)` and
+rival occupancy for `feed_mill` is zero by design (not a shared-elevator key). Unchanged.

@@ -102,3 +102,28 @@ proof that the current dispatcher path succeeds.
 - `lat.md` references unresolved: 0
 - Runtime probes: 0
 - `prior/` and `probes/`: untouched
+
+## Implementation verification (2027-01-02)
+
+Commands run after applying the fixes, against the shared working tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts` | **31 pass, 0 fail** (75 `expect()` calls). Covers F-01..F-11, GH-03, GH-01/GHA-02, GHA-01 and GH-02. |
+| `bunx biome check src/farmbench/engine/harvest.ts src/farmbench/engine/machinery.ts src/farmbench/tools/registry/machinery-configure.ts tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts` | no errors on the touched files (existing warnings only; `harvest.ts` was reformatted to clear the one formatter diagnostic). |
+| `bun run lat check` | 334 pre-existing repo-wide errors (leading-paragraph length and other findings in unrelated lat.md sections from concurrent work); no new error in `lat.md/machinery-labor.md` from this report's edit. |
+| `bun test tests/unit/entity-readiness/equipment-corn-header-8row.test.ts` | 39 pass, 7 fail in unrelated checks (cold exposure, full-bin queue), concurrent-tree failures not caused by this report's changes. |
+| `bun test tests/unit/engine/machinery-configuration-uptime.test.ts tests/unit/tools/machinery-labour-configuration.test.ts` | 38 pass, 7 fail in unrelated dispatcher/calibration checks (same concurrent tree). |
+| Fixed-seed 365-day dispatcher probe (`grain-header-20ft-audit-1`) | not run (no operator authorization). Economic result stays unclaimed. |
+
+Notes on behaviour changes established in source:
+
+- `combineLossFromSettings` now reads every bound from
+  `COMBINE_SETTING_SAFE_WINDOW`; the thresholds are numerically equivalent to
+  the previous literals (3/20 mm concave, 600/1200/1300 rpm fan, 7/10 kph
+  speed, 600/1100 rpm rotor, 6/20 mm sieve).
+- Opening-fleet resale is the engine appraisal quote (600,000c for the header at
+  condition 60), derived from the 800,000c catalog anchor; NAV never exceeds the
+  same-day sale quote (GH-04, parallel engine change).
+- A laid-up machine is sheltered from storm write-down only when
+  `layUpStructureId` names a standing shed.

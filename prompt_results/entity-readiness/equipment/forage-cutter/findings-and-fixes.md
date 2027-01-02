@@ -55,3 +55,65 @@ Method: static source verification. Evidence class `source-verified` only — ru
 
 - All five findings are `source-verified`. No runtime probe was executed, so runtime success/failure for the above fixes remains unverified.
 - Positive/negative regressions belong in the existing engine test suite (new cases, not modifications of unrelated tests).
+
+## Implementation status (2026-01-02)
+
+All five findings were implemented against the current source and verified by focused regressions. Evidence is runtime test output (not a fixed-seed 365-day dispatcher probe).
+
+| Id | Severity | Status |
+|---|---|---|
+| F-01 | Medium | Implemented and verified |
+| F-02 | Medium | Implemented and verified |
+| F-03 | Low | Implemented and verified |
+| F-04 | Low | Implemented and verified |
+| F-05 | Low | Implemented and verified (legacy constants already removed; guarded by tests) |
+
+### F-01 (Medium) — Mower settings are now writable and drive the quality debit
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/calibration.ts`: added `MOWER_CUTTING_HEIGHT_BOUNDS_MM` and `MOWER_WINDROW_WIDTH_BOUNDS_M`.
+  - `src/farmbench/tools/registry/machinery-logistics.ts` (`calibrate_equipment`): accepts `cuttingHeightMm` / `cutting_height_mm`, `conditionerEngaged` / `conditioner_engaged`, `windrowWidthM` / `windrow_width_m`; rejects them for non-mower kinds (VALIDATION_ERROR) and out-of-physical-bounds values; merges and stamps `machine.mowerSettings`; echoes `mowerSettings` in the response; description updated.
+  - `src/farmbench/tools/input-schema-fallbacks.ts`: added the six mower-setting spellings to `TOOL_ARG_KEYS_BY_NAME.calibrate_equipment` so the closed provider schema admits them.
+  - `src/farmbench/tools/registry/machinery.ts` (`get_machinery_status`): publishes `mowerSettings` and `mowerCutQualityLossPct` per machine.
+  - `src/farmbench/tools/registry-work-order-forage.ts` (`manage_forage` schedule): pre-cut `mowerSetup` disclosure block (settings, computed quality loss, tolerance flag, `enablingTool: 'calibrate_equipment'`).
+- **Test evidence:** `tests/unit/entity-readiness/equipment-forage-cutter.test.ts` — `F-01 mower settings are writable and drive the forage-quality debit` (4 tests): positive round-trip through `calibrate_equipment` and `get_machinery_status`; positive Night pass debit (`windrow.qualityPct` 90 → 84 and `MOWER_UNCALIBRATED`); negative in-tolerance setting leaves quality at 90 and emits no notice; negative out-of-bounds value refused `VALIDATION_ERROR` with no state change.
+- **Intentional behaviour change:** an out-of-tolerance mower setup entered via `calibrate_equipment` now lowers windrow quality at mow settlement, and the mow schedule discloses the projected debit before the cut.
+
+### F-02 (Medium) — Storage capacity now gates mow and rake orders
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/forage.ts`: added `forageProjectedMowBaleKg` and `forageProjectedWindrowBaleKg` (same `acresToHectares × cutYieldKgHa × 0.85` basis as `baleForage`).
+  - `src/farmbench/tools/registry-work-order-forage.ts` (`manage_forage` schedule): `mow_forage`/`rake_forage` now compare the projected bale mass against `storageCapacityAvailable(occupiedKg, FORAGE_STORAGE_CAPACITY_KG[storageId])` and refuse `STORAGE_FULL` with `projectedKg`, `availableKg`, `nextStorage` or `enablingTool: 'manage_forage'` (`action: 'sell_forage'`) before creating a work order.
+  - `src/farmbench/tools/registry/storage.ts` (`storageIntakeRuleReadout`): reports `blocksMowing: true`, `blocksRaking: true` and a dynamic `blockedByStorage` (true when every forage store is at capacity).
+- **Test evidence:** `equipment-forage-cutter.test.ts` — `F-02 storage capacity gates mow and rake scheduling` (3 tests): full barn refuses mow with no work order; full barn refuses rake; headroom accepts mow. `tests/unit/tools/enh-storage-intake-assumptions.test.ts` (6 pass) updated to the new contract.
+- **Intentional behaviour change:** a mow/rake order against a full store is refused at scheduling with `STORAGE_FULL` instead of only failing at baling. `forageCutBlockReason` itself remains storage-agnostic (engine seam has no storage id).
+
+### F-03 (Low) — Delivered mower is stamped `mower`, not `combine`
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/tools/registry/machinery.ts`: `deliveredCalibrationDays` / `kitCalibrationDays` accept the catalog `equipmentKind`; the `harvest → combine` capability mapping is skipped for `kind: 'mower'`, and both `buy_machine` and `lease_machine` pass the catalog kind.
+- **Test evidence:** `equipment-forage-cutter.test.ts` — `F-03 a delivered mower is stamped mower, not combine` (2 tests): after `buy_machine { equipmentId: 'forage_cutter' }` the machine carries `calibrationDays.mower` and no `combine`; the `mower` status row is not overdue on day 0, and is overdue after the 365-day interval.
+- **Intentional behaviour change:** a freshly delivered mower reads calibrated for its `mower` routine and no longer carries a spurious `combine` stamp.
+
+### F-04 (Low) — Activation accepts a mower as a scoped harvest implement
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/tools/registry-work-order-activation.ts#harvestImplementCoversCrop`: accepts `kind === 'mower'` (now matches the scheduler authority).
+  - `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`: the bound scoped harvest implement (header/lifter/mower) now satisfies the harvest capability gate (`harvestHeaderCapable`), and the effective-implement scope check covers `kind === 'mower'`.
+- **Test evidence:** `equipment-forage-cutter.test.ts` — `F-04 the activation gate accepts a mower as a scoped harvest implement` (2 tests): `activate_work_order` harvest on alfalfa with `headerId: 'forage_cutter'` returns OK; corn with the cutter still returns `IMPLEMENT_INCOMPATIBLE`.
+- **Intentional behaviour change:** a forage cutter bound as `headerId` on a tractor can activate a scoped alfalfa/cover_mix harvest order; out-of-scope crops stay refused.
+
+### F-05 (Low) — Legacy auction constants removed; live hammer is the shared appraisal
+
+- **Status:** Implemented and verified (constants already absent in the current tree; guarded by tests).
+- **Files / symbols changed:** none needed in `src/farmbench/engine/machinery.ts` — `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR` and `AUCTION_HOURS_SCALE` are no longer exported; the live hammer reads `appraisalResaleCents`. Added a regression test only.
+- **Test evidence:** `equipment-forage-cutter.test.ts` — `F-05 auction value uses the shared appraisal authority` (2 tests): hammer noise stays within ±10% of the appraisal basis and never exceeds the `0.75 × 1.10` ceiling; a 1000 h machine realises below book. Existing tests in `equipment-baler-hay-equipment.test.ts` and `equipment-field-cultivator-15ft.test.ts` already assert the three legacy names are absent.
+- **Intentional behaviour change:** none.
+
+### Cross-cutting verification
+
+- Focused commands run (see `verification.md`): the new F-01…F-05 regression suite passes (13/13), the storage-intake test file passes (6/6).
+- The full `equipment-forage-cutter.test.ts` file has 26 pass / 2 pre-existing fails (`FC-05 cover_mix…` and `FC-09 … combine rotor loss`) caused by unrelated concurrent changes to the opening field stand/combine-loss path in the dirty working tree, not by F-01…F-05.

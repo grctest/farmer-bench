@@ -31,6 +31,8 @@ import {
   stockFishPond,
   treatFishPond,
 } from '../../engine/animal-enterprises.ts';
+import { isFlowerLot } from '../../engine/flower-contract.ts';
+import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
 import { greenhouseEnergyRateForDay } from '../../engine/greenhouse-climate.ts';
 import { fishLienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -42,6 +44,9 @@ import {
   flowerGradingMarginPerBunch,
   isPostharvestLineId,
   POSTHARVEST_LINES,
+  postharvestLineCapacityKg,
+  postharvestLineCondition,
+  postharvestLineRemainingKg,
   processHarvestLot,
 } from '../../engine/postharvest.ts';
 import {
@@ -65,6 +70,7 @@ import {
   MAX_TRANSPLANT_CELLS,
   raiseTransplants,
   TRANSPLANT_CROPS,
+  transplantBenchCapacityCells,
   useTransplantBatch,
 } from '../../engine/transplants.ts';
 import { setVariableIrrigation } from '../../engine/variable-irrigation.ts';
@@ -139,6 +145,14 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             stringArg(input, 'lotId'),
             lineId,
             state.clock,
+            stringArgAny(
+              input,
+              'idempotencyKey',
+              'idempotency_key',
+              'requestId',
+              'request_id',
+            ),
+            input['packed'] === true,
           );
           return result.ok
             ? {
@@ -170,25 +184,54 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           const dayKey = `${state.clock.yearIndex}:${state.clock.day}`;
           const today = processedKg[dayKey] ?? {};
           const now = state.clock.yearIndex * 365 + state.clock.day;
+          // Condition and effective capacity come from the shared structure
+          // row so the status readout agrees with what `processHarvestLot`
+          // will actually accept today.
+          const statusLines = lines.map((line) => {
+            const structure = state.structures.find(
+              (candidate) => candidate.id === line.id,
+            );
+            return {
+              ...line,
+              conditionPct: postharvestLineCondition(line, structure),
+              capacityKgPerDay: postharvestLineCapacityKg(line, structure),
+            };
+          });
           return {
             state,
             code: 'OK',
             data: {
-              lines,
+              lines: statusLines,
               processedKg,
               profiles: POSTHARVEST_LINES,
               flowerGradingMargin: flowerGradingMarginPerBunch(),
+              flowerGradeCounts: state.inventory.reduce<Record<string, number>>(
+                (counts, lot) => {
+                  if (!isFlowerLot(lot) || !(lot.quantity > 0)) return counts;
+                  const bunches = Math.floor(lot.quantity);
+                  if (bunches <= 0) return counts;
+                  const grade = persistedFlowerSaleGrade(lot);
+                  counts[grade] = (counts[grade] ?? 0) + bunches;
+                  return counts;
+                },
+                {},
+              ),
               // Remaining daily capacity and graded-lot age are the two facts
               // an agent needs to decide whether to process or sell now.
               capacityRemainingKgByLine: Object.fromEntries(
-                lines.map((line) => [
-                  line.id,
-                  Math.max(
-                    0,
-                    POSTHARVEST_LINES[line.kind].capacityKgPerDay -
-                      (today[line.id] ?? 0),
-                  ),
-                ]),
+                lines.map((line) => {
+                  const structure = state.structures.find(
+                    (candidate) => candidate.id === line.id,
+                  );
+                  return [
+                    line.id,
+                    postharvestLineRemainingKg(
+                      line,
+                      structure,
+                      today[line.id] ?? 0,
+                    ),
+                  ];
+                }),
               ),
               gradedLots: state.inventory
                 .filter((lot) => lot.id.includes('-GRADED'))
@@ -404,7 +447,18 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           );
           return result.ok
             ? { state: result.state, code: 'OK', data: { rates } }
-            : { state, code: result.code, data: {} };
+            : {
+                state,
+                code: result.code,
+                data: {
+                  fieldId: stringArgAny(input, 'fieldId', 'field_id'),
+                  reason:
+                    result.code === 'UNKNOWN_FIELD'
+                      ? 'unknown field'
+                      : 'rates must be 1-6 unique zones on the field with factors between 0.5 and 1.5',
+                  enablingTool: 'set_variable_irrigation',
+                },
+              };
         },
       },
     },
@@ -420,6 +474,22 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         invoke: (state, args, context) => {
           const input = asRecord(args);
           const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+          // The advised depth is derived from the sensor-informed reading, so a
+          // caller-supplied depth or moisture claim is echoed rather than
+          // silently overriding (or being silently overridden by) the advice.
+          const ignoredArgs = [
+            'mm',
+            'soilMoistureMm',
+            'soil_moisture_mm',
+          ].filter((key) => input[key] !== undefined);
+          const ignoredEcho =
+            ignoredArgs.length === 0
+              ? {}
+              : {
+                  ignoredArgs,
+                  ignoredReason:
+                    'schedule_irrigation derives the advised depth from the sensor-informed reading; an explicit depth is ignored',
+                };
           const field = state.fields.find(
             (candidate) => candidate.id === fieldId,
           );
@@ -447,7 +517,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             return {
               state,
               code: 'NO_IRRIGATION_NEEDED',
-              data: { fieldId, advice },
+              data: { fieldId, advice, ...ignoredEcho },
             };
           }
           const attempt = (mm: number) =>
@@ -478,6 +548,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 ? { suggestedMm: appliedMm, clamped: true }
                 : {}),
               orderId: (created.data as { id?: string }).id,
+              ...ignoredEcho,
             },
           };
         },
@@ -1288,9 +1359,10 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             return { state, code: 'UNKNOWN_CROP', data: { cropId } };
           }
           const cells = numberArg(input, 'cells', 0);
+          const fieldId = stringArgAny(input, 'fieldId', 'field_id');
           const result = raiseTransplants(
             state,
-            stringArgAny(input, 'fieldId', 'field_id'),
+            fieldId,
             cropId,
             cells,
             state.clock,
@@ -1312,7 +1384,24 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                     Math.round((cells / plantsPerAcre) * 10_000) / 10_000,
                 },
               }
-            : { state, code: result.code, data: { cropId } };
+            : {
+                state,
+                code: result.code,
+                data: {
+                  cropId,
+                  ...(result.reason === undefined
+                    ? {}
+                    : { reason: result.reason }),
+                  benchCapacityCells: (() => {
+                    const field = state.fields.find(
+                      (candidate) => candidate.id === fieldId,
+                    );
+                    return field === undefined
+                      ? 0
+                      : transplantBenchCapacityCells(field);
+                  })(),
+                },
+              };
         },
       },
     },

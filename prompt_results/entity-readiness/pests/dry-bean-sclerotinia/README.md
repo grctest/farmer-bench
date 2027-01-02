@@ -1,8 +1,14 @@
 # Dry bean sclerotinia — FarmBench individual-entity audit
 
-Static, source-first audit of the single `dry_bean_sclerotinia` disease entity for `prompts/plan-prompt/pest-09-dry-bean-sclerotinia.md`. Re-derived from the current tree on 2026-12-29. No source, test, catalog, config or `lat.md` file was modified.
+Static, source-first audit of the single `dry_bean_sclerotinia` disease entity for `prompts/plan-prompt/pest-09-dry-bean-sclerotinia.md`. Re-derived from the current tree on 2026-12-29. The original audit did not modify source; the remediation that followed it is recorded in [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 
-## Verdict
+## Verdict (post-remediation)
+
+**Fully functional** for the technical-support loop. All twelve audit findings (SCL-01 through SCL-12) are **Implemented and verified** in the current tree, with regression tests in `tests/unit/entity-readiness/pests-dry-bean-sclerotinia-impl.test.ts` (16 pass, 0 fail) and scoped existing-test re-runs recorded in [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The economic result remains source-derived arithmetic; no reference-year NAV or dispatcher NAV run was executed.
+
+The original 2026-12-29 audit verdict is preserved below as historical evidence.
+
+## Original audit verdict (pre-remediation, 2026-12-29)
 
 **Partially functional.**
 

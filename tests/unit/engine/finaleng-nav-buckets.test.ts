@@ -72,11 +72,32 @@ describe('finaleng NAV buckets', () => {
   test('registered facilities and retained filings enter the detailed NAV', () => {
     const state = seamState();
     expect(manureFacilityNavValueCents(state)).toBe(9_600);
-    expect(complianceLiabilityNavValueCents(state)).toBe(50_000);
+    // The filing fee was already paid in cash at filing time, so the retained
+    // record must not be re-carried as a liability.
+    expect(complianceLiabilityNavValueCents(state)).toBe(0);
     const nav = computeDetailedNav(state);
     expect(nav.manureFacilityNavCents).toBe(9_600);
-    expect(nav.complianceLiabilityNavCents).toBe(50_000);
+    expect(nav.complianceLiabilityNavCents).toBe(0);
     expect(reconcileNavBreakdown(nav).balanced).toBe(true);
+  });
+
+  test('an unpaid retained filing still carries its fee as a liability', () => {
+    const state = seamState();
+    const unpaid: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        compliance: {
+          ...state.extendedSystems?.compliance,
+          manureManagementPlan: {
+            ...state.extendedSystems?.compliance?.manureManagementPlan,
+            initialFeePaid: false,
+          },
+        },
+      },
+    } as FarmState;
+    expect(complianceLiabilityNavValueCents(unpaid)).toBe(50_000);
+    expect(computeDetailedNav(unpaid).complianceLiabilityNavCents).toBe(50_000);
   });
 
   test('retention expiry drops the liability but keeps the facility value', () => {

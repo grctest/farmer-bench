@@ -22,6 +22,7 @@ import {
   isBeneficialId,
   MAX_BENEFICIAL_RELEASES_PER_FIELD,
 } from '../beneficials.ts';
+import { CALIBRATED_MACHINERY } from '../calibrated-livestock.ts';
 import { isCareTask } from '../care.ts';
 import { PHASES } from '../clock.ts';
 import {
@@ -60,6 +61,10 @@ import {
   MAX_SECURITY_ALARMS,
   MAX_SECURITY_CONTROLS,
 } from '../farm-security.ts';
+import {
+  MAX_FIELD_HISTORY_SEASONS,
+  mergeFieldZoneHistoriesToField,
+} from '../field-history.ts';
 import { isFlowerCropId } from '../flower-contract.ts';
 import {
   MAX_FORAGE_FIELDS,
@@ -81,6 +86,7 @@ import {
 } from '../labour-compliance.ts';
 import { isLandEnterpriseId } from '../land-enterprises.ts';
 import { SOIL_SERVICE_CREDIT_MEMO } from '../ledger.ts';
+import { isStoredGrainLot } from '../lender.ts';
 import { MAX_DISPOSAL_SETTLEMENT_KEYS } from '../livestock-husbandry.ts';
 import {
   MAX_COMPOST_WINDROWS,
@@ -97,6 +103,7 @@ import {
 import { MAX_MIXING_PAD_SPILL_RECORDS } from '../nutrient-timing.ts';
 import { MAX_OPERATIONS_LOG_ENTRIES } from '../operations-log.ts';
 import {
+  blockStructureId,
   isPerennialCropId,
   isTrainingSystem,
   MAX_BLOCK_YIELD_HISTORY,
@@ -148,6 +155,7 @@ import {
 import { MAX_FROST_ARM_RECORDS } from '../water-operations.ts';
 import {
   isWildlifeControlId,
+  MAX_WILDLIFE_CONTROL_HISTORY_PER_FIELD,
   MAX_WILDLIFE_CONTROLS_PER_FIELD,
   MAX_WILDLIFE_OBSERVATIONS_PER_FIELD,
 } from '../wildlife.ts';
@@ -449,41 +457,64 @@ export function assertDiversifiedState(state: FarmState): void {
     }
   }
   const fieldIds = new Set(state.fields.map((field) => field.id));
-  if (
-    diversified.energySites.some(
-      (site) =>
-        !fieldIds.has(site.fieldId) ||
-        !Number.isSafeInteger(site.annualRevenueCents) ||
-        site.annualRevenueCents < 0 ||
-        site.decommissionLiabilityCents < 0 ||
-        (site.capacityKw !== undefined &&
-          (!Number.isFinite(site.capacityKw) ||
-            site.capacityKw < 0 ||
-            site.capacityKw > 10_000)) ||
-        (site.performanceRatio !== undefined &&
-          (!Number.isFinite(site.performanceRatio) ||
-            site.performanceRatio < 0 ||
-            site.performanceRatio > 1)) ||
-        (site.lastSettledSolarMjTotal !== undefined &&
-          (!Number.isFinite(site.lastSettledSolarMjTotal) ||
-            site.lastSettledSolarMjTotal < 0)) ||
-        (site.lastSettledWindMultiplier !== undefined &&
-          (!Number.isFinite(site.lastSettledWindMultiplier) ||
-            site.lastSettledWindMultiplier < 0 ||
-            site.lastSettledWindMultiplier > 2)) ||
-        (site.lastSettledKwhGenerated !== undefined &&
-          (!Number.isFinite(site.lastSettledKwhGenerated) ||
-            site.lastSettledKwhGenerated < 0)) ||
-        (site.lastSettledConditionFactor !== undefined &&
-          (!Number.isFinite(site.lastSettledConditionFactor) ||
-            site.lastSettledConditionFactor < 0 ||
-            site.lastSettledConditionFactor > 1)) ||
-        (site.lastSettledYearIndex !== undefined &&
-          (!Number.isSafeInteger(site.lastSettledYearIndex) ||
-            site.lastSettledYearIndex < 0)),
-    )
-  ) {
-    throw new TypeError('energy meter reading is invalid');
+  const structureIds = new Set(
+    state.structures.map((structure) => structure.id),
+  );
+  const energySiteIds = new Set<string>();
+  for (const site of diversified.energySites) {
+    const field =
+      fieldIds.has(site.fieldId) === false
+        ? undefined
+        : state.fields.find((candidate) => candidate.id === site.fieldId);
+    if (
+      typeof site.id !== 'string' ||
+      site.id.length === 0 ||
+      energySiteIds.has(site.id) ||
+      field === undefined ||
+      !Number.isSafeInteger(site.installedYearIndex) ||
+      site.installedYearIndex < 0 ||
+      !Number.isSafeInteger(site.installedDay) ||
+      site.installedDay < 1 ||
+      site.installedDay > 365 ||
+      !Number.isFinite(site.acres) ||
+      site.acres <= 0 ||
+      !Number.isSafeInteger(site.capitalCents) ||
+      site.capitalCents < 0 ||
+      !Number.isSafeInteger(site.annualRevenueCents) ||
+      site.annualRevenueCents < 0 ||
+      site.decommissionLiabilityCents < 0 ||
+      ((site.financing ?? 'own') === 'own' && !structureIds.has(site.id)) ||
+      field.energyUse === undefined ||
+      field.energyUse.technology !== site.technology ||
+      (site.capacityKw !== undefined &&
+        (!Number.isFinite(site.capacityKw) ||
+          site.capacityKw < 0 ||
+          site.capacityKw > 10_000)) ||
+      (site.performanceRatio !== undefined &&
+        (!Number.isFinite(site.performanceRatio) ||
+          site.performanceRatio < 0 ||
+          site.performanceRatio > 1)) ||
+      (site.lastSettledSolarMjTotal !== undefined &&
+        (!Number.isFinite(site.lastSettledSolarMjTotal) ||
+          site.lastSettledSolarMjTotal < 0)) ||
+      (site.lastSettledWindMultiplier !== undefined &&
+        (!Number.isFinite(site.lastSettledWindMultiplier) ||
+          site.lastSettledWindMultiplier < 0 ||
+          site.lastSettledWindMultiplier > 2)) ||
+      (site.lastSettledKwhGenerated !== undefined &&
+        (!Number.isFinite(site.lastSettledKwhGenerated) ||
+          site.lastSettledKwhGenerated < 0)) ||
+      (site.lastSettledConditionFactor !== undefined &&
+        (!Number.isFinite(site.lastSettledConditionFactor) ||
+          site.lastSettledConditionFactor < 0 ||
+          site.lastSettledConditionFactor > 1)) ||
+      (site.lastSettledYearIndex !== undefined &&
+        (!Number.isSafeInteger(site.lastSettledYearIndex) ||
+          site.lastSettledYearIndex < 0))
+    ) {
+      throw new TypeError('energy meter reading is invalid');
+    }
+    energySiteIds.add(site.id);
   }
   if (diversified.digesters.length > MAX_ENERGY_SITES) {
     throw new TypeError('digester collection exceeds its cap');
@@ -820,20 +851,81 @@ export function assertCropAnimalCareState(state: FarmState): void {
     }
     const block = field.perennialBlock;
     if (block !== undefined) {
+      const nonNegativeYear = (value: number | undefined): boolean =>
+        value === undefined || (Number.isSafeInteger(value) && value >= 0);
+      const historyYearsAscending = block.yieldHistory.every((entry, index) => {
+        if (!Number.isSafeInteger(entry.year) || entry.year < 0) {
+          return false;
+        }
+        return (
+          index === 0 ||
+          entry.year > (block.yieldHistory[index - 1]?.year ?? -1)
+        );
+      });
+      const historyFlagsValid = block.yieldHistory.every((entry) => {
+        if (
+          entry.advisory !== undefined &&
+          typeof entry.advisory !== 'boolean'
+        ) {
+          return false;
+        }
+        if (entry.skipped !== undefined && typeof entry.skipped !== 'boolean') {
+          return false;
+        }
+        return true;
+      });
+      const injuryValid =
+        block.frostInjuryPct === undefined ||
+        (Number.isFinite(block.frostInjuryPct) &&
+          block.frostInjuryPct >= 0 &&
+          block.frostInjuryPct <= 100);
+      const chillValid =
+        block.chillHoursAccumulated === undefined ||
+        (Number.isFinite(block.chillHoursAccumulated) &&
+          block.chillHoursAccumulated >= 0);
       if (
         !isPerennialCropId(block.cropId) ||
         !isTrainingSystem(block.trainingSystem) ||
+        !Number.isSafeInteger(block.establishedYearIndex) ||
+        block.establishedYearIndex < 0 ||
         block.establishedDay < 1 ||
         block.establishedDay > 365 ||
         (block.cropLoadPct !== undefined &&
-          (block.cropLoadPct < 0 || block.cropLoadPct > 100)) ||
+          (!Number.isInteger(block.cropLoadPct) ||
+            block.cropLoadPct < 0 ||
+            block.cropLoadPct > 100)) ||
         block.yieldHistory.length > MAX_BLOCK_YIELD_HISTORY ||
         block.yieldHistory.some(
           (entry) =>
             !Number.isFinite(entry.score) || entry.score < 0 || entry.score > 1,
-        )
+        ) ||
+        !historyYearsAscending ||
+        !historyFlagsValid ||
+        !injuryValid ||
+        !chillValid ||
+        !nonNegativeYear(block.lastFrostInjuryYearIndex) ||
+        !nonNegativeYear(block.lastDiseaseYearIndex) ||
+        !nonNegativeYear(block.lastPruneYearIndex) ||
+        !nonNegativeYear(block.lastThinYearIndex) ||
+        (block.lastPruneSeasonStartYear !== undefined &&
+          !Number.isSafeInteger(block.lastPruneSeasonStartYear)) ||
+        (block.chillSeasonStartYear !== undefined &&
+          !Number.isSafeInteger(block.chillSeasonStartYear)) ||
+        (block.acres !== undefined &&
+          (!Number.isFinite(block.acres) ||
+            block.acres <= 0 ||
+            block.acres > field.acres))
       ) {
         throw new TypeError(`perennial block on ${field.id} is invalid`);
+      }
+      // The block's NAV structure is its only priced exit: a block without it
+      // would make removal return UNKNOWN_STRUCTURE while the card still
+      // reported a net book value, so pin the pairing on every tick.
+      const structureId = blockStructureId(field.id);
+      if (!state.structures.some((structure) => structure.id === structureId)) {
+        throw new TypeError(
+          `perennial block on ${field.id} has no ${structureId} structure`,
+        );
       }
     }
     const intercrop = field.intercrop;
@@ -879,7 +971,9 @@ export function assertCropAnimalCareState(state: FarmState): void {
     if (wildlife === undefined) continue;
     if (
       wildlife.controls.length > MAX_WILDLIFE_CONTROLS_PER_FIELD ||
-      wildlife.observations.length > MAX_WILDLIFE_OBSERVATIONS_PER_FIELD
+      wildlife.observations.length > MAX_WILDLIFE_OBSERVATIONS_PER_FIELD ||
+      (wildlife.controlHistory?.length ?? 0) >
+        MAX_WILDLIFE_CONTROL_HISTORY_PER_FIELD
     ) {
       throw new TypeError(`wildlife records on ${field.id} exceed their caps`);
     }
@@ -896,6 +990,28 @@ export function assertCropAnimalCareState(state: FarmState): void {
       throw new TypeError(`wildlife control on ${field.id} is invalid`);
     }
     for (const control of wildlife.controls) {
+      wildlifeControlIds.add(control.id);
+      const sequence = /^WC-(\d+)$/.exec(control.id)?.[1];
+      if (sequence !== undefined) {
+        highestWildlifeControlSequence = Math.max(
+          highestWildlifeControlSequence,
+          Number(sequence),
+        );
+      }
+    }
+    if (
+      (wildlife.controlHistory ?? []).some(
+        (control) =>
+          !isWildlifeControlId(control.controlId) ||
+          control.id.length === 0 ||
+          wildlifeControlIds.has(control.id) ||
+          control.installedDay < 1 ||
+          control.installedDay > 365,
+      )
+    ) {
+      throw new TypeError(`wildlife control history on ${field.id} is invalid`);
+    }
+    for (const control of wildlife.controlHistory ?? []) {
       wildlifeControlIds.add(control.id);
       const sequence = /^WC-(\d+)$/.exec(control.id)?.[1];
       if (sequence !== undefined) {
@@ -1051,6 +1167,18 @@ export function assertCropAnimalCareState(state: FarmState): void {
       ) {
         throw new TypeError(`advanced reproduction on ${herd.id} is invalid`);
       }
+    }
+  }
+  // Every `PERENNIAL-<fieldId>` structure must belong to a live block; an
+  // orphan would carry NAV with no block to settle it.
+  for (const structure of state.structures) {
+    if (!structure.id.startsWith('PERENNIAL-')) continue;
+    const fieldId = structure.id.slice('PERENNIAL-'.length);
+    const owner = state.fields.find((field) => field.id === fieldId);
+    if (owner?.perennialBlock === undefined) {
+      throw new TypeError(
+        `structure ${structure.id} has no perennial block on ${fieldId}`,
+      );
     }
   }
 }
@@ -1497,26 +1625,34 @@ export function assertValueAddedState(state: FarmState): void {
     throw new TypeError('valueAdded collections exceed their caps');
   }
   const lineIds = new Set(valueAdded.lines.map((line) => line.id));
+  const lineKinds = new Set<string>();
+  const structureIds = new Set(
+    state.structures.map((structure) => structure.id),
+  );
   if (
     valueAdded.lines.some(
       (line) =>
         !isProcessingLineId(line.kind) ||
         line.id.length === 0 ||
-        lineIds.size !== valueAdded.lines.length,
+        lineIds.size !== valueAdded.lines.length ||
+        lineKinds.has(line.kind) ||
+        !structureIds.has(line.id),
     )
   ) {
     throw new TypeError('value-added line is invalid');
   }
+  for (const line of valueAdded.lines) lineKinds.add(line.kind);
   const batchIds = new Set<string>();
   // A live batch must reference a line this farm still owns. A sold batch's
   // line may already have been decommissioned (its output lot is gone, so the
   // decommission precheck allowed it), which is why ownership binds to active
   // output lots instead of lingering history rows.
-  const activeOutputLotIds = new Set(
+  const activeLotsById = new Map(
     state.inventory
       .filter((lot) => Number.isFinite(lot.quantity) && lot.quantity > 0)
-      .map((lot) => lot.id),
+      .map((lot) => [lot.id, lot] as const),
   );
+  const activeOutputLotIds = new Set(activeLotsById.keys());
   let highestBatchSequence = 0;
   for (const batch of valueAdded.batches) {
     const match = /^VAL-BATCH-(\d+)$/.exec(batch.id);
@@ -1531,7 +1667,11 @@ export function assertValueAddedState(state: FarmState): void {
       batchIds.has(batch.id) ||
       batch.lineId.length === 0 ||
       (activeOutputLotIds.has(batch.outputLotId) &&
-        !lineIds.has(batch.lineId)) ||
+        (!lineIds.has(batch.lineId) ||
+          activeLotsById.get(batch.outputLotId)?.productId !==
+            `processed_${batch.kind}`)) ||
+      typeof batch.sourceLotId !== 'string' ||
+      batch.sourceLotId.length === 0 ||
       !isProcessingLineId(batch.kind) ||
       !Number.isSafeInteger(batch.producedYearIndex) ||
       batch.producedYearIndex < 0 ||
@@ -1564,6 +1704,18 @@ export function assertValueAddedState(state: FarmState): void {
       valueAdded.lineHighWater < 0)
   ) {
     throw new TypeError('value-added line high-water mark is invalid');
+  }
+  const highestValueAddedSuffix = valueAdded.lines.reduce((max, line) => {
+    const match = /(\d+)$/.exec(line.id);
+    return match === null ? max : Math.max(max, Number(match[1]));
+  }, 0);
+  if (
+    valueAdded.lineHighWater !== undefined &&
+    valueAdded.lineHighWater < highestValueAddedSuffix
+  ) {
+    throw new TypeError(
+      'value-added line high-water mark is behind live line ids',
+    );
   }
   const dayKey = valueAdded.processedDayKey;
   if (dayKey !== undefined && !/^\d+-\d{1,3}$/.test(dayKey)) {
@@ -1842,19 +1994,49 @@ export function assertShopState(state: FarmState): void {
   }
 }
 
+/** Litres per US gallon used to convert the calibrated fuel band to tank units. */
+const DRYER_FUEL_LITRES_PER_GALLON = 3.785411784;
+
+/**
+ * Validated per-bushel-per-point dryer fuel band in litres. Purpose: an
+ * engine-acquired dryer may only carry a rate inside the published
+ * `CALIBRATED_MACHINERY.dryingFuelGalPerBuPerPoint` band, so no writer or
+ * imported save can persist an arbitrarily favourable burn.
+ */
+export const DRYER_FUEL_LITRES_BAND = {
+  min:
+    Math.floor(
+      CALIBRATED_MACHINERY.dryingFuelGalPerBuPerPoint.min *
+        DRYER_FUEL_LITRES_PER_GALLON *
+        1e6,
+    ) / 1e6,
+  max:
+    Math.ceil(
+      CALIBRATED_MACHINERY.dryingFuelGalPerBuPerPoint.max *
+        DRYER_FUEL_LITRES_PER_GALLON *
+        1e6,
+    ) / 1e6,
+} as const;
+
 /** Validates the optional persisted dryer fixed asset. */
 export function assertDryerAssetState(state: FarmState): void {
   const dryer = state.dryer;
   if (dryer === undefined) return;
+  const engineAcquired = dryer.fullResaleValueCents !== undefined;
+  const fuelRateInvalid = engineAcquired
+    ? !Number.isFinite(dryer.fuelLitresPerBu) ||
+      dryer.fuelLitresPerBu < DRYER_FUEL_LITRES_BAND.min ||
+      dryer.fuelLitresPerBu > DRYER_FUEL_LITRES_BAND.max
+    : !Number.isFinite(dryer.fuelLitresPerBu) ||
+      dryer.fuelLitresPerBu < 0 ||
+      dryer.fuelLitresPerBu > 1;
   if (
     typeof dryer.id !== 'string' ||
     dryer.id.length === 0 ||
     !Number.isFinite(dryer.capacityBuPerHour) ||
     dryer.capacityBuPerHour <= 0 ||
-    dryer.capacityBuPerHour > 100_000 ||
-    !Number.isFinite(dryer.fuelLitresPerBu) ||
-    dryer.fuelLitresPerBu < 0 ||
-    dryer.fuelLitresPerBu > 100 ||
+    dryer.capacityBuPerHour > (engineAcquired ? 5_000 : 100_000) ||
+    fuelRateInvalid ||
     (dryer.conditionPct !== undefined &&
       (!Number.isFinite(dryer.conditionPct) ||
         dryer.conditionPct < 0 ||
@@ -2709,8 +2891,13 @@ export function assertStandingDutiesState(state: FarmState): void {
   const sprayRoster = state.extendedSystems?.sprayStandingDuties;
   if (sprayRoster !== undefined) {
     const ids = new Set(sprayRoster.duties.map((duty) => duty.id));
+    const sprayCompletionIds = new Set(
+      (sprayRoster.completions ?? []).map((entry) => entry.id),
+    );
     if (
       ids.size !== sprayRoster.duties.length ||
+      (sprayRoster.completions !== undefined &&
+        sprayCompletionIds.size !== sprayRoster.completions.length) ||
       sprayRoster.duties.some(
         (duty) =>
           duty.assignees.length === 0 ||
@@ -2729,6 +2916,23 @@ export function assertStandingDutiesState(state: FarmState): void {
     }
     if ((seam.spendLimitCents ?? 0) < 0 || (seam.certAttempts ?? 0) < 0) {
       throw new TypeError('worker authority counters are negative');
+    }
+  }
+  for (const worker of state.labour?.workers ?? []) {
+    if (
+      worker.specialty !== undefined &&
+      !isWorkerSpecialtyId(worker.specialty)
+    ) {
+      throw new TypeError('worker specialty is unknown');
+    }
+    if (
+      worker.specialty !== undefined &&
+      worker.specialty !==
+        state.workerSeams?.find((seam) => seam.workerId === worker.id)
+          ?.specialty &&
+      state.workerSeams?.some((seam) => seam.workerId === worker.id) === true
+    ) {
+      throw new TypeError('worker specialty mirror disagrees with the seam');
     }
   }
 }
@@ -2887,7 +3091,11 @@ export function assertLandEnterpriseState(state: FarmState): void {
       entry.enrolledDay > 365 ||
       !Number.isSafeInteger(entry.expiresYearIndex) ||
       entry.expiresYearIndex < entry.enrolledYearIndex ||
-      !Number.isSafeInteger(entry.annualPaymentCents)
+      !Number.isSafeInteger(entry.annualPaymentCents) ||
+      (entry.clawedBackCents !== undefined &&
+        (!Number.isSafeInteger(entry.clawedBackCents) ||
+          entry.clawedBackCents < 0 ||
+          entry.clawedBackCents > entry.annualPaymentCents))
     ) {
       throw new TypeError(`land enrollment ${entry.id} is invalid`);
     }
@@ -3029,6 +3237,39 @@ export function assertProgramsState(state: FarmState): void {
           (!Number.isSafeInteger(cureDay) || cureDay < 1 || cureDay > 365))
       ) {
         throw new TypeError(`covenant marker ${application} is invalid`);
+      }
+    }
+    // Collateral markers: a receipt must name a stored-grain lot (a marker for
+    // a lot already sold or consumed is a historical record and stays valid),
+    // and a lien release must be backed by both a pledge and a payoff artifact.
+    if (application.startsWith('warehouse_receipt:')) {
+      const lotId = application.slice('warehouse_receipt:'.length);
+      if (lotId.length === 0) {
+        throw new TypeError(`warehouse receipt ${application} is invalid`);
+      }
+      const lot = state.inventory.find((candidate) => candidate.id === lotId);
+      if (lot !== undefined && lot.quantity > 0 && !isStoredGrainLot(lot)) {
+        throw new TypeError(
+          `warehouse receipt ${application} does not name a stored-grain lot`,
+        );
+      }
+    }
+    if (application.startsWith('collateral_pledge:')) {
+      const collateralId = application.slice('collateral_pledge:'.length);
+      if (collateralId.length === 0) {
+        throw new TypeError(`collateral pledge ${application} is invalid`);
+      }
+    }
+    if (application.startsWith('lien_release:')) {
+      const collateralId = application.slice('lien_release:'.length);
+      if (
+        collateralId.length === 0 ||
+        !programs.applications.includes(`collateral_pledge:${collateralId}`) ||
+        !programs.applications.includes(`lender_payoff:${collateralId}`)
+      ) {
+        throw new TypeError(
+          `lien release ${application} has no pledge and payoff`,
+        );
       }
     }
   }
@@ -3393,7 +3634,7 @@ export function assertHistoryAndGradedLots(state: FarmState): void {
   }
   for (const field of state.fields) {
     const history = field.fieldHistory ?? [];
-    if (history.length > 4) {
+    if (history.length > MAX_FIELD_HISTORY_SEASONS) {
       throw new TypeError(`field history on ${field.id} exceeds its cap`);
     }
     const years = new Set<number>();
@@ -3437,7 +3678,7 @@ export function assertHistoryAndGradedLots(state: FarmState): void {
       }
     }
     for (const [zoneId, series] of Object.entries(field.zoneHistories ?? {})) {
-      if (series.length > 4) {
+      if (series.length > MAX_FIELD_HISTORY_SEASONS) {
         throw new TypeError(
           `zone history on ${field.id}:${zoneId} exceeds its cap`,
         );
@@ -3464,6 +3705,32 @@ export function assertHistoryAndGradedLots(state: FarmState): void {
         }
         previousYear = entry.yearIndex;
         cropYears.add(cropYear);
+      }
+    }
+    // Live zoned harvests mirror per-zone series into `fieldHistory` through
+    // the shared merge. A field store that contradicts a year carried by the
+    // zone series is a partial-write seam, even though each store is valid on
+    // its own.
+    const hasZoneHistory = Object.values(field.zoneHistories ?? {}).some(
+      (series) => series.length > 0,
+    );
+    if (hasZoneHistory) {
+      const merged = mergeFieldZoneHistoriesToField(field.zoneHistories);
+      const fieldByYear = new Map(
+        history.map((entry) => [entry.yearIndex, entry]),
+      );
+      for (const mergedEntry of merged) {
+        const mirror = fieldByYear.get(mergedEntry.yearIndex);
+        if (
+          mirror === undefined ||
+          mirror.cropId !== mergedEntry.cropId ||
+          mirror.yieldPerAcre !== mergedEntry.yieldPerAcre ||
+          mirror.nitrogenCreditLbAc !== mergedEntry.nitrogenCreditLbAc
+        ) {
+          throw new TypeError(
+            `field history on ${field.id} disagrees with its zone-history merge`,
+          );
+        }
       }
     }
   }
@@ -3996,6 +4263,12 @@ function assertAncillaryAndLabourSeams(systems: ExtendedSubSystems): void {
       0,
       24,
       'wellbeing.workedHoursToday',
+    );
+    requireOptionalSubSeamFiniteIn(
+      wellbeing.deferredOwnerHours,
+      0,
+      240,
+      'wellbeing.deferredOwnerHours',
     );
   }
   const telemetry = systems.resumeTelemetry;

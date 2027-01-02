@@ -150,3 +150,42 @@ These earlier audit IDs were re-checked against the current tree and are **resol
 - Ledger `term_loan` equals the sum of term loan balances; NAV includes the micro debt in the debt bucket.
 - The stale-sequence unit test covers prevented id reuse.
 
+
+## Implementation status (2026-01-01)
+
+Every finding from this audit pass is now implemented and verified by a targeted test that exercises the previously broken path. The published terms are unchanged: the flat 8% per ten-day period, the 500,000c cap, the distress gate and the ten-day due date. No guard, schema or threshold was weakened.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| EM-05 | High | Implemented and verified | `src/farmbench/tools/registry/finance.ts` — `refinance_loan` handler refuses an `EMERG-MICRO-` id before building the replacement (`VALIDATION_ERROR` / `reason: 'EMERGENCY_MICRO_NOT_REFINANCEABLE'`, `enablingTool: 'repay_term_loan'`, state unchanged) | `tests/unit/engine/emergency-micro-loan.test.ts` → "EM-05 refinance_loan refuses an emergency micro loan" (refusal plus positive ordinary-equipment refinance) |
+| EM-06 | Medium | Implemented and verified | `src/farmbench/engine/finance.ts` — new `emergencyMicroPeriodChargeCents`, exported `termLoanPayoffCents` and `settleEmergencyMicroPeriodCharge`; `repayTermLoan` capitalizes the pending flat charge before principal; `src/farmbench/tools/registry/finance.ts` — `repay_term_loan` payoff/shortfall uses `termLoanPayoffCents` | `tests/unit/engine/emergency-micro-loan.test.ts` → "EM-06 repaying inside the ten-day window settles the flat period charge" (100,000c draw repaid on day 9 pays 108,000c) plus updated full/partial/insufficient tests; Night accrual test in `finance-night-wiring.test.ts` still passes |
+| EM-07 | Medium | Implemented and verified | `src/farmbench/engine/finance.ts` — `requestEmergencyMicro` stores `annualInterestBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS`; `accrueTermLoanInterest` skips `EMERG-MICRO-` ids; `issueTermLoan` no longer standing-scales the micro disclosure rate; `src/farmbench/engine/scoring.ts#accruedLiabilitiesCents` adds the pending flat charge until the next charge boundary; `src/farmbench/tools/registry/finance.ts` — `get_credit_status`/`get_lender_status` publish `periodRatePct`/`periodDays` on micro rows | `tests/unit/engine/emergency-micro-loan.test.ts` → "EM-07 the row discloses the annual equivalent and a pending period charge"; updated `tests/unit/engine/finance-night-wiring.test.ts` and `tests/unit/engine/enh-slice-03b.test.ts` expectations (29,200 bps row, accrual skipped) |
+| EM-08 | Medium | Implemented and verified | `src/farmbench/engine/credit.ts#creditRatePct` returns `EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT` for `emergency_micro` | `tests/unit/engine/emergency-micro-loan.test.ts` → "EM-08 creditRatePct reports the 292% annual equivalent, not 2.92%" (`creditRatePct` 292, `creditRateBps` 29,200, what-if `hypothetical.rateBps` 29,200) |
+| EM-09 | Medium | Implemented and verified | `src/farmbench/runner/invoke-guards.ts#isTerminatedLoanDefaultCure`; `src/farmbench/runner/dispatcher.ts` terminal gate uses it so `repay_term_loan` can cure a `loan_default` on a defaulted emergency micro-loan when cash covers the payoff; other mutations stay blocked | `tests/unit/engine/emergency-micro-loan.test.ts` → "EM-09 a defaulted micro loan is curable through repay_term_loan" (default → `plant_field` still blocked → `repay_term_loan` OK, `clearedDefault: true`, `defaultedLoanId` cleared) |
+| EM-10 | Low | Implemented and verified | `src/farmbench/tools/registry/finance.ts` — `get_credit_status` publishes an `emergencyMicroTerms` block (cap, period rate/days, annual equivalent, distress gating, enabling tool); the default observation shape is untouched | `tests/unit/engine/emergency-micro-loan.test.ts` → "EM-10 a solvent, loan-free farm reads the emergency terms" |
+| EM-11 | Low | Implemented and verified | `src/farmbench/engine/credit.ts#recordLoanDefaultConsequences` passes `'loan defaulted'` to `recordDefaultReputation`, whose existing optional `reason` parameter (working tree) preserves the forward-contract default text for other callers | `tests/unit/engine/emergency-micro-loan.test.ts` → "EM-11 a loan default records a loan-default reputation reason" |
+| EM-12 | Low | Implemented and verified | `src/farmbench/tools/registry/finance.ts` — `request_emergency_micro` computes `interestChargedPerPeriodCents` from `emergencyMicroLoanInterestCents(drawn.drawnCents, 1)`; `annualInterestBpsPosted` reports the stored 29,200 bps | `tests/unit/engine/emergency-micro-loan.test.ts` → "EM-12 the draw response publishes the engine per-period charge" (123,457c draw → 9,877c) |
+
+### Intentional behaviour changes
+
+- **Repaying an open emergency micro-loan inside its first ten-day period now costs one flat 8% charge.** The charge is capitalized into the balance before principal is paid (`termLoanPayoffCents`), and the loan's `microInterestChargedThroughDay` is set to the due day so a second payment in the same period does not re-charge. A loan held to its due day is unchanged: the Night accrual posts the same single charge.
+- **The persisted micro loan row now carries `annualInterestBps: 29_200`** (the disclosed annual equivalent) instead of `0`. The daily annual-rate accrual explicitly skips micro ids, so this is disclosure only. `get_credit_status`/`get_lender_status` term-loan rows also publish `periodRatePct` and `periodDays` for micro loans.
+- **`refinance_loan` refuses an emergency micro-loan** instead of converting it into a one-year annual-rate loan.
+- **A defaulted emergency micro-loan is curable** through `repay_term_loan` while `bankruptcyReason` is `loan_default` and cash covers the payoff. All other mutations remain blocked with `BANKRUPT`.
+- **`creditRatePct('emergency_micro')` / `creditRateBps` now report 292% / 29,200 bps** rather than 2.92% / 292 bps.
+
+### Reference artifacts
+
+No golden or reference artifact was regenerated. `docs/reference/tools/finance.json` is a tool-schema reference and is unchanged because no input schema changed. Any reference-year output that draws an emergency micro-loan would see `termLoans[].annualInterestBps` move from `0` to `29200`; such an artifact was not regenerated here, so a future `reference:year` run may need to refresh it, but the state semantics (cash, debt, ledger) are unchanged at draw.
+
+### Verification commands run
+
+- `bun test tests/unit/engine/emergency-micro-loan.test.ts` → 16 pass, 0 fail.
+- `bun test tests/unit/engine/finance-night-wiring.test.ts` → 12 pass, 1 fail (pre-existing, unrelated covenant-waiver professional-fee count; the emergency micro tests pass).
+- `bun test tests/unit/engine/enh-slice-03b.test.ts` → 8 pass, 0 fail.
+- `bun test tests/unit/tools/enh-finance-integrity.test.ts tests/unit/admin-fixes-finance.test.ts` → 12 pass, 0 fail.
+- `bun test tests/unit/engine/credit-insurance-specialty-contracts.test.ts` → 16 pass, 0 fail.
+- `bun test tests/unit/tools/bankruptcy-terminal-freeze.test.ts` → 3 pass, 0 fail.
+- `bunx biome check <touched files>` → 0 errors (pre-existing warnings only).
+- Scoped `tsc --noEmit` over the touched source/test files → exit 0.
+- `lat check` → 328 pre-existing leading-paragraph-length errors across unrelated sections; no new error was introduced by the edited lat.md sections.

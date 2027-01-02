@@ -96,3 +96,50 @@ not re-probed.
 - FY-APP-02: `establishBlock` / `plantIntercrop` co-occupancy gap.
 - FY-APP-03: schema parity gaps for `sell_perennial_fruit` and `record_block_yield`.
 
+
+## Post-implementation verification (2026-12-29 working tree)
+
+All three findings (`FY-APP-01..03`) were implemented and checked with
+targeted commands only.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/perennial-apple-orchard.test.ts` | **9 pass, 0 fail** (40 expect calls) — new regression file |
+| `bun test tests/unit/engine/perennial-blocks.test.ts` | **14 pass, 0 fail** |
+| `bun test tests/unit/engine/intercropping.test.ts` | **17 pass, 0 fail** |
+| `bun test tests/unit/final-assets-perennial.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts` | **12 pass, 0 fail** |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | **9 pass, 0 fail** |
+| `bunx biome check src/farmbench/engine/finance/structure-wear-night.ts src/farmbench/engine/intercropping.ts src/farmbench/engine/perennial-blocks.ts src/farmbench/tools/registry.ts` | **0 errors** (one pre-existing lint warning at `intercropping.ts:470` for an unrelated unused `profile`; one pre-existing info in `registry.ts`) |
+| `bunx biome check --write tests/unit/entity-readiness/perennial-apple-orchard.test.ts` | formatted, 0 errors |
+| `lat check` | exit 1 with **330 pre-existing errors** in the shared working tree; the `lat.md/finance-night.md` and `lat.md/crops.md` edits add no errors. The temporary new test-spec section was removed, so no error was added. |
+
+### Notes / shared-tree context
+
+- `tests/unit/final-cross-codes-schema.test.ts` and
+  `tests/unit/tools/reference-drift.test.ts` currently fail on unrelated tools
+  (`refinance_loan`, `enroll_insurance`, `order_imagery`) because other
+  workers’ uncommitted edits are present in the shared tree. Apple-block
+  schemas pass in both files.
+- `lat check` reports pre-existing `requires a code mention` errors for five
+  other untracked test files (`ditch-entity-readiness`,
+  `field-entrance-entity-readiness`, `fence-entity-readiness`,
+  `gate-entity-readiness`, `logistics feed mill receiver`).
+- No golden/reference artifact references `PERENNIAL-` or a perennial block, so
+  no golden hash requires regeneration for these fixes.
+
+### Behavior now verified
+
+- FY-APP-01: twelve monthly `structuresWearNight` ticks leave the
+  `PERENNIAL-<fieldId>` structure at condition 100 / resale 1,800,000¢, the
+  `computeNav().structures` bucket unchanged, and `removeBlock` credits exactly
+  1,800,000¢ once (a second call returns `NO_PERENNIAL_BLOCK`).
+- FY-APP-02: establishing on an active intercrop returns `FIELD_OCCUPIED`;
+  `plant_intercrop` on a block field returns `FIELD_OCCUPIED` with
+  `enablingTool: 'remove_perennial_block'`.
+- FY-APP-03: `sell_perennial_fruit` without `lotId` and `record_block_yield`
+  without `yieldScore` return `VALIDATION_ERROR` at the dispatcher boundary;
+  valid calls settle/record, and the provider schemas carry the `allOf`
+  required-alternative clauses.

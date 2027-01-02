@@ -11,10 +11,11 @@ import {
 import { clockAtTick, type SimClock } from './clock.ts';
 import {
   driftComplaintRisk,
-  nearestSensitiveNeighbour,
   neighbourDriftGeometry,
   neighbourIsDriftExposed,
+  neighbourNotificationActive,
   recordDriftComplaint,
+  sensitiveNeighbourForSpray,
 } from './community.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
@@ -333,7 +334,11 @@ export function sprayDriftGeometryForField(input: {
     fieldWeatherProfileForField(input.field),
   );
   const sourceM = fieldLocationFromId(input.field.id);
-  const nearest = nearestSensitiveNeighbour(input.state);
+  const nearest = sensitiveNeighbourForSpray(input.state, {
+    windDirectionDeg: weather.windDirectionDeg,
+    maxOffsetDeg: 45,
+    sprayedCropId: input.field.cropStand?.cropId,
+  });
   const bearingDeg =
     nearest === undefined ? null : (BEARING_DEG[nearest.bearing] ?? 0);
   const alignmentDeg =
@@ -510,6 +515,28 @@ export function applySprayDriftComplaints(
     const { targetM } = neighbourDriftGeometry(neighbour, geometry.sourceM);
     const factor = sprayDriftExposureFromGeometry({ geometry, targetM });
     if (factor <= SPRAY_DRIFT_EXPOSURE_FLOOR) continue;
+    const notified = neighbourNotificationActive(
+      state,
+      neighbour.id,
+      appliedAt,
+    );
+    const notificationDriftFactor = notified ? 0.5 : 1;
+    if (!notified) {
+      const missingId = `NOTICE-NEIGHBOUR-NOT-NOTIFIED-${order.id}-${neighbour.id}`;
+      if (!notices.some((notice) => notice.id === missingId)) {
+        notices.push({
+          id: missingId,
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+          phase: completedClock.phase,
+          code: 'NEIGHBOUR_NOT_NOTIFIED',
+          neighbourId: neighbour.id,
+          message: `${neighbour.name} was exposed to spray drift from ${field.id} without a prior notify_neighbour notice.`,
+          enablingTool: 'notify_neighbour',
+        });
+        complained = true;
+      }
+    }
     const roll = uniform(
       seed,
       'weather',
@@ -534,6 +561,7 @@ export function applySprayDriftComplaints(
         driftCover *
         driftMultiplier *
         noticeDriftFactor *
+        notificationDriftFactor *
         (1 + risk),
     );
     if (roll > probability) {

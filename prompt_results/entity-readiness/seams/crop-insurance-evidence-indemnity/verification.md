@@ -59,3 +59,60 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - lat.md references unresolved: 0
 - Findings: 5 (1 Critical, 1 High, 1 Medium, 2 Low)
 - Runtime probes: none (`runtime-probed` claims: 0); economic result not re-probed
+
+---
+
+## Post-implementation verification (2027-01-02)
+
+Commands were run from the repo root on the current shared tree. Only targeted files were run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/enh-prevented-planting.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/insurance-acreage-authority.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/engine/prevented-planting-authority.test.ts tests/disaster-aid-cap.test.ts` | 21 pass, 1 fail (stale `floodCampaignState` fixture missing the sales-closing marker); after fixture fix the failed test re-ran green |
+| `bun test tests/unit/engine/insurance-readiness-fixes.test.ts tests/unit/engine/insurance-night-wiring.test.ts` | 18 pass, 3 fail (one stale orphan-item fixture fixed; two appeal tests fail with `INVALID_ACRES` enrolling 100 acres on a 40-acre opening — pre-existing insurance-acreage-authority enforcement, unrelated to this seam) |
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster-impl.test.ts tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts` | 27 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts` (with 14 new CIE-04…CIE-08 regressions) | 21 pass, 0 fail |
+| `bunx biome check --diagnostic-level=error <8 touched files>` | clean (0 errors) |
+| `bun run types` (`tsc --noEmit`) | did not finish within 180 s under parallel-worker load (environment-limited); not treated as a failure of the touched code |
+
+### New regression coverage
+
+`tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts`:
+
+- `CIE-04 zoned paths honour the prevented-planting encumbrance`
+  - a zoned field cannot be planted after a prevented-planting claim
+  - a zoned stand cannot be harvested after a prevented-planting claim
+  - crop indemnity excludes the prevented-planting acreage
+- `CIE-05 prevented-planting settlement re-checks coverage void and policy status`
+  - a coverage-void filing drops the due item with `PREVENTED_PLANTING_COVERAGE_VOID`
+  - a cancelled policy drops the due item with `PREVENTED_PLANTING_COVERAGE_VOID`
+  - timely filings and an active policy still pay the indemnity
+- `CIE-06 prevented-planting acre block is year- and zone-aware`
+  - a prior-year stand does not block this year claim
+  - a current-year zone-level stand blocks the claim
+- `CIE-08 status readout publishes claim readiness and next tool`
+  - a claim in the adjuster hold reports `adjuster_hold` and `advance_one_day`
+  - a missing-document claim reports `missing_documents` and `file_acreage_report`
+  - a fully ready claim reports `ready: true` with no next tool
+
+### Files touched
+
+- `src/farmbench/engine/insurance-engine.ts`
+- `src/farmbench/engine/finance/insurance-night.ts`
+- `src/farmbench/tools/registry-work-order-planting.ts`
+- `src/farmbench/tools/registry-work-order-harvest.ts`
+- `src/farmbench/tools/registry/observe.ts`
+- `tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts`
+- `tests/unit/engine/insurance-night-wiring.test.ts`
+- `tests/disaster-aid-cap.test.ts`
+
+### Final confirmation runs (post-format)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/finance-crop-insurance-policy.test.ts tests/disaster-aid-cap.test.ts` | 35 pass, 0 fail |
+| `bun test tests/unit/engine/insurance-night-wiring.test.ts -t "settles a filed indemnity"` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/enh-prevented-planting.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/engine/insurance-claims.test.ts tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` | 34 pass, 0 fail |

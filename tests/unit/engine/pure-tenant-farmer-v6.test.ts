@@ -74,6 +74,9 @@ describe('PTF-01 a terminated lease releases possession', () => {
       true,
     );
 
+    expect(
+      (await invokeTool(session, 'give_lease_notice', { leaseId })).code,
+    ).toBe('OK');
     const terminated = await invokeTool(session, 'terminate_lease', {
       leaseId,
     });

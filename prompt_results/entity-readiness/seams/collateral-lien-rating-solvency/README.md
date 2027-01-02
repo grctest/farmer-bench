@@ -20,14 +20,16 @@ findings below depend on it.
 
 ## Verdict
 
-**Partially functional** — source-verified.
+**Fully functional (source + regression-tested)** — updated **2026-01-02**
+after implementing every finding; the original audit verdict (2026-12-29) is
+kept below for traceability.
 
-- **Technical support: Partially functional.** Stages 1 (pledge authority),
-  2 (sale gate) and 5 (solvency) hold at source level. Stage 3 (rating event)
-  exists and is persisted. Stage 4 (borrowing base) is incomplete: the rating
-  is not consulted on an operating-line draw or a Night auto-draw after a
-  downgrade (F2), and the standing band maps C to the same limit/spread terms
-  as A/B (F3).
+- **Technical support: Fully functional.** Stages 1 (pledge authority),
+  2 (sale gate), 3 (rating event) and 5 (solvency) hold. Stage 4 (borrowing
+  base) is now complete: every draw path (tool, Night auto-draw, term-loan
+  auto-borrow, rollover restore) consults the credit rating (F2), and the C
+  band prices strictly worse than A/B on limit and spread while D carries its
+  own rate premium (F3). The zero-line "at the line" edge is closed (F4).
 - **Economic result: Not verified.** No fixed-seed public-dispatcher probe was
   run; no claim is made about realized profits, cash or NAV from this seam.
 
@@ -38,7 +40,7 @@ findings below depend on it.
 | 1. Pledge authority | Fully functional (source) | source-verified | none |
 | 2. Sale gate | Fully functional (source) | source-verified | F1 closed |
 | 3. Rating event | Fully functional (source) | source-verified | rating persisted once |
-| 4. Borrowing base | Partially functional | source-verified | F2, F3 open |
+| 4. Borrowing base | Fully functional (source + regression-tested) | source-verified | F2, F3, F4 closed |
 | 5. Solvency | Fully functional (source) | source-verified | no free cash |
 
 ## Findings
@@ -46,12 +48,12 @@ findings below depend on it.
 | ID | Severity | Status | Summary |
 |---|---|---|---|
 | F1 | High | **Closed** in current source | `deliver_to_coop` and `donate` now call `lotSettlementGuard`, which invokes `lienSaleGuard`. |
-| F2 | High | **Open** | Operating-line draws (`borrow_operating_line`, Night auto-draw, term-loan-default auto-borrow) ignore the credit rating. |
-| F3 | Medium | **Open** | `lenderStandingBand` / `LENDER_BAND_TERMS` prices C identically to A/B; only D/breach differ. |
-| F4 | Low | **Open** | "At the line" predicate (`debtCents >= operatingLineCents`) is true for a zero-line farm, so a cash-negative farm with no facility can receive the distress fee and `persistent_negative_cash`. |
+| F2 | High | **Implemented and verified** (2026-01-02) | D-rated farms now lose all operating-line draw headroom across the tool, Night auto-draw, term-loan auto-borrow and rollover restore. |
+| F3 | Medium | **Implemented and verified** (2026-01-02) | `LENDER_BAND_TERMS.STABLE` now differs from STRONG on both limit and spread; D carries an explicit rate premium above C. |
+| F4 | Low | **Implemented and verified** (2026-01-02) | "At the line" predicates now require `operatingLineCents > 0` (distress fee, `persistent_negative_cash`, forced-window and payment-failure promotion). |
 
 See [findings-and-fixes.md](findings-and-fixes.md) for fixes and regression
-scenarios.
+scenarios, and its "Implementation status" section for the change log.
 
 ## Report contents
 

@@ -125,3 +125,61 @@ root `README.md`, `CHANGELOG.md`.
 - Unresolved lat.md references: 0
 - Runtime-probed claims: none
 - Modified files: none outside `prompt_results/entity-readiness/inputs/flower-seed-and-plugs/`
+
+---
+
+## Implementation verification (2027-01-01)
+
+All findings were re-derived against the live tree, implemented, and verified with
+the narrowest relevant checks. No full test suite, 365-day sweep, build, or golden
+recomputation was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/flower-seed-and-plugs.test.ts` | **17 pass, 0 fail** — FLW-01/02/03/04/05/06/07/08/09/10/11/12/13/14/15/16 regression coverage |
+| `bun test tests/unit/flowers.test.ts` | **6 pass, 0 fail** |
+| `bun test tests/precision-inputs.test.ts` | **7 pass, 0 fail** |
+| `bun test tests/unit/catalog/crop-acceptance.test.ts` | **7 pass, 0 fail** (product-count file still fails on a pre-existing stale 68-vs-83 constant) |
+| `bun test tests/unit/agent-readiness-v6-seed-supply-refuge-farmer.test.ts` | **27 pass, 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-identity-preserved-contract-grain-farmer.test.ts` | **9 pass, 0 fail** |
+| `bun test tests/unit/engine/wave2-input-relicense.test.ts` | **1 pass, 0 fail** |
+| `bunx biome check <11 touched files>` | **0 errors; 1 pre-existing warning** (`noShadow` in unchanged zoned code) |
+| `bunx tsc -p tsconfig.flower-check.json` (scoped temp tsconfig; removed) | **exit 0** |
+| `bun run types` (full) | environment-limited: terminated by SIGTERM at 240 s |
+| `bun run lat check` | 326 pre-existing repository-wide errors; **0 errors in the two edited lat.md files** |
+| `bun test tests/unit/engine/planting-establishment.test.ts` | pre-existing unrelated failures (saved-seed `germinationPct`, `seedSource`, frost/plate fixtures); not introduced by this work |
+
+### New regression file
+
+- `tests/unit/entity-readiness/flower-seed-and-plugs.test.ts` (17 tests) covers:
+  plug ordering → delivery → zoned planting → one `seed` debit; zoned
+  `targetPlantsPerAcre = 45000`; plug SKU structured conversion; flower saved-seed
+  refusal (`SAVED_SEED_NOT_ELIGIBLE`); non-trait saved seed planting; `relicense_seed`
+  refusal; plug deposit forfeiture; cross-crop `seedLotId` refusal on the zoned path;
+  `buildObservation.inputMarket` and `SEED_INVENTORY_SHORTAGE`; engine flower varieties;
+  seed-consumption invariants; `order_input` idempotency replay; neutral supplier fill;
+  bulk seed-cost indicator; late-delivery recovery.
+
+### Changed files
+
+- `src/farmbench/engine/input-market.ts`
+- `src/farmbench/tools/registry-work-order-planting.ts`
+- `src/farmbench/tools/registry/inputs.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/varieties.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/types.ts`
+- `src/farmbench/catalog/products.ts`
+- `src/farmbench/catalog/seed-populations.ts`
+- `src/farmbench/catalog/economics.ts`
+- `src/farmbench/catalog/data/products/seed.json`
+- `lat.md/marketing-channels.md`
+- `lat.md/catalog-loaders.md`
+- `tests/unit/entity-readiness/flower-seed-and-plugs.test.ts` (new)
+
+### Remaining blocker
+
+- **FLW-17 (Info):** flower catalog provenance remains `estimate`/`low`; calibrating it
+  requires external agronomic source data and an authorized 365-day fixed-seed probe,
+  neither available in this environment.

@@ -86,6 +86,13 @@ export interface EmitEffect {
   readonly message: string;
   /** Optional resolving tool carried onto the persisted notice. */
   readonly enablingTool?: string;
+  /**
+   * Machine-readable next action (a `tool` name plus its `args`) carried onto
+   * the persisted notice. Purpose: a capacity-shortfall notice can name the
+   * exact `hire_contractor` call the agent may execute instead of only a prose
+   * hint. Owner: effect plumbing; optional so existing emitters are unchanged.
+   */
+  readonly fallbackAction?: Readonly<Record<string, unknown>>;
 }
 
 /** Structured schedule effect exchanged between effects callers. */
@@ -189,6 +196,9 @@ export function applyEffect(
             ...(effect.enablingTool === undefined
               ? {}
               : { enablingTool: effect.enablingTool }),
+            ...(effect.fallbackAction === undefined
+              ? {}
+              : { fallbackAction: effect.fallbackAction }),
           },
         ],
       };

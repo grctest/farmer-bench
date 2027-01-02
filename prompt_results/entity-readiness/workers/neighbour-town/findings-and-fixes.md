@@ -99,3 +99,29 @@ Audit parameters: seed `workers-18-neighbour-town`, ruleset `standard`, opening 
 ## Resolved / not re-reported
 
 The prompt's post-remediation list (`FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`, `regulatorStandingView`, per-role wage bands, overtime multiplier, `orderHours = 0` at Night, named-lessor standing in NAV, supplier/buyer standing, certification gates) remains resolved in the current tree and is not re-reported here.
+
+---
+
+## Implementation status
+
+Implemented and verified on 2027-01-02 (evidence class now includes `runtime-probed`). Every finding below is
+**IMPLEMENTED** and covered by `tests/unit/entity-readiness/workers-neighbour-town.test.ts`
+(18 tests, 0 failures, 59 assertions) via
+`bun test tests/unit/entity-readiness/workers-neighbour-town.test.ts`.
+
+| ID | Status | Files changed | Verification |
+|---|---|---|---|
+| TWN-C1 | IMPLEMENTED | `src/farmbench/tools/registry/community.ts` (`share_equipment`/`return_equipment`), `src/farmbench/engine/community.ts` (`applyOverdueEquipmentLoanEvents`), `src/farmbench/engine/finance/lifecycle-night.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/state/invariants-community.ts` | Loan cooldown (`LOAN_COOLDOWN` on same-day re-lend), `MACHINE_ON_LOAN`, one-shot `standingGain` only after a full held day, capacity skips `onLoanTo` machines, Night overdue sweep docks −2 standing once and emits `EQUIPMENT_LOAN_OVERDUE`. Tests pass. |
+| TWN-M1 | IMPLEMENTED | `src/farmbench/engine/community.ts` (`TOWN_PERMIT_BASE_FEE_CENTS`), `src/farmbench/tools/registry/community.ts` (`pay_town_permit`), `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/validity/tool-allowlist.json` | `pay_town_permit` charges `TOWN_PERMIT_BASE_FEE_CENTS × communityTermsMultiplier(standing)` (neutral=1.0, friendly 80=0.97), refuses non-town with `INVALID_COUNTERPARTY`; neutral fee byte-stable. Tests pass. |
+| TWN-M2 | IMPLEMENTED | `src/farmbench/tools/registry/community.ts` (`get_reputation`) | Bare `neighbour-town` resolves to the seeded `neighbour:neighbour-town` row (`source: 'community'`, same score/band); unknown id leaves state untouched. Tests pass. |
+| TWN-M3 | IMPLEMENTED | `src/farmbench/tools/registry/community.ts` (`donate` reads `product`/`productId`/`product_id`) | `donate({productId:'corn',quantity:2})` succeeds and retires the lot; unknown product returns `INSUFFICIENT_INVENTORY` with state unchanged. Tests pass. |
+| TWN-M4 | IMPLEMENTED | `src/farmbench/engine/state/community-state.ts` (`FOOD_BANK_RECEIPT_WINDOW = 500`), `src/farmbench/engine/state/invariants-community.ts`, `src/farmbench/tools/registry/community.ts` (`commitDonation`) | Receipt list sliced to newest 500, lifetime `donationCount` retained, invariant enforces the window; 501st donation keeps valid state. Tests pass. |
+| TWN-M5 | IMPLEMENTED | `src/farmbench/engine/observe-views.ts` (`neighbours[]`), `src/farmbench/engine/observe.ts` | Town row carries `band:'neutral'` and `nextEnablingTool:'donate'`; complaint row carries `respond_to_complaint`; ineligible neighbour carries none; community block publishes `donationEnablingTool:'donate'`. Tests pass. |
+| TWN-L1 | IMPLEMENTED | `src/farmbench/engine/community.ts` (`donationIntakeRemainingFor`, `resetFoodBankIntake`), `src/farmbench/engine/state/community-state.ts` (`remainingUnitsByNeighbour`) | Per-outlet daily buckets: exhausting the town leaves the food bank's 1,000 units intact; Night reset restores both. Tests pass. |
+| TWN-L2 | IMPLEMENTED | `src/farmbench/engine/state/invariants-community.ts` (`assertNeighbourStandingMirror`), `src/farmbench/engine/state/invariants.ts` | Invariant hub rejects a diverged `neighbour:<id>` reputation mirror (`does not match its reputation mirror`); canonical opening state passes; zero-delta adjustment is a no-op. Tests pass. |
+| TWN-L3 | IMPLEMENTED | `src/farmbench/tools/registry/community.ts` (`donationPreconditions` phase branch) | Night-phase donation returns `PHASE_NOT_ALLOWED` with `enablingTool:'end_phase'`; intake cap still returns `INTAKE_CAPACITY_EXCEEDED` with `enablingTool:'advance_one_day'`. Reused the canonical dispatcher phase code instead of adding a second window code. Tests pass. |
+
+### Verification commands
+
+- `bun test tests/unit/entity-readiness/workers-neighbour-town.test.ts` → 18 pass, 0 fail (59 expect calls).
+- Cross-check `bun test tests/unit/entity-readiness/workers-neighbour-farmer-impl.test.ts` → 22 pass, 0 fail (shared neighbour/equipment code remains green).

@@ -173,14 +173,19 @@ export function generatorInfrastructureFactor(state: FarmState): number {
     state.extendedSystems?.infrastructure?.assets ?? []
   ).filter((asset) => asset.kind === 'generator');
   if (generators.length === 0) return 1;
-  // One healthy independent generator source suffices; a failed unit must not
-  // disable a second source (GAT-04).
-  const anyHealthy = generators.some(
-    (asset) =>
-      asset.failed !== true &&
-      asset.conditionPct > GENERATOR_FAILED_CONDITION_PCT,
-  );
-  return anyHealthy ? 1 : 0;
+  // A failed unit contributes nothing. A serviceable unit contributes capacity
+  // in proportion to its condition above the failure floor, so condition
+  // 21-100 derates the power seam instead of acting as a hard switch; the best
+  // independent source wins (GAT-04).
+  const best = generators.reduce((factor, asset) => {
+    if (asset.failed === true) return factor;
+    if (asset.conditionPct <= GENERATOR_FAILED_CONDITION_PCT) return factor;
+    const conditionFactor =
+      (asset.conditionPct - GENERATOR_FAILED_CONDITION_PCT) /
+      (100 - GENERATOR_FAILED_CONDITION_PCT);
+    return Math.max(factor, conditionFactor);
+  }, 0);
+  return Math.round(best * 1000) / 1000;
 }
 
 /** True when at least one registered infrastructure generator is serviceable. */
@@ -439,15 +444,19 @@ export function powerAvailable(state: FarmState): boolean {
 export interface PowerUnavailableReason {
   readonly reason:
     | 'no_generator'
+    | 'generator_failed'
     | 'fuel_empty'
     | 'switch_worn'
     | 'load_exceeds_capacity'
     | 'unknown';
   readonly enablingTool:
     | 'buy_automation'
+    | 'repair_infrastructure_asset'
     | 'refuel_generator'
     | 'service_automation'
     | 'get_power_status';
+  /** Failed registered generator asset ids when `reason` is `generator_failed`. */
+  readonly failedGeneratorAssetIds?: readonly string[];
 }
 
 /** Derives the concrete backup-power blocker and its recovery tool. */
@@ -457,6 +466,29 @@ export function powerUnavailableReason(
   const power = state.extendedSystems?.power;
   if (power === undefined) {
     return { reason: 'unknown', enablingTool: 'get_power_status' };
+  }
+  // A failed physical generator is the root blocker: refuelling or buying a
+  // transfer switch cannot carry load while the unit is down, so name the
+  // repair path and the failed asset ids instead of `refuel_generator`.
+  const generators = (
+    state.extendedSystems?.infrastructure?.assets ?? []
+  ).filter((asset) => asset.kind === 'generator');
+  if (generators.length > 0 && generatorInfrastructureFactor(state) <= 0) {
+    const failedGeneratorAssetIds = generators
+      .filter(
+        (asset) =>
+          asset.failed === true ||
+          asset.conditionPct <= GENERATOR_FAILED_CONDITION_PCT,
+      )
+      .map((asset) => asset.id)
+      .sort();
+    return {
+      reason: 'generator_failed',
+      enablingTool: 'repair_infrastructure_asset',
+      ...(failedGeneratorAssetIds.length === 0
+        ? {}
+        : { failedGeneratorAssetIds }),
+    };
   }
   if (power.generatorKw <= 0 || !power.autoTransfer) {
     return { reason: 'no_generator', enablingTool: 'buy_automation' };
@@ -1135,15 +1167,21 @@ export function powerLoadSheddingPolicy(state: FarmState): {
   readonly powerAvailable: boolean;
   readonly automatedLoadKw: number;
   readonly outageDaysRemaining: number;
-  readonly enablingTools: readonly ['get_power_status', 'refuel_generator'];
+  readonly enablingTools: readonly string[];
 } {
   const power = state.extendedSystems?.power;
+  const recoveryTool = powerAvailable(state)
+    ? 'get_power_status'
+    : powerUnavailableReason(state).enablingTool;
   return {
     mode: POWER_LOAD_SHEDDING_MODE,
     powerAvailable: powerAvailable(state),
     automatedLoadKw: installedAutomationLoadKw(state),
     outageDaysRemaining: power?.outageDaysRemaining ?? 0,
-    enablingTools: ['get_power_status', 'refuel_generator'],
+    enablingTools:
+      recoveryTool === 'get_power_status'
+        ? ['get_power_status']
+        : ['get_power_status', recoveryTool],
   };
 }
 

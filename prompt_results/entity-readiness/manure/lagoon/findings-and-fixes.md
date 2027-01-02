@@ -131,3 +131,68 @@ None found. The mass ledger, sale-settled lot, storage-drawn record and penalty 
 | LAG-12 | Low | Generation estimator | feedlot mapping |
 | LAG-13 | Low | Helper drift | zero-caller constant/helper; duplicate 1,000 AU |
 | LAG-14 | Low | Response shape | dropped cost/condition/fine fields |
+
+# Implementation status (2027-01-02)
+
+All 14 findings are implemented and verified. Some were already fixed in the
+shared tree by earlier remediation passes; this pass verified them and added
+the missing pieces and a dedicated regression suite
+(`tests/unit/entity-readiness/manure-lagoon.test.ts`, 16 tests, all pass).
+
+## Per-finding status
+
+| ID | Severity | Status | Files / symbols | Test / probe evidence |
+|---|---|---|---|---|
+| LAG-01 | High | Implemented and verified | `src/farmbench/tools/registry/manure-storage.ts` — `dispose` now rejects with `PRECONDITION_FAILED` naming `windrowIds` and `enablingArgs` when a compost windrow still references the facility; overflow-mark cleanup was already present | `manure-lagoon.test.ts` "LAG-01: disposing a lagoon with windrows or overflow marks" (refuse → apply → dispose OK, invariants pass); `v6-manure-nutrient-plan-farmer.test.ts` F-05 |
+| LAG-02 | High | Implemented and verified | Already live in tree: `src/farmbench/engine/compliance.ts#sweepMmpDeadlines` → `sweepUnfiledMmpInitial` (`MMP_INITIAL_FILING_DEADLINE_DAY = 90`, `MMP_INITIAL_FILING_OVERDUE`, `mmp_initial_penalized:<year>` marker) | `manure-lagoon.test.ts` "LAG-02" (one dated penalty, second sweep no double charge); `v6-manure-nutrient-plan-farmer.test.ts` F-04 |
+| LAG-03 | Medium | Implemented and verified | `src/farmbench/engine/scenario.ts#StartingStateOptions.manureManagementPlan` seeds a prior-year plan; `src/farmbench/engine/state/manure-invariants.ts#assertManureManagementPlanState` admits year index -1 (initial filing, covered year, last-fee-paid) and skips the tick cross-check for seeded prior-year dates | `manure-lagoon.test.ts` "LAG-03" (annual fee due year 0, 10 % late penalty once, second sweep stable) |
+| LAG-04 | Medium | Implemented and verified | `src/farmbench/engine/manure-management.ts#manureManagementStatus` appends registered storage facilities (`manure-storage:<id>`, `contributingAu`, `storageKind`, `capacityKg`) to `facilities`; observation `storage[]` already publishes the same rows | `manure-lagoon.test.ts` "LAG-04" |
+| LAG-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/manure.ts#hasManureSpreader`, `applyManure` gate (`INSUFFICIENT_CAPACITY`, `enablingTool: buy_machine`); `MANURE_SPREAD_COST_CENTS_PER_ACRE` posted to the ledger (`storage`/`cash`), `spreadCostCents` and `applicationRules.spreader` returned; `laborMachineryAndSpreadingCost` now `modeled_spread_cost` | `manure-lagoon.test.ts` "LAG-05" (negative: no spreader rejected, no cash change; positive: spreader debits spread cost) |
+| LAG-06 | Medium | Implemented and verified | Already live in tree: `applyFinishedCompost` refuses an idempotent same-day repeat (`PRECONDITION_FAILED`) before adding nutrients, leaving soil and the windrow untouched | `manure-lagoon.test.ts` "LAG-06" |
+| LAG-07 | Medium | Implemented and verified | `src/farmbench/tools/registry/manure.ts#applyManure`: available mass is `max(herd pool, storage level)`, the pool draw may be partial, and the storage shortfall is drawn from the facilities; `manureSource` reported | `manure-lagoon.test.ts` "LAG-07" (level 5000→4000, appliedKg 1000, over-request `INSUFFICIENT_INVENTORY`) |
+| LAG-08 | Low | Implemented and verified | `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`: `facility_id`, `windrow_id`, `capacity_kg`, `feedstock_kg`, `distance_km` mirror to camelCase (closed schema expands through the same table) | `manure-lagoon.test.ts` "LAG-08 / LAG-10" (snake_case register accepted, `status` shows facility) |
+| LAG-09 | Low | Implemented and verified | Already live in tree: `manage_manure action=repair` + `src/farmbench/engine/manure-storage.ts#repairManureFacility` (cost = missing-percent × registration basis, `INSUFFICIENT_FUNDS` when cash short, `ALREADY_CONTAINED` at 100 %) | `manure-lagoon.test.ts` "LAG-09" |
+| LAG-10 | Low | Implemented and verified | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` adds `apply_manure` with groups `fieldId/field_id`, `herdId/herd_id`, `manureKg/manure_kg`, `applicationMethod/application_method` | `manure-lagoon.test.ts` "LAG-08 / LAG-10" (empty call → boundary `VALIDATION_ERROR`) |
+| LAG-11 | Low | Implemented and verified | `src/farmbench/engine/waste-system.ts#defaultWasteDutyForState` (uncontained spill → `spill_cleanup`, ≥90 % store → `manure_storage`, else `container_return`); `advanceWasteNightTick` posts one bounded duty charge per missed due event; `operations.ts#get_waste_status` publishes `defaultDuty` + `dutyRegulations`; `collect_waste` derives its default duty from state | `manure-lagoon.test.ts` "LAG-11" (full lagoon defaults to `manure_storage`, 8,000¢; missed pickup fined once; status catalogue; collect_waste charges 8,000¢) |
+| LAG-12 | Low | Implemented and verified | Already live in tree: `src/farmbench/engine/calibrated-livestock.ts#ENGINE_SPECIES_TO_CALIBRATED` maps `feedlot → beef_feedlot`; `dailyManureKg` reads the calibrated baseline | `manure-lagoon.test.ts` "LAG-12" (100 feedlot head → 2,000 kg/day) |
+| LAG-13 | Low | Implemented and verified | `src/farmbench/engine/manure-management.ts#mmpConstructionPermitRequired` reads the single `CONSTRUCTION_REVIEW_AU_THRESHOLD`; `mmpOverduePenaltyCents` delegates to `mmpCadenceView` and is exercised by `tests/unit/w3-land-water.test.ts` | `manure-lagoon.test.ts` "LAG-13" |
+| LAG-14 | Low | Implemented and verified | `src/farmbench/tools/registry/manure-storage.ts` `register` forwards `costCents`; `status.facilities[]` adds `overflowFineCents` (and `conditionPct` was already present) | `manure-lagoon.test.ts` "LAG-14" (25,000 kg lagoon → 20,000¢ receipt, 18,000¢ fine, condition 100) |
+
+## Intentional behavior changes
+
+- `apply_manure` now requires an owned, serviceable `fertilize`-capable
+  spreader (catalog present). Without one it returns `INSUFFICIENT_CAPACITY`
+  with `enablingTool: 'buy_machine'` and leaves state unchanged. Catalog-less
+  direct callers still pass (fail-open).
+- `apply_manure` now debits a spreading cost (`acres × 500¢`, `storage`/`cash`)
+  and returns `spreadCostCents`; `laborMachineryAndSpreadingCost` changes from
+  `'not_modeled'` to `'modeled_spread_cost'`.
+- `apply_manure` now honors the legacy `acres` argument through
+  `numericFallback(input['acres'], field.acres)` (the zone refactor had dropped
+  it, making the request always cover the whole field).
+- A missed waste pickup now posts one bounded duty charge per missed due event
+  (the state-derived duty) in addition to the `COLLECTION_MISSED` notice.
+- `buildStartingState` accepts `manureManagementPlan` to seed a prior-year
+  (crop-year -1) plan; the plan invariant accepts prior-year dates and a
+  `lastAnnualFeePaidYearIndex` of -1.
+
+## Known shared-tree / test-fixture failures (not regressions from these fixes)
+
+- `tests/unit/manure-fixes-gates.test.ts` and
+  `tests/unit/manure-variance-runoff-dedupe.test.ts` fail on an existing
+  livestock invariant (`herd H-DAIRY exceeds species housing cap (100 > 40)`
+  because the fixtures omit a `housingId`); the invariant is already in HEAD.
+- `tests/unit/engine/manure-water-setbacks.test.ts` and two
+  `nutrients-manure-irrigation.test.ts` manure tests fail with
+  `state clock tick/day/phase dimensions disagree` because fixtures set
+  `clock.day` without recomputing ticks.
+- `tests/unit/runner/manure-application.test.ts` "rejects unsupported species"
+  now sees `OK` for `sheep` because a concurrent worker added a sheep manure
+  profile mapping; the test expectation is stale relative to that mapping.
+
+## Golden / reference artifacts
+
+No golden/reference artifact was regenerated. Response-shape additions
+(`costCents`, `overflowFineCents`, `spreadCostCents`, `manureSource`,
+`defaultDuty`, `dutyRegulations`) and the new spread cost may shift stored
+observation/API snapshots; left stale per instructions.

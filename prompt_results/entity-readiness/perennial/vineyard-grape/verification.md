@@ -150,3 +150,47 @@ live path — e.g. `establishBlock` via `tools/registry/perennial-blocks.ts:206`
 - Overall verdict: **Partially functional** (technical support source-verified;
   in-year monetisation impossible by design; economic result is a capital / NAV
   play; no runtime probe).
+
+## Post-implementation verification (2027-01-02)
+
+All checks below were run in `/workspace/farmer-bench` against the current tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/asset-fixes-perennial-grape.test.ts` | 11 pass, 0 fail (37 expect() calls) |
+| `bun test tests/unit/asset-fixes-perennial-grape.test.ts tests/unit/final-assets-perennial.test.ts` | 19 pass, 0 fail |
+| `bun test tests/unit/asset-fixes-perennial.test.ts tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts` | 16 pass, 1 fail (pre-existing, see below) |
+| `bunx biome check src/farmbench/engine/perennial-blocks.ts src/farmbench/tools/registry/perennial-blocks.ts src/farmbench/engine/state/invariants-extra.ts tests/unit/asset-fixes-perennial-grape.test.ts` | clean (no fixes applied) |
+
+New regression suite `tests/unit/asset-fixes-perennial-grape.test.ts` covers:
+
+- establishment of a 1-acre `grape` block (2,200,000 ¢ NAV structure),
+  `assertStateInvariants` green;
+- `NOT_BEARING` harvest in crop year 0 with `bearingAgeYears = 3`;
+- dormant prune inside 345–60 and a same-season second-prune refusal
+  (`PRECONDITION_FAILED` with `expectedWindow {startDay:345,endDay:60}`);
+- thin at day 120 with `cropLoadPct: 80` persisted;
+- `perennialBlockView` exposing `bearingYearIndex`, `trainingSystemYieldFactor`,
+  `structureValueCents` and `yearsToBearing: 2`;
+- removal releasing the structure with invariants still green;
+- invariant throws (`/PERENNIAL-F-001/`) when a block's structure is missing,
+  and when a `PERENNIAL-*` structure has no block;
+- `QUALITY_REFUSED` sale carrying `enablingTool: 'dispose_perennial_fruit'`;
+- lien-gated sale returning `SALE_REQUIRES_LIEN_RELEASE` with
+  `enablingTool: 'pay_off_lien'` and unchanged state;
+- empty `sell_perennial_fruit` args refused at the boundary
+  (`validateToolArgs` → `ok: false`, issue at `/`).
+
+### Pre-existing failure observed (not caused by this pass)
+
+`tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts`:
+`F-11 registry and docs list all nine block tools` → `Expected: 9, Received: 10`,
+because the shared tree now also registers `dispose_perennial_fruit` (added by a
+parallel worker). Left untouched as out of this report's scope.
+
+### Not run
+
+- No full-suite / directory sweep, no `bun run types`, no `lat check` (no
+  `lat.md` edit was made in this pass), no golden/reference regeneration.
+- No change was made to the 365-day horizon behaviour: the `grape` block still
+  cannot harvest or sell inside a single crop year by design.

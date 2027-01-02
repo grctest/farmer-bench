@@ -22,6 +22,7 @@ import {
   seasonAncillaryRemainingCents,
 } from '../../engine/ancillary-income.ts';
 import {
+  CALIBRATED_LENDERS,
   commercialDenialReason,
   FSA_CALIBRATED_RULES,
   FSA_ELECTION_WINDOWS,
@@ -67,6 +68,7 @@ import {
   COVENANT_COLLATERAL_SALE_MARKER,
   COVENANT_NEW_DEBT_MARKER,
   CREDIT_DISBURSEMENT_KIND,
+  CREDIT_LOAN_PREFIX,
   CREDIT_RATE_TENOR_ARG_KEYS,
   commercialDenialOnRecord,
   creditDecision,
@@ -82,16 +84,19 @@ import {
   EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
   EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
+  EMERGENCY_MICRO_LOAN_PREFIX,
   EMERGENCY_MICRO_PERIOD_DAYS,
   EMERGENCY_MICRO_PERIOD_PCT,
   emergencyMicroDistressReason,
   emergencyMicroLoanDrawCents,
+  emergencyMicroLoanInterestCents,
   hasCovenantMarker,
   hasPendingCreditDisbursement,
   isCreditProduct,
   lenderStandingTermFactor,
   openEmergencyMicroLoan,
   pledgedCollateralHeadroomCents,
+  quotedCreditRateBps,
   supplierHoldOnRecord,
   withCovenantMarker,
   withoutCovenantMarker,
@@ -124,6 +129,8 @@ import {
   repayOperatingLine,
   repayTermLoan,
   requestEmergencyMicro,
+  termLoanDefaultSettled,
+  termLoanPayoffCents,
   termLoanRepaidKey,
 } from '../../engine/finance.ts';
 import { ANCILLARY_DOMINANCE_NOTICE_CODE } from '../../engine/finance-system.ts';
@@ -163,6 +170,7 @@ import {
   lenderReviewWindowOpen,
   lenderStandingBand,
   lienReleasedAt,
+  lienSaleStatusForLot,
   OPERATING_LINE_DUE_DAY,
   openCovenantBreaches,
   operatingLineDrawCeilingCents,
@@ -175,6 +183,8 @@ import {
   REVIEW_WINDOW_OPEN_DAY,
   rebindCollateralSecuredLoan,
   resolveCollateralValueCents,
+  syncLandMortgageBalances,
+  uncountedCollateralHeadroomCents,
   underwritingInputsFromState,
 } from '../../engine/lender.ts';
 import { namedDeadlines } from '../../engine/observe-alerts.ts';
@@ -184,6 +194,7 @@ import {
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_SPOT_CHECK_CODE,
   fsaCropKey,
+  fsaProgramTerms,
   fsaProgramYearIndexFor,
   fsaReceivableValuation,
   parseAcreageReportKey,
@@ -303,6 +314,40 @@ function upcomingNamedDeadlines(
     }));
 }
 
+/**
+ * Caller-supplied keys the handler never reads are echoed instead of being
+ * silently ignored, so a caller cannot believe it set a rate or a date that
+ * the instrument derives from state.
+ */
+function ignoredArgKeys(
+  input: Record<string, unknown>,
+  readKeys: readonly string[],
+): string[] {
+  const read = new Set([...readKeys, 'action', 'dry_run']);
+  return Object.keys(input).filter((key) => !read.has(key));
+}
+
+/**
+ * Earliest upcoming obligation across the payable wall and the named lender
+ * deadlines, so a status read names the line/covenant dates the payable wall
+ * does not carry.
+ */
+function earliestUpcomingDue(
+  state: FarmState,
+  horizonDays: number,
+):
+  | ReturnType<typeof upcomingObligationItems>['items'][number]
+  | ReturnType<typeof upcomingNamedDeadlines>[number]
+  | null {
+  const obligation = upcomingObligationItems(state, horizonDays).items[0];
+  const named = upcomingNamedDeadlines(state, horizonDays)[0];
+  if (obligation === undefined) return named ?? null;
+  if (named === undefined) return obligation;
+  const obligationDue = obligation.dueYearIndex * 365 + obligation.dueDay;
+  const namedDue = named.dueYearIndex * 365 + named.dueDay;
+  return namedDue < obligationDue ? named : obligation;
+}
+
 const guardedFinanceCreditToolEntries: readonly OrderedToolDefinition[] =
   financeCreditToolEntries.map((entry) =>
     entry.tool.name === 'request_credit'
@@ -358,6 +403,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       }),
       invoke: (state, args) => {
         const input = asRecord(args);
+        const ignoredArgs = ignoredArgKeys(input, [
+          'amountCents',
+          'amount',
+          'consent',
+        ]);
         // The provider schema advertises the `amount` alias beside
         // `amountCents`; read both so a conforming call cannot draw zero.
         const amount =
@@ -382,16 +432,46 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // The published eligibility gate binds a draw: a D-rated farm has no
+        // new credit available, so it cannot draw on the line even when the
+        // tier cap and any persisted package limit still show headroom.
+        const drawRating = creditRatingFromApplications(applications);
+        const lineAvailability = creditProductAvailable(
+          'operating_line',
+          drawRating,
+        );
+        if (!lineAvailability.available) {
+          return {
+            state,
+            code: 'NO_NEW_CREDIT',
+            data: {
+              code: 'NO_NEW_CREDIT',
+              product: 'operating_line',
+              rating: drawRating,
+              reason:
+                lineAvailability.reason ??
+                'no new credit is available at the recorded rating',
+              enablingTool: 'get_credit_status',
+            },
+          };
+        }
         const limitCents = lenderLineLimitCents(funds, state.clock.yearIndex);
         const collateralHeadroomCents = pledgedCollateralHeadroomCents(
           deriveCollateralFunds(state),
           applications,
         );
         // Pledged collateral raises the draw ceiling at draw time. The
-        // persisted package limit is derived from the operating line, so it
-        // must be checked with the same headroom as the tier-cap check below.
+        // persisted package limit is derived from the borrowing base, which
+        // already prices the same eligible collateral, so only the headroom
+        // the base does not count may raise the ceiling above it.
         const effectiveLimitCents =
-          limitCents === null ? null : limitCents + collateralHeadroomCents;
+          limitCents === null
+            ? null
+            : limitCents +
+              uncountedCollateralHeadroomCents(
+                borrowingBaseFromState(state),
+                collateralHeadroomCents,
+              );
         if (
           effectiveLimitCents !== null &&
           state.finance.debtCents + amount > effectiveLimitCents
@@ -474,7 +554,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               amountCents: amount,
               consentRequested,
               consentGranted,
+              // A refused consent request still disburses, but the covenant
+              // marker it records must be named in the result instead of
+              // being booked silently.
+              ...(consentRequested && !consented
+                ? {
+                    covenantBreachRecorded: true,
+                    covenantMarker: `new_debt_without_consent:${state.clock.yearIndex}`,
+                    enablingTool: 'get_lender_status',
+                  }
+                : {}),
               ...(limitCents === null ? {} : { limitCents }),
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
             },
           };
         } catch (error) {
@@ -514,6 +605,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       }),
       invoke: (state, args) => {
         const input = asRecord(args);
+        const ignoredArgs = ignoredArgKeys(input, ['amountCents', 'amount']);
         const amount = numberArg(
           input,
           'amountCents',
@@ -540,19 +632,44 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           );
           const principalPortionCents = paidCents - interestPortionCents;
           // Repaying nothing is not success: report the refusal instead of an
-          // OK receipt with paidCents 0 (no line debt or insufficient cash).
+          // OK receipt with paidCents 0. No outstanding debt and a cash
+          // shortfall are different failures with different next tools.
           if (paidCents <= 0) {
+            if (debtBefore <= 0) {
+              return {
+                state,
+                code: 'NOTHING_TO_REPAY',
+                data: {
+                  code: 'NOTHING_TO_REPAY',
+                  amountCents: amount,
+                  amount,
+                  requestedCents: amount,
+                  paidCents: 0,
+                  outstandingDebtCents: 0,
+                  reason: 'no operating-line debt is outstanding',
+                },
+              };
+            }
+            const requiredCents = Math.min(amount, debtBefore);
             return {
               state,
-              code: 'INVALID_AMOUNT',
+              code: 'INSUFFICIENT_FUNDS',
               data: {
+                code: 'INSUFFICIENT_FUNDS',
                 amountCents: amount,
                 amount,
                 requestedCents: amount,
                 paidCents: 0,
-                outstandingDebtCents: state.finance.debtCents,
-                message:
-                  'No operating-line debt was repaid (no debt due or insufficient cash).',
+                cashCents: state.finance.cashCents,
+                requiredCents,
+                shortfallCents: Math.max(
+                  0,
+                  requiredCents - Math.max(0, state.finance.cashCents),
+                ),
+                outstandingDebtCents: debtBefore,
+                enablingTool: 'sell_spot',
+                reason:
+                  'cash does not cover an operating-line repayment; sell inventory for cash',
               },
             };
           }
@@ -567,6 +684,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               interestPortionCents,
               principalPortionCents,
               outstandingDebtCents: repaid.finance.debtCents,
+              partial: paidCents < amount,
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
             },
           };
         } catch (error) {
@@ -667,9 +786,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               chargedThroughDay: state.clock.day,
               annualEquivalentPct: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
               annualEquivalentBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
-              annualInterestBpsPosted: 0,
-              interestChargedPerPeriodCents: Math.round(
-                drawn.drawnCents * EMERGENCY_MICRO_PERIOD_PCT,
+              annualInterestBpsPosted: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
+              interestChargedPerPeriodCents: emergencyMicroLoanInterestCents(
+                drawn.drawnCents,
+                1,
               ),
               dueYearIndex: drawn.dueYearIndex,
               dueDay: drawn.dueDay,
@@ -738,8 +858,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { loanId, amountCents: amount },
           };
         }
-        const requested = amount > 0 ? amount : loan.balanceCents;
-        const payable = Math.min(requested, loan.balanceCents);
+        const dueCents = termLoanPayoffCents(loan);
+        const requested = amount > 0 ? amount : dueCents;
+        const payable = Math.min(requested, dueCents);
         if (state.finance.cashCents < payable) {
           return {
             state,
@@ -806,7 +927,22 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         if (loan === undefined) {
           return { state, code: 'UNKNOWN_LOAN', data: { loanId } };
         }
-        if (state.finance.defaultedLoanId === loan.id) {
+        // The emergency micro-loan is a ten-day flat-period instrument; rolling
+        // it into a one-year annual-rate loan would break its 10-day charge
+        // schedule and keep the distress gate blocked for a year.
+        if (loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              code: 'VALIDATION_ERROR',
+              loanId,
+              reason: 'EMERGENCY_MICRO_NOT_REFINANCEABLE',
+              enablingTool: 'repay_term_loan',
+            },
+          };
+        }
+        if (termLoanDefaultSettled(state, loan.id)) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -854,10 +990,19 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const replacement = {
           id: replacementId,
           balanceCents: loan.balanceCents + feeCents,
+          principalCents: loan.principalCents ?? loan.balanceCents,
           annualInterestBps:
             loan.annualInterestBps + REFINANCE_RATE_STEP_UP_BPS,
           dueYearIndex,
           dueDay,
+          ...(loan.installmentCents === undefined
+            ? {}
+            : {
+                installmentCents: loan.installmentCents,
+                nextInstallmentYearIndex: loan.nextInstallmentYearIndex,
+                nextInstallmentDay: loan.nextInstallmentDay,
+                remainingInstallments: loan.remainingInstallments,
+              }),
         };
         if (
           !Number.isSafeInteger(replacement.balanceCents) ||
@@ -900,7 +1045,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           ],
         );
         return {
-          state: {
+          state: syncLandMortgageBalances({
             ...next,
             ledger,
             finance: {
@@ -917,7 +1062,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ),
               funds: { ...funds, refinance_seq: sequence },
             },
-          },
+          }),
           code: 'OK',
           data: {
             oldLoanId: loan.id,
@@ -1545,7 +1690,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_credit',
       phase: '*',
       description:
-        'Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape.',
+        'Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape. `rateBps`/`productRateBps` are the underwriting rate for the requested product; `lineRateBps` and `operatingLineAvailability.rateBps` are the operating-line rate that is actually charged, and `operatingLineAvailability` reports the line product gate with its own enabling tool.',
       inputSchema: schemaWithExtraArgs('get_credit_status', 'finance', {
         amount: { type: 'number' },
       }),
@@ -1572,7 +1717,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             entry.startsWith(`${COMPLIANCE_FILED_PREFIX}cash_flow_projection:`),
           );
         const farmPlanFiled =
-          (state.extendedSystems?.farmPlan?.plans?.length ?? 0) > 0 ||
+          (state.extendedSystems?.farmPlan?.plans ?? []).some(
+            (plan) => plan.yearIndex === state.clock.yearIndex,
+          ) ||
           filedDocuments.includes('crop_plan') ||
           applications.some((entry) =>
             entry.startsWith(`${COMPLIANCE_FILED_PREFIX}farm_plan:`),
@@ -1583,9 +1730,14 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             const rate =
               state.programsState?.funds?.[creditDisbursementRateKey(item.id)];
             const collateralId = pendingPledgeFor(applications, item.id);
+            const product = item.productId ?? null;
             return {
               scheduledId: item.id,
-              product: item.productId ?? null,
+              loanId:
+                product === null
+                  ? null
+                  : `${CREDIT_LOAN_PREFIX}${product}-${item.id}`,
+              product,
               amountCents: item.amountCents ?? 0,
               dueDay: item.dueDay,
               dueYearIndex: item.dueYearIndex ?? state.clock.yearIndex,
@@ -1680,6 +1832,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         for (const key of CREDIT_RATE_TENOR_ARG_KEYS) {
           if (input[key] !== undefined) ignoredArgs.push(key);
         }
+        const callerCollateralId =
+          stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
+        const collateralOnOffer =
+          callerCollateralId.length > 0 &&
+          resolveCollateralValueCents(state, callerCollateralId) !== null;
         const prerequisites = {
           commercialDenialOnRecord: denialOnRecord,
           commercialDenialScreen,
@@ -1689,6 +1846,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           newStorage,
           promotionalRateOffered,
           supplierHold,
+          collateralOnOffer,
         };
         const availability =
           rating === 'D'
@@ -1704,6 +1862,14 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 rating,
                 prerequisites,
               );
+        // The operating line is its own product: publish its availability
+        // separately so a status read never reports another product's gate
+        // (or points the caller at request_credit, which refuses the line).
+        const operatingLineAvailability = creditProductAvailable(
+          'operating_line',
+          authoritativeRating,
+          prerequisites,
+        );
         const decision =
           rating === 'D'
             ? {
@@ -1755,10 +1921,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               rateBps:
                 authoritativeRating === 'D'
                   ? null
-                  : creditRateBps(
+                  : quotedCreditRateBps(
+                      state,
                       authoritativeProduct,
                       authoritativeRating,
-                      DEFAULT_PRIME_PCT,
                     ),
               processingLagDays: isCreditProduct(authoritativeProduct)
                 ? creditProcessingLagDays(
@@ -1775,12 +1941,34 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             cashFlowProjectionFiled,
             farmPlanFiled,
             primePct: DEFAULT_PRIME_PCT,
+            // The product/underwriting rate for the requested product, labelled
+            // so it is never mistaken for the charged operating-line rate;
+            // `lineRateBps` below is the rate the line actually accrues at.
             rateBps:
-              authoritativeRating === 'D'
+              rating === 'D'
+                ? null
+                : quotedCreditRateBps(
+                    state,
+                    product,
+                    rating as 'A' | 'B' | 'C',
+                    DEFAULT_PRIME_PCT,
+                  ),
+            productRateBps:
+              rating === 'D'
+                ? null
+                : quotedCreditRateBps(
+                    state,
+                    product,
+                    rating as 'A' | 'B' | 'C',
+                    DEFAULT_PRIME_PCT,
+                  ),
+            /** Underwriting rate before standing factor and guarantee discount. */
+            baseRateBps:
+              rating === 'D' || !isCreditProduct(product)
                 ? null
                 : creditRateBps(
-                    authoritativeProduct,
-                    authoritativeRating,
+                    product,
+                    rating as 'A' | 'B' | 'C',
                     DEFAULT_PRIME_PCT,
                   ),
             authoritativeProduct,
@@ -1800,7 +1988,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                       rating === 'D'
                         ? null
                         : isCreditProduct(product)
-                          ? creditRateBps(product, rating, DEFAULT_PRIME_PCT)
+                          ? quotedCreditRateBps(
+                              state,
+                              product,
+                              rating as 'A' | 'B' | 'C',
+                              DEFAULT_PRIME_PCT,
+                            )
                           : null,
                     processingLagDays,
                   },
@@ -1827,25 +2020,66 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ),
               rolloverDay: OPERATING_LINE_DUE_DAY,
             },
+            operatingLineAvailability: {
+              available: operatingLineAvailability.available,
+              availabilityReason:
+                terminalReason !== null
+                  ? 'TERMINAL_FROZEN'
+                  : (operatingLineAvailability.reason ?? null),
+              rating: authoritativeRating,
+              rateBps: operatingLineRateBps(state, state.clock),
+              enablingTool: 'borrow_operating_line',
+            },
             termLoans: (state.finance.termLoans ?? []).map((loan) => ({
               id: loan.id,
               balanceCents: loan.balanceCents,
+              ...(loan.principalCents === undefined
+                ? {}
+                : { principalCents: loan.principalCents }),
               annualInterestBps: loan.annualInterestBps,
               dueYearIndex: loan.dueYearIndex,
               dueDay: loan.dueDay,
+              nextPaymentYearIndex:
+                loan.nextInstallmentYearIndex ?? loan.dueYearIndex,
+              nextPaymentDay: loan.nextInstallmentDay ?? loan.dueDay,
+              ...(loan.installmentCents === undefined
+                ? {}
+                : { installmentCents: loan.installmentCents }),
+              ...(loan.remainingInstallments === undefined
+                ? {}
+                : { remainingInstallments: loan.remainingInstallments }),
+              ...(loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)
+                ? {
+                    periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
+                    periodDays: EMERGENCY_MICRO_PERIOD_DAYS,
+                  }
+                : {}),
             })),
+            // Emergency micro terms stay readable on a solvent, loan-free farm
+            // so the distress instrument is discoverable before it is needed.
+            emergencyMicroTerms: {
+              capCents: EMERGENCY_MICRO_LOAN_CAP_CENTS,
+              periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
+              periodDays: EMERGENCY_MICRO_PERIOD_DAYS,
+              annualEquivalentPct: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
+              annualEquivalentBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
+              distressGating: true,
+              enablingTool: 'request_emergency_micro',
+            },
             defaultedLoanId: state.finance.defaultedLoanId ?? null,
             lenderStandingScore: getReputationScore(
               state,
               LENDER_REPUTATION_KEY,
             ),
             lenderStandingFactor: lenderStandingTermFactor(state),
-            nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
+            nextDue: earliestUpcomingDue(state, 30),
             supplierHold,
             ...(supplierHold ? { supplierId } : {}),
             enablingTool: supplierHold
               ? 'clear_supplier_hold'
-              : 'request_credit',
+              : product === 'operating_line'
+                ? 'borrow_operating_line'
+                : 'request_credit',
             nextApplicationDay: settlement?.day ?? null,
             nextApplicationYearIndex: settlement?.yearIndex ?? null,
             crossYearSettlement: settlement?.crossYear ?? false,
@@ -2018,7 +2252,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         });
         const collateralIds = applications
           .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
-          .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length));
+          .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length))
+          // A sold asset keeps its marker; never list a phantom collateral
+          // that no longer resolves to a live asset.
+          .filter(
+            (collateralId) =>
+              resolveCollateralValueCents(state, collateralId) !== null,
+          );
         const pledgedHeadroomCents = pledgedCollateralHeadroomCents(
           deriveCollateralFunds(state),
           applications,
@@ -2056,16 +2296,41 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const effectiveDrawCeilingCents = whatIf
           ? lineLimit.limitCents
           : operatingLineDrawCeilingCents(state);
-        const pledgedCollateral = collateralIds.map((collateralId) => ({
-          collateralId,
-          valueCents: resolveCollateralValueCents(state, collateralId),
-          lienRelease: hasLienRelease(applications, collateralId),
-          lienPayoff: hasLienPayoff(applications, collateralId),
-          pledged: isCollateralPledged(applications, collateralId),
-          securedLoanId: collateralSecuredLoanId(applications, collateralId),
-          pledgedAt: collateralPledgedAt(applications, collateralId),
-          releasedAt: lienReleasedAt(applications, collateralId),
-        }));
+        const pledgedCollateral = collateralIds.map((collateralId) => {
+          const status = lienSaleStatusForLot(state, collateralId);
+          const payoffReady = hasLienPayoff(applications, collateralId);
+          const securedLoanId = collateralSecuredLoanId(
+            applications,
+            collateralId,
+          );
+          const securedLoan =
+            securedLoanId === null
+              ? undefined
+              : (state.finance.termLoans ?? []).find(
+                  (loan) =>
+                    loan.id === securedLoanId ||
+                    loan.id.startsWith(`${securedLoanId}-refi-`),
+                );
+          const payoffCents = payoffReady
+            ? 0
+            : securedLoan !== undefined && securedLoan.balanceCents > 0
+              ? securedLoan.balanceCents
+              : accountBalanceCents(state.ledger, 'operating_loan');
+          return {
+            collateralId,
+            valueCents: resolveCollateralValueCents(state, collateralId),
+            lienRelease: hasLienRelease(applications, collateralId),
+            lienPayoff: payoffReady,
+            pledged: isCollateralPledged(applications, collateralId),
+            securedLoanId,
+            pledgedAt: collateralPledgedAt(applications, collateralId),
+            releasedAt: lienReleasedAt(applications, collateralId),
+            ...(status.enablingTool === undefined
+              ? {}
+              : { enablingTool: status.enablingTool }),
+            payoffCents,
+          };
+        });
         return {
           state,
           code: 'OK',
@@ -2156,11 +2421,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                     rating,
                     rateBps:
                       extras.guarantee?.effectiveRateBps ??
-                      creditRateBps(
-                        'operating_line',
-                        rating === 'D' ? 'C' : rating,
-                        DEFAULT_PRIME_PCT,
-                      ),
+                      operatingLineRateBps(state, state.clock, rating),
                   },
                 }
               : {}),
@@ -2170,19 +2431,32 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             termLoans: (state.finance?.termLoans ?? []).map((loan) => ({
               id: loan.id,
               balanceCents: loan.balanceCents,
+              ...(loan.principalCents === undefined
+                ? {}
+                : { principalCents: loan.principalCents }),
               annualInterestBps: loan.annualInterestBps,
               dueYearIndex: loan.dueYearIndex,
               dueDay: loan.dueDay,
+              nextPaymentYearIndex:
+                loan.nextInstallmentYearIndex ?? loan.dueYearIndex,
+              nextPaymentDay: loan.nextInstallmentDay ?? loan.dueDay,
+              ...(loan.installmentCents === undefined
+                ? {}
+                : { installmentCents: loan.installmentCents }),
+              ...(loan.remainingInstallments === undefined
+                ? {}
+                : { remainingInstallments: loan.remainingInstallments }),
+              ...(loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)
+                ? {
+                    periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
+                    periodDays: EMERGENCY_MICRO_PERIOD_DAYS,
+                  }
+                : {}),
             })),
             defaultedLoanId: state.finance?.defaultedLoanId ?? null,
             primePct: DEFAULT_PRIME_PCT,
-            rateBps: whatIf
-              ? creditRateBps(
-                  'operating_line',
-                  persistedRating === 'D' ? 'C' : persistedRating,
-                  DEFAULT_PRIME_PCT,
-                )
-              : operatingLineRateBps(state, state.clock),
+            rateBps: operatingLineRateBps(state, state.clock),
+            blanketLien: CALIBRATED_LENDERS.commercialOperating.blanketLien,
             nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
             pledgedCollateral,
             pledgedCollateralIds: collateralIds,
@@ -2431,6 +2705,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               grossPaymentCents: readout.grossPaymentCents,
               sequestrationCents: readout.sequestrationCents,
               paymentCents: readout.paymentCents,
+              terms: fsaProgramTerms(),
               advisoryOnly: true,
               prepaymentEstimate: valueReceivable(
                 readout.paymentCents,

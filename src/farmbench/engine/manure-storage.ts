@@ -5,6 +5,8 @@
  * existing calibrated per-head manure baselines; application drawdown reads
  * the existing compliance records, so no second nutrient ledger is created.
  */
+
+import type { AnimalCatalog } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { CalibratedSpeciesId } from './calibrated-livestock.ts';
@@ -47,8 +49,9 @@ import {
   MMP_ANNUAL_FEE_CAP_CENTS,
   MMP_ANNUAL_FEE_CENTS_PER_AU,
   MMP_ANNUAL_FEE_MIN_CENTS,
-  manureStorageAnimalUnits,
+  manureApplicationAnimalUnitCapacity,
   mmpCadenceWindow,
+  stateDerivedAnimalUnits,
 } from './manure-management.ts';
 import { applyNutrients, type NutrientApplication } from './soil.ts';
 import { applySoilAmendment } from './soil-amendments.ts';
@@ -99,7 +102,7 @@ export type ManureVarianceRecord = ManureVarianceRecordShape;
 export const MANURE_STORAGE_KINDS = {
   pit: { label: 'Slurry pit', overflowFineCents: 12_000 },
   lagoon: { label: 'Lagoon', overflowFineCents: 18_000 },
-  stockpile: { label: 'Solid stockpile', overflowFineCents: 8_000 },
+  stockpile: { label: 'Manure stockpile', overflowFineCents: 8_000 },
 } as const;
 
 /**
@@ -121,6 +124,15 @@ export type ManureStorageDrawKind = 'applied' | 'hauled' | 'windrowFeed';
 export const COMPOST_TURNS_REQUIRED = 3;
 export const COMPOST_CURE_DAYS = 60;
 export const COMPOST_FINISHED_SHARE = 0.55;
+/** Minimum calendar days between turns; also the turn-due deadline window. */
+export const COMPOST_TURN_INTERVAL_DAYS = 7;
+/**
+ * Bounded late-turn fine posted once per missed turn window (provisional).
+ * Purpose: a stalled windrow costs something instead of sitting forever at
+ * zero penalty; Owner: manure storage; Sync: charged by
+ * `advanceManureStorageNight` when the turn deadline has passed.
+ */
+export const COMPOST_TURN_LATE_FINE_CENTS = 1_000;
 /** Owner hours to turn one windrow (provisional). */
 export const COMPOST_TURN_LABOUR_HOURS = 1.5;
 // @lat: [[environmental-systems#Environmental systems#Waste handling]]
@@ -181,6 +193,8 @@ export interface CompostWindrowRecord {
   /** Clock stamp on which the windrow reached cured status. */
   readonly curedOnYearIndex?: number | undefined;
   readonly curedOnDay?: number | undefined;
+  /** Turn count whose missed turn window already paid the late-turn fine. */
+  readonly lateTurnPenaltyTurnCount?: number | undefined;
 }
 
 /** One bounded export/haul record. */
@@ -369,8 +383,9 @@ export function manureFacilityRegistrationCostCents(
   if (!Number.isFinite(capacityKg) || capacityKg < 1) {
     throw new RangeError('facility capacity must be finite and positive');
   }
-  return Math.round(
-    capacityKg * MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY[kind],
+  return Math.max(
+    1,
+    Math.round(capacityKg * MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY[kind]),
   );
 }
 
@@ -394,7 +409,7 @@ export function registerManureFacility(
   }
   const facilities = current?.facilities ?? [];
   if (facilities.some((facility) => facility.id === facilityId)) {
-    return { ok: false, state, code: 'ALREADY_CONTAINED' };
+    return { ok: false, state, code: 'DUPLICATE_ID' };
   }
   if (facilities.length >= MAX_MANURE_FACILITIES) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
@@ -842,13 +857,63 @@ export function advanceManureStorageNight(
       (windrow.builtYearIndex * 365 + windrow.builtDay);
     const cured =
       windrow.turnCount >= COMPOST_TURNS_REQUIRED && age >= COMPOST_CURE_DAYS;
-    if (!cured) return { ...windrow, temperatureC };
+    if (!cured) {
+      // A missed turn deadline posts one bounded fine per missed window. The
+      // marker keys off the windrow's current turnCount so turning resets the
+      // window and a fresh deadline can be enforced.
+      const lastTurnOrdinal =
+        (windrow.lastTurnYearIndex ?? 0) * 365 + windrow.lastTurnDay;
+      const turnDeadline = lastTurnOrdinal + COMPOST_TURN_INTERVAL_DAYS;
+      const now = clock.yearIndex * 365 + clock.day;
+      if (
+        windrow.turnCount < COMPOST_TURNS_REQUIRED &&
+        now > turnDeadline &&
+        windrow.lateTurnPenaltyTurnCount !== windrow.turnCount
+      ) {
+        next = pay(
+          next,
+          clock,
+          COMPOST_TURN_LATE_FINE_CENTS,
+          `Compost turn overdue: ${windrow.id}`,
+          'fines',
+        );
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-MANURE-TURN-LATE-${clock.yearIndex}-${clock.day}-${windrow.id}`,
+                next.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'MANURE_TURN_LATE',
+              message: `Compost windrow ${windrow.id} missed its turn deadline (manage_manure action:turn)`,
+              enablingTool: 'manage_manure',
+            },
+          ],
+        };
+        return {
+          ...windrow,
+          temperatureC,
+          lateTurnPenaltyTurnCount: windrow.turnCount,
+        };
+      }
+      return { ...windrow, temperatureC };
+    }
     const labourHours =
       Math.round(
         ((windrow.labourHours ?? 0) + COMPOST_CURE_LABOUR_HOURS) * 100,
       ) / 100;
     if (windrow.curedOnYearIndex === undefined) {
-      const costCents = Math.round(labourHours * COMPOST_LABOUR_CENTS_PER_HOUR);
+      // Turn labour was already charged against owner hours at the tool; only
+      // the cure/bookkeeping labour is a cash posting here, so the same hours
+      // are never counted twice.
+      const costCents = Math.round(
+        COMPOST_CURE_LABOUR_HOURS * COMPOST_LABOUR_CENTS_PER_HOUR,
+      );
       if (costCents > 0) {
         next = pay(
           next,
@@ -1171,6 +1236,12 @@ export function buildCompostPile(
   // by an earlier haul or application cannot relabel the windrow as beef.
   const feedstockSpeciesId =
     facility.feedstockSpeciesId ?? dominantManureSpecies(state);
+  // Refuse an unresolvable feedstock species at build time instead of
+  // stranding a windrow that can never be applied (and would hold a
+  // MAX_COMPOST_WINDROWS slot forever).
+  if (manureProfileIdForSpecies(feedstockSpeciesId) === null) {
+    return { ok: false, state, code: 'UNSUPPORTED_SPECIES' };
+  }
   const poolDraw = removeManureFromPool(
     state,
     Math.min(feedstockKg, herdManureKg(state)),
@@ -1223,9 +1294,17 @@ export function turnCompost(
     return { ok: false, state, code: 'NOT_FOUND' };
   }
   if (windrow.cured) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  // Three turns are the whole cure requirement: a fourth turn would only
+  // inflate the (already charged) turn labour record without changing state.
+  if (windrow.turnCount >= COMPOST_TURNS_REQUIRED) {
+    return { ok: false, state, code: 'PREREQUISITE' };
+  }
   const lastTurnOrdinal =
     (windrow.lastTurnYearIndex ?? 0) * 365 + windrow.lastTurnDay;
-  if (clock.yearIndex * 365 + clock.day - lastTurnOrdinal < 7) {
+  if (
+    clock.yearIndex * 365 + clock.day - lastTurnOrdinal <
+    COMPOST_TURN_INTERVAL_DAYS
+  ) {
     return { ok: false, state, code: 'PREREQUISITE' };
   }
   const windrows = [...current.windrows];
@@ -1257,6 +1336,37 @@ export function turnCompost(
   };
 }
 
+/**
+ * Retires a windrow without applying it. Purpose: no windrow may be
+ * permanently stranded — a declared discard path frees its
+ * `MAX_COMPOST_WINDROWS` slot and lets the facility be disposed. Owner:
+ * manure storage; Sync: mass was already debited from the store when the
+ * windrow was built (`windrowFeedKg`), so discarding only filters the
+ * windrow out and never changes the mass ledger.
+ */
+export function discardCompostWindrow(
+  state: FarmState,
+  windrowId: string,
+): ManureResult {
+  const current = manureStorageFor(state);
+  const windrow = current?.windrows.find((item) => item.id === windrowId);
+  if (current === undefined || windrow === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  return {
+    ok: true,
+    state: withStorage(state, {
+      facilities: current.facilities,
+      windrows: current.windrows.filter((item) => item.id !== windrowId),
+      hauls: current.hauls,
+      ...(current.massLedger === undefined
+        ? {}
+        : { massLedger: current.massLedger }),
+    }),
+    data: { id: windrowId, costCents: 0 },
+  };
+}
+
 /** Applies finished compost through the existing soil-amendment path. */
 export function applyFinishedCompost(
   state: FarmState,
@@ -1264,6 +1374,7 @@ export function applyFinishedCompost(
   fieldId: string,
   clock: SimClock,
   seed: string = state.runConfig?.weatherSeed ?? 'farmbench',
+  catalog?: AnimalCatalog,
 ): ManureResult {
   const current = manureStorageFor(state);
   const windrow = current?.windrows.find((item) => item.id === windrowId);
@@ -1284,11 +1395,19 @@ export function applyFinishedCompost(
       1,
       Math.round(windrow.finishedKg * COMPOST_APPLICATION_CENTS_PER_KG),
     ),
+    // Record the applied mass so the amendment history is mass-aware.
+    appliedKg: Math.max(1, windrow.finishedKg),
     // The windrow's nitrogen mass is applied directly below; the catalog's
     // flat per-acre compost N credit would double-count it.
     nitrogenCreditKgHa: 0,
   });
   if (!applied.ok) return { ok: false, state, code: applied.code };
+  // A same-field/same-day repeat is an idempotent acknowledgement with no new
+  // charge or record. Refuse it instead of consuming the windrow while the
+  // raw nutrients are still applied for free.
+  if (applied.data.idempotent === true) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED' };
+  }
   // Compost is manure: the same state-derived setback and winter gates that
   // govern `apply_manure` govern it here, and the feedstock species carries
   // its own nutrient profile instead of a hardcoded beef-cow label.
@@ -1372,7 +1491,7 @@ export function applyFinishedCompost(
   const winterAssessment = manureWinterSpreadAssessment({
     cropYearDay: clock.day,
     nutrientBasis: MANURE_PROFILES[profileId].nutrientBasis,
-    animalUnitCapacity: manureStorageAnimalUnits(state),
+    animalUnitCapacity: manureApplicationAnimalUnitCapacity(state, catalog),
     snowCoverCm: manureSnowCoverCm(winterWeather),
     groundFrozen: winterWeather.tMinC <= 0 || field.soil.temperatureC <= 0,
     ...(varianceActive ? { emergencyDnrVariance: true } : {}),
@@ -1456,6 +1575,9 @@ export function applyFinishedCompost(
  */
 export const MANURE_PROVISIONAL_FREEBOARD_PCT = 0.1;
 
+/** Condition below which a storage facility is surfaced for a repair pass. */
+export const MANURE_FACILITY_LOW_CONDITION_PCT = 60;
+
 /**
  * Fill-level, compost-readiness, turn-due and MMP-cadence alerts. Purpose: the
  * status/observation surface reads one engine view so reconciliation, safety
@@ -1468,17 +1590,22 @@ export function manureAlerts(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: string;
+  readonly deadlineDay?: number;
+  readonly data?: Record<string, unknown>;
 }[] {
   const current = manureStorageFor(state);
-  if (current === undefined) return [];
+  const facilities = current?.facilities ?? [];
+  const windrows = current?.windrows ?? [];
   const alerts: {
     id: string;
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
     enablingTool: string;
+    deadlineDay?: number;
+    data?: Record<string, unknown>;
   }[] = [];
-  for (const facility of current.facilities) {
+  for (const facility of facilities) {
     const fill =
       facility.capacityKg > 0 ? facility.levelKg / facility.capacityKg : 0;
     if (fill >= 0.8 || daysToFull(state, facility.id) <= 7) {
@@ -1507,6 +1634,18 @@ export function manureAlerts(state: FarmState): readonly {
         enablingTool: 'manage_manure',
       });
     }
+    // Wear lowers condition and NAV; surface a worn store with the repair
+    // action so the decay has a recovery path the agent can discover.
+    if (facility.conditionPct <= MANURE_FACILITY_LOW_CONDITION_PCT) {
+      alerts.push({
+        id: `manure:condition:${facility.id}`,
+        kind: 'event',
+        message: `Manure storage ${facility.id} is at ${facility.conditionPct}% condition (manage_manure action:repair)`,
+        severity: facility.conditionPct <= 30 ? 'medium' : 'low',
+        enablingTool: 'manage_manure',
+        data: { facilityId: facility.id, conditionPct: facility.conditionPct },
+      });
+    }
   }
   const reconciliation = manureReconciliation(state);
   if (reconciliation.fillKg > 0 && reconciliation.storageKg > 0) {
@@ -1520,6 +1659,7 @@ export function manureAlerts(state: FarmState): readonly {
   }
   const cadence = mmpCadenceView(state, state.clock);
   if (
+    cadence.annualUpdateOverdue ||
     cadence.overduePenaltyCents > 0 ||
     cadence.penalizedUnpaidYears.length > 0
   ) {
@@ -1539,7 +1679,7 @@ export function manureAlerts(state: FarmState): readonly {
     });
   }
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  for (const windrow of current.windrows) {
+  for (const windrow of windrows) {
     if (windrow.cured) {
       alerts.push({
         id: `manure:cured:${windrow.id}`,
@@ -1550,14 +1690,27 @@ export function manureAlerts(state: FarmState): readonly {
       });
     } else if (
       windrow.turnCount < COMPOST_TURNS_REQUIRED &&
-      now - ((windrow.lastTurnYearIndex ?? 0) * 365 + windrow.lastTurnDay) >= 7
+      now - ((windrow.lastTurnYearIndex ?? 0) * 365 + windrow.lastTurnDay) >=
+        COMPOST_TURN_INTERVAL_DAYS
     ) {
+      const deadlineOrdinal =
+        (windrow.lastTurnYearIndex ?? 0) * 365 +
+        windrow.lastTurnDay +
+        COMPOST_TURN_INTERVAL_DAYS;
+      const deadlineYearIndex = Math.floor((deadlineOrdinal - 1) / 365);
+      const deadlineDay = deadlineOrdinal - deadlineYearIndex * 365;
       alerts.push({
         id: `manure:turn_due:${windrow.id}`,
         kind: 'event',
-        message: `Compost windrow ${windrow.id} needs turning (manage_manure action:turn)`,
+        message: `Compost windrow ${windrow.id} needs turning by year ${deadlineYearIndex} day ${deadlineDay} (manage_manure action:turn)`,
         severity: 'low',
         enablingTool: 'manage_manure',
+        deadlineDay,
+        data: {
+          windrowId: windrow.id,
+          deadlineYearIndex,
+          deadlineDay,
+        },
       });
     }
   }
@@ -1603,7 +1756,12 @@ export function mmpCadenceView(
   const anniversary = window.anniversaryDayOfCropYear;
   const applications = state.programsState?.applications ?? [];
   const filings = plan?.filings ?? [];
-  const capacity = filings[filings.length - 1]?.animalUnitCapacity ?? 0;
+  // A seeded plan may carry an initial filing date with no `filings` row yet;
+  // fall back to the state-derived capacity so its overdue penalty is not
+  // silently zeroed.
+  const capacity =
+    filings[filings.length - 1]?.animalUnitCapacity ??
+    stateDerivedAnimalUnits(state);
   const fee =
     capacity > 0
       ? Math.min(

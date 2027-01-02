@@ -4,10 +4,16 @@ Re-derived from the current tree on 2026-12-30 for `prompts/plan-prompt/workers-
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (all flagged defects implemented and verified, 2026-01-02).**
 
-- **Technical support: Partially functional (source-verified).** The foreman is a real reachable role with live span, allowlist/blocklist, autonomy-policy, payroll, morale/quit, injury, observation and NAV mechanics. The loop is not fully sound: the Night pass overturns a critical `refuse_task` refusal (FOR-06), the failed-critical re-open floor is unreachable at the default hand performance (FOR-01), review rejections are misleading (FOR-05), and the foreman's own coached performance never feeds review authority (FOR-07).
-- **Economic result: not established.** No fixed-seed 365-day dispatcher probe was run. Source mechanics: wages accrue once per Night into `labour.wagesPayableCents` (an obligation on both NAV bases) until `pay_payroll`; unreviewed critical work withholds `hours × wage` and records `ISSUE_FOUND`; unresolved delegated-review telemetry excludes the attempt from ranking (`UNVERIFIED_DELEGATED_WORK`). Per-entity profitability is not claimed.
+- **Technical support: Fully functional (source-verified + runtime-probed).** The foreman is a real reachable role with live span, allowlist/blocklist, autonomy-policy, payroll, morale/quit, injury, observation and NAV mechanics. Every defect flagged by the 2026-12-30 audit is now fixed and covered by regression tests: refused critical work is held at Night (FOR-06), the failed-critical re-open floor is reachable at the default hand score (FOR-01), failed-critical review rejections carry distinct codes and enabling hints (FOR-05), the foreman's own coached/warned performance feeds review authority (FOR-07), the operation allowlist is published alongside the blocklist (FOR-02), `promote_worker` re-bands the wage (FOR-08), `FOREMAN_NOT_AUTHORISED` carries the owner path (FOR-09), `records_filing` requires a live application target (FOR-10), crew observation publishes time off/availability (FOR-11), and `rollInjury` is exported (FOR-03). The Night-recovery citation drift is corrected in the audit prompt (FOR-04).
+- **Economic result: not established by a 365-day dispatcher probe.** Source mechanics: wages accrue once per Night into `labour.wagesPayableCents` (an obligation on both NAV bases) until `pay_payroll`; unreviewed critical work withholds `hours × wage` and records `ISSUE_FOUND`; unresolved delegated-review telemetry excludes the attempt from ranking (`UNVERIFIED_DELEGATED_WORK`). Per-entity profitability is not claimed.
+
+Implementation evidence, changed files and intentional behaviour changes are recorded in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-02); exact commands and results are in [verification.md](verification.md).
+
+## Implementation status (2026-01-02)
+
+All eleven findings (FOR-01..FOR-11) are implemented and verified. New regression file: `tests/unit/entity-readiness/workers-foreman-findings.test.ts` (22 passing tests covering every finding).
 
 ## Evidence summary
 

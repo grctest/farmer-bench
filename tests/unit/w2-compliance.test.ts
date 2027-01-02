@@ -139,7 +139,7 @@ describe('wave 2 compliance fixes', () => {
       },
       programsState: {
         applications: [
-          acreageReportKey({ yearIndex: 0, crop: 'corn', filedAcres: 40 }),
+          acreageReportKey({ yearIndex: 0, crop: 'cover_mix', filedAcres: 35 }),
         ],
         funds: {},
       },
@@ -157,7 +157,11 @@ describe('wave 2 compliance fixes', () => {
         programsState: {
           applications: [
             'eqip',
-            acreageReportKey({ yearIndex: 0, crop: 'corn', filedAcres: 40 }),
+            acreageReportKey({
+              yearIndex: 0,
+              crop: 'cover_mix',
+              filedAcres: 35,
+            }),
           ],
           funds: {},
         },
@@ -176,7 +180,11 @@ describe('wave 2 compliance fixes', () => {
         programsState: {
           applications: [
             'crp:P-W2',
-            acreageReportKey({ yearIndex: 0, crop: 'corn', filedAcres: 40 }),
+            acreageReportKey({
+              yearIndex: 0,
+              crop: 'cover_mix',
+              filedAcres: 35,
+            }),
           ],
           funds: {},
         },

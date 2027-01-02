@@ -28,3 +28,38 @@ Ranking: **Critical** = core-loop blocker / state corruption / harness crash / m
 
 - A runtime dispatcher probe (fixed seed, recorded ruleset/opening/horizon) was **not** run; these findings are source-verified only and should be confirmed by a probe after fixing.
 - Prior report contents were replaced; this pass re-derives every finding from the current tree.
+
+## Implementation status
+
+All 16 findings are addressed in the current tree and verified by targeted unit
+tests. Commands executed (all from the repo root, 2026-01-02):
+
+- `bun test tests/unit/entity-readiness/equipment-tmr-mixer.test.ts` — **33 pass, 0 fail**
+- `bun test tests/unit/fuel-reserve-gating-farmer.test.ts tests/unit/entity-readiness/input-tmr-ration.test.ts` — **21 pass, 0 fail**
+- `bun test tests/unit/engine/wear-breakdown-capacity-readiness.test.ts` — **5 pass, 0 fail**
+- `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` — **49 pass, 0 fail**
+
+| Id | Status | Files changed | Test evidence |
+|---|---|---|---|
+| TMR-F01 | **IMPLEMENTED** | `src/farmbench/catalog/data/equipment.json` (`tmr_mixer.fuel_capacity_l: 100`), `src/farmbench/tools/registry/inputs.ts` (persist `fuelCapacityL`) | TM-11: bought wagon stamps capacity 100; tank at 5 L → `FUEL_RESERVE_LOW` → `refuel` 95 L `OK` → next `mix_tmr` `OK`. |
+| TMR-F02 | **IMPLEMENTED** | `inputs.ts` (state-derived pad temperature from `weatherForRunDay`, pad wetness from field soil mean, frozen/soaked feed from lot exposure + freeze/wet day; explicit args override) | TM-12: freezing day with no pad args → `PAD_UNTRAFFICABLE`; exposed silage lot → `FEED_FROZEN`; `trafficOverride` forces `OK`. |
+| TMR-F03 | **ALREADY FIXED** | `inputs.ts` (no `fedTMR*` write in `mix_tmr`) | TM-01 + `input-tmr-ration.test.ts` TMR-05: mix leaves `fedTMRUntilDay` absent; feeding stamps it. |
+| TMR-F04 | **IMPLEMENTED** | `inputs.ts` (seeded `COLD_START_REFUSED` roll via `coldStartFailureRisk` + `uniform`) | TM-14: summer diesel on freezing day (seed `cold-4`) → `COLD_START_REFUSED` with `enablingTool: 'refuel'`; `winterDiesel: true` → `OK`. |
+| TMR-F05 | **IMPLEMENTED** | `inputs.ts` (`machineWorkRateFactor` scales `mixingHours`; `breakdownHazard`/`rollBreakdown` + `machineRepairQuote`, `outOfService`/`readyTick`) | TM-13: condition 50 mixes slower than condition 100; seeded low-condition mix sets `outOfService`. |
+| TMR-F06 | **IMPLEMENTED** | `inputs.ts` (operator arg in schema; owner ceiling / hired-hand pay + `recordOperatorHoursWorked`; `NO_OPERATOR`) | TM-15: exhausted owner day → `NO_OPERATOR` naming `hire_worker`/`rest_worker`; hired hand runs and accrues pay. |
+| TMR-F07 | **ALREADY FIXED** | `inputs.ts` (burn posts `fuel`/`cash`, no `inventory` credit) | `fuel-reserve-gating-farmer.test.ts` F7 passes; TM-01 ledger increases. |
+| TMR-F08 | **IMPLEMENTED** | `inputs.ts` (`layer-ration` removed from `TMR_GRAIN_SPEC.productIds`) | TM-18: layer-ration as grain lot → `INSUFFICIENT_INVENTORY`. |
+| TMR-F09 | **IMPLEMENTED** | `equipment.json` + `inputs.ts` (catalog stamp is single source) | TM-11: `fuelCapacityL` = 100 at purchase. |
+| TMR-F10 | **IMPLEMENTED** | `inputs.ts` (`TMR_MAX_BATCH_KG = 12_000` published; `VALIDATION_ERROR` with `maxBatchKg`) | TM-16: 13,500 kg batch refused with `maxBatchKg: 12000`. |
+| TMR-F11 | **IMPLEMENTED** | `inputs.ts` (`enablingTool: 'order_input'`, `requiredKg`, `availableKg`) | TM-16: short silage returns shortfall + `order_input`. |
+| TMR-F12 | **IMPLEMENTED** | `inputs.ts` (laid-up refusal names `unlay_machine` + `draw_machine_from_layup`; also in the selection fallback) | TM-17. |
+| TMR-F13 | **ALREADY FIXED** | `src/farmbench/tools/registry/machinery.ts` (leased sale hint `get_machinery_status`) | TM-19: `sell_machine` on leased wagon → `LEASED_MACHINE` naming `get_machinery_status`, not `terminate_lease`. |
+| TMR-F14 | **DOC-ONLY** | report text only | No code change required; live appraisal authority (`appraisalResaleCents` / `auctionRealisedGrossCents`) is the documented authority. |
+| TMR-F15 | **IMPLEMENTED** | `src/farmbench/engine/machinery-system.ts` (`applyCalibrationConsequences` exported; `runScheduledMaintenance` already exported) | Import probe shows all four helper seams are exported functions. |
+| TMR-F16 | **IMPLEMENTED** | `src/farmbench/engine/machinery.ts` (new `machineLayUpActive` using `layUpThroughYearIndex`), `inputs.ts` uses it | TM-17: year-0 lay-up blocks mixing in year 1 until unlaid; existing `wear-breakdown-capacity-readiness` contract unchanged. |
+
+### Known unrelated failures observed while running focused checks
+
+- `tests/unit/runner/cold-start-lens.test.ts` (3 winter nights NAV delta) fails on the shared tree — not touched by this report's changes.
+- `tests/unit/tools/registry-inventory.test.ts` canonical tool union and
+  `tests/unit/agent-readiness-v6-ration-fcr-farmer.test.ts` RF-08 fail due to concurrent tree edits outside this report's scope.

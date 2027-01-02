@@ -7,6 +7,7 @@ import { idSequence, nextMachineId, uniqueNoticeId } from '../../core/ids.ts';
 import {
   CALIBRATION_INTERVAL_DAYS,
   calibrationOverdue,
+  mowerCutQualityLossPct,
 } from '../../engine/calibration.ts';
 import {
   CONTRACTOR_CANCELLATION_PCT,
@@ -37,9 +38,14 @@ import {
   dealerFinancingTerms,
   withCovenantCapex,
 } from '../../engine/credit.ts';
+import {
+  bulkTankCapacityLFor,
+  bulkTankOccupancyLitres,
+} from '../../engine/dairy-operations.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import {
   buyMachine,
+  duplicateEquipmentAcquisition,
   EQUIPMENT_ACQUISITION_OWNER_HOURS,
   leaseMachineCostCents,
   machineTierAllowedFor,
@@ -90,6 +96,10 @@ import {
   YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
 import { machineryConditionRepairProjection } from '../../engine/machinery-system.ts';
+import {
+  areaRateAcHFor,
+  DEFAULT_IMPLEMENT_WORK_SPEED_KPH,
+} from '../../engine/physics.ts';
 import {
   plantingWindowAllowsWeek,
   plantingWindowGateForCrop,
@@ -158,6 +168,7 @@ import { repairToolEntries } from './machinery-repair.ts';
  */
 const EQUIPMENT_LIFTING_CROP: Readonly<Record<string, string>> = {
   beet_defoliator_lifter: 'sugar_beet',
+  potato_harvester_2row: 'potato',
 };
 
 /**
@@ -167,7 +178,9 @@ const EQUIPMENT_LIFTING_CROP: Readonly<Record<string, string>> = {
  * `defaultFuelCapacityL('loader')`; no caller value is accepted.
  */
 function loaderFuelStamp(equipment: {
+  readonly id?: string;
   readonly kind?: string;
+  readonly mount?: string;
   readonly fuel_capacity_l?: number | null;
 }): {
   readonly fuelCapacityL?: number;
@@ -175,11 +188,21 @@ function loaderFuelStamp(equipment: {
   readonly winterDiesel?: boolean;
 } {
   if (equipment.kind !== 'loader') return {};
-  const capacity =
+  const declared =
     typeof equipment.fuel_capacity_l === 'number' &&
     equipment.fuel_capacity_l > 0
       ? equipment.fuel_capacity_l
-      : defaultFuelCapacityL('loader');
+      : undefined;
+  // Skid loader forks publish `fuel_capacity_l: null` and `fuel_l_per_hour:
+  // null`; they are an attachment with no independent tank and draw from the
+  // base loader, so they must not acquire a phantom 70 L tank or enter the
+  // fuel/cold-start regime (F-SLF-04).
+  const isTanklessForks =
+    equipment.id === 'skid_loader_forks' &&
+    equipment.mount !== undefined &&
+    equipment.mount !== 'self_propelled';
+  if (declared === undefined && isTanklessForks) return {};
+  const capacity = declared ?? defaultFuelCapacityL('loader');
   return { fuelCapacityL: capacity, fuelTankL: capacity, winterDiesel: false };
 }
 
@@ -231,9 +254,21 @@ function liftingWindowRefusal(
     crop.harvest.window,
     crop.harvest.year_offset,
   );
-  const availableOrdinal =
-    dayOrdinal(state.clock.yearIndex, state.clock.day) + leadTimeDays;
-  if (availableOrdinal <= window.endDay) return undefined;
+  const nowOrdinal = dayOrdinal(state.clock.yearIndex, state.clock.day);
+  const availableOrdinal = nowOrdinal + leadTimeDays;
+  // The catalog window is a crop-year day-of-year; the arrival ordinal is
+  // absolute across crop years, so lift the window end onto the same scale
+  // before comparing. When the arrival clears the current season's window, the
+  // machine is purchased for the *next* season instead of being refused: the
+  // acquisition is timed against the first lifting window that can still
+  // receive it.
+  const currentWindowEndOrdinal = state.clock.yearIndex * 365 + window.endDay;
+  const windowYearIndex =
+    availableOrdinal <= currentWindowEndOrdinal
+      ? state.clock.yearIndex
+      : state.clock.yearIndex + 1;
+  const windowEndOrdinal = windowYearIndex * 365 + window.endDay;
+  if (availableOrdinal <= windowEndOrdinal) return undefined;
   return {
     code: 'OUTSIDE_LIFTING_WINDOW',
     data: {
@@ -243,7 +278,11 @@ function liftingWindowRefusal(
       leadTimeDays,
       availableDay: ((availableOrdinal - 1) % 365) + 1,
       availableYearIndex: Math.floor((availableOrdinal - 1) / 365),
-      window: { startDay: window.startDay, endDay: window.endDay },
+      window: {
+        startDay: window.startDay,
+        endDay: window.endDay,
+        yearIndex: windowYearIndex,
+      },
       enablingTool: 'advance_one_day',
     },
   };
@@ -366,14 +405,31 @@ function kitCalibrationDays(
   optionIds: readonly string[],
   capabilities: readonly string[],
   ordinal: number,
+  equipmentId?: string,
+  equipmentKind?: string,
 ): Record<string, number> | undefined {
   if (!optionIds.includes('calibration_kit')) return undefined;
-  return deliveredCalibrationDays(capabilities, ordinal);
+  return deliveredCalibrationDays(
+    capabilities,
+    ordinal,
+    equipmentId,
+    equipmentKind,
+  );
 }
+
+/** Calibration kinds that follow the catalog equipment id, not a capability. */
+const DELIVERED_CALIBRATION_BY_EQUIPMENT: Readonly<
+  Record<string, readonly string[]>
+> = {
+  bulk_tank: ['thermostat'],
+  milking_parlor: ['milking_parlor'],
+};
 
 function deliveredCalibrationDays(
   capabilities: readonly string[],
   ordinal: number,
+  equipmentId?: string,
+  equipmentKind?: string,
 ): Record<string, number> | undefined {
   const kinds: Record<string, string> = {
     plant: 'planter',
@@ -386,7 +442,20 @@ function deliveredCalibrationDays(
   const stamped: Record<string, number> = {};
   for (const capability of capabilities) {
     const kind = kinds[capability];
-    if (kind !== undefined) stamped[kind] = ordinal;
+    if (kind === undefined) continue;
+    // A mower publishes `harvest` plus `mow_forage`. The harvest capability
+    // must not stamp it as a combine (F-03): its delivery calibration follows
+    // the catalog kind, so a fresh cutter reads calibrated for `mower`.
+    if (kind === 'combine' && equipmentKind === 'mower') continue;
+    stamped[kind] = ordinal;
+  }
+  // Specialist assets have no capability kind to map (the bulk tank's only
+  // capability is `construct`), so their delivery calibration follows the
+  // catalog id exactly as `calibrationKindsForMachine` does. A fresh tank is
+  // therefore calibrated rather than lapsed by construction.
+  for (const kind of DELIVERED_CALIBRATION_BY_EQUIPMENT[equipmentId ?? ''] ??
+    []) {
+    stamped[kind] = ordinal;
   }
   return Object.keys(stamped).length > 0 ? stamped : undefined;
 }
@@ -570,6 +639,11 @@ export function contractorMarketView(
  * the crop's final planting day is refused before any cash moves. Deadlines
  * are Jan-based day-of-year, so convert the projected run day before
  * comparing; a null deadline is neutral.
+ *
+ * The catalog planting window end is a second published deadline: an order
+ * whose delivery lands past the window close (even before the later
+ * final-planting/RMA date) is refused, so an "accepted" order never arrives
+ * outside the published planting window.
  */
 function latePlantingWindowVerdict(
   state: FarmState,
@@ -577,10 +651,18 @@ function latePlantingWindowVerdict(
   catalogCropScope: readonly string[] | undefined,
   leadTimeDays: number,
   input: Record<string, unknown>,
+  capabilities?: readonly string[],
+  crops?: readonly Pick<CropCatalog['crops'][number], 'id' | 'planting'>[],
 ):
   | { readonly code: string; readonly data: Record<string, unknown> }
   | undefined {
   if (leadTimeDays <= 0) return undefined;
+  // The deadline is a *planting* deadline: only planting machinery can miss
+  // it. A crop-scoped harvester (beet lifter, potato harvester) is ordered for
+  // the harvest window and must not be judged against the planting date.
+  if (capabilities !== undefined && !capabilities.includes('plant')) {
+    return undefined;
+  }
   const explicitCrop = stringArgAny(input, 'cropId', 'crop_id');
   const scopedCrop =
     catalogCropScope !== undefined && catalogCropScope.length === 1
@@ -589,10 +671,23 @@ function latePlantingWindowVerdict(
   const cropId = explicitCrop.length > 0 ? explicitCrop : scopedCrop;
   if (cropId === undefined) return undefined;
   const finalPlantingDay = finalPlantingDayForCrop(cropId);
-  if (finalPlantingDay === null) return undefined;
+  const catalogCrop = crops?.find((entry) => entry.id === cropId);
+  const catalogWindowEndJanDay =
+    catalogCrop === undefined
+      ? null
+      : janDayOfYearFromRunDay(
+          cropCalendarWindow(catalogCrop.planting.window).endDay,
+        );
+  const deadlineJanDay =
+    finalPlantingDay === null
+      ? catalogWindowEndJanDay
+      : catalogWindowEndJanDay === null
+        ? finalPlantingDay
+        : Math.min(finalPlantingDay, catalogWindowEndJanDay);
+  if (deadlineJanDay === null) return undefined;
   const availableDay = state.clock.day + leadTimeDays;
   const availableJanDay = janDayOfYearFromRunDay(availableDay);
-  if (availableJanDay <= finalPlantingDay) return undefined;
+  if (availableJanDay <= deadlineJanDay) return undefined;
   return {
     code: 'LEAD_TIME_AFTER_PLANTING_WINDOW',
     data: {
@@ -600,6 +695,8 @@ function latePlantingWindowVerdict(
       cropId,
       leadTimeDays,
       finalPlantingDay,
+      plantingWindowEndDay: catalogWindowEndJanDay,
+      deadlineJanDay,
       availableDay,
       availableJanDay,
       enablingTool: 'buy_machine',
@@ -658,13 +755,61 @@ function parseAcquisitionOptions(
   return { ok: true, ids };
 }
 
-function duplicateEquipmentAcquisition(
-  state: FarmState,
-  equipmentId: string,
-): boolean {
-  return state.machinery.machines.some(
-    (item) => item.equipmentId === equipmentId,
-  );
+/**
+ * Acres per hour published in the status projection. Purpose: a catalog row
+ * with a working width but no explicit `acres_per_hour` still reports the
+ * same derived rate the capacity plan uses, instead of a null field. Owner:
+ * tools machinery status; Sync: shares `areaRateAcHFor` with the planner and
+ * falls back to `DEFAULT_IMPLEMENT_WORK_SPEED_KPH` for unpublished speeds.
+ */
+function publishedAcresPerHour(item: {
+  readonly working_width_m?: number | null;
+  readonly working_speed_kph?: number | null;
+  readonly acres_per_hour?: number | null;
+}): number | null {
+  if (
+    typeof item.acres_per_hour === 'number' &&
+    Number.isFinite(item.acres_per_hour) &&
+    item.acres_per_hour > 0
+  ) {
+    return item.acres_per_hour;
+  }
+  const widthM = item.working_width_m;
+  if (typeof widthM !== 'number' || !Number.isFinite(widthM) || widthM <= 0) {
+    return null;
+  }
+  const speedRaw = item.working_speed_kph;
+  const speedKph =
+    typeof speedRaw === 'number' && Number.isFinite(speedRaw) && speedRaw > 0
+      ? speedRaw
+      : DEFAULT_IMPLEMENT_WORK_SPEED_KPH;
+  return areaRateAcHFor(widthM, speedKph);
+}
+
+/**
+ * Working speed published in the status projection. Purpose: the planner
+ * resolves an unpublished speed to `DEFAULT_IMPLEMENT_WORK_SPEED_KPH`, so a
+ * row with a working width must report that same speed instead of null.
+ * Owner: tools machinery status; Sync: shares the fallback with
+ * `publishedAcresPerHour` and the capacity planner.
+ */
+function publishedWorkingSpeedKph(item: {
+  readonly working_width_m?: number | null;
+  readonly working_speed_kph?: number | null;
+}): number | null {
+  const speedRaw = item.working_speed_kph;
+  if (
+    typeof speedRaw === 'number' &&
+    Number.isFinite(speedRaw) &&
+    speedRaw > 0
+  ) {
+    return speedRaw;
+  }
+  const widthM = item.working_width_m;
+  if (typeof widthM !== 'number' || !Number.isFinite(widthM) || widthM <= 0) {
+    return null;
+  }
+  return DEFAULT_IMPLEMENT_WORK_SPEED_KPH;
 }
 
 /** Depth of the undelivered queue after an acquisition. */
@@ -775,6 +920,12 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         });
         const repairSpendCents =
           machineryConditionRepairProjection(state).repairCashCents;
+        // Live commingled tank fill: derived from unsold milk lots and herd
+        // buckets, so a sale frees space in the status readout too.
+        const liveBulkTankUsedL = bulkTankOccupancyLitres({
+          lots: state.inventory,
+          herds: state.livestock,
+        });
         return {
           state,
           code: 'OK' as const,
@@ -826,8 +977,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 cropScope: [...(item.crop_scope ?? [])],
                 powerRequirementHp: item.required_power_hp ?? null,
                 workingWidthM: item.working_width_m ?? null,
-                workingSpeedKph: item.working_speed_kph ?? null,
-                acresPerHour: item.acres_per_hour ?? null,
+                workingSpeedKph: publishedWorkingSpeedKph(item),
+                acresPerHour: publishedAcresPerHour(item),
                 capabilities: [...(item.capabilities ?? [])],
               }),
             ),
@@ -851,6 +1002,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               // Persisted combine setup is observable here so an agent can
               // verify the calibrated window before booking a harvest pass.
               combineSettings: machine.combineSettings ?? null,
+              // Onboard grain tank level and capacity: the same seam that
+              // gates GRAIN_TANK_FULL and `unload_grain`, published so the
+              // agent can see a full tank before attempting a pass.
+              grainTankBu: machine.grainTankBu ?? null,
+              grainTankCapacityBu: machine.grainTankCapacityBu ?? null,
               rockTrap: machine.rockTrap ?? null,
               grounded: machineGrounded(machine),
               delivered: machineDelivered(
@@ -958,6 +1114,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 0,
               floodSafe: machine.floodSafe === true,
               calibrationDays: machine.calibrationDays ?? {},
+              mowerSettings: machine.mowerSettings ?? null,
+              mowerCutQualityLossPct: mowerCutQualityLossPct(
+                machine.mowerSettings,
+              ),
               // Projected calibration state: a raw stamp means nothing without
               // the interval, so publish due/overdue for every catalog kind.
               calibration: (() => {
@@ -998,10 +1158,22 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               installedFieldId: machine.installedFieldId ?? null,
               applicationRateMmPerHour:
                 machine.applicationRateMmPerHour ?? null,
-              pumpRateLPerHour:
+              // Fuel burn is not an irrigation pump rate: publish it under its
+              // own key and keep the pump alias for irrigation rigs only.
+              fuelBurnLPerHour:
                 context?.catalog?.equipment.machines.find(
                   (item) => item.id === machine.equipmentId,
                 )?.fuel_l_per_hour ?? null,
+              ...(context?.catalog?.equipment.machines.find(
+                (item) => item.id === machine.equipmentId,
+              )?.kind === 'irrigation'
+                ? {
+                    pumpRateLPerHour:
+                      context?.catalog?.equipment.machines.find(
+                        (item) => item.id === machine.equipmentId,
+                      )?.fuel_l_per_hour ?? null,
+                  }
+                : {}),
               payloadTons:
                 context?.catalog?.equipment.machines.find(
                   (item) => item.id === machine.equipmentId,
@@ -1016,12 +1188,33 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               vacuumKpa: machine.vacuumKpa ?? null,
               milkCapacityL: machine.milkCapacityL ?? null,
               milkUsedL: machine.milkUsedL ?? null,
-              bulkTankUsedL:
-                state.livestock.find(
-                  (herd) => herd.tankMachineId === machine.machineId,
-                )?.bulkTankUsedL ??
-                machine.milkUsedL ??
-                null,
+              ...(machine.equipmentId === 'bulk_tank'
+                ? {
+                    bulkTankUsedL: liveBulkTankUsedL,
+                    bulkTankCapacityL: bulkTankCapacityLFor(
+                      state.machinery.machines,
+                      machine.machineId,
+                    ),
+                    bulkTankHeadroomL: Math.max(
+                      0,
+                      Math.round(
+                        (bulkTankCapacityLFor(
+                          state.machinery.machines,
+                          machine.machineId,
+                        ) -
+                          liveBulkTankUsedL) *
+                          100,
+                      ) / 100,
+                    ),
+                  }
+                : {
+                    bulkTankUsedL:
+                      state.livestock.find(
+                        (herd) => herd.tankMachineId === machine.machineId,
+                      )?.bulkTankUsedL ??
+                      machine.milkUsedL ??
+                      null,
+                  }),
               catalogResaleAnchorCents:
                 context?.catalog?.equipment.starting_fleet.find(
                   (item) => item.machine_id === machine.equipmentId,
@@ -1116,7 +1309,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy',
       phase: 'M/A/E',
       description:
-        'Buy catalog-listed equipment, optionally with term financing underwritten through the shared dealer_financing credit product. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit, calibration_kit) add to the purchase price, stamp weight for planting compaction and calibrate at purchase; the queue position shows delivery depth. Owner time is charged and repeated identical orders on the same day are idempotent.',
+        'Buy catalog-listed equipment, optionally with term financing underwritten through the shared dealer_financing credit product. New large/specialist kit carries the catalog lead time (used listings deliver immediately). Headers may be stocked in multiples (a second 8-row header for capacity); other duplicate catalog equipment is refused until the existing unit is sold. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit, calibration_kit) add to the purchase price, stamp weight for planting compaction and calibrate at purchase; the queue position shows delivery depth. Owner time is charged and repeated identical orders on the same day are idempotent.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const equipmentId = stringArg(input, 'equipmentId');
@@ -1214,6 +1407,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           equipment.crop_scope,
           leadTimeDays,
           input,
+          equipment.capabilities,
+          context?.catalog?.crops.crops,
         );
         if (lateOrder !== undefined) return { state, ...lateOrder };
         // Machine ids are issued only from the persisted issued-id set. A
@@ -1277,11 +1472,25 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'DUPLICATE_MACHINE', data: { machineId } };
         }
-        if (duplicateEquipmentAcquisition(state, equipmentId)) {
+        if (
+          equipment.kind !== 'header' &&
+          duplicateEquipmentAcquisition(state, equipmentId)
+        ) {
+          const existingUnit = state.machinery.machines.find(
+            (item) => item.equipmentId === equipmentId,
+          );
           return {
             state,
             code: 'DUPLICATE_EQUIPMENT',
-            data: { equipmentId, machineId, enablingTool: 'sell_machine' },
+            data: {
+              equipmentId,
+              machineId,
+              enablingTool: 'sell_machine',
+              enablingArgs:
+                existingUnit === undefined
+                  ? {}
+                  : { machineId: existingUnit.machineId },
+            },
           };
         }
         // A new order whose lead cannot clear this benchmark year is refused
@@ -1487,34 +1696,36 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               0,
             )
           : costCents;
+        const acquisitionCondition = used ? USED_MACHINE_CONDITION : 100;
+        const acquisitionEngineHours = used ? USED_MACHINE_ENGINE_HOURS : 0;
         const machine = {
           machineId,
           equipmentId: equipment.id,
           purchaseCostCents: costCents,
-          condition: used ? USED_MACHINE_CONDITION : 100,
-          engineHours: used ? USED_MACHINE_ENGINE_HOURS : 0,
+          condition: acquisitionCondition,
+          engineHours: acquisitionEngineHours,
           lastServiceEngineHours: used ? USED_MACHINE_ENGINE_HOURS : 0,
           maintenanceScheduled: false,
           winterExposureEligible: true,
           fullConditionValueCents: fullConditionBasisCents,
-          // Used units mint at the engine's sale-quote basis from day 0: hours/age
-          // depreciation and the retained haircut, not a condition-only multiple.
-          // New units keep the full purchase value until wear recomputes it.
-          resaleValueCents: used
-            ? realisticResaleValueCents(
-                {
-                  machineId,
-                  condition: USED_MACHINE_CONDITION,
-                  engineHours: USED_MACHINE_ENGINE_HOURS,
-                  resaleValueCents: 0,
-                  fullConditionValueCents: fullConditionBasisCents,
-                  acquisitionYearIndex: state.clock.yearIndex,
-                  acquisitionDay: state.clock.day,
-                },
-                USED_MACHINE_CONDITION,
-                state.clock,
-              )
-            : costCents,
+          // Every unit mints on the same sale-quote basis from day 0: the
+          // retained used-sale haircut and any hours/age depreciation are
+          // booked at acquisition, so the first wear tick cannot step the NAV
+          // down by a whole haircut and a new unit is worth what it would sell
+          // for rather than list price.
+          resaleValueCents: realisticResaleValueCents(
+            {
+              machineId,
+              condition: acquisitionCondition,
+              engineHours: acquisitionEngineHours,
+              resaleValueCents: 0,
+              fullConditionValueCents: fullConditionBasisCents,
+              acquisitionYearIndex: state.clock.yearIndex,
+              acquisitionDay: state.clock.day,
+            },
+            acquisitionCondition,
+            state.clock,
+          ),
           ...(typeof equipment.stalls === 'number'
             ? { parlorStalls: equipment.stalls }
             : {}),
@@ -1560,11 +1771,40 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 parsedOptions.ids,
                 equipment.capabilities ?? [],
                 ordinal,
+                equipment.id,
+                equipment.kind,
               ) ??
-              deliveredCalibrationDays(equipment.capabilities ?? [], ordinal);
+              deliveredCalibrationDays(
+                equipment.capabilities ?? [],
+                ordinal,
+                equipment.id,
+                equipment.kind,
+              );
             return stamped === undefined ? {} : { calibrationDays: stamped };
           })(),
         };
+        // A loader-family unit is delivered with a full tank; charge the
+        // delivered litres at the published diesel quote so the tank is not a
+        // free 70 L (≈8,400 c) sweetener on every acquisition.
+        const deliveredFuelL =
+          typeof machine.fuelTankL === 'number' && machine.fuelTankL > 0
+            ? machine.fuelTankL
+            : 0;
+        const deliveredFuelCents =
+          deliveredFuelL > 0
+            ? Math.round(
+                deliveredFuelL *
+                  dieselQuoteCentsPerL({
+                    catalogProduct: context?.catalog?.products.products.find(
+                      (product) => product.id === 'diesel',
+                    ),
+                    supplyShocks: state.supplyShocks,
+                    market: state.market,
+                    yearIndex: state.clock.yearIndex,
+                    day: state.clock.day,
+                  }),
+              )
+            : 0;
         const posted = applyEffects(fundedState, [
           {
             type: 'post',
@@ -1582,9 +1822,30 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               },
             ],
           },
+          ...(deliveredFuelCents > 0
+            ? [
+                {
+                  type: 'post' as const,
+                  memo: `Delivered fuel ${machineId}`,
+                  entries: [
+                    {
+                      accountId: 'fuel_expense',
+                      direction: 'debit' as const,
+                      amountCents: deliveredFuelCents,
+                    },
+                    {
+                      accountId: 'cash',
+                      direction: 'credit' as const,
+                      amountCents: deliveredFuelCents,
+                    },
+                  ],
+                },
+              ]
+            : []),
         ]);
         const acquired = buyMachine(posted, machine, costCents, {
           cashAlreadyPosted: true,
+          ...(equipment.kind === 'header' ? { allowDuplicate: true } : {}),
         });
         const finalState = withMachineIdHighWater(
           withEquipmentOrderMarker(
@@ -1820,8 +2081,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             code: 'LEASED_MACHINE',
             data: {
               machineId,
-              reason: 'leased kit cannot be sold; return it at lease expiry',
-              enablingTool: 'terminate_lease',
+              reason:
+                'leased kit cannot be sold; it is repossessed at lease expiry',
+              enablingTool: 'get_machinery_status',
             },
           };
         }
@@ -1919,6 +2181,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               reason:
                 'a herd is bound to this machine; unbind it before selling',
               enablingTool: 'manage_dairy',
+              enablingArgs: { action: 'unbind_tank' },
             },
           };
         }
@@ -2219,11 +2482,25 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'DUPLICATE_MACHINE', data: { machineId } };
         }
-        if (duplicateEquipmentAcquisition(state, equipmentId)) {
+        if (
+          equipment.kind !== 'header' &&
+          duplicateEquipmentAcquisition(state, equipmentId)
+        ) {
+          const existingUnit = state.machinery.machines.find(
+            (item) => item.equipmentId === equipmentId,
+          );
           return {
             state,
             code: 'DUPLICATE_EQUIPMENT',
-            data: { equipmentId, machineId, enablingTool: 'sell_machine' },
+            data: {
+              equipmentId,
+              machineId,
+              enablingTool: 'sell_machine',
+              enablingArgs:
+                existingUnit === undefined
+                  ? {}
+                  : { machineId: existingUnit.machineId },
+            },
           };
         }
         const leaseLeadDays = equipmentLeadTimeDays(equipment);
@@ -2260,6 +2537,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           equipment.crop_scope,
           leaseLeadDays,
           input,
+          equipment.capabilities,
+          context?.catalog?.crops.crops,
         );
         if (latePlantingOrder !== undefined) {
           return { state, ...latePlantingOrder };
@@ -2322,6 +2601,20 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const leadTimeDays = equipmentLeadTimeDays(equipment);
         const availableOrdinal =
           dayOrdinal(state.clock.yearIndex, state.clock.day) + leadTimeDays;
+        const leaseCalibrationDays =
+          kitCalibrationDays(
+            parsedOptions.ids,
+            equipment.capabilities ?? [],
+            dayOrdinal(state.clock.yearIndex, state.clock.day),
+            equipment.id,
+            equipment.kind,
+          ) ??
+          deliveredCalibrationDays(
+            equipment.capabilities ?? [],
+            dayOrdinal(state.clock.yearIndex, state.clock.day),
+            equipment.id,
+            equipment.kind,
+          );
         const machine = {
           machineId,
           equipmentId: equipment.id,
@@ -2341,6 +2634,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           leaseExpiryDay: expiryDay,
           acquisitionYearIndex: state.clock.yearIndex,
           acquisitionDay: state.clock.day,
+          ...(leaseCalibrationDays === undefined
+            ? {}
+            : { calibrationDays: leaseCalibrationDays }),
           ...catalogFuelStamp(equipment),
           ...loaderFuelStamp(equipment),
           ...(typeof equipment.stalls === 'number'
@@ -2377,11 +2673,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         };
         return {
           state: withMachineIdHighWater(
-            {
-              ...posted,
-              machinery: { machines: [...posted.machinery.machines, machine] },
-              scheduled,
-            },
+            withEquipmentOwnerHours(
+              {
+                ...posted,
+                machinery: { machines: [...posted.machinery.machines, machine] },
+                scheduled,
+              },
+              EQUIPMENT_ACQUISITION_OWNER_HOURS.lease,
+            ),
             machineId,
           ),
           code: 'OK',

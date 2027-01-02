@@ -7,7 +7,11 @@ import {
   CALIBRATED_MACHINERY,
   springFrostRestrictionsActive,
 } from '../../../src/farmbench/engine/calibrated-livestock.ts';
-import { haulLoadGate } from '../../../src/farmbench/engine/crop-haul.ts';
+import {
+  applyHaulWorkOrder,
+  haulBushelWeightLbForCrop,
+  haulLoadGate,
+} from '../../../src/farmbench/engine/crop-haul.ts';
 import { verifyTask } from '../../../src/farmbench/engine/delegation.ts';
 import {
   DEFAULT_BUSHEL_WEIGHT_LB,
@@ -20,9 +24,14 @@ import {
   type WorkerState,
 } from '../../../src/farmbench/engine/labor.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
+import { applyDeliveryWindowMisses } from '../../../src/farmbench/engine/market-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { operatorQualifiedForOperation } from '../../../src/farmbench/engine/scheduler/index.ts';
+import {
+  HAUL_MIN_SKILL,
+  haulComplianceVerdict,
+  operatorQualifiedForOperation,
+} from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
   assertNavBreakdownReconciles,
   computeNav,
@@ -30,7 +39,11 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { FARM_CDL_EXEMPT_MILES } from '../../../src/farmbench/engine/task-assignments.ts';
 import { advanceWorkerPerformanceNight } from '../../../src/farmbench/engine/worker-performance.ts';
-import { CERT_EXAM_IDS } from '../../../src/farmbench/engine/workforce.ts';
+import {
+  CERT_EXAM_IDS,
+  WORKER_SPECIALTIES,
+} from '../../../src/farmbench/engine/workforce.ts';
+import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import {
   findTool,
   toolAcceptsDryRun,
@@ -79,7 +92,14 @@ function withDriver(
       workers: [driver(overrides)],
       wagesPayableCents: 0,
     },
-    workerSeams: [{ workerId: 'W-1', specialty: 'machine_operator', ...seam }],
+    workerSeams: [
+      {
+        workerId: 'W-1',
+        specialty: 'machine_operator',
+        spendLimitCents: 1_000_000,
+        ...seam,
+      },
+    ],
     extendedSystems: {
       ...base.extendedSystems,
       labourCompliance: {
@@ -518,7 +538,7 @@ describe('LOG-009 consolidated observation discloses driver and haul state', () 
       orderId: 'WO-BLOCKED',
       code: 'AXLE_FROST_LIMIT',
       reasons: ['spring frost axle limit exceeded'],
-      enablingTool: 'activate_work_order',
+      enablingTool: 'haul_load',
     });
   });
 
@@ -558,9 +578,324 @@ describe('LOG-010 hire_worker is the single creation path', () => {
   });
 });
 
-describe('LOG-011 dry-run documentation is off-limits in this task', () => {
-  test('logistics tools do not accept dry_run while labor tools do', () => {
-    expect(toolAcceptsDryRun('haul_load')).toBe(false);
+describe('LOG-011 dry-run preview flag follows the published domain contract', () => {
+  test('logistics and labor tools both accept dry_run through their domains', () => {
+    expect(toolAcceptsDryRun('haul_load')).toBe(true);
     expect(toolAcceptsDryRun('pay_payroll')).toBe(true);
+  });
+});
+
+describe('LOG-IMPL-01 every haul weight gate weighs the crop test weight', () => {
+  test('soybeans at the corn cap are refused while corn passes', () => {
+    const state = withDriver();
+    const machine = truck(state);
+    if (machine === undefined) throw new TypeError('missing truck');
+    const soybeanWeight = haulBushelWeightLbForCrop('soybean');
+    expect(soybeanWeight).toBe(60);
+    expect(
+      haulLoadGate(machine, 892, 200, catalog.equipment, soybeanWeight).code,
+    ).toBe('PAYLOAD_EXCEEDED');
+    expect(haulLoadGate(machine, 892, 200, catalog.equipment, 56).code).toBe(
+      'OK',
+    );
+  });
+
+  test('haulComplianceVerdict reads the lot crop weight, not 56 lb/bu', () => {
+    const state = withDriver();
+    const soybeanLot = {
+      id: 'L-SOY',
+      productId: 'soybean',
+      quantity: 892,
+      unit: 'bu',
+      valueCents: 1_000_000,
+    };
+    const order = {
+      ...haulOrder(state, 'WO-SOY', 892, 'active'),
+      effectData: {
+        kind: 'haul_grain' as const,
+        lotId: 'L-SOY',
+        bushels: 892,
+        dest: 'elevator',
+      },
+    };
+    const verdict = haulComplianceVerdict(
+      {
+        ...state,
+        clock: { ...state.clock, day: 200 },
+        inventory: [...state.inventory, soybeanLot],
+        workOrders: [order],
+      },
+      order,
+      truck(state),
+      { machines: catalog.equipment.machines } as never,
+    );
+    expect(verdict.ok).toBe(false);
+    expect(verdict.code).toBe('PAYLOAD_EXCEEDED');
+  });
+});
+
+describe('LOG-IMPL-02 the 150-mile CDL gate is reachable from the public surface', () => {
+  test('export_terminal is bookable and refused without a CDL, allowed with one', () => {
+    const base = withBookedLot(withDriver());
+    const booking = invoke('schedule_delivery', base, {
+      dest: 'export_terminal',
+      bushels: 100,
+      deliveryDay: base.clock.day,
+    });
+    expect(booking.code).toBe('OK');
+    const args = {
+      fieldId: base.fields[0]?.id,
+      lotId: 'L-LOG-TEST',
+      bushels: 100,
+      dest: 'export_terminal',
+      machineId: truck(base)?.machineId,
+      operatorId: 'W-1',
+    };
+    const refused = invoke('haul_load', booking.state, args);
+    expect(refused.code).toBe('REGULATORY_BLOCK');
+    const withCdl = withBookedLot(withDriver({ certifications: ['cdl'] }));
+    const booked = invoke('schedule_delivery', withCdl, {
+      dest: 'export_terminal',
+      bushels: 100,
+      deliveryDay: withCdl.clock.day,
+    });
+    const allowed = invoke('haul_load', booked.state, args);
+    expect(['OK', 'QUEUED']).toContain(allowed.code);
+  });
+});
+
+describe('LOG-IMPL-03 compliance rejections name registered enabling tools', () => {
+  test('every enabling tool literal from the compliance/observation paths resolves', () => {
+    const tools = [
+      'haul_load',
+      'resume_work_order',
+      'delegate_work_order',
+      'rest_worker',
+      'advance_one_day',
+      'cancel_work_order',
+    ];
+    for (const name of tools) {
+      expect(findTool(name)).toBeDefined();
+    }
+  });
+});
+
+describe('LOG-IMPL-04 GVW counts the published truck tare', () => {
+  test('a legal 25-ton corn load settles OK and a high-payload rig breaches GVW', () => {
+    const state = withDriver();
+    const machine = truck(state);
+    if (machine === undefined) throw new TypeError('missing truck');
+    const legal = haulLoadGate(machine, 892, 200, catalog.equipment);
+    expect(legal.ok).toBe(true);
+    expect(legal.data['tareLb']).toBe(30_000);
+    expect(legal.data['grossLb']).toBe(892 * 56 + 30_000);
+    const highPayload: EquipmentCatalog = {
+      ...catalog.equipment,
+      machines: catalog.equipment.machines.map((entry) =>
+        entry.id === TRUCK_ID ? { ...entry, payload_tons: 100 } : entry,
+      ),
+    };
+    const breach = haulLoadGate(machine, 1_600, 200, highPayload);
+    expect(breach.code).toBe('GVW_BREACH');
+    expect(breach.data['tareLb']).toBe(30_000);
+  });
+});
+
+describe('LOG-IMPL-05 the haul skill floor matches the specialty floor', () => {
+  test('HAUL_MIN_SKILL equals the machine_operator floor and 0.5 fails', () => {
+    expect(HAUL_MIN_SKILL).toBe(WORKER_SPECIALTIES.machine_operator.minSkill);
+    const order = haulOrder(withDriver(), 'WO-SKILL', 100, 'active');
+    expect(
+      operatorQualifiedForOperation(
+        withDriver({ skill: 0.5 }),
+        'W-1',
+        'haul',
+        order,
+      ),
+    ).toBe(false);
+    expect(
+      operatorQualifiedForOperation(
+        withDriver({ skill: 0.6 }),
+        'W-1',
+        'haul',
+        order,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('LOG-IMPL-06 workerSkillFactor grades the haul settlement', () => {
+  test('a higher-skill driver realises a better received-lot value', () => {
+    const haulFor = (skill: number) => {
+      const state = withDriver({ skill });
+      const lot = {
+        id: 'L-VALUE',
+        productId: 'corn',
+        quantity: 500,
+        unit: 'bu',
+        valueCents: 1_000_000,
+      };
+      const order = {
+        ...haulOrder(state, 'WO-VALUE', 100, 'active'),
+        machineId: truck(state)?.machineId ?? '',
+        operatorId: 'W-1',
+        effectData: {
+          kind: 'haul_grain' as const,
+          lotId: 'L-VALUE',
+          bushels: 100,
+          dest: 'elevator',
+        },
+      };
+      const next = applyHaulWorkOrder(
+        { ...state, inventory: [...state.inventory, lot], workOrders: [order] },
+        order,
+        order.effectData,
+        state.clock,
+      );
+      return next.inventory.find((entry) => entry.id === 'L-WO-VALUE-ELEV')
+        ?.valueCents;
+    };
+    const low = haulFor(0.6) ?? 0;
+    const high = haulFor(1.2) ?? 0;
+    expect(high).toBeGreaterThan(low);
+    expect(low).toBeGreaterThan(0);
+  });
+});
+
+describe('LOG-IMPL-07 missed delivery windows reach the driver record', () => {
+  test('a miss tied to a bound haul lowers performance and counts an incident', () => {
+    const base = withDriver();
+    const missed = {
+      ...base,
+      clock: { ...base.clock, day: 20 },
+      workOrders: [haulOrder(base, 'WO-LATE', 100, 'active')],
+      scheduled: [
+        ...base.scheduled,
+        {
+          id: 'DLV-LATE',
+          kind: 'delivery' as const,
+          productId: 'elevator',
+          quantity: 100,
+          unit: 'bu',
+          amountCents: null,
+          dueDay: 1,
+          dueYearIndex: 0,
+        },
+      ],
+    };
+    const before = missed.workerSeams?.find(
+      (entry) => entry.workerId === 'W-1',
+    );
+    const after = applyDeliveryWindowMisses(missed, missed.clock);
+    const seam = after.workerSeams?.find((entry) => entry.workerId === 'W-1');
+    expect(
+      (seam?.performanceScore ?? 1) < (before?.performanceScore ?? 1),
+    ).toBe(true);
+    expect(seam?.incidentCount).toBe((before?.incidentCount ?? 0) + 1);
+  });
+
+  test('a missed booking with no bound driver leaves seams untouched', () => {
+    const base = withDriver();
+    const missed = {
+      ...base,
+      clock: { ...base.clock, day: 20 },
+      scheduled: [
+        ...base.scheduled,
+        {
+          id: 'DLV-ORPHAN',
+          kind: 'delivery' as const,
+          productId: 'elevator',
+          quantity: 100,
+          unit: 'bu',
+          amountCents: null,
+          dueDay: 1,
+          dueYearIndex: 0,
+        },
+      ],
+    };
+    const before = JSON.stringify(missed.workerSeams);
+    const after = applyDeliveryWindowMisses(missed, missed.clock);
+    expect(JSON.stringify(after.workerSeams)).toBe(before);
+  });
+});
+
+describe('LOG-IMPL-08 blocked-haul hints and active-load queue state', () => {
+  test('an operator no-show names delegate_work_order and the load shows queue wait', () => {
+    const state = withDriver();
+    const noShow = {
+      ...haulOrder(state, 'WO-NOSHOW', 100, 'paused_operator'),
+      pausedReason: 'operator_no_show',
+    };
+    const active = {
+      ...haulOrder(state, 'WO-ACTIVE', 100, 'active'),
+      effectData: {
+        kind: 'haul_grain' as const,
+        lotId: 'L-LOG-TEST',
+        bushels: 100,
+        dest: 'elevator',
+        queueWaitHours: 3,
+        queueIdleCents: 9_000,
+      },
+    };
+    const observed = {
+      ...state,
+      workOrders: [noShow, active],
+    };
+    const crew = buildObservation(observed).readiness.crew.find(
+      (entry) => entry.workerId === 'W-1',
+    );
+    expect(crew?.blockedHauls?.[0]).toMatchObject({
+      orderId: 'WO-NOSHOW',
+      enablingTool: 'delegate_work_order',
+    });
+    expect(crew?.activeLoad?.queueWaitHours).toBe(3);
+  });
+});
+
+describe('LOG-IMPL-09 verifyTask reviews transport_machine orders', () => {
+  test('a manager can record a haul review on a transport_machine order', () => {
+    const state = withDriver();
+    const order = {
+      ...haulOrder(state, 'WO-TRANSPORT', 100, 'active'),
+      operation: 'transport_machine' as const,
+    };
+    const reviewed = verifyTask(
+      { ...state, workOrders: [order] },
+      'WO-TRANSPORT',
+      'ok',
+      'W-owner',
+    );
+    expect(reviewed.ok).toBe(true);
+    if (!reviewed.ok) throw new TypeError('review failed');
+    expect(
+      reviewed.state.workerSeams?.find((entry) => entry.workerId === 'W-1')
+        ?.haulReview?.orderId,
+    ).toBe('WO-TRANSPORT');
+  });
+});
+
+describe('LOG-IMPL-10 haul_load fallback schema admits every handler alias', () => {
+  test('destination and operator are admitted alongside dest and operator_id', () => {
+    const keys = fallbackArgKeysFor('haul_load');
+    expect(keys).toContain('dest');
+    expect(keys).toContain('destination');
+    expect(keys).toContain('operator');
+    expect(keys).toContain('operator_id');
+  });
+});
+
+describe('LOG-IMPL-12 housing carries no hidden morale modifier', () => {
+  test('a housing=none driver keeps the same Night morale as an unhoused one', () => {
+    const run = (housing?: 'none') => {
+      const base = withDriver(housing === undefined ? {} : { housing }, {
+        spendLimitCents: 1_000_000,
+      });
+      const next = createLaborSystem().run(base, {
+        completedClock: { ...base.clock, phase: 'night' },
+        seed: 'log-impl-12',
+      });
+      return next.labour?.workers.find((worker) => worker.id === 'W-1')?.morale;
+    };
+    expect(run('none')).toBe(run());
   });
 });

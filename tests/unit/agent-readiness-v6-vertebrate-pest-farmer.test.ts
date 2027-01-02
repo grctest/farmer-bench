@@ -9,8 +9,8 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import {
   WILDLIFE_CONTROLS,
   WILDLIFE_IDS,
-  wildlifeDamageBreakdown,
   wildlifeFieldFactor,
+  wildlifeObservedDamageBreakdown,
   wildlifeTreatmentDecision,
 } from '../../src/farmbench/engine/wildlife.ts';
 import {
@@ -127,10 +127,9 @@ describe('v6 vertebrate-pest-farmer', () => {
     expect(scouted.code).toBe('OK');
     const field = session.run.state.fields[0];
     if (field === undefined) throw new TypeError('no field');
-    const breakdown = wildlifeDamageBreakdown(
+    const breakdown = wildlifeObservedDamageBreakdown(
       field,
       session.run.state.clock,
-      'v6-m621',
     );
     expect(breakdown.species.length).toBeGreaterThan(0);
     expect(breakdown.totalDamageShare).toBeGreaterThan(0);
@@ -141,9 +140,9 @@ describe('v6 vertebrate-pest-farmer', () => {
       fieldId: 'F-001',
     });
     const data = status.data as Record<string, unknown>;
-    expect(data['fieldDamageFactor']).toBe(
-      wildlifeFieldFactor(field, session.run.state.clock, 'v6-m621'),
-    );
+    // The advisory factor is derived from the fresh noisy sighting, never
+    // from the hidden seeded draw the settlement applies.
+    expect(data['fieldDamageFactor']).toBe(breakdown.factor);
     expect(data['damageShare']).toBe(breakdown.totalDamageShare);
     expect(data['damageBreakdown']).toEqual(breakdown.species);
     // The driving species' share falls when its control is installed.
@@ -280,6 +279,8 @@ describe('v6 vertebrate-pest-farmer', () => {
       0.8,
       catalogValue('corn'),
       values,
+      undefined,
+      'corn',
     );
     expect(cornDeer?.economicThreshold).toBe(expected.economicThreshold);
 
@@ -313,7 +314,8 @@ describe('v6 vertebrate-pest-farmer', () => {
     expect(scouted.code).toBe('OK');
     const data = scouted.data as Record<string, unknown>;
     expect(data['ownerHours'] as number).toBeGreaterThan(0);
-    expect(data['ignoredArgs']).toEqual(['noiseMultiplier']);
+    expect(data['noiseMultiplier']).toBe(1.5);
+    expect(data['ignoredArgs']).toBeUndefined();
 
     const capped = await wildlifeSession('v6-vp624b', 200);
     const wellbeing = capped.run.state.extendedSystems?.wellbeing;
@@ -348,6 +350,7 @@ describe('v6 vertebrate-pest-farmer', () => {
     const installed = await invokeTool(session, 'install_wildlife_control', {
       fieldId: 'F-001',
       controlId: 'deer_fence',
+      advisory_only: true,
     });
     expect(installed.code).toBe('OK');
     const data = installed.data as Record<string, unknown>;
@@ -400,12 +403,14 @@ describe('v6 vertebrate-pest-farmer', () => {
     expect(() => assertStateInvariants(duplicate)).toThrow();
   });
 
-  test('VP-62-7: the four-profile catalogue is the live cap and expired slots reopen', async () => {
+  test('VP-62-7: the four-control cap binds and expired slots reopen', async () => {
     const session = await wildlifeSession('v6-vp627', 200);
     const controlIds = Object.keys(
       WILDLIFE_CONTROLS,
     ) as (keyof typeof WILDLIFE_CONTROLS)[];
-    for (const controlId of controlIds) {
+    expect(controlIds.length).toBeGreaterThan(4);
+    const firstFour = controlIds.slice(0, 4);
+    for (const controlId of firstFour) {
       const installed = await invokeTool(session, 'install_wildlife_control', {
         fieldId: 'F-001',
         controlId,
@@ -413,6 +418,12 @@ describe('v6 vertebrate-pest-farmer', () => {
       });
       expect(installed.code).toBe('OK');
     }
+    const overCap = await invokeTool(session, 'install_wildlife_control', {
+      fieldId: 'F-001',
+      controlId: controlIds[4],
+      advisory_only: true,
+    });
+    expect(overCap.code).toBe('RECORD_CAP_EXCEEDED');
     const duplicate = await invokeTool(session, 'install_wildlife_control', {
       fieldId: 'F-001',
       controlId: 'deer_fence',

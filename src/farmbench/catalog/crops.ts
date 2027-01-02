@@ -286,6 +286,30 @@ export function cropCalendarWindow(
   return { startDay, endDay };
 }
 
+/**
+ * Absolute run-day harvest window lifted by the catalog `year_offset` and the
+ * stand's `plantingYear`. Purpose: both bounds sit on the same absolute scale
+ * as `clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day`, so a published
+ * harvest window (crop guide, field status, field observation) can be compared
+ * directly to the clock instead of showing a bare day-of-year that is already
+ * past. Owner: catalog crops; Sync: matches `cropCalendarWindow`.
+ */
+export function cropHarvestRunDayWindow(
+  window: CropCatalog['crops'][number]['planting']['window'],
+  yearOffset = 0,
+  plantingYear = 0,
+): { readonly startDay: number; readonly endDay: number } {
+  if (!Number.isInteger(yearOffset) || !Number.isInteger(plantingYear)) {
+    throw new RangeError('year offset and planting year must be integers');
+  }
+  const offset = (yearOffset + plantingYear) * DAYS_PER_CROP_YEAR;
+  return {
+    startDay:
+      runDayFromCalendarDate(window.start.month, window.start.day) + offset,
+    endDay: runDayFromCalendarDate(window.end.month, window.end.day) + offset,
+  };
+}
+
 /** True when a run day sits inside the crop's planting window. */
 export function withinPlantingWindow(
   crop: CropCatalog['crops'][number],

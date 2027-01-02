@@ -61,6 +61,12 @@ export interface TermLoanState {
    */
   readonly principalCents?: number;
   readonly microInterestChargedThroughDay?: number;
+  /** Level payment for amortising term loans, cents. Absent on bullet loans. */
+  readonly installmentCents?: number;
+  readonly nextInstallmentYearIndex?: number;
+  readonly nextInstallmentDay?: number;
+  /** Instalments still outstanding, including the next one due. */
+  readonly remainingInstallments?: number;
 }
 
 /** Structured mandatory payment failure state exchanged between types callers. */

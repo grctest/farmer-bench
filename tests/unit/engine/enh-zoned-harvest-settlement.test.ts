@@ -10,19 +10,19 @@ import {
   createFlowerCuttingState,
   type FlowerCutWindow,
 } from '../../../src/farmbench/engine/flower-contract.ts';
+import { buildFlowerCoolerStructure } from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import {
   type CropStand,
   createCropStand,
   type DailyQualityRecord,
 } from '../../../src/farmbench/engine/phenology.ts';
-import { buildFlowerCoolerStructure } from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
   stoneBruiseDockagePct,
   stoneDockageSensitivityForCrop,
 } from '../../../src/farmbench/engine/soil.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -210,11 +210,31 @@ describe('F-00 zoned pumpkin harvest end to end', () => {
       ...base,
       clock: {
         ...base.clock,
-        day: 280,
+        day: 225,
         phase: 'morning',
-        ticks: base.clock.yearIndex * 1460 + (280 - 1) * 4,
+        ticks: base.clock.yearIndex * 1460 + (225 - 1) * 4,
       },
-    };
+      market: {
+        ...base.market,
+        contracts: [
+          {
+            id: 'FW-PUMPKIN',
+            type: 'forward' as const,
+            cropId: 'pumpkin',
+            buyer: 'elevator-1',
+            quantity: 1_000,
+            unit: 'cwt',
+            priceCentsPerUnit: 500,
+            deliveryYearIndex: base.clock.yearIndex,
+            deliveryDay: 300,
+            status: 'open' as const,
+            deliveredQuantity: 0,
+            shortfallQuantity: 0,
+            settlementCents: null,
+          },
+        ],
+      },
+    } as unknown as FarmState;
     const tool = findTool('harvest_field');
     if (tool === undefined) throw new Error('missing harvest_field');
     const booked = tool.invoke(
@@ -249,8 +269,10 @@ describe('F-00 zoned pumpkin harvest end to end', () => {
       (lot) => lot.productId === 'pumpkin',
     );
     expect(minted?.quantity ?? 0).toBeGreaterThan(0);
-    expect(progressed.state.workOrders.find((entry) => entry.id === order?.id)
-      ?.status).toBe('complete');
+    expect(
+      progressed.state.workOrders.find((entry) => entry.id === order?.id)
+        ?.status,
+    ).toBe('complete');
     expect(() => assertStateInvariants(progressed.state)).not.toThrow();
   });
 });

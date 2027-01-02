@@ -156,3 +156,35 @@ All findings are ranked by severity and are **source-verified** against current 
 **Regression — positive:** activating a hoe on a non-row crop or a mechanical pass with seedbank > 0.5 (large) must return the specific rejection code, `enablingTool` present and state unchanged.
 **Regression — negative:** the below-threshold path must still return `WEED_PRESSURE_BELOW_THRESHOLD` with `enablingTool: 'scout_field'`, and a valid pass must still activate normally.
 
+
+---
+
+## Implementation status (2026-12-29+ verified)
+
+All findings were re-checked against the current `src/` tree and closed as **Implemented and verified**, except for two findings that had already been closed by prior/parallel work in the shared tree and are now covered by a committed regression test.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+| --- | --- | --- | --- | --- |
+| HC-01 | High | Implemented and verified (already closed in the tree by the zoned-spray field settlement; regression test added) | `src/farmbench/engine/crop-operations.ts` (`applyZonedSprayFieldSettlement`), `src/farmbench/engine/scheduler/index.ts` (zoned spray settlement call) | `tests/unit/entity-readiness/weeds-herbicide-carryover.test.ts` > `HC-01 a zoned spray writes the field carryover scalar`: zoned `applyZoneDECommit` + `applyZonedSprayFieldSettlement` writes `herbicideCarryover = 0.25`, identical to the unzoned `applySprayWorkOrder` value. |
+| HC-02 | High | Implemented and verified | `src/farmbench/engine/application-constraints.ts` (`isHerbicideProductId`, `herbicideCarryoverAfterSpray`); `src/farmbench/engine/crop-operations.ts` (residue write gated on `isHerbicide`) | `...weeds-herbicide-carryover.test.ts` > HC-02 tests: insecticide/fungicide full-rate passes leave carryover at 0; herbicide full-rate pass gives 0.25 (plant-back 8 days); under-dosed pass adds the 0.1 penalty. |
+| HC-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` (`plant_field` gate: stamp-first anchor, herbicide-only work-order fallback, `herbicideDaysToSafe` + `waitUntilUnavailableReason` when unanchored); `src/farmbench/engine/soil.ts` (`herbicideDaysToSafe`, `herbicideCarryoverBand`); `src/farmbench/engine/observe-alerts.ts` uses the shared helpers | `...weeds-herbicide-carryover.test.ts` > HC-03 tests: an old herbicide plus a fresh fungicide pass allows planting (elapsed from the herbicide, not the fungicide); a loaded 0.25 residue with no history refuses `PLANT_BACK_RESIDUE` with `requiredDays: 8`, `herbicideDaysToSafe > 0` and `waitUntilUnavailableReason`. Updated stale fixture `tests/unit/r58-agent2-projections.test.ts` to use a herbicide spray order (was relying on any-spray reset). |
+| HC-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` (`scout_field` returns `herbicideCarryover`, `herbicideCarryoverBand`, `herbicidePlantBackDays`, `herbicideDaysToSafe`, last-spray stamps); `src/farmbench/engine/observe-alerts.ts` and `src/farmbench/engine/observe-views.ts` carryover alerts now name `get_field_status`; `src/farmbench/tools/registry/observability.ts` `get_field_status` row publishes band/plant-back/days-to-safe | `...weeds-herbicide-carryover.test.ts` > HC-04 tests: `scout_field` publishes residue 0.5 → band `caution`, plant-back 15, days-to-safe > 0; clean field publishes 0/`clear`; the `weed:F-001:carryover` alert's `enablingTool` is `get_field_status` whose payload contains the same four numbers. |
+| HC-05 | Low | Implemented and verified | `src/farmbench/tools/registry-work-order-activation.ts` (weed activation cash preflight `INSUFFICIENT_CASH` with `dueCents`, `cashCents`, `availableCreditCents`, `enablingTool: 'borrow_operating_line'`) | `...weeds-herbicide-carryover.test.ts` > HC-05 test: activation of a booked weed order with zero cash and no operating-line credit returns `INSUFFICIENT_CASH`, leaves the state unchanged and publishes `dueCents`. Uses the same cash+credit capacity as the booking-time gate. |
+| HC-06 | Low | Implemented and verified (already closed in the tree: `CatalogBundle.weedLadder` is a typed, loader-populated row; regression test added) | `src/farmbench/catalog/loader.ts` (`weedLadder?: WeedLadderCatalogRow`, `loadWeedLadderCatalog()`), `src/farmbench/catalog/weed-ladder.ts` | `...weeds-herbicide-carryover.test.ts` > HC-06 test: shipped catalog reports `weedLadderSource: 'catalog'`; a catalog row pricing the weeder at 900 publishes 900; a catalog without the row falls back to `constants` (weeder 800, hoe 1400). |
+| HC-07 | Low | Implemented and verified | `src/farmbench/tools/registry-work-order-activation.ts` (`HOE_NON_ROW_CROP`, `ROW_SPACING_MISMATCH` → `configure_machine`; `CANOPY_CLOSED` → `scout_field`; `WEED_TOO_LARGE_FOR_MECHANICAL` → `spray_field`) | `...weeds-herbicide-carryover.test.ts` > HC-07 test: large-weed mechanical refusal returns `WEED_TOO_LARGE_FOR_MECHANICAL` with `enablingTool: 'spray_field'` (booking-time gate already carries the same `enablingTool`). |
+
+### Verification commands
+
+- `bun test tests/unit/entity-readiness/weeds-herbicide-carryover.test.ts` — 10 pass, 0 fail.
+- `bun test tests/unit/r58-agent2-projections.test.ts` — 1 pass (fixture updated to a herbicide spray order).
+- `bun test tests/unit/engine/crop-care-expansion.test.ts` — 9 pass.
+- `bun test tests/unit/final-cross-observation.test.ts tests/unit/backlog-r8-agent1.test.ts` — the carryover alert test passes; three unrelated flowering-projection tests fail from concurrent shared-tree edits (not this scope).
+- `bunx biome format --write` / `bunx biome check` on the touched files — formatting applied; the remaining diagnostics are pre-existing noShadow/noUnusedImports from other workers' edits.
+
+### Intentional behaviour changes
+
+- Carryover is now added only by herbicide product ids, not by any label-bearing product.
+- The plant-back clock is anchored on the persisted `plantBackAppliedDay/Year` stamp, else the latest completed **herbicide** spray order; a fungicide/insecticide pass no longer resets it. When no anchor exists the refusal publishes `herbicideDaysToSafe` and `waitUntilUnavailableReason` instead of silently omitting `waitUntilDay`.
+- The carryover observation/status alert now points at `get_field_status`, which now publishes band, plant-back days and days-to-safe alongside the residue.
+- `get_field_status` field rows gained `herbicideCarryoverBand`, `herbicidePlantBackDays`, `herbicideDaysToSafe`.
+- Weed activation refuses `INSUFFICIENT_CASH` when the pass cost exceeds cash plus unused operating-line credit (mirrors the booking-time gate).

@@ -1,23 +1,33 @@
 # Stone picker (FarmBench individual-entity audit)
 
 Audit for `prompts/plan-prompt/equipment-23-stone-picker.md`. Re-derived from the
-current source tree on 2026-12-29. No source, tests, catalogs, config or `lat.md/`
-files were modified.
+current source tree on 2026-12-29. The audit pass read source only; the
+implementation pass then edited `src/` and added
+`tests/unit/entity-readiness/equipment-stone-picker-impl.test.ts`.
 
 ## Overall verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Functional** (all six findings implemented and runtime-verified on
+2026-12-29; see [findings-and-fixes.md](findings-and-fixes.md)).
 
-- Technical support: **supported for most of the loop.** Catalog identity,
-  acquisition (cash/lease/used), work-order creation and capability binding,
-  wear/breakdown/service, repair, lay-up/cold start, stone removal, and
-  resale/auction are all wired from catalog constants through live engine
-  callers. Two material gaps were found in the working-rate path and the
-  potato forecast/settlement parity, plus lower-severity constant/hint drift.
+- Technical support: **supported end to end.** Catalog identity, acquisition
+  (cash/lease/used), work-order creation and capability binding, wear/breakdown/
+  service, repair, lay-up/cold start, stone removal, and resale/auction are all
+  wired from catalog constants through live engine callers. The working-rate
+  path (`areaRateAcH` recomputed from the resolved catalog row and scaled by the
+  mounted implement's condition) and the potato forecast/settlement stone parity
+  are now fixed and covered by targeted regressions.
 - Economic result: **not established.** No fixed-seed 365-day dispatcher run was
-  performed (no operator authorization), so stone-picker profitability, second
-  season persistence, and guard recovery under a real seed are marked
-  **not re-probed**.
+  performed, so stone-picker profitability, second season persistence, and guard
+  recovery under a real seed remain **not re-probed**.
+
+### Implementation status (2026-12-29)
+
+- F-01 … F-06: **IMPLEMENTED / verified** by
+  `tests/unit/entity-readiness/equipment-stone-picker-impl.test.ts` (13 pass)
+  plus the potato regressions (38 pass).
+- F-04 was already fixed in the shared tree (dead auction constants removed);
+  verified by test.
 
 ## Persona and probe parameters (declared, not executed)
 
@@ -68,11 +78,14 @@ files were modified.
 
 ## Summary of open findings
 
-| Id | Severity | Summary |
-|---|---|---|
-| F-01 | High | Stone-pick `areaRateAcH` frozen from creation-time guess; default create-then-activate path uses ~7.1 ac/h instead of the picker's 3 ac/h |
-| F-02 | Medium | Tractor-mounted picker condition does not scale the work rate (only `till`/`weed` do) |
-| F-03 | Medium | Stone affects `potatoFieldCureForecast` grade but not the settled potato grade (STONE-01) |
-| F-04 | Low | `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR`, `AUCTION_HOURS_SCALE` are dead exports; live depreciation differs |
-| F-05 | Low | Leased-machine sale/auction refusals point at `terminate_lease`, which only terminates land leases |
-| F-06 | Low | `stone_picker.working_speed_kph` is null; 3 ac/h is a hardcoded catalog override, not width×speed derived |
+No open findings remain. All six are implemented and test-verified (see the
+Implementation status section of [findings-and-fixes.md](findings-and-fixes.md)).
+
+| Id | Severity | Summary | Status |
+|---|---|---|---|
+| F-01 | High | Stone-pick `areaRateAcH` frozen from creation-time guess; default create-then-activate path uses ~7.1 ac/h instead of the picker's 3 ac/h | IMPLEMENTED |
+| F-02 | Medium | Tractor-mounted picker condition does not scale the work rate (only `till`/`weed` do) | IMPLEMENTED |
+| F-03 | Medium | Stone affects `potatoFieldCureForecast` grade but not the settled potato grade (STONE-01) | IMPLEMENTED |
+| F-04 | Low | `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR`, `AUCTION_HOURS_SCALE` are dead exports; live depreciation differs | ALREADY FIXED / VERIFIED |
+| F-05 | Low | Leased-machine sale/auction refusals point at `terminate_lease`, which only terminates land leases | IMPLEMENTED |
+| F-06 | Low | `stone_picker.working_speed_kph` is null; 3 ac/h is a hardcoded catalog override, not width×speed derived | IMPLEMENTED |

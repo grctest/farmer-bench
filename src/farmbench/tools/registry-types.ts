@@ -426,6 +426,11 @@ export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   noise_multiplier: 'noiseMultiplier',
   reversal_pct: 'reversalPct',
   logged_actions: 'loggedActions',
+  facility_id: 'facilityId',
+  windrow_id: 'windrowId',
+  capacity_kg: 'capacityKg',
+  feedstock_kg: 'feedstockKg',
+  distance_km: 'distanceKm',
 };
 
 /** Mirrors snake_case id aliases to camelCase once per tool call.

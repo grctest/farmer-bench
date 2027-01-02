@@ -4,6 +4,15 @@ Static, source-first audit of the `waterhemp` entity for `prompts/plan-prompt/pe
 
 ## Overall verdict
 
+**Fully functional (source-verified, with the documented advisory-only degree-day band)**
+
+Post-implementation status (2026-01-02): every flagged defect is now implemented
+and covered by `tests/unit/entity-readiness/pests-waterhemp.test.ts` (13 tests).
+See the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md). Original audit text retained
+below.
+
+Original audit verdict:
 **Partially functional** (source-only; no fixed-seed dispatcher probe was executed).
 
 - **Technical support:** the core waterhemp loop is wired end-to-end in current source — profile identity, seeded bounded pressure, live crop quality/yield/seedbank, per-mode resistance, economic threshold, the 1,800¢/acre chemical charge, spray booking gates, observation and invariants. It is not "fully functional" because material gaps remain: the 10/35 °C degree-day band is advisory-only (documented V-03), the threshold alert selects the crop's first profile instead of the scouted one (waterhemp is reported as corn rootworm / soybean aphid), no beneficial release can target a weed, invalid mechanical-tool choices are only refused at completion (and then damage the stand), and `pestDailyGrowth` has zero callers.

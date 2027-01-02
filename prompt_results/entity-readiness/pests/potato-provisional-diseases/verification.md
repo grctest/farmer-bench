@@ -82,3 +82,25 @@ lines at the time of this audit.
 - Economic viability of a PVY/blackleg season cannot be stated: the entity has no settlement path.
 - `potato_blackleg` reachability was established by source analysis of the selector tie-break,
   not by replay.
+
+## Implementation verification (2027-01-02)
+
+Commands actually run against the fixed tree and their results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/pests-potato-provisional-diseases.test.ts` | PASS — 13 tests, 0 fail |
+| `bun test tests/unit/entity-readiness/pests-potato-provisional-diseases.test.ts tests/unit/entity-readiness/pests-potato-late-blight.test.ts` | PASS — 25 tests, 0 fail |
+| `bun /tmp/probe-potato.ts` (fixed-weather `cropWeatherStress` probe) | PASS — emergence `infectionPressure` 0.21, wetness 24, selector returns `potato_blackleg`; vegetative returns `potato_late_blight` |
+| `lat check` | Completed — 334 pre-existing shared-tree errors; none reference `lat.md/precision-agronomy.md` or `lat.md/tools.md` |
+| `bun run types` | Environment-limited — `tsc --noEmit` did not finish within a 90 s timeout on the shared parallel tree (killed by SIGTERM); touched-module type coverage came from `bun test` compilation |
+| `bunx biome check <touched files>` | Our added lines are formatted; pre-existing shared-tree warnings/errors remain in shared files (unrelated lines) |
+
+New regression coverage lives in
+`tests/unit/entity-readiness/pests-potato-provisional-diseases.test.ts`:
+F-01 harvest settlement, F-02 weather ranking, F-03 treatment pricing, F-04 observation alert,
+F-05/F-06 provisional disclosure and stage window, F-07 `pestDailyGrowth`, F-08 provenance rows.
+
+Golden/reference note: behaviour changed for early-emergence potato disease selection and
+treatment pricing; any golden or reference-year artifact encoding the old insertion-order
+provisional tie-break is stale. Regeneration was not run per instructions.

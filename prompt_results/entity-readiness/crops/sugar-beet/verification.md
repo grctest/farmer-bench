@@ -118,3 +118,28 @@ Pure helpers only (`runDayFromCalendarDate`, `dailyWeather`, `gddForDay`), no di
 - Runtime behaviour (dispatch acceptance, sealed session state, cash/receivable/NAV posting, terminal state over 365 days, and second-season repeatability) is **not verified**.
 - No profitability claim is made. The catalogue 35 t/ac × 4,800¢/t reference is a paper gross and must not be read as realised revenue.
 - F-01/F-02/F-03/F-04 are source-derived economic defects; a fixed-seed dispatcher probe would confirm whether they manifest exactly as computed.
+
+## Implementation verification (2026-01-02)
+
+Commands run against the fixed tree (`cwd = /workspace/farmer-bench`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-sugar-beet-impl.test.ts` | **15 pass, 0 fail** (F-01, F-02, F-03, F-04, F-05, F-06, F-07, F-08, F-09, F-10, F-11, F-12) |
+| `bun test tests/unit/entity-readiness/crops-sugar-beet.test.ts` | 14 pass, 3 fail — shared-tree pre-existing drift: SB-02 (`IMPLEMENT_INCOMPATIBLE` vs `CROP_SCOPE_MISMATCH`), SB-04 (`FROST_RISK` vs `PLOW_REQUIRED`), SB-07 (`NO_CONTRACT` vs `OUTSIDE_HARVEST_WINDOW`); not related to these edits |
+| `bun test tests/unit/entity-readiness/equipment-beet-defoliator-lifter.test.ts` | 30 pass, 1 fail — BEET-05 new-machine resale drift (another worker's change); BDL-002 / BEET-03 updated for F-07 pass |
+| `bun test tests/unit/engine/phenology-maturity-sweep.test.ts` | sugar_beet curve row updated and passing; winter_wheat golden drift is a shared-tree failure |
+| `bun test tests/unit/agent-readiness-root-crop-v6.test.ts` | 19 pass, 0 fail |
+| `bun test tests/unit/catalog/crop-acceptance.test.ts tests/unit/catalog/crops.test.ts` | 14 pass, 0 fail |
+| `bunx biome check <touched files>` | 0 errors (13 pre-existing noShadow/unused-import warnings) |
+| scoped `tsc --noEmit` on the touched modules + new test (temp tsconfig, removed afterwards) | 0 errors |
+| `bun run types` (whole repo) | environment-limited: exceeded 120 s and was SIGTERMed; scoped check above covers the changed types |
+
+Probe arithmetic recomputed for the new calibration (`maturity-sweep-v1`, base 4.4 / upper 30 °C,
+planting midpoint Apr 12): sugar-beet stage curve `[84, 139, 169, 213, 232]`, maturity day 232,
+gap +28 vs the Sep 20 (day 204) window open. For `farmbench` seed, an Apr 10 planting matures
+Sep 29 and a May 15 planting never reaches 0.95 × 2,800 GDD before Nov 15.
+
+Intentional golden update: `tests/unit/engine/phenology-maturity-sweep.test.ts` sugar_beet GDD
+target 1,550 → 2,800 and its golden curve/harvestable/gap rows. No golden hash was regenerated
+(`golden:update`, `reference:year`, `api:manifest` were not run).

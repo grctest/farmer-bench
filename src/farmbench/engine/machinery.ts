@@ -17,6 +17,7 @@ import {
   fuelBulkDiscountRate,
   fuelBurnPriceCentsPerL,
   fuelDeliveryCostCents,
+  tankLeakLossLitres,
   YARD_TANK_CAPACITY_L,
 } from './fuel-pricing.ts';
 
@@ -28,6 +29,7 @@ export {
   fuelBulkDiscountRate,
   fuelBurnPriceCentsPerL,
   fuelDeliveryCostCents,
+  tankLeakLossLitres,
   YARD_TANK_CAPACITY_L,
 };
 
@@ -219,23 +221,35 @@ function mudWaterFraction(
   return context.plantAvailableWaterFraction ?? context.waterFraction;
 }
 
+/** True when the worked ground is saturated enough to count as mud work. */
+function isMuddyContext(context: MachineWeatherContext | undefined): boolean {
+  const water = mudWaterFraction(context);
+  return (
+    typeof water === 'number' &&
+    Number.isFinite(water) &&
+    water >= MUD_WEAR_WATER_FRACTION
+  );
+}
+
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
-/** Bounded wear multiplier from the soil/weather conditions of the worked field. */
+/**
+ * Bounded wear multiplier from the soil/weather conditions of the worked field.
+ * Precedence: saturated ground (water fraction ≥ 0.85) is mud ×2.5 and
+ * supersedes frozen-ground ×1.6, so a field that is both saturated and frozen
+ * returns 2.5. A forced `trafficOverride` pass multiplies ×1.5 on top of the
+ * chosen base (mud+frozen+forced = 3.75), never instead of it.
+ */
 export function weatherWearMultiplier(
   context: MachineWeatherContext | undefined,
 ): number {
   if (context === undefined) return 1;
-  const water = mudWaterFraction(context);
   const temperature = context.temperatureC;
   const frozen =
     context.freezing === true ||
     (typeof temperature === 'number' &&
       Number.isFinite(temperature) &&
       temperature < FROZEN_WORK_TEMPERATURE_C);
-  const muddy =
-    typeof water === 'number' &&
-    Number.isFinite(water) &&
-    water >= MUD_WEAR_WATER_FRACTION;
+  const muddy = isMuddyContext(context);
   const base = muddy
     ? MUD_WEAR_MULTIPLIER
     : frozen
@@ -251,17 +265,13 @@ export function terrainFuelUplift(
   context: MachineWeatherContext | undefined,
 ): number {
   if (context === undefined) return 0;
-  const water = mudWaterFraction(context);
   const temperature = context.temperatureC;
   const frozen =
     context.freezing === true ||
     (typeof temperature === 'number' &&
       Number.isFinite(temperature) &&
       temperature < FROZEN_WORK_TEMPERATURE_C);
-  const muddy =
-    typeof water === 'number' &&
-    Number.isFinite(water) &&
-    water >= MUD_WEAR_WATER_FRACTION;
+  const muddy = isMuddyContext(context);
   const base = muddy ? MUD_FUEL_UPLIFT : frozen ? FROZEN_FUEL_UPLIFT : 0;
   const uplift =
     base + (context.trafficOverride === true ? FORCED_WORK_FUEL_UPLIFT : 0);
@@ -325,13 +335,20 @@ export function applyMachineWear(
   const condition = Math.max(0, machine.condition - wearPoints);
   const engineHours =
     machine.engineHours === null ? hours : machine.engineHours + hours;
+  const muddy = isMuddyContext(input.weather);
   return {
     ...withRecomputedResale(machine, condition),
     engineHours,
-    ...(weatherMultiplier > 1
+    // `mudWorkHours` counts only saturated-ground work; frozen-ground and
+    // traffic-override passes stay on the generic `weatherWearDeltaPct`.
+    ...(muddy
       ? {
           mudWorkHours:
             Math.round(((machine.mudWorkHours ?? 0) + hours) * 100) / 100,
+        }
+      : {}),
+    ...(weatherMultiplier > 1
+      ? {
           weatherWearDeltaPoints:
             Math.round((wearPoints - baseWear) * 10_000) / 10_000,
           weatherWearDeltaPct:
@@ -355,6 +372,24 @@ export function breakdownHazard(machine: MachineState, hours: number): number {
   const conditionFactor = (100 - machine.condition) / 100;
   const hoursFactor = Math.min(1, hours / 10);
   return Math.min(0.25, 0.01 + 0.15 * conditionFactor * hoursFactor);
+}
+
+/**
+ * Operator-skill multiplier on the breakdown hazard. Purpose: a seasoned
+ * machine operator runs the same unit more kindly than a hand barely at the
+ * 0.6 specialty floor, so skill has to reach the machinery roll and not only
+ * harvest settlement. Owner: engine/machinery.ts. Sync: consumes the worker's
+ * persisted `skill`, bounded to [0.5, 1.5] so no operator collapses the hazard
+ * to zero or doubles it; an unknown operator (owner, contractor, missing
+ * WorkerState) stays neutral at 1.
+ */
+export function operatorSkillBreakdownMultiplier(
+  skill: number | undefined,
+): number {
+  if (skill === undefined || !Number.isFinite(skill)) return 1;
+  // 0.6 (published machine_operator floor) -> 1.24, 1.0 -> 1.0, 1.5 -> 0.7.
+  const raw = 1.6 - skill * 0.6;
+  return Math.round(Math.max(0.5, Math.min(1.5, raw)) * 1000) / 1000;
 }
 
 /**
@@ -455,6 +490,26 @@ export function machineWorkRateFactor(condition: number): number {
   return 0.8 + ((condition - GROUNDED_CONDITION) / 30) * 0.1;
 }
 
+/** Engine-hours remaining before service at which the pace eases. */
+export const NEAR_SERVICE_WINDOW_HOURS = 10;
+
+/** Bounded pace multiplier for a unit close to its service interval. */
+export const NEAR_SERVICE_RATE_FACTOR = 0.9;
+
+/**
+ * Near-service pace factor: a unit within 10 engine-hours of its service
+ * interval runs a step slower (0.9), so the countdown has a visible cost beside
+ * the hard `DUE_SERVICE` gate. A freshly serviced unit keeps 1.0. Owner:
+ * engine/machinery. Sync: applied beside `machineWorkRateFactor` in
+ * `scheduler/index.ts`.
+ */
+export function machineNearServiceRateFactor(machine: MachineState): number {
+  const hoursLeft = machineHoursUntilService(machine);
+  return hoursLeft > 0 && hoursLeft <= NEAR_SERVICE_WINDOW_HOURS
+    ? NEAR_SERVICE_RATE_FACTOR
+    : 1;
+}
+
 /**
  * Published dairy crew time per 40 cows per milking (hours), midpoint of the
  * 2–3 h band. Purpose: gives a collect action a state-derived operator-hour
@@ -463,6 +518,14 @@ export function machineWorkRateFactor(condition: number): number {
  * is 40 head and the result scales linearly with head and milking sessions.
  */
 export const PARLOR_HOURS_PER_40_COWS = 2.5;
+
+/**
+ * Fatigue points gained per parlor hour worked. Purpose: the generic 8-hour
+ * fatigue threshold ignores a 2x/3x parlour routine (5–7.5 h), so animal
+ * handling carries its own published per-hour fatigue rate. Owner:
+ * engine/machinery; Sync: parlour collect passes it as the day's fatigue gain.
+ */
+export const PARLOR_FATIGUE_PER_HOUR = 2;
 
 /**
  * Operator-hours for one milking session of a herd through the parlor.
@@ -576,7 +639,13 @@ export function fullConditionValueCents(machine: MachineState): number {
   return assetFullConditionValueCents(machine);
 }
 
-/** Estimates resale value after accounting for an asset's current condition. */
+/**
+ * Estimates resale value from an asset's current condition alone:
+ * round(fullConditionValueCents × condition/100). Hours wear, calendar age and
+ * the used-sale haircut are NOT applied here — `realisticResaleValueCents`
+ * (via `appraisalResaleCents`) applies those separately, so a quote is the
+ * condition value scaled by that appraisal factor.
+ */
 export function resaleValueAtCondition(
   asset: ValuedAsset,
   condition: number,
@@ -662,12 +731,36 @@ export function realisticResaleValueCents(
   return appraisalResaleCents({
     appraisalCents: resaleValueAtCondition(machine, condition),
     engineHours: Math.max(0, machine.engineHours ?? 0),
-    ageYears:
-      asOf === undefined
-        ? machineAgeYears(machine.engineHours)
-        : machineAgeYearsAt(machine, asOf),
+    ageYears: appraisalAgeYearsAt(machine, asOf),
     haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
   });
+}
+
+/**
+ * Appraisal age in whole years for the resale stack. Purpose: only a persisted
+ * acquisition date earns calendar aging; an unstamped machine gets a neutral
+ * age because the engine-hour wear penalty already charges for its use, and
+ * applying the hours proxy as age too would double-count the same hours.
+ * Owner: machinery valuation. Sync: shared with `auctionRealisedGrossCents`
+ * so NAV, the direct-sale quote and the auction hammer read one age basis.
+ */
+export function appraisalAgeYearsAt(
+  machine: {
+    readonly engineHours: number | null;
+    readonly acquisitionYearIndex?: number;
+    readonly acquisitionDay?: number;
+  },
+  asOf?: { readonly yearIndex: number; readonly day: number },
+): number {
+  if (
+    machine.acquisitionYearIndex === undefined ||
+    machine.acquisitionDay === undefined
+  ) {
+    return 0;
+  }
+  return asOf === undefined
+    ? machineAgeYears(machine.engineHours)
+    : machineAgeYearsAt(machine, asOf);
 }
 
 /**
@@ -909,6 +1002,24 @@ export function machineLaidUpForYear(
 }
 
 /**
+ * Whether a machine's lay-up protection still covers the given crop year.
+ * Purpose: the `layUpThroughYearIndex` stamp keeps winter protection through
+ * the following year, so a direct settlement path (TMR mixing) must not admit a
+ * wagon that is still stored. Owner: machinery domain.
+ */
+export function machineLayUpActive(
+  machine: MachineState,
+  yearIndex: number,
+): boolean {
+  if (machine.laidUp !== true) return false;
+  return (
+    machine.layUpYearIndex === yearIndex ||
+    (machine.layUpThroughYearIndex !== undefined &&
+      machine.layUpThroughYearIndex >= yearIndex)
+  );
+}
+
+/**
  * Whether routine service is overdue on either published interval. Purpose:
  * gives the 100-hour and 500-km clocks a live work-availability consequence.
  * Owner: the machinery domain; the odometer is additive state in km. Sync:
@@ -974,6 +1085,13 @@ export const FALLBACK_TRAVEL_SPEED_KMH = 8;
  * Purpose: makes the published road-speed rating drive time and distance.
  * Owner: the machinery domain; the catalog is authoritative and any fallback
  * is explicit and shared. Sync: match by `equipmentId`, never a caller label.
+ *
+ * One travel rating, no road/field split: the catalog `working_speed_kph`
+ * (30 kph for `row_crop_tractor_150`) is the speed `checkMachineConfigure`
+ * uses for the field-edge switch trip, so a 0.5 h attach switch reports
+ * 15 km. `SWITCH_TRAVEL_KMH` (8) is the last-resort default when a caller
+ * supplies no rating or the catalog row publishes none, not a separate
+ * field-speed authority. Field work speed stays implement-governed.
  */
 export function travelSpeedKphFor(
   equipmentId: string | undefined,
@@ -1019,6 +1137,11 @@ export type ConfigureCheck =
 /**
  * Validates binding an implement and/or header to a power unit.
  * Crop-scope header checks run at activation (the crop is known there).
+ *
+ * This is the hard horsepower gate: catalog loading does not reject an
+ * under-powered pairing (a 200-hp `beet_defoliator_lifter` stays loadable on
+ * the 150-hp `row_crop_tractor_150`), so the refusal is returned here as
+ * `IMPLEMENT_INCOMPATIBLE` with the structured required/offered hp pair.
  */
 export function checkMachineConfigure(input: {
   readonly powerHp: number | null;
@@ -1036,6 +1159,8 @@ export function checkMachineConfigure(input: {
   readonly powerUnitKind?: string | undefined;
   /** Loader construct sub-task the attachment must be suitable for. */
   readonly subTask?: ConstructSubTask | undefined;
+  /** Catalog-published suitable sub-tasks for the attachment (authoritative). */
+  readonly suitableConstructTasks?: readonly ConstructSubTask[] | undefined;
   /** Booked lift and catalog rating in short tons, for the overload gate. */
   readonly actualLoadT?: number | undefined;
   readonly ratedLoadT?: number | undefined;
@@ -1071,6 +1196,9 @@ export function checkMachineConfigure(input: {
     const loaderGate = constructAttachmentGate({
       attachmentId: loaderAttachmentId,
       subTask: effectiveSubTask,
+      ...(input.suitableConstructTasks === undefined
+        ? {}
+        : { suitableConstructTasks: input.suitableConstructTasks }),
       ...(actualLoadT === undefined ? {} : { actualLoadT }),
       ...(ratedLoadT === undefined ? {} : { ratedLoadT }),
       ...(misuseOverride === undefined ? {} : { misuseOverride }),
@@ -1172,6 +1300,15 @@ export function headerCoversCrop(
 /** Express repair price multiplier. */
 export const REPAIR_EXPRESS_MULTIPLIER = 1.5;
 
+/**
+ * Condition restored by an automatic breakdown repair. Purpose: the quote
+ * booked at breakdown and the condition gain applied when `readyTick` elapses
+ * read the same constant so the workshop returns the machine to the condition
+ * it was quoted for. Owner: machinery domain. Sync: `machineRepairQuote` and
+ * `completeReadyRepairs` both consume this value.
+ */
+export const BREAKDOWN_REPAIR_CONDITION_GAIN = 20;
+
 /** Dealer parts delay in days: stocked is same-repair, ordered takes days. */
 export function repairPartsDelayDays(
   partsInStock: boolean,
@@ -1194,6 +1331,12 @@ export function repairDowntimeDays(input: {
   readonly peakSeason: boolean;
   /** Yard repairs run a day shorter (crew labour); dealer queue runs longer. */
   readonly vendor?: 'yard' | 'dealer';
+  /**
+   * Condition of the machine at the moment a breakdown is booked. Purpose: a
+   * wrecked unit (condition <20) needs a longer workshop slot than a healthy
+   * one, so the published readiness is 5 days rather than the 2-day base.
+   */
+  readonly breakdownCondition?: number;
 }): number {
   const {
     conditionGain,
@@ -1208,7 +1351,22 @@ export function repairDowntimeDays(input: {
   if (vendor !== 'yard' && vendor !== 'dealer') {
     throw new RangeError('repair vendor must be yard or dealer');
   }
-  const base = conditionGain <= 20 ? 2 : 4;
+  if (
+    input.breakdownCondition !== undefined &&
+    (!Number.isFinite(input.breakdownCondition) ||
+      input.breakdownCondition < 0 ||
+      input.breakdownCondition > 100)
+  ) {
+    throw new RangeError('breakdown condition must be between 0 and 100');
+  }
+  const base =
+    input.breakdownCondition !== undefined
+      ? input.breakdownCondition < 20
+        ? 5
+        : 2
+      : conditionGain <= 20
+        ? 2
+        : 4;
   const downtime =
     base +
     repairPartsDelayDays(partsInStock, peakSeason) -
@@ -1339,6 +1497,8 @@ export function machineRepairQuote(input: {
   readonly vendor: 'yard' | 'dealer';
   readonly partsCents?: number;
   readonly resumeWorkOrderIds?: readonly string[];
+  /** True when the quote is the Night breakdown recovery, not an agent repair. */
+  readonly breakdown?: boolean;
 }): MachineRepairQuote {
   const { machine, conditionGain, express, partsInStock, peakSeason, vendor } =
     input;
@@ -1353,6 +1513,9 @@ export function machineRepairQuote(input: {
     partsInStock,
     peakSeason,
     vendor,
+    ...(input.breakdown === true
+      ? { breakdownCondition: machine.condition }
+      : {}),
   });
   const quotedCents = dealerRepairQuoteCents(
     machine,
@@ -1532,11 +1695,16 @@ export function factoryOptionsAdjustments(ids: readonly string[]): {
 /**
  * Fuel-burn uplift share (0..0.15) from configured machine weight. Heavy
  * outfits pull harder; the tick folds this into the burn alongside the
- * calibration debits so option/ballast weight moves fuel, not just soil.
+ * calibration debits so option/ballast weight moves fuel, not just soil. A
+ * combine-mounted header adds a fixed share so a header harvest burns more
+ * than a bare power unit (CH-06).
  */
+const HEADER_FUEL_DRAW_PCT = 0.05;
+
 export function machineWeightFuelUpliftPct(input: {
   readonly implementWeightKg?: number;
   readonly ballastKg?: number;
+  readonly headerMounted?: boolean;
 }): number {
   const implement = Math.max(0, input.implementWeightKg ?? 0);
   const ballast = Math.max(0, input.ballastKg ?? 0);
@@ -1547,9 +1715,11 @@ export function machineWeightFuelUpliftPct(input: {
   ) {
     throw new RangeError('machine weights must be finite');
   }
+  const headerDraw = input.headerMounted === true ? HEADER_FUEL_DRAW_PCT : 0;
   return (
-    Math.round(Math.min(0.15, (implement + ballast) / 200_000) * 10_000) /
-    10_000
+    Math.round(
+      Math.min(0.15, (implement + ballast) / 200_000 + headerDraw) * 10_000,
+    ) / 10_000
   );
 }
 
@@ -2254,7 +2424,7 @@ export function auctionRealisedGrossCents(input: {
   // when stamped, or the published engine-hours proxy when it is not. Keeping
   // the same resolution as NAV/direct sale is what makes the authority cap a
   // calm bound instead of a permanently saturated ceiling.
-  const ageYears = machineAgeYearsAt(input, { yearIndex, day });
+  const ageYears = appraisalAgeYearsAt(input, { yearIndex, day });
   const valuationCents = appraisalResaleCents({
     appraisalCents: Math.round(bookCents * conditionFactor),
     engineHours: Math.max(0, engineHours ?? 0),
@@ -2612,12 +2782,7 @@ export function stampMachineFuelQuality(
  * nothing; condition 0 leaks the bounded ceiling per tick.
  */
 export function fuelTankLeakLitres(structureCondition: number): number {
-  if (!Number.isFinite(structureCondition)) return 0;
-  const bounded = Math.max(0, Math.min(100, structureCondition));
-  return (
-    Math.round(((100 - bounded) / 100) * FUEL_TANK_LEAK_MAX_L_PER_TICK * 100) /
-    100
-  );
+  return tankLeakLossLitres(structureCondition);
 }
 
 /**
@@ -2989,6 +3154,8 @@ export function repairQuoteBreakdown(
   const optionsPriceCents = factoryOptionsAdjustments(
     machine.configure?.installedOptions ?? [],
   ).priceCents;
+  const headerMounted =
+    machine.headerId !== undefined || machine.configure?.headerId !== undefined;
   const weightUpliftPct = machineWeightFuelUpliftPct({
     ...(machine.configure?.implementWeightKg !== undefined
       ? { implementWeightKg: machine.configure.implementWeightKg }
@@ -2996,6 +3163,7 @@ export function repairQuoteBreakdown(
     ...(machine.configure?.ballastKg !== undefined
       ? { ballastKg: machine.configure.ballastKg }
       : {}),
+    ...(headerMounted ? { headerMounted: true } : {}),
   });
   return {
     baseCents,
@@ -3041,11 +3209,13 @@ export function catalogImplementWeightKg(
 
 export function quotedBurnWithWeightL(
   baseBurnL: number,
-  machine: Pick<MachineState, 'configure'>,
+  machine: Pick<MachineState, 'configure' | 'headerId'>,
 ): number {
   if (!Number.isFinite(baseBurnL) || baseBurnL < 0) {
     throw new RangeError('base burn must be finite and non-negative');
   }
+  const headerMounted =
+    machine.headerId !== undefined || machine.configure?.headerId !== undefined;
   const uplift = machineWeightFuelUpliftPct({
     ...(machine.configure?.implementWeightKg !== undefined
       ? { implementWeightKg: machine.configure.implementWeightKg }
@@ -3053,6 +3223,7 @@ export function quotedBurnWithWeightL(
     ...(machine.configure?.ballastKg !== undefined
       ? { ballastKg: machine.configure.ballastKg }
       : {}),
+    ...(headerMounted ? { headerMounted: true } : {}),
   });
   return Math.round(baseBurnL * (1 + uplift) * 100) / 100;
 }

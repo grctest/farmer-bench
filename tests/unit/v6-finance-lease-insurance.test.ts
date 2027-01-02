@@ -2,12 +2,17 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { clockAtTick, PHASES } from '../../src/farmbench/engine/clock.ts';
-import { commercialDenialOnRecord } from '../../src/farmbench/engine/credit.ts';
+import {
+  COMMERCIAL_DENIAL_PREFIX,
+  CREDIT_RATING_PREFIX,
+  commercialDenialOnRecord,
+} from '../../src/farmbench/engine/credit.ts';
 import { payrollPenaltyNight } from '../../src/farmbench/engine/finance/payroll-night.ts';
 import { repayOperatingLine } from '../../src/farmbench/engine/finance.ts';
 import { advanceLabourComplianceNight } from '../../src/farmbench/engine/labour-compliance.ts';
 import { settleDueCropShare } from '../../src/farmbench/engine/lease-engine.ts';
 import { postLedgerEntry } from '../../src/farmbench/engine/ledger.ts';
+import { LENDER_FILED_DOC_PREFIX } from '../../src/farmbench/engine/lender.ts';
 import {
   acreageReportKey,
   fsaDocumentClosureReady,
@@ -169,6 +174,21 @@ describe('v6 finance/lease/insurance guards', () => {
     const atReportDay = {
       ...enrolled.state,
       clock: { ...enrolled.state.clock, day: 82 },
+      events: [
+        ...enrolled.state.events,
+        {
+          id: 'EVT-LOSS-80',
+          eventId: 'drought',
+          name: 'Drought',
+          day: 80,
+          yearIndex: enrolled.state.clock.yearIndex,
+          phase: enrolled.state.clock.phase,
+          startTick: 0,
+          expiresAtTick: 400,
+          severity: 'high' as const,
+          affectedSystems: ['fields'],
+        },
+      ],
     };
     expect(
       requireTool('report_crop_loss').invoke(atReportDay, report).code,
@@ -235,8 +255,8 @@ describe('v6 finance/lease/insurance guards', () => {
             'crp:F-OTHER',
             acreageReportKey({
               yearIndex: base.clock.yearIndex,
-              crop: 'corn',
-              filedAcres: 40,
+              crop: 'cover_mix',
+              filedAcres: 35,
             }),
             ...(base.programsState?.applications ?? []),
           ],
@@ -321,7 +341,20 @@ describe('v6 finance/lease/insurance guards', () => {
 
   test('guarantee approval materializes fee and discounted rate without raising principal', () => {
     const base = buildStartingState(catalog);
-    const result = requireTool('request_credit').invoke(base, {
+    const seeded = {
+      ...base,
+      finance: { ...base.finance, debtCents: 10_000_000 },
+      programsState: {
+        applications: [
+          `${CREDIT_RATING_PREFIX}B`,
+          `${COMMERCIAL_DENIAL_PREFIX}equipment_term`,
+          `${LENDER_FILED_DOC_PREFIX}0:cash_flow_projection:artifact-1`,
+          `${LENDER_FILED_DOC_PREFIX}0:crop_plan`,
+        ],
+        funds: {},
+      },
+    };
+    const result = requireTool('request_credit').invoke(seeded, {
       product: 'government_guaranteed',
       amountCents: 1_000_000,
       guaranteePct: 0.1,

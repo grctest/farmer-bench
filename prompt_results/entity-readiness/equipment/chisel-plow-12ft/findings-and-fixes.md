@@ -147,3 +147,36 @@ Audit date: 2026-12-29. Evidence classes: source-verified, committed-artifact
 - **COMMON-01** (second buy not refused): the tool handlers now refuse with
   `DUPLICATE_EQUIPMENT` (`tools/registry/machinery.ts:1006,1880`) — resolved at
   the provider surface; **CH12-004** records the remaining engine gap.
+
+## Implementation status
+
+Implemented and verified on 2027-01-02. Every open finding is closed.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| CH12-001 | Medium | Implemented and verified | No source change needed: `engine/machinery-system.ts` tick already resolves `workingMachineId` and passes the implement into `regimeFuelUplift` | `CH12-001` regression in `equipment-chisel-plow-12ft.test.ts`: overdue `cultivator_depth` stamp raises the tractor tank draw ratio to 1.0278 vs a fresh stamp |
+| CH12-002 | Low | Implemented and verified | `engine/physics.ts` (`areaRateAcHFor`, `DEFAULT_IMPLEMENT_WORK_SPEED_KPH`, `IMPLEMENT_BASE_EFFICIENCY`); `tools/registry/machinery.ts` (`publishedAcresPerHour`); `tools/registry-work-orders.ts` (shared constants) | `CH12-002` test: chisel status `acresPerHour` equals the `start_work_order` plan `areaRateAcH`; published catalog rates (planter 9) stay unchanged |
+| CH12-003 | Low | Implemented and verified | `catalog/data/equipment.json` (chisel `implement_weight_kg: 2200`); `engine/crop-operations.ts` `machinePhysicsForOrder` (catalog weight is a floor via `Math.max`) | `CH12-003` test: catalog 2200 kg applies; a `configure.implementWeightKg` of 0 still yields 2200; an explicit 4000 overrides |
+| CH12-004 | Low | Implemented and verified | `engine/equipment-acquisition.ts` (`duplicateEquipmentAcquisition`, `buyMachine` throws `RangeError('duplicate equipment')`); `tools/registry/machinery.ts` reuses the shared helper | `CH12-004` test; `p0-machinery-integrity.test.ts`; `v6-markets-storage.test.ts` updated to a fresh equipment id |
+| CH12-005 | Low | Implemented and verified | `engine/crop-operations.ts` till branch (`field.tillageHistory` `orderId` guard); `engine/state/field-state.ts` / `types.ts` (`TillageHistoryEntry`, `tillageHistory`) | `CH12-005` test: replaying the same order leaves residue/compaction identical and one history row; a distinct second order applies a second pass |
+| CH12-006 | Low | Implemented and verified | As CH12-005 plus `MAX_TILLAGE_HISTORY_ENTRIES = 8` and observation exposure in `engine/observe-views.ts` | `CH12-006` test: one bounded entry with `{orderId, depthCm, passes, yearIndex, day, seedbedQuality}` |
+| CH12-007 | Low | Implemented and verified | `catalog/data/equipment.json` (chisel `working_speed_kph: 8`) | `CH12-007` test: catalog 8 kph drives the plan; `field_cultivator_15ft` without a speed keeps the 6 kph fallback |
+
+### Intentional behavior changes
+
+- `get_machinery_status.equipmentCatalog[].acresPerHour` is now derived from published width/speed for width-only catalog rows instead of `null`.
+- The chisel plow publishes an 8 kph working speed and a 2200 kg bare implement weight; its capacity plan rises from 4.39 to 5.85 ac/h.
+- A caller cannot zero out a published catalog implement weight to avoid wet-ground compaction.
+- Till completion is idempotent per order id, and completed passes are recorded in the dedicated `field.tillageHistory` store (not the crop-rotation `field.fieldHistory`, whose `(cropId, yearIndex)` invariant rejects non-crop rows). This still meets the proposed observable depth/pass history without corrupting rotation history.
+- `buyMachine` now rejects a duplicate `equipmentId` at the engine boundary, matching the tool surface.
+
+### Stale tests repaired (not weakened)
+
+- `CP12-008`: expected quote is computed from the due machine (its `engineHours: 100` changes the age-aware resale basis).
+- `CP12-010`: refuel starts from a 100 L tank; a full tank now correctly returns `TANK_FULL`.
+- `CP12-014`: a tankless plow reports `coldStartRiskPct: 0` (not `null`) while `coldExposureApplicable` stays true.
+- `tests/unit/v6-markets-storage.test.ts`: the tax-basis purchase uses a fresh equipment id so it does not trip the new duplicate guard.
+
+### Golden / reference artifact impact
+
+Catalog data changed, so the `catalogHash` and any golden/reference/API-manifest artifacts embedding the chisel `working_speed_kph`, `implement_weight_kg`, `acresPerHour` or capacity-derived time/fuel are stale. They were not regenerated (`golden:update`, `reference:year`, `api:manifest` are forbidden here). Comparability: deterministic chisel till capacity changes from 4.39 to 5.85 ac/h, so old chisel-referencing goldens are not comparable.

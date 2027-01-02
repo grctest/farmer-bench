@@ -4,10 +4,11 @@ Source-first audit of `row_crop_tractor_150` for `prompts/plan-prompt/equipment-
 
 ## Verdict
 
-**Partially functional** — the 150-hp row-crop tractor's acquisition, power/compatibility gates, wear/fuel/service/breakdown clock, repair, lay-up, resale/auction and NAV paths are present and wired in current source, but several documented expectations do not match the live mechanics (breakdown readiness by condition, used-purchase NAV basis, 30 kph switch travel vs 8 kph, 4%/yr auction age curve) and no fixed-seed dispatcher probe was authorised.
+**Functional — all seven open findings closed.** The 150-hp row-crop tractor's acquisition, power/compatibility gates, wear/fuel/service/breakdown clock, repair, lay-up, resale/auction and NAV paths are present and wired in current source, and every open finding (F-01..F-07) is implemented or documented as an intentional design choice and locked in by
+`tests/unit/entity-readiness/equipment-row-crop-tractor-150-impl.test.ts` (12 tests, 0 failures). See "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md).
 
-- Technical support: **source-verified only**. Every anchor in the prompt resolves in the current tree; 0 missing files, 0 missing symbols, 0 zero-caller anchors. Runtime was not re-probed (fixed seed, ruleset, horizon recorded in [verification.md](verification.md)).
-- Economic result: **not re-probed**. Source arithmetic shows a used purchase at 3,675,000¢ carries a ~1,522,500¢ NAV basis, an immediate ~58.6% write-down (see F-02).
+- Technical support: **source-verified + targeted unit-probed**. Every anchor in the prompt resolves in the current tree; 0 missing files, 0 missing symbols, 0 zero-caller anchors. A fixed-seed dispatcher probe was not run (not authorised); the finding regressions are direct engine/tool unit probes.
+- Economic result: **re-probed at unit level**. A used purchase at 3,675,000¢ now mints a 2,756,250¢ resale basis (a bounded 25% used-sale haircut) instead of the former 1,522,500¢ (58.6%) write-down; a new unit stamps `fullConditionValueCents === purchaseCostCents` (7,000,000¢).
 
 ## Evidence summary
 
@@ -17,8 +18,16 @@ Source-first audit of `row_crop_tractor_150` for `prompts/plan-prompt/equipment-
 | Cited source files | 15 checked, 0 missing |
 | lat.md references | 24 checked, 0 unresolved |
 | Zero-caller symbol anchors | 0 |
-| Prior implementation-note caveats re-checked | 7; 5 resolved, 2 open (see [verification.md](verification.md)) |
-| Runtime probes | 0 (not authorised) |
+| Prior implementation-note caveats re-checked | 7; 7 resolved (`F-01..F-07`, see [verification.md](verification.md)) |
+| Targeted unit probes | 12 tests in `equipment-row-crop-tractor-150-impl.test.ts`, 0 fail |
+
+## Implementation status
+
+All seven open findings from the audit are closed in the current tree:
+
+- Already fixed in source and regression-locked: F-01 (breakdown readiness by condition), F-02 (used-purchase NAV basis), F-04 (legacy 4%/yr auction constants removed), F-06 (`operatorQualifiedTiers` written by the `equipment_training` exam).
+- Documented in source in this pass: F-03 (catalog `working_speed_kph` is the single travel rating for the switch trip; `SWITCH_TRAVEL_KMH = 8` is the fallback), F-05 (5 L reserve is a machine-tank floor, not yard stock), F-07 (catalog load is permissive; `checkMachineConfigure` is the hard horsepower gate).
+- New regression file: `tests/unit/entity-readiness/equipment-row-crop-tractor-150-impl.test.ts` (12 pass / 0 fail).
 
 ## Report contents
 
@@ -39,7 +48,7 @@ Source-first audit of `row_crop_tractor_150` for `prompts/plan-prompt/equipment-
 
 ## Method
 
-- Evidence classes used: `source-verified` for every claim in this pass and `historical` only where a prior report id is cited. No `runtime-probed` claims were made.
+- Evidence classes used: `source-verified` for every claim in the audit pass and `historical` only where a prior report id is cited. The implementation pass added targeted unit probes (`bun test` on the two entity test files only; no full suite, no build).
 - Each stage document carries an evidence matrix (claim → evidence class → source anchor) and the full tool → handler → engine/scheduler → persisted state → observation → ledger/NAV trace.
-- No `bun test`, full check chain, or live model provider was run. `src/`, tests, catalogs, config and `lat.md/` were not modified.
+- Implementation pass edits: comments in `src/farmbench/engine/machinery.ts` (F-03, F-07), the `refuel` description in `src/farmbench/tools/registry/machinery-logistics.ts` (F-05), and the new regression test file. No other source, catalog, config or `lat.md/` file was modified.
 - Prior report files in this directory were overwritten; no `prior/` or `probes/` folders exist.

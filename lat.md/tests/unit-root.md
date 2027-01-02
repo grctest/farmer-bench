@@ -86,9 +86,9 @@ Covers [[tests/coop-call.test.ts]] with 6 tests.
 
 ## credit-authority
 
-Verifies credit authority: rate separation: get_credit_status keeps rateBps on the persisted rating; get_lender_status keeps rateBps on the persisted rating; the 14-day fallback is published advisory without a disbursement.
+Verifies GDC-01..GDC-09: credit rate separation, guarded guaranteed credit, calibrated denial screen, guaranteed spread, single lag authority, observable pending disbursements, availability parity and year-scoped plans.
 
-Covers [[tests/credit-authority.test.ts]] with 8 tests.
+Covers [[tests/credit-authority.test.ts]] with 21 tests.
 
 ## crop-harvest-quality
 

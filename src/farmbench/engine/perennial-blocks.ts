@@ -39,6 +39,7 @@ import type {
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
+import { structureCarriedNavCents } from './structure-nav-basis.ts';
 import { FROST_HARDINESS_PROVISIONAL_CROP_IDS } from './water-rights.ts';
 import {
   fieldWeatherProfileForField,
@@ -90,6 +91,10 @@ declare module './state/field-state.ts' {
      * legacy records and then the whole field is planted.
      */
     readonly acres?: number;
+    /** Chilling hours accumulated in the current dormant season. */
+    readonly chillHoursAccumulated?: number;
+    /** Start year of the dormant season the chill hours belong to. */
+    readonly chillSeasonStartYear?: number;
   }
   interface FieldHistoryEntry {
     /**
@@ -269,7 +274,8 @@ export const FAST_BEARING_PERENNIAL_PROVISIONAL = {
 
 const FAST_BEARING_PROVISIONAL_HAIRCUT_PCT = 50;
 
-function fastBearingProvisionalHaircutPct(): number {
+/** Provisional haircut applied to the strawberry band, percent. */
+export function fastBearingProvisionalHaircutPct(): number {
   const source = findSource(
     SOURCE_REGISTER,
     FAST_BEARING_PERENNIAL_PROVISIONAL.constantId,
@@ -314,6 +320,23 @@ export type TrainingSystem = (typeof TRAINING_SYSTEMS)[number];
 
 /** Upper bound on retained annual yield observations per block. */
 export const MAX_BLOCK_YIELD_HISTORY = 4;
+
+/**
+ * Deterministic first-bearing quality factor before seed noise (`0.25 + 1/1.5`).
+ * Purpose: pre-commitment readouts for a provisional crop must not advertise
+ * more than the harvest path settles on a normal seed, so the estimate applies
+ * the same first-bearing age term `perennialBlockFactor` uses (ignoring the
+ * 0.97–1.0 day noise, which is disclosed separately).
+ */
+export const FIRST_BEARING_QUALITY_FACTOR =
+  Math.round((0.25 + 1 / 1.5) * 1000) / 1000;
+
+/**
+ * Worst-case yield multiplier from a dormancy-breaking chill shortfall. A
+ * warm winter lowers bearing quality but never eliminates the crop; a fully
+ * chilled dormant season leaves the multiplier at exactly 1.
+ */
+export const CHILL_SHORTFALL_MIN_FACTOR = 0.75;
 
 /**
  * Crop-load uplift (%) a block carries when it is not thinned in the current
@@ -382,6 +405,22 @@ export function perennialBlockValueCents(
 
 /** Fruit grades refused at every outlet; only a paid disposal clears them. */
 export const FRUIT_REFUSED_GRADES: readonly string[] = ['sample'];
+
+/**
+ * True when a fruit lot's persisted grade, or the grade it carried into a
+ * post-harvest line, is refused at every outlet. A post-harvest line rewrites
+ * `grade`, so the source stamp is part of the gate: a refused grade cannot be
+ * re-labelled into a saleable one.
+ */
+export function isRefusedFruitGrade(lot: {
+  readonly grade?: string | null;
+  readonly preProcessingGrade?: string | null;
+}): boolean {
+  return (
+    FRUIT_REFUSED_GRADES.includes(lot.grade ?? '') ||
+    FRUIT_REFUSED_GRADES.includes(lot.preProcessingGrade ?? '')
+  );
+}
 
 /** Refusal code shared by the fruit quality gate and its paid disposal. */
 export const FRUIT_QUALITY_REFUSAL_CODE = 'QUALITY_REFUSED' as const;
@@ -526,7 +565,9 @@ export function establishBlock(
     fishPondForField(state, fieldId) !== undefined ||
     field.cropStand !== undefined ||
     field.enterpriseUse !== undefined ||
-    field.energyUse !== undefined
+    field.energyUse !== undefined ||
+    (field.intercrop !== undefined &&
+      field.intercrop.terminatedYearIndex === undefined)
   ) {
     return {
       ok: false,
@@ -540,7 +581,20 @@ export function establishBlock(
     plantedAcres,
   );
   if (state.finance.cashCents < costCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        fieldId,
+        cropId,
+        acres: plantedAcres,
+        requiredCents: costCents,
+        availableCents: state.finance.cashCents,
+        shortfallCents: costCents - state.finance.cashCents,
+        enablingTool: 'request_credit',
+        enablingTools: ['request_credit', 'borrow_operating_line'],
+      },
+    };
   }
   // Successor consumer: a replant onto a field with a diseased orchard
   // predecessor inherits the published host-group pressure; a clean field
@@ -791,14 +845,11 @@ export function recordBlockYield(
     ...field,
     perennialBlock: {
       ...block,
-      yieldHistory: [
-        ...block.yieldHistory,
-        {
-          year: clock.yearIndex,
-          score: Math.min(1, Math.round(yieldScore * 100) / 100),
-          ...(advisory ? { advisory: true as const } : {}),
-        },
-      ].slice(-MAX_BLOCK_YIELD_HISTORY),
+      yieldHistory: boundedYieldHistory(block.yieldHistory, {
+        year: clock.yearIndex,
+        score: Math.min(1, Math.round(yieldScore * 100) / 100),
+        ...(advisory ? { advisory: true as const } : {}),
+      }),
     },
   };
   return { ...state, fields };
@@ -822,12 +873,18 @@ export function recordBlockWinterInjury(
   if (field === undefined || block === undefined) return state;
   if (!Number.isFinite(injuryPct)) return state;
   const clamped = Math.max(0, Math.min(100, Math.round(injuryPct)));
+  // Winter injury is cumulative within a block's life: a milder later frost
+  // must never erase damage already caused this season. Only the paid
+  // `pruneBlock` recovery clears the stamp.
+  const existing = Math.max(0, Math.min(100, block.frostInjuryPct ?? 0));
+  const next = Math.max(existing, clamped);
+  if (next <= existing) return state;
   const fields = [...state.fields];
   fields[index] = {
     ...field,
     perennialBlock: {
       ...block,
-      frostInjuryPct: clamped,
+      frostInjuryPct: next,
       lastFrostInjuryYearIndex: clock.yearIndex,
     },
   };
@@ -987,6 +1044,114 @@ export function diseasePressureStampedField(
   return stamped.fields[0] ?? field;
 }
 
+/** Length of the crop's dormant chill window in crop-year days. */
+export function perennialDormantWindowDays(profile: {
+  readonly dormantStartDay: number;
+  readonly dormantEndDay: number;
+}): number {
+  return profile.dormantStartDay <= profile.dormantEndDay
+    ? profile.dormantEndDay - profile.dormantStartDay + 1
+    : DAYS_PER_CROP_YEAR - profile.dormantStartDay + profile.dormantEndDay + 1;
+}
+
+/** Start year of the dormant season containing `day` (wrap-safe). */
+export function perennialChillSeasonStartYear(
+  day: number,
+  profile: { readonly dormantStartDay: number },
+  yearIndex: number,
+): number {
+  return day >= profile.dormantStartDay ? yearIndex : yearIndex - 1;
+}
+
+/**
+ * Stateless chilling-hours estimate for a block, from the current soil temp
+ * and the days elapsed since the dormant window opened. Used as the advisory
+ * view fallback for legacy blocks that carry no persisted chill stamp.
+ */
+export function perennialChillAccumulatedHours(
+  field: Pick<FieldState, 'soil'>,
+  block: PerennialBlockState,
+  profile: {
+    readonly dormantStartDay: number;
+    readonly dormantEndDay: number;
+  },
+  clock: SimClock,
+): number {
+  const dormantSeasonElapsedDays =
+    clock.day >= profile.dormantStartDay
+      ? clock.day - profile.dormantStartDay
+      : DAYS_PER_CROP_YEAR - profile.dormantStartDay + clock.day;
+  const daysSinceEstablishment =
+    clock.yearIndex === block.establishedYearIndex
+      ? Math.max(0, clock.day - block.establishedDay)
+      : (clock.yearIndex - block.establishedYearIndex) * DAYS_PER_CROP_YEAR +
+        clock.day -
+        block.establishedDay;
+  const chillDays = Math.min(
+    dormantSeasonElapsedDays,
+    perennialDormantWindowDays(profile),
+    Math.max(0, daysSinceEstablishment),
+  );
+  return (
+    Math.round(
+      chillDays * nightChillHoursForSoilTemp(field.soil.temperatureC) * 10,
+    ) / 10
+  );
+}
+
+/**
+ * Live weather/Night caller: persists the dormant-season chilling hours a
+ * block accumulates each Night. A new dormant season resets the stamp; a Night
+ * outside the window leaves it untouched so the completed winter is readable
+ * afterwards. No ledger move.
+ */
+export function chillStampedField(
+  state: FarmState,
+  field: FieldState,
+  clock: SimClock,
+): FieldState {
+  const block = field.perennialBlock;
+  if (block === undefined) return field;
+  if (clock.phase !== 'night') return field;
+  const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
+  if (profile === undefined) return field;
+  const seasonStartYear = perennialChillSeasonStartYear(
+    clock.day,
+    profile,
+    clock.yearIndex,
+  );
+  const previous =
+    block.chillSeasonStartYear === seasonStartYear
+      ? Math.max(0, block.chillHoursAccumulated ?? 0)
+      : 0;
+  const credit = inWindow(
+    clock.day,
+    profile.dormantStartDay,
+    profile.dormantEndDay,
+  )
+    ? nightChillHoursForSoilTemp(field.soil.temperatureC)
+    : 0;
+  const next = Math.round((previous + credit) * 10) / 10;
+  if (
+    next === (block.chillHoursAccumulated ?? 0) &&
+    block.chillSeasonStartYear === seasonStartYear
+  ) {
+    return field;
+  }
+  const fields = [...state.fields];
+  const index = fields.findIndex((candidate) => candidate.id === field.id);
+  if (index < 0) return field;
+  fields[index] = {
+    ...field,
+    perennialBlock: {
+      ...block,
+      chillHoursAccumulated: next,
+      chillSeasonStartYear: seasonStartYear,
+    },
+  };
+  return fields[index] ?? field;
+}
+
 /**
  * Successor consumer for a field coming out of a block: scales base rotation pressure
  * by persisted block disease, so a clean succession stays neutral and a diseased one
@@ -1077,8 +1242,9 @@ type PerennialYieldEntry = PerennialBlockState['yieldHistory'][number];
 /**
  * Inserts one history entry in year order and trims to the bounded history.
  * Purpose: the newest real harvest record must never be evicted by a burst of
- * older skipped-year markers; trimming drops skipped markers first and only
- * falls back to the oldest entry when nothing else can be dropped.
+ * advisory observations or older skipped-year markers; trimming drops advisory
+ * entries first, then skipped markers, and only falls back to the oldest entry
+ * when nothing else can be dropped.
  */
 function boundedYieldHistory(
   history: readonly PerennialYieldEntry[],
@@ -1091,12 +1257,17 @@ function boundedYieldHistory(
     ...history.slice(insertAt < 0 ? history.length : insertAt),
   ];
   while (next.length > MAX_BLOCK_YIELD_HISTORY) {
-    const skippedIndex = next.findIndex((item) => item.skipped === true);
-    if (skippedIndex < 0) {
-      next.shift();
+    const advisoryIndex = next.findIndex((item) => item.advisory === true);
+    if (advisoryIndex >= 0) {
+      next.splice(advisoryIndex, 1);
       continue;
     }
-    next.splice(skippedIndex, 1);
+    const skippedIndex = next.findIndex((item) => item.skipped === true);
+    if (skippedIndex >= 0) {
+      next.splice(skippedIndex, 1);
+      continue;
+    }
+    next.shift();
   }
   return next;
 }
@@ -1133,6 +1304,51 @@ function backfillSkippedYears(
     }
   }
   return next;
+}
+
+/**
+ * Live Night caller: marks a bearing block that reached the last day of a
+ * crop year with no real harvest record as skipped. A skip is history, not a
+ * harvest, so the biennial mean and slot stay honest. No ledger move.
+ */
+export function skippedYearMarkedField(
+  state: FarmState,
+  field: FieldState,
+  clock: SimClock,
+): FieldState {
+  const block = field.perennialBlock;
+  if (block === undefined) return field;
+  if (clock.phase !== 'night' || clock.day !== DAYS_PER_CROP_YEAR) {
+    return field;
+  }
+  const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
+  if (profile === undefined) return field;
+  const age = clock.yearIndex - block.establishedYearIndex + 1;
+  if (age < profile.bearingAgeYears) return field;
+  if (
+    block.yieldHistory.some(
+      (entry) =>
+        entry.year === clock.yearIndex &&
+        entry.advisory !== true &&
+        entry.skipped !== true,
+    )
+  ) {
+    return field;
+  }
+  if (
+    block.yieldHistory.some(
+      (entry) => entry.year === clock.yearIndex && entry.skipped === true,
+    )
+  ) {
+    return field;
+  }
+  const marked = recordBlockSkippedYear(
+    { ...state, fields: [field] },
+    field.id,
+    clock,
+    clock.yearIndex,
+  );
+  return marked.fields[0] ?? field;
 }
 
 /**
@@ -1415,6 +1631,12 @@ export function harvestBlock(
     valueCents,
     grade,
     fruitSaleBasis: FRUIT_INSTANT_SALE_BASIS,
+    // A sample-grade lot is refused at every sale outlet: stamp the same
+    // persisted refusal the shared safety gate reads, so the lot carries no
+    // realizable NAV and the paid disposal path can clear it.
+    ...(FRUIT_REFUSED_GRADES.includes(grade)
+      ? { refusalReason: 'fruit_sample_grade' }
+      : {}),
     ...(provisional
       ? {
           provisional: true,
@@ -1495,7 +1717,11 @@ export function sellPerennialFruitLot(
         readonly provisionalUnhaircutValueCents?: number | null;
       };
     }
-  | { readonly ok: false; readonly code: string } {
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    } {
   const lot = state.inventory.find((item) => item.id === lotId) as
     | (InventoryLotState & {
         readonly provisional?: boolean;
@@ -1525,12 +1751,24 @@ export function sellPerennialFruitLot(
   // Quality-refusal gate: a failed grade mints no revenue here, at donation,
   // processing, or a forced sale. The refusal carries the outlet that can
   // still take the sound-but-low lot; truly unsound lots use paid disposal.
-  if (FRUIT_REFUSED_GRADES.includes(lot.grade ?? '')) {
-    return { ok: false, code: FRUIT_QUALITY_REFUSAL_CODE };
+  if (isRefusedFruitGrade(lot)) {
+    return {
+      ok: false,
+      code: FRUIT_QUALITY_REFUSAL_CODE,
+      data: { lotId: lot.id, enablingTool: 'dispose_perennial_fruit' },
+    };
   }
   const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
   if (!lien.allowed) {
-    return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
+    return {
+      ok: false,
+      code: 'SALE_REQUIRES_LIEN_RELEASE',
+      data: {
+        lotId: lot.id,
+        reason: lien.reason,
+        enablingTool: lien.enablingTool,
+      },
+    };
   }
   const priceCentsPerUnit = Math.round(lot.valueCents / lot.quantity);
   if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {
@@ -1619,7 +1857,11 @@ export function disposePerennialFruitLot(
         readonly costCents: number;
       };
     }
-  | { readonly ok: false; readonly code: string } {
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    } {
   const lot = state.inventory.find((item) => item.id === lotId);
   if (lot !== undefined && bushelOnlyLotBlock(lot) !== null) {
     return { ok: false, code: FRUIT_FLOWER_LOT_CODE };
@@ -1630,6 +1872,20 @@ export function disposePerennialFruitLot(
     lot.quantity <= 0
   ) {
     return { ok: false, code: 'NO_SUCH_LOT' };
+  }
+  // A pledged lot is lender collateral: destroying it (even as paid disposal)
+  // must not silently remove the collateral without a release.
+  const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
+  if (!lien.allowed) {
+    return {
+      ok: false,
+      code: 'SALE_REQUIRES_LIEN_RELEASE',
+      data: {
+        lotId: lot.id,
+        reason: lien.reason,
+        enablingTool: 'pay_off_lien',
+      },
+    };
   }
   const costCents = FRUIT_DISPOSAL_COST_CENTS;
   const ledger = postLedgerEntry(
@@ -1667,9 +1923,36 @@ export function disposePerennialFruitLot(
 }
 
 /**
- * Removes a block together with its NAV structure, the supported capital exit: a
- * pledged or missing structure is refused, and an establishment-year harvest
- * settles with no salvage so removal cannot refund its capital.
+ * Share of the carried salvage withheld when a block is removed in the crop
+ * year it was established with no harvest. Purpose: an establish/remove round
+ * trip must not be a free option, so the unwind costs a small non-refundable
+ * share of the capital.
+ */
+export const SAME_YEAR_REMOVAL_CHARGE_PCT = 5;
+
+/**
+ * Withheld salvage on a block removal. A same-year harvest forfeits all
+ * salvage (the year's fruit was already taken); a same-year unwind without a
+ * harvest pays the published charge; a later-year removal keeps full salvage.
+ */
+function blockSameYearRemovalChargeCents(
+  block: PerennialBlockState,
+  field: FieldState,
+  yearIndex: number,
+  carriedSalvageCents: number,
+): number {
+  if (block.establishedYearIndex !== yearIndex) return 0;
+  const harvestedThisYear = field.lastPerennialHarvestYearIndex === yearIndex;
+  return harvestedThisYear
+    ? carriedSalvageCents
+    : Math.round((carriedSalvageCents * SAME_YEAR_REMOVAL_CHARGE_PCT) / 100);
+}
+
+/**
+ * Removes a block together with its NAV structure, the supported capital exit:
+ * a pledged or missing structure is refused, an establishment-year harvest
+ * settles with no salvage, and a same-year unwind pays the removal charge so
+ * removal cannot refund the full establishment capital.
  */
 export function removeBlock(
   state: FarmState,
@@ -1719,23 +2002,16 @@ export function removeBlock(
   // already been written down by nightly wear. Crediting the undepreciated
   // establishment cost would mint cash above the removed asset basis.
   const carriedSalvageCents = Math.max(0, structure.resaleValueCents);
-  const structureWithBasis = structure as typeof structure & {
-    readonly fullResaleValueCents?: number;
-  };
-  const navBasisCents = Math.max(
-    0,
-    structureWithBasis.fullResaleValueCents ??
-      structureWithBasis.resaleValueCents,
+  // The NAV basis is the value `computeNav` actually carries (full basis less
+  // the condition write-down), so a storm-damaged block cannot report a
+  // haircut that includes the damage twice.
+  const navBasisCents = structureCarriedNavCents(structure);
+  const sameYearRemovalChargeCents = blockSameYearRemovalChargeCents(
+    block,
+    field,
+    clock.yearIndex,
+    carriedSalvageCents,
   );
-  // A harvest in the establishment year has already taken the year's fruit;
-  // returning the full structure resale on top would refund the establishment
-  // capital and turn establish/harvest/remove into a repeatable free option.
-  const harvestedThisYear =
-    field.lastPerennialHarvestYearIndex === clock.yearIndex;
-  const sameYearRemovalChargeCents =
-    block.establishedYearIndex === clock.yearIndex && harvestedThisYear
-      ? carriedSalvageCents
-      : 0;
   const salvageValueCents = carriedSalvageCents - sameYearRemovalChargeCents;
   const removedDiseasePct = Math.max(
     0,
@@ -1850,6 +2126,41 @@ export function perennialBlockFactor(
   // Persisted stand disease drags bearing through the published health factor;
   // no disease stamp means health 1 and an exactly neutral multiplier.
   factor *= perennialBlockHealthFactor(blockStandHealth01(block));
+  // Dormancy-breaking chill: once a full dormant season has closed after the
+  // block was established, persisted chilling hours below the profile
+  // requirement lower the factor (a warm winter is a real yield risk). A fully
+  // chilled winter and a legacy block without a chill stamp are neutral.
+  const chillSeasonStartYear = perennialChillSeasonStartYear(
+    clock.day,
+    profile,
+    clock.yearIndex,
+  );
+  const dormantSeasonElapsedDays =
+    clock.day >= profile.dormantStartDay
+      ? clock.day - profile.dormantStartDay
+      : DAYS_PER_CROP_YEAR - profile.dormantStartDay + clock.day;
+  const establishedOrdinal =
+    block.establishedYearIndex * DAYS_PER_CROP_YEAR + block.establishedDay;
+  const chillSeasonStartOrdinal =
+    chillSeasonStartYear * DAYS_PER_CROP_YEAR + profile.dormantStartDay;
+  const chillSeasonClosed =
+    dormantSeasonElapsedDays >= perennialDormantWindowDays(profile);
+  const chillHours =
+    block.chillSeasonStartYear === chillSeasonStartYear
+      ? block.chillHoursAccumulated
+      : undefined;
+  if (
+    profile.chillHours > 0 &&
+    chillSeasonClosed &&
+    establishedOrdinal <= chillSeasonStartOrdinal &&
+    chillHours !== undefined
+  ) {
+    const chillRatio = Math.min(
+      1,
+      Math.max(0, chillHours) / profile.chillHours,
+    );
+    factor *= Math.max(CHILL_SHORTFALL_MIN_FACTOR, chillRatio);
+  }
   const history = block.yieldHistory.filter(
     (entry) => entry.advisory !== true && entry.skipped !== true,
   );
@@ -1887,7 +2198,11 @@ export function perennialBlockView(
       readonly yearsToBearing: number;
       /** Planted block area in acres (defaults to the whole field). */
       readonly blockAcres: number;
+      /** Crop-year index in which the block first bears (`est + bearingAge - 1`). */
+      readonly bearingYearIndex: number;
       readonly trainingSystem: string;
+      /** Yield multiplier published for the block's training system. */
+      readonly trainingSystemYieldFactor: number;
       readonly cropLoadPct: number;
       /** Engine target the thin decision is scored against. */
       readonly targetCropLoadPct: number;
@@ -1899,6 +2214,8 @@ export function perennialBlockView(
       readonly bearing: boolean;
       /** Undepreciated establishment cost carried as a NAV-bearing asset, cents. */
       readonly netBookValueCents: number;
+      /** Resale value of the block's `PERENNIAL-<fieldId>` NAV structure, cents. */
+      readonly structureValueCents: number;
       /** True when the bearing year, yield and price are plan estimates. */
       readonly provisional?: boolean;
       /** Constant id of the provisional estimate, for the disclosure text. */
@@ -1947,7 +2264,15 @@ export function perennialBlockView(
       readonly establishmentCostCentsPerAcre: number;
       /** Bearing-year gross revenue per acre at profile yield and price, cents. */
       readonly bearingGrossRevenueCentsPerAcre: number;
-      /** Years of bearing-year gross revenue to repay establishment cost. */
+      /** Per-acre annual care cost (prune + thin) from the crop profile, cents. */
+      readonly annualCareCostCentsPerAcre: number;
+      /** Bearing-year gross revenue per acre less annual care, cents. */
+      readonly bearingNetRevenueCentsPerAcre: number;
+      /**
+       * Crop years from establishment to repay the establishment cost: the
+       * juvenile years before first bearing plus ceil(establishment / (bearing
+       * gross - annual care)). A block cannot repay on gross alone.
+       */
       readonly paybackYears: number;
       /** Whether payback lands after the scored run horizon. */
       readonly paybackBeyondHorizon: boolean;
@@ -1981,27 +2306,18 @@ export function perennialBlockView(
       state.clock.yearIndex === block.establishedYearIndex &&
       state.clock.day <= block.establishedDay
     );
-  // Current dormant-season chill, derived from the same per-night credit the
-  // winter-wheat path uses; clamped to days since establishment.
-  const dormantSeasonElapsedDays =
-    state.clock.day >= profile.dormantStartDay
-      ? state.clock.day - profile.dormantStartDay
-      : DAYS_PER_CROP_YEAR - profile.dormantStartDay + state.clock.day;
-  const daysSinceEstablishment =
-    state.clock.yearIndex === block.establishedYearIndex
-      ? Math.max(0, state.clock.day - block.establishedDay)
-      : (state.clock.yearIndex - block.establishedYearIndex) *
-          DAYS_PER_CROP_YEAR +
-        state.clock.day -
-        block.establishedDay;
-  const chillDays = Math.min(
-    dormantSeasonElapsedDays,
-    Math.max(0, daysSinceEstablishment),
+  // Current dormant-season chill: prefer the persisted Night-accumulated
+  // stamp and fall back to the stateless estimate for legacy blocks.
+  const chillSeasonStartYear = perennialChillSeasonStartYear(
+    state.clock.day,
+    profile,
+    state.clock.yearIndex,
   );
   const chillAccumulatedHours =
-    Math.round(
-      chillDays * nightChillHoursForSoilTemp(field.soil.temperatureC) * 10,
-    ) / 10;
+    block.chillSeasonStartYear === chillSeasonStartYear &&
+    block.chillHoursAccumulated !== undefined
+      ? Math.round(Math.max(0, block.chillHoursAccumulated) * 10) / 10
+      : perennialChillAccumulatedHours(field, block, profile, state.clock);
   const trainingSystem = isTrainingSystem(block.trainingSystem)
     ? block.trainingSystem
     : 'open_center';
@@ -2020,14 +2336,39 @@ export function perennialBlockView(
     Number.isFinite(blockStructure.resaleValueCents)
       ? blockStructure.resaleValueCents
       : netBookValueCents;
+  const estimateHaircutPct =
+    cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+      ? fastBearingProvisionalHaircutPct()
+      : 0;
+  const estimateQualityFactor =
+    cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+      ? FIRST_BEARING_QUALITY_FACTOR
+      : 1;
+  // The bearing readout is the value the harvest path can actually settle: a
+  // provisional crop is discounted by its published haircut and the
+  // deterministic first-bearing age factor. Calibrated profiles are 1/1.
   const bearingGrossRevenueCentsPerAcre = Math.round(
-    profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
+    profile.yieldLbPerAcreAtBearing *
+      profile.priceCentsPerLb *
+      estimateQualityFactor *
+      (1 - estimateHaircutPct / 100),
   );
+  // Payback is measured in crop years from establishment and prices the
+  // annual prune + thin care against each bearing year: gross revenue alone
+  // understates the real break-even by the juvenile years and the care cost.
+  const annualCareCostCentsPerAcre = Math.round(
+    profile.pruneCostCentsPerAcre + profile.thinCostCentsPerAcre,
+  );
+  const bearingNetRevenueCentsPerAcre = Math.max(
+    0,
+    bearingGrossRevenueCentsPerAcre - annualCareCostCentsPerAcre,
+  );
+  const juvenileYears = Math.max(0, profile.bearingAgeYears - 1);
   const paybackYears =
-    bearingGrossRevenueCentsPerAcre > 0
-      ? Math.ceil(
-          profile.establishmentCostCentsPerAcre /
-            bearingGrossRevenueCentsPerAcre,
+    bearingNetRevenueCentsPerAcre > 0
+      ? juvenileYears +
+        Math.ceil(
+          profile.establishmentCostCentsPerAcre / bearingNetRevenueCentsPerAcre,
         )
       : horizonYears + 1;
   const paybackBeyondHorizon = paybackYears > horizonYears;
@@ -2097,6 +2438,8 @@ export function perennialBlockView(
     thinDue,
     establishmentCostCentsPerAcre: profile.establishmentCostCentsPerAcre,
     bearingGrossRevenueCentsPerAcre,
+    annualCareCostCentsPerAcre,
+    bearingNetRevenueCentsPerAcre,
     paybackYears,
     paybackBeyondHorizon,
     cropLoadPct: block.cropLoadPct ?? profile.targetCropLoadPct,
@@ -2169,20 +2512,13 @@ export function perennialBlockRemovalPreview(
   );
   if (structure === undefined) return undefined;
   const carriedSalvageCents = Math.max(0, structure.resaleValueCents);
-  const structureWithBasis = structure as typeof structure & {
-    readonly fullResaleValueCents?: number;
-  };
-  const navBasisCents = Math.max(
-    0,
-    structureWithBasis.fullResaleValueCents ??
-      structureWithBasis.resaleValueCents,
+  const navBasisCents = structureCarriedNavCents(structure);
+  const sameYearRemovalChargeCents = blockSameYearRemovalChargeCents(
+    block,
+    field,
+    state.clock.yearIndex,
+    carriedSalvageCents,
   );
-  const harvestedThisYear =
-    field.lastPerennialHarvestYearIndex === state.clock.yearIndex;
-  const sameYearRemovalChargeCents =
-    block.establishedYearIndex === state.clock.yearIndex && harvestedThisYear
-      ? carriedSalvageCents
-      : 0;
   const salvageValueCents = carriedSalvageCents - sameYearRemovalChargeCents;
   return {
     structureId,
@@ -2250,6 +2586,11 @@ function nextWindowOpen(
   endDay: number,
   yearIndex: number,
 ): { readonly nextOpenDay: number; readonly nextOpenYearIndex: number } {
+  // While the window is open today, the next opening is today: reporting the
+  // start day reads as "closed" to an agent inside an open window.
+  if (inWindow(day, startDay, endDay)) {
+    return { nextOpenDay: day, nextOpenYearIndex: yearIndex };
+  }
   const fullyPassed = startDay <= endDay && day > endDay;
   return {
     nextOpenDay: startDay,

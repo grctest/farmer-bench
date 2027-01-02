@@ -139,3 +139,79 @@ model provider were run.
 - `lat.md` references unresolved: 0
 - Runtime probes run: 0
 - Findings recorded: 12 (3 High, 7 Medium, 2 Low)
+
+---
+
+## Post-remediation verification (2027-01-01)
+
+Every command below was run in this pass on the fixed tree. Only targeted
+suites were executed (no full sweep, no build, no golden regeneration).
+
+### New regression suite
+
+`bun test tests/unit/fence-entity-readiness.test.ts` → **23 pass, 0 fail**
+(covers FENCE-01..12; 23 tests, 75 assertions).
+
+### Re-run existing suites touched by the changes
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/backlog-r17-agent1.test.ts` | 2 pass, 0 fail |
+| `bun test tests/unit/engine/farm-security.test.ts` | 21 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/automation-security-camera.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/gate-access-projection.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/asset-fixes-infrastructure.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/ditch-entity-readiness.test.ts` | 22 pass, 0 fail |
+| `bun test tests/infrastructure-observation.test.ts` | 5 pass, 0 fail |
+
+Stale contract expectations updated to the new opening-fence/deterrence
+baseline: `tests/unit/backlog-r17-agent1.test.ts` (factor product includes
+`fenceShare`), `tests/unit/engine/farm-security.test.ts` (baseline factor 0.7,
+theft loss multiplied by the deterrence factor),
+`tests/unit/entity-readiness/automation-security-camera.test.ts` (camera share
+times the healthy-fence deterrrence).
+
+### Formatting
+
+`bunx biome check` on all 14 touched source/test files → no errors after
+`bunx biome check --write` fixed the import order in
+`src/farmbench/tools/registry/housing.ts` and the new test file.
+
+### lat.md
+
+`bun run lat check` → 328 diagnostics, all pre-existing except the
+`fence-entity-readiness` section added to
+`lat.md/tests/unit-entity-readiness.md` (leading paragraph shortened below the
+250-character cap after the run). New `@lat` mention resolves to the new
+section.
+
+### Unrelated pre-existing failures observed while narrowing
+
+These were reproduced with the opening fence removed and/or are in unrelated
+domains; they are not caused by this work:
+
+- `tests/unit/final-assets-infrastructure.test.ts` → 7 pass, 1 fail
+  (`generatorUsable` needs an automation seam / `autoTransferSource`).
+- `tests/unit/entity-readiness/equipment-grain-bin-and-silo.test.ts` → 21 pass,
+  4 fail (`DUPLICATE_STRUCTURE`, `UNKNOWN_LOT`).
+- `tests/unit/engine/housing-grazing.test.ts` → 12 pass, 1 fail (combined NAV
+  additivity, unrelated to fencing; still fails without the opening fence).
+
+### Commands actually run (full list)
+
+```
+bun test tests/unit/fence-entity-readiness.test.ts
+bun test tests/unit/backlog-r17-agent1.test.ts
+bun test tests/unit/engine/farm-security.test.ts
+bun test tests/unit/entity-readiness/automation-security-camera.test.ts
+bun test tests/unit/engine/gate-access-projection.test.ts
+bun test tests/unit/asset-fixes-infrastructure.test.ts
+bun test tests/unit/ditch-entity-readiness.test.ts
+bun test tests/infrastructure-observation.test.ts
+bun test tests/unit/final-assets-infrastructure.test.ts
+bun test tests/unit/entity-readiness/equipment-grain-bin-and-silo.test.ts
+bun test tests/unit/engine/housing-grazing.test.ts
+bunx biome check <touched files>
+bunx biome check --write <touched files>
+bun run lat check
+```

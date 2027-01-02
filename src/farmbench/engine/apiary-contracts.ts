@@ -37,6 +37,8 @@ export interface PollinationOffer {
   readonly cropId?: string;
   readonly settlementRisk: string;
   readonly observationOnly?: boolean;
+  /** rent-in: external beekeeper supplies hives; internal: own colonies. */
+  readonly direction?: 'rent-in' | 'internal';
   readonly acres?: number;
   readonly requiredHives?: number;
   readonly requiredHivesPerAcre?: number;
@@ -255,11 +257,11 @@ export function pollinationOffers(
       entry.colony.healthPct > 0 &&
       !reserved.has(entry.colony.id),
   ).length;
-  if (maxHives === 0) return [];
   // The farm is the beekeeper in this market: it rents its own colonies out.
   // The district beekeeper neighbour is the named counterparty on every offer
   // (and on the accepted contract) so `inspect_contracts` says who is on the
-  // other side instead of leaving the identity implicit.
+  // other side instead of leaving the identity implicit. The same neighbour is
+  // the external provider for a rent-in offer when the farm has no apiary.
   const beekeeperNeighbour = state.neighbours?.find(
     (neighbour) => neighbour.kind === 'beekeeper',
   );
@@ -302,6 +304,7 @@ export function pollinationOffers(
   // A field-less calendar offer stays available next to farm-field offers so
   // a honey-focused keeper always has a paid rent-out outlet.
   const calendarOffer = (): PollinationOffer | undefined => {
+    if (maxHives === 0) return undefined;
     if (fieldId !== undefined || cropId !== undefined) return undefined;
     if (startDay > endDay) return undefined;
     return {
@@ -322,7 +325,8 @@ export function pollinationOffers(
     };
   };
   if (bloomWindows.length > 0) {
-    const windowOffers = bloomWindows
+    const internalOffers = bloomWindows
+      .filter(() => maxHives > 0)
       .map((window) => ({
         offerId: `POLL-${yearIndex}-${window.fieldId}`,
         yearIndex,
@@ -333,6 +337,7 @@ export function pollinationOffers(
         // that plainly instead of advertising an uncollectable per-hive fee.
         feeCentsPerHive,
         internalService: true,
+        direction: 'internal' as const,
         feePayableCentsPerHive: 0,
         maxHives,
         ...counterparty,
@@ -354,6 +359,44 @@ export function pollinationOffers(
         settlementRisk: window.settlementRisk,
       }))
       .filter((offer) => !refunded(offer.offerId));
+    const rentInOffers = bloomWindows
+      .map((window) => {
+        const shortfall = Math.max(0, window.requiredHives - maxHives);
+        if (shortfall === 0) return undefined;
+        return {
+          offerId: `POLL-${yearIndex}-${window.fieldId}-RENTIN`,
+          yearIndex,
+          startDay: window.startDay,
+          endDay: window.endDay,
+          feeCentsPerHive,
+          internalService: false,
+          direction: 'rent-in' as const,
+          feePayableCentsPerHive: feeCentsPerHive,
+          maxHives: window.requiredHives,
+          ...counterparty,
+          fieldId: window.fieldId,
+          cropId: window.cropId,
+          acres: window.acres,
+          requiredHives: window.requiredHives,
+          requiredHivesPerAcre: window.requiredHivesPerAcre,
+          ...coverageFor(window.requiredHives, window.cropId),
+          feeBasis:
+            'external beekeeper service: the farm pays the per-hive fee at booking and settlement scales by delivered hives, forage, anthesis heat and bloom overlap',
+          ...(window.observationOnly ? { observationOnly: true } : {}),
+          ...(window.projected && !window.observationOnly
+            ? {
+                advisory:
+                  'projected bloom window: re-check manage_bees action=offers before bloom; the window moves as GDD accrues',
+              }
+            : {}),
+          settlementRisk: window.settlementRisk,
+        };
+      })
+      .filter(
+        (offer): offer is NonNullable<typeof offer> => offer !== undefined,
+      )
+      .filter((offer) => !refunded(offer.offerId));
+    const windowOffers = [...internalOffers, ...rentInOffers];
     const fallback = calendarOffer();
     return fallback === undefined || refunded(fallback.offerId)
       ? windowOffers

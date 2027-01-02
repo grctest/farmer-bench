@@ -8,6 +8,7 @@ import { type Static, Type } from '@sinclair/typebox';
 import { validateCatalogValue } from '../catalog/validate.ts';
 import { clockAtTick } from './clock.ts';
 import { isFlowerCropId } from './flower-contract.ts';
+import { BLOOM_CROPS } from './pollination-crops.ts';
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Documents and label constraints]]
 // @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
@@ -509,12 +510,56 @@ export function carryoverPlantBackMet(
   return plantBackMet(elapsedDays, carryoverPlantBackDays(carryover));
 }
 
+/** Whether a crop-protection product leaves a soil herbicide residue. */
+export function isHerbicideProductId(productId: string): boolean {
+  return productId.toLowerCase().includes('herbicide');
+}
+
+/**
+ * Soil carryover after one spray pass. Only herbicide products leave a
+ * residue: a full label-rate pass adds 0.25 scaled by the applied fraction,
+ * and an under-dosed pass adds a further 0.1 for the forced retreatment.
+ */
+export function herbicideCarryoverAfterSpray(input: {
+  readonly current: number;
+  readonly productId: string;
+  readonly appliedRateLPerAcre: number;
+  readonly maxRateLPerAcre?: number;
+  readonly underDosed?: boolean;
+}): number {
+  if (!isHerbicideProductId(input.productId)) return input.current;
+  assertFinite(input.current, 'herbicide carryover');
+  assertFinite(input.appliedRateLPerAcre, 'applied rate');
+  const maxRate = input.maxRateLPerAcre;
+  const fraction =
+    maxRate !== undefined && Number.isFinite(maxRate) && maxRate > 0
+      ? input.appliedRateLPerAcre / maxRate
+      : 1;
+  const dosePenalty = input.underDosed === true ? 0.1 : 0;
+  return Math.min(
+    1,
+    Math.max(0, input.current) + Math.max(0, fraction) * 0.25 + dosePenalty,
+  );
+}
+
 /** Whether pollinator protection allows the application right now. */
 export function pollinatorAllowed(
   label: ProductLabel,
-  conditions: Pick<ApplicationConditions, 'bloomActive' | 'coloniesForaging'>,
+  conditions: Pick<
+    ApplicationConditions,
+    'bloomActive' | 'coloniesForaging' | 'cropId'
+  >,
 ): boolean {
   if (label.bloomRestricted !== true) return true;
+  // Bloom protection is about nectar/forage: a wind-pollinated crop (small
+  // grains, corn) flowers without attracting foraging colonies, so the label
+  // restriction does not gate a head-stage spray on it.
+  if (
+    conditions.cropId !== undefined &&
+    !BLOOM_CROPS.includes(conditions.cropId)
+  ) {
+    return true;
+  }
   return !(
     conditions.bloomActive === true && conditions.coloniesForaging === true
   );
@@ -1142,6 +1187,8 @@ export interface WeedPassTiming {
   readonly cropStage?: string;
   readonly rowSpacingM?: number;
   readonly operatorSkill?: number;
+  /** Configured working depth in metres; deeper than safe slices crop roots. */
+  readonly workingDepthM?: number;
 }
 
 /** Bounded timing/skill outcome for one mechanical weed pass. */
@@ -1150,7 +1197,18 @@ export interface WeedPassOutcome {
   readonly injuryPct: number;
   readonly lateCanopy: boolean;
   readonly lowSkill: boolean;
+  readonly tooDeep: boolean;
 }
+
+/**
+ * Safe working depth for a row hoe. Purpose: a hoe run deeper than the root
+ * zone slices crop roots, so a configured `workingDepthM` above this bound is
+ * both disclosed at activation and booked as extra injury at settlement.
+ */
+export const HOE_SAFE_WORKING_DEPTH_M = 0.05;
+
+/** Extra injury booked when a configured hoe depth exceeds the safe bound. */
+export const HOE_TOO_DEEP_INJURY_PCT = 0.05;
 
 const LATE_CANOPY_STAGES: ReadonlySet<string> = new Set([
   'flowering',
@@ -1173,6 +1231,10 @@ export function weedPassTimingOutcome(input: WeedPassTiming): WeedPassOutcome {
     input.rowSpacingM !== undefined &&
     Number.isFinite(input.rowSpacingM) &&
     input.rowSpacingM < 0.3;
+  const tooDeep =
+    input.workingDepthM !== undefined &&
+    Number.isFinite(input.workingDepthM) &&
+    input.workingDepthM > HOE_SAFE_WORKING_DEPTH_M;
   const efficacyFactor = lateCanopy
     ? lowSkill
       ? 0.6
@@ -1182,9 +1244,12 @@ export function weedPassTimingOutcome(input: WeedPassTiming): WeedPassOutcome {
       : 1;
   const injuryPct = Math.min(
     0.15,
-    (lateCanopy ? 0.06 : 0) + (lowSkill ? 0.05 : 0) + (tightRows ? 0.04 : 0),
+    (lateCanopy ? 0.06 : 0) +
+      (lowSkill ? 0.05 : 0) +
+      (tightRows ? 0.04 : 0) +
+      (tooDeep ? HOE_TOO_DEEP_INJURY_PCT : 0),
   );
-  return { efficacyFactor, injuryPct, lateCanopy, lowSkill };
+  return { efficacyFactor, injuryPct, lateCanopy, lowSkill, tooDeep };
 }
 
 /** Mechanical seedbank multiplier after a pass at the given efficacy. */
@@ -1200,6 +1265,38 @@ export function mechanicalSeedbankAfter(
   const next =
     Math.max(0, seedbank) * (1 - 0.5 * Math.max(0, Math.min(1, efficacy)));
   return Math.max(0, Math.min(1, next));
+}
+
+/**
+ * Post-spray weed seedbank for one chemical pass. Purpose: the whole-field
+ * completion path and the per-zone spray outcome must share one authority so a
+ * zoned spray debits the same seedbank as an unzoned one. Owner: application
+ * constraints; Sync: a full-rate herbicide kills half the standing seedbank,
+ * under-dosed/streaky passes bank escapes, and large weeds at full herbicide
+ * rate keep a 0.35 escape floor.
+ */
+export function weedSeedbankAfterSpray(input: {
+  readonly seedbank: number;
+  readonly stage: WeedStage;
+  readonly isHerbicide: boolean;
+  readonly efficacy: number;
+  readonly underDosed: boolean;
+}): number {
+  if (!Number.isFinite(input.seedbank) || !Number.isFinite(input.efficacy)) {
+    throw new RangeError('weed seedbank and efficacy must be finite');
+  }
+  const seedbank = Math.max(0, Math.min(1, input.seedbank));
+  const efficacy = Math.max(0, Math.min(1, input.efficacy));
+  if (input.underDosed || efficacy < 0.85) {
+    return Math.min(1, seedbank + 0.08 * (1 - efficacy + 0.5));
+  }
+  if (input.stage === 'large' && input.isHerbicide) {
+    return Math.min(1, Math.max(0.35, seedbank * (1 - 0.3 * efficacy)));
+  }
+  if (input.isHerbicide) {
+    return Math.max(0, seedbank * (1 - 0.5 * efficacy));
+  }
+  return seedbank;
 }
 
 /** Sub-label dosing threshold as a share of the label maximum rate. */
@@ -2211,11 +2308,15 @@ export const CONSTRUCT_MISUSE_HOURS_UPLIFT_PCT = 0.25;
 export function constructAttachmentGate(input: {
   readonly attachmentId: string;
   readonly subTask: ConstructSubTask;
+  /** Catalog-published suitable sub-tasks; takes precedence over the table. */
+  readonly suitableConstructTasks?: readonly ConstructSubTask[];
   readonly actualLoadT?: number;
   readonly ratedLoadT?: number;
   readonly misuseOverride?: boolean;
 }): ConstructAttachmentGate {
-  const suitable = ATTACHMENT_CONSTRUCT_SUITABILITY[input.attachmentId];
+  const suitable =
+    input.suitableConstructTasks ??
+    ATTACHMENT_CONSTRUCT_SUITABILITY[input.attachmentId];
   if (suitable !== undefined && !suitable.includes(input.subTask)) {
     if (input.misuseOverride !== true) {
       return {

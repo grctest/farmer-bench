@@ -6,6 +6,25 @@ tree on 2026-12-29. No source, test, catalog, config or `lat.md/` file was modif
 
 ## Verdict
 
+**Functional** for the end-to-end entity loop after the 2027-01-02 implementation pass.
+
+- Technical support: **implemented and verified**. Both provisional profile keys resolve, are
+  ranked by real weather conditions (so `potato_blackleg` is selectable), persist pressure into
+  potato state during their susceptible window, and settle a proportional yield/grade loss at
+  harvest. Booking and Night charging price a scouted/settled provisional profile at its own
+  3,800¢/acre (PVY) or 3,200¢/acre (blackleg) cost. Scouting discloses provisional provenance,
+  susceptible stages, stage eligibility and the next enabling tool; threshold alerts fire for a
+  scouted provisional profile with the same disclosure; both profiles carry register rows.
+- Economic result: **established by unit and harvest-level verification** (not a 365-day
+  profit probe). The treatment cost is charged from state at the profile's published price, and
+  a high PVY pressure lowers the harvested lot value against a clean stand with no phantom loss at
+  zero pressure.
+- Remaining verification limits: a full fixed-seed 365-day dispatcher run was not executed in this
+  parallel work pass, and the deprecation/regeneration of golden/reference artifacts that assumed
+  the old insertion-order provisional tie-break was intentionally skipped.
+
+### Original audit verdict (2026-12-29, preserved as audit evidence)
+
 **Not functional** for the end-to-end entity loop.
 
 - Technical support: **partial, advisory-only**. Both profile keys resolve, their published constants

@@ -115,14 +115,14 @@
   },
   {
     "name": "get_nitrogen_guidance",
-    "description": "Crop N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley, winter wheat, sorghum and canola. Read-only; no rate is applied.",
+    "description": "Crop N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley, winter wheat, sorghum, canola and sunflower. Read-only; no rate is applied.",
     "domain": "observe",
     "action": "get_nitrogen_guidance",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_nitrogen_guidanceInput",
-      "description": "Crop N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley, winter wheat, sorghum and canola. Read-only; no rate is applied.",
+      "description": "Crop N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley, winter wheat, sorghum, canola and sunflower. Read-only; no rate is applied.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

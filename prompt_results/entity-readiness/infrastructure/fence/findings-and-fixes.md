@@ -349,3 +349,59 @@ failed (the tool spreads itself with `failed` untouched).
 
 Each fix needs a unit test in `tests/unit/`; the positive/negative patterns are
 included in the per-finding sections above.
+
+---
+
+## Implementation status (2027-01-01)
+
+Re-derived against the current tree and closed every finding below. Each is
+**Implemented and verified** by a targeted regression test in
+`tests/unit/fence-entity-readiness.test.ts` (23 tests, all passing) or by a
+re-run committed test set. Nothing is blocked.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| FENCE-01 | High | Implemented and verified (already in tree; confirmed) | `src/farmbench/engine/infrastructure-service.ts#infrastructureDueOrigin` (`lastInspectedYearIndex + 1`), `#infrastructureOverdueDays`, `#infrastructureDaysUntilDue` (no `-0`) | `FENCE-01` tests: on-time day-140 inspection → `overdueDays 0`, `daysUntilDue 364` on day 141, 0 on year-1 day 140 with no failure; never-inspected still reads 365 |
+| FENCE-02 | High | Implemented and verified | `src/farmbench/engine/scenario.ts` (`perimeter_fence` structure `infrastructureAssetId`, opening `fence` asset in `OPENING_INFRASTRUCTURE`), `src/farmbench/engine/housing.ts#paddockFenceDown`, `src/farmbench/tools/registry/housing.ts#invokeFenceCheck` (names failed asset; repairs it) | `FENCE-02` tests: opening link present; storm-damaged opening fence ≤ 20 → failed, `theftExposureFactor > 1`, `fence_check` returns `FENCE_DOWN` with `failedAssetIds`, repair restores both |
+| FENCE-03 | High | Implemented and verified | `src/farmbench/engine/farm-security.ts#THEFT_DETERRENCE_BY_ASSET` (0.3), `#theftDeterrenceFromAssets`, `theftDeterrenceBreakdown.fenceShare` | `FENCE-03` tests: healthy fence `fenceShare 0.7` / `factor 0.7`; no fence → 1; failed fence climbs to 0.82 and `theftExposureFactor > 1`; `expectedLossAvoidedCentsPerYear ≥ 15_000` (= one repair) |
+| FENCE-04 | Medium | Implemented and verified (already in tree; confirmed) | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_MONTHLY_WEAR_PCT` (0.5) in `advanceInfrastructureNight` on the 30-day cadence | `FENCE-04` test: day-30 Night tick lowers condition below 100 |
+| FENCE-05 | Medium | Implemented and verified (already in tree; confirmed) | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` calls `applyInfrastructureConstruction`; notice `INFRASTRUCTURE_CONSTRUCTED` | `FENCE-05` test: completion gains +10 once, emits the notice, replay is a no-op |
+| FENCE-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` adds `constructAvailable` and `constructEnablingTool` (`start_work_order` / `buy_machine`) | `FENCE-06` test: opening fleet reports `constructAvailable:false`, `constructEnablingTool:'buy_machine'` |
+| FENCE-07 | Medium | Implemented and verified (already in tree; confirmed) | `src/farmbench/engine/agronomy.ts` reads `field.infrastructureServiceFactor`; `applyInfrastructureServiceDerates` persists it | `FENCE-07` test: a failed field fence lowers the persisted field factor below 1 |
+| FENCE-08 | Medium | Implemented and verified (already in tree; confirmed) | `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` uses `infrastructureDaysUntilDue`; `src/farmbench/engine/observe-views.ts` asset rows carry `overdueDays`, `enablingTool`, `repairCostCents` | `FENCE-08` test: status and observation agree on `daysUntilDue`/`overdueDays` and expose the enabling fields |
+| FENCE-09 | Medium | Implemented and verified | `src/farmbench/engine/housing.ts#validatePastureAssignment` returns `failedAssetIds`/`failedKinds`; propagated in `registry/housing.ts`, `registry/field-work.ts`, `registry/leases.ts` | `FENCE-09` tests: failed fence returns `PASTURE_ASSET_FAILED` with id/kind/`repair_infrastructure_asset`; clean field passes |
+| FENCE-10 | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` caps `exposurePctFor` at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` (15); `#applyStructureWeatherDamage` honours `fieldId` even when `assetIds` is supplied | `FENCE-10` tests: field flood with runoff stamps loses exactly 15; field A storm leaves field B fence at 100 |
+| FENCE-11 | Low | Implemented and verified (already in tree; confirmed) | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` returns `failed: asset.failed === true` | `FENCE-11` test: re-inspection of a failed fence reports `failed:true` |
+| FENCE-12 | Low | Implemented and verified | (1) default id sequence in `registry/infrastructure.ts#register_infrastructure_asset`; (2) dispose derates (in tree); (3) construct clears notice stamps (in tree); (4) `observe-alerts.ts#NOTICE_TOOL_BY_CODE` adds `INFRASTRUCTURE_FAILED_*`, `INFRASTRUCTURE_INSPECTION_DUE`, `INFRASTRUCTURE_STORM_DAMAGE`; storm notice split in `applyStructureWeatherDamage`; (5) `events.ts` books `assetWriteDownCents` via `addEventDamage`; (6) year-scoped inspection RNG (in tree) | `FENCE-12` tests: same-day default ids distinct; dispose restores field factor; construct clears `lastFailureNoticeYearIndex`; notice map resolves fence/inspection/storm codes; asset-only storm books NAV write-down and emits `INFRASTRUCTURE_STORM_DAMAGE`; inspection stamps the year |
+
+### Intentional behavior changes
+
+- The opening `perimeter_fence` structure and an opening healthy `fence`
+  infrastructure asset are one book. The asset is linked by
+  `structure.infrastructureAssetId`, so NAV is unchanged (linked assets are
+  excluded from the unlinked-asset NAV sum), but the opening state now contains
+  one extra infrastructure asset row (`perimeter_fence`).
+- A healthy perimeter fence earns a 0.3 theft deterrence share
+  (`theftDeterrenceFromAssets`), so an untouched opening farm's
+  `theftDeterrenceFactor` is 0.7 rather than 1.0. Stale expectations in
+  `tests/unit/engine/farm-security.test.ts`,
+  `tests/unit/entity-readiness/automation-security-camera.test.ts` and
+  `tests/unit/backlog-r17-agent1.test.ts` were updated. A failed fence still
+  adds the exposure uplift.
+- `fence_check` now reports `FENCE_DOWN` (with `failedAssetIds` and
+  `repair_infrastructure_asset`) when a farm-wide fence/gate asset is failed;
+  `repair:true` repairs both the paddock flag and the failed asset, charging the
+  asset's repair cost as well.
+- Flood exposure is capped at the published 15% (runoff can lift a lower
+  severity to the ceiling, never past it).
+- Asset-only storm damage emits `INFRASTRUCTURE_STORM_DAMAGE` (enabling tool
+  `repair_infrastructure_asset`) and its NAV write-down is booked on the event.
+
+### Artifacts affected
+
+`buildStartingState` now includes an extra `perimeter_fence` infrastructure
+asset and the theft deterrence baseline is 0.7. Golden/reference state hashes,
+observation snapshots and any fixture that enumerates opening infrastructure
+assets are stale and must be regenerated by the owning pipeline (not
+regenerated here per the task constraints). No committed reference artifact was
+recomputed in this pass.

@@ -1,5 +1,4 @@
 /** Agent tool for standing rosters, specialties, authority and exams. */
-import { isCareTask } from '../../engine/care.ts';
 import { externalLaborAllowed } from '../../engine/labour-management.ts';
 import { operatorQualifiedForOperation } from '../../engine/scheduler/index.ts';
 import { WORK_ORDER_OPERATIONS } from '../../engine/scheduler/work-orders.ts';
@@ -7,8 +6,11 @@ import type { FarmState } from '../../engine/state/types.ts';
 import {
   advanceStandingDuties,
   attemptCertification,
+  isStandingDutyTask,
   isWorkerSpecialtyId,
   runDutyRound,
+  STANDING_DUTY_TASKS,
+  setMachineryStandingDuty,
   setSpendLimit,
   setSprayStandingDuty,
   setStandingDuty,
@@ -40,9 +42,21 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
       name: 'manage_workforce',
       domain: 'labor',
       action: 'manage_workforce',
+      actions: [
+        'hire',
+        'roster',
+        'spray_duty',
+        'field_duty',
+        'run_round',
+        'gaps',
+        'spend_limit',
+        'specialty',
+        'status',
+        'certify',
+      ],
       phase: 'M/A/E',
       description:
-        'Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.',
+        'Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, book a machinery field duty (action=field_duty) that rosters a machine_operator on a day cadence with the same attendance roll and day-scoped hours, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -113,8 +127,12 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
               ? rawAssignees.map((item) => String(item))
               : [stringArgAny(input, 'workerId', 'worker_id')];
             const intervalDays = numberArg(input, 'intervalDays', 1);
-            if (!isCareTask(task)) {
-              return { state, code: 'VALIDATION_ERROR', data: { task } };
+            if (!isStandingDutyTask(task)) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: { task, allowedTasks: STANDING_DUTY_TASKS },
+              };
             }
             const result = setStandingDuty(
               state,
@@ -178,6 +196,38 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 };
           }
+          case 'field_duty': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const rawAssignees = input['assignees'];
+            const assignees = Array.isArray(rawAssignees)
+              ? rawAssignees.map((item) => String(item))
+              : [stringArgAny(input, 'workerId', 'worker_id')];
+            const intervalDays = numberArg(input, 'intervalDays', 1);
+            const result = setMachineryStandingDuty(
+              state,
+              assignees,
+              intervalDays,
+              state.clock,
+              fieldId.length === 0 ? undefined : fieldId,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { id: result.data.id, assignees, intervalDays },
+                }
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: {
+                    fieldId,
+                    assignees,
+                    ...(result.data?.enablingTool === undefined
+                      ? {}
+                      : { enablingTool: result.data.enablingTool }),
+                  },
+                };
+          }
           case 'run_round': {
             const dutyId = stringArgAny(input, 'dutyId', 'duty_id');
             const workerId = stringArgAny(input, 'workerId', 'worker_id');
@@ -205,6 +255,8 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'gaps': {
             const roster = standingDutiesFor(state);
+            const sprayRoster = state.extendedSystems?.sprayStandingDuties;
+            const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
             return {
               state,
               code: 'OK' as const,
@@ -218,6 +270,20 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
                 })),
                 completions: roster?.completions.length ?? 0,
                 overdue: standingDutyAlerts(state).map((alert) => alert.id),
+                // Spray rosters publish their publishable field and due state
+                // so a starved spray duty is visible in the same readout.
+                sprayDuties: (sprayRoster?.duties ?? []).map((duty) => ({
+                  id: duty.id,
+                  fieldId: duty.fieldId ?? null,
+                  assignees: [...duty.assignees],
+                  intervalDays: duty.intervalDays,
+                  lastDoneDay: duty.lastDoneDay,
+                  due:
+                    nowOrdinal -
+                      (duty.lastDoneYearIndex * 365 + duty.lastDoneDay) >=
+                    duty.intervalDays,
+                })),
+                sprayCompletions: (sprayRoster?.completions ?? []).length,
               },
             };
           }

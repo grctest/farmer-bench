@@ -94,9 +94,7 @@ describe('land fixes: auctions and observation', () => {
       bidCentsPerAcre: 10_000_000,
     });
     expect(outOfBand.code).toBe('VALIDATION_ERROR');
-    expect(
-      (outOfBand.data as { allowed?: unknown }).allowed,
-    ).toBeDefined();
+    expect((outOfBand.data as { allowed?: unknown }).allowed).toBeDefined();
     expect(session.harnessErrors).toHaveLength(0);
   });
 
@@ -220,6 +218,10 @@ describe('land fixes: auctions and observation', () => {
             owned('crp_ready_strip_35', 'C'),
             owned('river_bottom_80', 'A'),
           ],
+        },
+        programsState: {
+          applications: ['acreage_report:0:cover_mix:10:1'],
+          funds: {},
         },
       },
     });

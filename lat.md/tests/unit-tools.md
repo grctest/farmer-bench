@@ -354,6 +354,12 @@ Verifies disaster aid notice days: a timely claim from the event day pays; calle
 
 Covers [[tests/unit/tools/enh-disaster-notice-days.test.ts]] with 8 tests.
 
+## feed-disaster-aid-readiness
+
+Verifies feed disaster-aid readiness: the 45-day lag crosses the year boundary, filing acreage is capped by one field, filing requires the kind pair, status lists active unfiled events, and caller rates and unknown kinds are rejected.
+
+Covers [[tests/unit/tools/feed-disaster-aid-readiness.test.ts]] with 19 tests.
+
 ## enh-eqip-binding
 
 Verifies EQIP field/practice binding: a bound, evidenced practice pays once; an unbound claim is refused with a reason and enabling tool; a claim with no completed practice work on the field is refused.

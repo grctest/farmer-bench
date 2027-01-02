@@ -49,3 +49,5 @@
 
 - **CE-07 (Medium)** — duplicate/conflict refusals are non-specific and mis-hinted.
 - **CE-04 (High)** — enrollment accepts a field with a standing crop.
+
+**Post-implementation note (2027-01-01):** Stage verdict is now **Pass**. `enrollLandEnterprise` returns distinct refusal codes — `DUPLICATE_ENROLLMENT`, `FIELD_ALREADY_ENROLLED`, `FIELD_CROP_IN_PROGRESS` — and `enablingToolForEnrollFailure` maps each to the tool that resolves it (`PRECONDITION_FAILED` remains the tenure case and still points at `create_lease`). Evidence: `tests/unit/engine/land-enterprises.test.ts`, `v6-conservation-lease-fixes.test.ts` (CF-03), probe stage-5 re-enroll.

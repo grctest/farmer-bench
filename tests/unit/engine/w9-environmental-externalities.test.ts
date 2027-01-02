@@ -205,7 +205,8 @@ describe('ecosystem credit integrity', () => {
       },
     });
     expect(paper.accepted).toBe(false);
-    expect(paper.record.status).toBe('rejected');
+    // A malformed evidence call is retryable and does not latch the year.
+    expect(paper.record.status).toBe('enrolled');
 
     const operationsLog = [
       {
@@ -230,7 +231,52 @@ describe('ecosystem credit integrity', () => {
       loggedActions: ['plant'],
     });
     expect(eligible.ok).toBe(true);
-    const verified = verifyEcosystemCreditsFromState(withLog, {
+    const withInspection: FarmState = {
+      ...withLog,
+      workOrders: [
+        ...withLog.workOrders,
+        {
+          id: 'WO-TP-F-001',
+          operation: 'verify_field',
+          fieldId: field.id,
+          acres: field.acres,
+          machineId: null,
+          operatorId: null,
+          priority: 1,
+          createdTick: state.clock.ticks,
+          dueDay: null,
+          status: 'complete',
+          progressPct: 100,
+          totalDistanceKm: 0,
+          remainingDistanceKm: 0,
+          areaRateAcH: 10,
+          startedTick: state.clock.ticks,
+          lastProgressTick: state.clock.ticks,
+          pausedReason: null,
+          pausedDay: null,
+          pausedYearIndex: null,
+          effectData: { kind: 'verify_field', checkKind: 'dig_check' },
+        } as unknown as FarmState['workOrders'][number],
+      ],
+      extendedSystems: {
+        ...withLog.extendedSystems,
+        verification: {
+          outcomes: [
+            {
+              key: `WO-TP-F-001:dig_check:${state.clock.yearIndex}:${state.clock.day}`,
+              workOrderId: 'WO-TP-F-001',
+              checkKind: 'dig_check',
+              finding: 'PASS',
+              reasons: [],
+              reworkHours: 0,
+              yearIndex: state.clock.yearIndex,
+              day: state.clock.day,
+            },
+          ],
+        },
+      },
+    };
+    const verified = verifyEcosystemCreditsFromState(withInspection, {
       record,
       program,
       evidence: {

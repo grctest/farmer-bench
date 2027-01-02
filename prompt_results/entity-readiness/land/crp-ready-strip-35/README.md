@@ -1,13 +1,15 @@
 # CRP-ready strip 35 — FarmBench entity readiness audit
 
-Static audit of the single parcel `crp_ready_strip_35` for `prompts/plan-prompt/land-05-crp-ready-strip-35.md`, re-derived from current source on 2026-12-29.
+Static audit of the single parcel `crp_ready_strip_35` for `prompts/plan-prompt/land-05-crp-ready-strip-35.md`, re-derived from current source on 2026-12-29. Implementation status was re-verified on 2027-01-01 (see *Implementation status* below and the section appended to [findings-and-fixes.md](findings-and-fixes.md)).
 
 ## Verdict
 
-**Partially functional.**
+**Functional (post-implementation).** Every finding below is implemented and verified with targeted tests; no item is left as a follow-up or blocked.
 
-- **Technical support: partial.** The parcel, direct purchase/sale, soil, rotation, zones, tile drainage, auctions, CRP enrollment and Night rental all have live source paths. The program loop is not yet trustworthy: CRP pays on the wrong day, breach enforcement can be evaded, displayed enrollment effects are not persisted, and late lease creation avoids cash rent.
-- **Economic viability: not established.** No fixed-seed dispatcher probe was authorized or run. Source-derived arithmetic shows the CRP rental is positive relative to the catalog reserve, but that arithmetic is not a runtime result and it is distorted by CRP-02/CRP-03/CRP-04.
+- **Technical support: full.** The parcel, direct purchase/sale, soil, rotation, zones, tile drainage, auctions, CRP enrollment and Night rental all have live source paths, and the formerly broken seams are closed: CRP pays on the calibrated day 275, breach enforcement reads persisted violations and reconciles a post-payment planting, late lease creation posts every elapsed installment, and `crpEnrollmentEffects` is consumed by the lease-rent gate and disclosed by the field status.
+- **Economic viability: source-supported, not runtime-probed.** No fixed-seed 365-day dispatcher probe was run. Source-derived arithmetic shows the CRP rental (936,250¢) is positive relative to the catalog reserve; implementation-side evidence is listed in `findings-and-fixes.md#implementation-status`.
+
+> Original 2026-12-29 audit verdict (kept for the record): **Partially functional** — technical support partial (CRP-02/03/04 wrong day, evadable breach, late-lease rent gap, display-only effects); economic viability not established. All of those findings are now **Implemented and verified** — see the implementation status section.
 
 ## Audit frame
 
@@ -15,7 +17,7 @@ Static audit of the single parcel `crp_ready_strip_35` for `prompts/plan-prompt/
 - Ruleset: `realism_v1` (the single realism mode; zones and 1 m grid defaults).
 - Opening scenario: canonical `buildStartingState` farm, `standard` difficulty, day 1, year 0.
 - Horizon: 365 crop days / 1,460 phase ticks.
-- Runtime probes: **not performed**; all findings and pass/fail statements below are `source-verified`, with source-derived arithmetic marked as such. Committed artifacts were used only as leads, not as proof of current behaviour.
+- Runtime probes: **not performed** in the original audit; all findings and pass/fail statements below are `source-verified`, with source-derived arithmetic marked as such. Committed artifacts were used only as leads, not as proof of current behaviour. The implementation pass ran targeted `bun test` regressions (see `verification.md`).
 
 ## Stage verdicts
 
@@ -76,3 +78,18 @@ Prior caveats: L-02 advisory-only land-rights/lease quote helpers remain advisor
 - Followed `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → normalization/validation → handler → engine mutation → Night/tick caller → observation → ledger/NAV → invariants.
 - Confirmed single registrations for the audited tools and phase gates (`*` for reads, `M/A/E` for mutations).
 - No source, test, catalog, configuration or `lat.md/` files were changed. `prior/` and `probes/` were not present and were not touched.
+
+## Implementation status (2027-01-01)
+
+Every finding is implemented and verified. See [findings-and-fixes.md](findings-and-fixes.md) for the per-finding status table with files, symbols and test evidence.
+
+Verification run in this pass:
+- `bun test tests/unit/entity-readiness/crp-implementation.test.ts` — 26 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/crp-ready-strip-35-impl.test.ts` — 12 pass / 0 fail.
+- `bun test tests/lease-settlement.test.ts tests/field-history.test.ts` — 14 pass / 0 fail.
+- `bun test tests/unit/land-auction-fixes.test.ts tests/unit/land-fixes-auctions-observation.test.ts` — 21 pass / 2 fail; both failures are a shared-tree `gridRef` invariant added by another worker (`field F-901 gridRef is invalid`), unrelated to this report.
+- `bun test tests/unit/engine/enh-slice-16b.test.ts tests/unit/land-fixes-tenure.test.ts` — 18 pass / 0 fail.
+- `bun test tests/unit/engine/crp-carbon-double-dip.test.ts tests/unit/engine/enh-night-exactly-once.test.ts` — 14 pass / 0 fail.
+- `bun test tests/unit/w2-compliance.test.ts tests/unit/backlog-agent2.test.ts` — 30 pass / 0 fail.
+- `bunx tsc --noEmit` — exit 0.
+- `bunx biome check` on the touched files — no errors (remaining items are non-blocking pre-existing warnings).

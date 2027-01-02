@@ -21,3 +21,5 @@
 ## Stage verdict
 
 **Fully functional for grade/shrink (source-verified); temperature is not advanced by the Night writer (F3, Low).** Decay is a single Night writer with an observable readout and a NAV consequence. Not runtime-probed.
+
+**Post-implementation status:** F3 is closed and verified — `lat.md/crop-operations.md` records grain temperature as a bin-entry/aeration fact, and a regression test locks the Night pass behaviour. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status).

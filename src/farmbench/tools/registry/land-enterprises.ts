@@ -47,10 +47,26 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
         type: 'object',
         additionalProperties: false,
         properties: {
-          fieldId: { type: 'string' },
-          field_id: { type: 'string' },
-          kind: { type: 'string' },
-          acres: { type: 'number' },
+          fieldId: {
+            type: 'string',
+            description: 'Field to enroll; accepts field_id as an alias.',
+          },
+          field_id: {
+            type: 'string',
+            description: 'Field to enroll; snake_case alias of fieldId.',
+          },
+          kind: {
+            type: 'string',
+            enum: publishedLandEnterpriseBands().map((band) => band.id),
+            description:
+              'Published land enterprise id: a conservation easement pays rent per acre and removes cropping; a hunting lease pays a smaller fee with a safety duty.',
+          },
+          acres: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            description:
+              'Acres of the field to enroll; cannot exceed the field acreage.',
+          },
         },
         allOf: [
           {
@@ -68,8 +84,11 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
           {
             required: ['kind', 'acres'],
             properties: {
-              kind: { type: 'string' },
-              acres: { type: 'number' },
+              kind: {
+                type: 'string',
+                enum: publishedLandEnterpriseBands().map((band) => band.id),
+              },
+              acres: { type: 'number', exclusiveMinimum: 0 },
             },
           },
         ],
@@ -249,10 +268,10 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
         additionalProperties: false,
         properties: {},
       },
-      invoke: (state) => ({
+      invoke: (state, _args, context) => ({
         state,
         code: 'OK',
-        data: landEnterpriseStatusView(state),
+        data: landEnterpriseStatusView(state, context?.catalog),
       }),
     },
   },

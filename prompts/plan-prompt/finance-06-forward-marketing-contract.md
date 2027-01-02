@@ -44,7 +44,7 @@ Walk every one of these financial instrument-specific stages and decide whether 
 
 2. **Opening and eligibility.** Verify the opening tool checks the published eligibility and capacity gates, charges or credits cash once, records the position with a unique id and dates, and that a rejected opening posts nothing.
 
-3. **Pricing and settlement math.** Verify that the instrument is priced and settled from persisted state with integer cents, bounded inputs and the published constants, not from a caller label: `contractSettlementCents` and `CONTRACT_FALLBACK_FACTOR = 0.8` price delivery and default.
+3. **Pricing and settlement math.** Verify that the instrument is priced and settled from persisted state with integer cents, bounded inputs and the published constants, not from a caller label: the forward premium (`FORWARD_PREMIUM_BPS`), shortfall penalty (`FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT`), `MIN_PRICE_FEE_BPS`, `BUYER_DEFAULT_HAIRCUT_PCT` and `CONTRACT_FEE_BANDS` price delivery and default. (Note: `contractSettlementCents` is the specialty-contract payout helper and `CONTRACT_FALLBACK_FACTOR = 0.8` is the no-open-contract harvest fallback; neither prices forward delivery/default.)
 
 4. **Nightly life and deadlines.** Verify the instrument's nightly or annual lifecycle (accrual, margin, premium decay, notice and payment days) runs in `src/farmbench/engine/finance/`/the relevant system, with a specific deadline and a non-destructive missed-deadline path.
 
@@ -64,7 +64,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/engine/markets.ts#ForwardMarketingContract`, `src/farmbench/engine/market-sale-paths.ts#contractSettlementCents`, `#CONTRACT_FALLBACK_FACTOR`, `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` — that delivery and default are priced from state. 
+- `src/farmbench/engine/markets.ts#ForwardMarketingContract`, `src/farmbench/engine/market-sale-paths.ts#contractSettlementCents`, `#CONTRACT_FALLBACK_FACTOR`, `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` — that delivery and default are priced from state (`settleDueForwardContracts`, `FORWARD_PREMIUM_BPS`, `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT`, `CONTRACT_FEE_BANDS`; `contractSettlementCents`/`CONTRACT_FALLBACK_FACTOR` are not the forward authorities). 
 - `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy`, `#indemnityCents`, `src/farmbench/engine/options.ts#optionPremiumCentsPerUnit`, `#shouldExerciseOption`, `#settleOptionPosition`, `src/farmbench/engine/negotiation.ts#createNegotiationSession` — that the instrument's math is live and bounded.
 - `src/farmbench/engine/markets.ts#ForwardMarketingContract`, `#FUTURES_INITIAL_MARGIN_RATE`, `src/farmbench/engine/market-system.ts#futuresSettlementEntries` — that forward and futures positions settle from market truth.
 - `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#reputationPriceMultiplier`, `#recordDefaultReputation`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/finance-credit.ts` — that standing and tools are exposed once with complete schemas.

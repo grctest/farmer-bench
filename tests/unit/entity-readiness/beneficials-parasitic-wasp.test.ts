@@ -122,7 +122,7 @@ describe('PW-01 corn_rootworm threshold alert offers the release alternative', (
   });
 
   test('a crop with no published beneficial does not advertise release_beneficials', () => {
-    const base = withStand(buildStartingState(catalog), 'potato');
+    const base = withStand(buildStartingState(catalog), 'winter_wheat', 'flowering');
     const state: FarmState = {
       ...base,
       fields: base.fields.map((field) =>

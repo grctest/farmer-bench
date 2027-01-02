@@ -41,3 +41,7 @@ demands a superset of the documents that status/claim require (FD-04), and the d
 status tool cannot show an active event's notice deadline until a filing already exists
 (FD-05).
 
+
+## Post-remediation status
+
+FD-04 and FD-05 are implemented and verified; see findings-and-fixes.md implementation status.

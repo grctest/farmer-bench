@@ -248,7 +248,9 @@ describe('PP4-08 potato nitrogen reference is agent-visible', () => {
     });
     expect(result.code).toBe('OK');
     expect(dataOf(result)['nitrogenRecommendationLbAc']).toBe(200);
-    expect(dataOf(result)['enablingTool']).toBe('fertilise_field');
+    // Opening inventory carries no P/K stock, so the next useful tool is the
+    // order desk until a delivered lot lands.
+    expect(dataOf(result)['enablingTool']).toBe('order_input');
   });
 
   test('negative: a crop without a reference reports null, not zero', () => {

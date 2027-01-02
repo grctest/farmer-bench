@@ -72,3 +72,36 @@ Re-audit on 2026-12-29 against the current `src/` and `lat.md/` tree for `prompt
 - **Overall:** Partially functional.
 - **Technical support:** instrument is registered, reachable in M/A/E, and the core state machine exists; two High and three Medium defects remain.
 - **Economic result:** not re-probed; the WR-05 non-grain receipt route is a source-verifiable borrowing-base inflation avenue, so the receipt is not economically sound as currently specified.
+
+---
+
+# Implementation verification (2026-01-02)
+
+The audit above is the original evidence and is preserved. This section records the checks run after the fixes.
+
+## Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/collateral-receipt.test.ts` | PASS — 11 pass, 0 fail |
+| `bun test tests/unit/engine/finance-credit-chunk24.test.ts` | PASS — 32 pass, 0 fail |
+| `bun test tests/warehouse-receipt-implementation.test.ts` | PASS — 9 pass, 0 fail |
+| `bun test tests/warehouse-receipt-lifecycle.test.ts` | PASS — 12 pass, 0 fail (new regression suite) |
+| `bunx biome check src/farmbench/engine/observe.ts src/farmbench/engine/observe-views.ts src/farmbench/tools/registry/finance.ts src/farmbench/tools/registry/finance-credit.ts src/farmbench/tools/registry/markets-tool-sell-spot.ts` | PASS — no errors (6 pre-existing warnings) |
+
+## New regression coverage
+
+`tests/warehouse-receipt-lifecycle.test.ts` exercises, end to end through tool invokes and engine helpers:
+
+- WR-06: `sell_spot` with `enforceDelivery: true` guards the elevator lot it will actually sell; two unpledged lots still sell.
+- WR-08: release cycle → `recordCollateralPledge` clears payoff/release markers, re-blocks the sale, leaves one pledge marker.
+- WR-07: `request_credit` refuses an invented id (`UNKNOWN_COLLATERAL`) and an un-receipted grain lot (`INELIGIBLE_COLLATERAL`, `enablingTool: record_warehouse_receipt`); `settleDueCreditDisbursements` drops a pending pledge whose lot is gone and emits `COLLATERAL_PLEDGE_SKIPPED`.
+- WR-09: `buildObservation().lender.pledgedLots[0]` carries `enablingTool` and `payoffCents` (operating-line principal before payoff, 0 after, `release_lien` after); `get_lender_status.pledgedCollateral` mirrors them; a sold pledged lot disappears from both readouts.
+- WR-10: Night limit-order refusal message names `pay_off_lien` before payoff and `release_lien` after.
+- WR-12: `assertStateInvariants` rejects a warehouse receipt on a live non-grain lot and a `lien_release:` without pledge+payoff; a valid cycle passes.
+- WR-13: a repeated `release_lien` returns `alreadyReleased: true`, leaves state identical and adds no notice.
+
+## Limitations recorded
+
+- `lat check` could not be run: the repo has no `lat` CLI binary (`node_modules/@lat.md` present, no `lat` executable, no `lat` script in `package.json`). `lat.md/finance.md` and `lat.md/tool-catalog.md` were edited following the lat-md heading/first-paragraph rules.
+- No 365-day fixed-seed dispatcher probe was run (narrow-verification budget); behavior is covered by the targeted tool-level tests above.

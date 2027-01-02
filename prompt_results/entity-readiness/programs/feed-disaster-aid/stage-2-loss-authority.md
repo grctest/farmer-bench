@@ -39,3 +39,7 @@ genuinely state-bound. The state acreage authority is weakened: the per-event ac
 ceiling is a caller declaration limited only by `farmAcreageForAid`, which itself
 overstates the farm by summing `pastureAcres` on top of `field.acres`.
 
+
+## Post-remediation status
+
+FD-03 is implemented and verified (aidAcreageCeilingFor + fieldId ceiling); see findings-and-fixes.md implementation status.

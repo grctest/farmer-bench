@@ -58,3 +58,34 @@ Read-only inspection only: `rg`, `sed`, `awk`, `cat`, `ls`, and small `python3` 
 - This audit reports `Partially functional`; it does not assign entity profitability.
 - Prior reports were not used to establish current status; the existing report files were overwritten in place, with no `prior/` or `probes/` directories present to touch.
 
+
+## Post-implementation verification (2026-12-29+)
+
+Runtime verification after implementing HC-01..HC-07. The original source-only audit above is kept intact.
+
+### Commands run and results
+
+| Command | Result |
+| --- | --- |
+| `bun test tests/unit/entity-readiness/weeds-herbicide-carryover.test.ts` | 10 pass, 0 fail (new regressions for HC-01..HC-07) |
+| `bun test tests/unit/r58-agent2-projections.test.ts` | 1 pass (plant-back fixture updated to a herbicide spray order) |
+| `bun test tests/unit/engine/crop-care-expansion.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/final-cross-observation.test.ts tests/unit/backlog-r8-agent1.test.ts` | carryover alert test passes; 3 unrelated flowering-projection tests fail from concurrent shared-tree edits |
+| `bunx biome format --write <touched files>` | formatted |
+| `bunx biome check <touched files>` | no new errors from this scope (remaining diagnostics are pre-existing noShadow/noUnusedImports) |
+
+### Regression coverage added
+
+`tests/unit/entity-readiness/weeds-herbicide-carryover.test.ts`:
+
+- HC-01 — zoned `applyZoneDECommit` + `applyZonedSprayFieldSettlement` writes `herbicideCarryover = 0.25`, matching the unzoned pass.
+- HC-02 — insecticide/fungicide full-rate passes leave carryover 0; full-rate herbicide gives 0.25 (plant-back 8 days); under-dosed pass adds the 0.1 penalty.
+- HC-03 — a fresh fungicide after an elapsed herbicide does not re-arm the wait; an unanchored 0.25 residue still refuses `PLANT_BACK_RESIDUE` with `requiredDays: 8`, `herbicideDaysToSafe` and `waitUntilUnavailableReason`.
+- HC-04 — `scout_field` returns residue, band, plant-back days and days-to-safe (0/`clear` on a clean field); the `weed:F-001:carryover` alert names `get_field_status`, whose payload contains the same numbers.
+- HC-05 — weed activation with no cash/credit returns `INSUFFICIENT_CASH` with `dueCents` and `enablingTool`.
+- HC-06 — shipped catalog → `weedLadderSource: 'catalog'`; 900 ¢/ac `weedLadder` row overrides the price; absent row → `constants` (800/1400).
+- HC-07 — `WEED_TOO_LARGE_FOR_MECHANICAL` carries `enablingTool: 'spray_field'`.
+
+### Environment note
+
+Concurrent workers' edits on the shared tree introduce a latent module cycle in `src/farmbench/tools/registry.ts` (`Cannot access 'observeToolEntries' before initialization`) when a test imports `tools/registry/*` entry arrays directly; this is unrelated to these changes and pre-dates them. Regression tests here avoid that import order.

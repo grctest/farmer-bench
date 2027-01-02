@@ -46,6 +46,28 @@ function withDocuments(state: FarmState): FarmState {
   };
 }
 
+/** A qualifying natural event is the persisted evidence that dates a loss. */
+function withLossEvent(state: FarmState, day: number): FarmState {
+  return {
+    ...state,
+    events: [
+      ...state.events,
+      {
+        id: `EVT-LOSS-${day}`,
+        eventId: 'drought',
+        name: 'Drought',
+        day,
+        yearIndex: state.clock.yearIndex,
+        phase: 'morning',
+        startTick: 0,
+        expiresAtTick: 400,
+        severity: 'high' as const,
+        affectedSystems: ['fields'],
+      },
+    ],
+  };
+}
+
 function enrolled(): FarmState {
   const state = buildStartingState(catalog);
   const result = invoke('enroll_insurance', state, {
@@ -103,10 +125,14 @@ describe('midfixes: crop policy status is a settlement gate', () => {
     expect(renewed.state.insurance?.policies?.[0]?.coverageYearIndex).toBe(
       nextYear.clock.yearIndex,
     );
-    const reported = invoke('report_crop_loss', withDocuments(renewed.state), {
-      policyId: 'POL-MIDFIX-1',
-      lossDay: 10,
-    });
+    const reported = invoke(
+      'report_crop_loss',
+      withLossEvent(withDocuments(renewed.state), 10),
+      {
+        policyId: 'POL-MIDFIX-1',
+        lossDay: 10,
+      },
+    );
     expect(reported.code).toBe('OK');
     expect(() => assertStateInvariants(reported.state)).not.toThrow();
   });

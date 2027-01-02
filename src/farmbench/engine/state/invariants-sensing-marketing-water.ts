@@ -1,5 +1,6 @@
 /** Validates the optional sensing, marketing and water state without implementing mechanics. */
 import { type FlowerQualityState, isFlowerGrade } from '../flower-quality.ts';
+import { SENSOR_CATALOG } from '../info-sensors.ts';
 import { MAX_ADVICE_READS } from '../info-state.ts';
 import { FORECAST_SUBMISSION_LIMIT } from '../marketing-plan.ts';
 import { SCOUTING_HISTORY_LIMIT } from '../scouting.ts';
@@ -19,13 +20,21 @@ import type {
   WaterState,
 } from './types.ts';
 
-const SENSOR_KINDS: ReadonlySet<string> = new Set([
+export const SENSOR_KINDS: ReadonlySet<string> = new Set([
   'soil_moisture',
   'soil_probe',
   'weather_station',
   'yield_monitor',
   'herd_collar',
   'imagery',
+]);
+
+/** Kinds an installed `infoNetwork.sensors` record may carry. */
+const INSTALLED_SENSOR_KINDS: ReadonlySet<string> = new Set([
+  'weather_station',
+  'soil_probe',
+  'field_sensor',
+  'market_terminal',
 ]);
 
 const SENSOR_SOURCES: ReadonlySet<string> = new Set([
@@ -71,7 +80,7 @@ const MAX_ROUND5_ENTRIES = 400;
 // @lat: [[invariants#Invariants#Sensing, water, waste, manure]]
 /** Runs every optional sensing, marketing and water structural check. */
 export function assertSensingMarketingWaterState(state: FarmState): void {
-  assertSensors(state.sensors);
+  assertSensors(state.sensors, state.fields);
   assertFieldSensingState(state.fields);
   assertInventoryStorageQuality(state);
   assertStripTrials(state.stripTrials, state);
@@ -84,21 +93,36 @@ export function assertSensingMarketingWaterState(state: FarmState): void {
 }
 
 /** Assert sensors. */
-function assertSensors(sensors: readonly SensorState[] | undefined): void {
+function assertSensors(
+  sensors: readonly SensorState[] | undefined,
+  fields: readonly FieldState[] | undefined,
+): void {
   if (sensors === undefined) return;
   if (!Array.isArray(sensors) || sensors.length > MAX_ROUND5_ENTRIES) {
     throw new TypeError('sensors must be a bounded array');
   }
   const ids = new Set<string>();
+  const fieldIds = new Set((fields ?? []).map((field) => field.id));
   for (const sensor of sensors) {
     if (
       !nonEmpty(sensor.id) ||
       ids.has(sensor.id) ||
       !nonEmpty(sensor.sensorId) ||
+      // A sensor id that is not a catalog row has no published price, noise or
+      // lifetime authority, so it can never be a legitimate install.
+      !SENSOR_CATALOG.some((entry) => entry.id === sensor.sensorId) ||
       !SENSOR_KINDS.has(sensor.kind) ||
       !isYear(sensor.installedYearIndex) ||
       !isDay(sensor.installedDay) ||
       (sensor.fieldId !== undefined && !nonEmpty(sensor.fieldId)) ||
+      (sensor.fieldId !== undefined &&
+        fields !== undefined &&
+        !fieldIds.has(sensor.fieldId)) ||
+      (sensor.fieldId !== undefined &&
+        SENSOR_CATALOG.some(
+          (entry) =>
+            entry.id === sensor.sensorId && entry.coverageAcres === null,
+        )) ||
       (sensor.herdId !== undefined && !nonEmpty(sensor.herdId)) ||
       (sensor.coverageAcres !== undefined &&
         !nonNegativeFinite(sensor.coverageAcres)) ||
@@ -182,6 +206,10 @@ function assertStorageQuality(
     (quality.cropId !== undefined && !nonEmpty(quality.cropId)) ||
     (quality.curingDays !== undefined &&
       !nonNegativeInteger(quality.curingDays)) ||
+    (quality.cureElapsedDays !== undefined &&
+      !nonNegativeInteger(quality.cureElapsedDays)) ||
+    (quality.curedAtOrdinal !== undefined &&
+      !nonNegativeInteger(quality.curedAtOrdinal)) ||
     (quality.storability !== undefined && !unitInterval(quality.storability)) ||
     (quality.storageLossPct !== undefined &&
       !unitInterval(quality.storageLossPct)) ||
@@ -369,6 +397,9 @@ function assertWater(water: WaterState | undefined, state: FarmState): void {
   if (water === undefined) return;
   const rightIds = new Set<string>();
   for (const right of water.rights ?? []) {
+    const permittedField = right.id.startsWith('WR-')
+      ? state.fields.find((field) => `WR-${field.id}` === right.id)
+      : undefined;
     if (
       !nonEmpty(right.id) ||
       rightIds.has(right.id) ||
@@ -377,6 +408,9 @@ function assertWater(water: WaterState | undefined, state: FarmState): void {
       !nonNegativeFinite(right.annualLimitMl) ||
       !nonNegativeFinite(right.usedMl) ||
       right.usedMl > right.annualLimitMl + 1e-9 ||
+      // A right can never cover more acres than the field it permits.
+      (permittedField !== undefined &&
+        right.acres > permittedField.acres + 1e-9) ||
       (right.priorityYear !== undefined && !isYear(right.priorityYear)) ||
       (right.expiresYearIndex !== undefined && !isYear(right.expiresYearIndex))
     ) {
@@ -604,6 +638,36 @@ function assertInfoNetworkExtendedState(state: FarmState): void {
   }
   if (!optionalDate(info.lastForecastYearIndex, info.lastForecastDay)) {
     throw new TypeError('infoNetwork.lastForecast date is invalid');
+  }
+  // The rich install list shares the mirror's bounded-array budget: a run that
+  // outlives its hardware must prune rather than grow past the seam's cap.
+  const installedSensors = info.sensors ?? [];
+  if (
+    !Array.isArray(installedSensors) ||
+    installedSensors.length > MAX_ROUND5_ENTRIES
+  ) {
+    throw new TypeError('infoNetwork.sensors must be a bounded array');
+  }
+  const installedSensorIds = new Set<string>();
+  for (const sensor of installedSensors) {
+    if (
+      !nonEmpty(sensor.id) ||
+      installedSensorIds.has(sensor.id) ||
+      !nonEmpty(sensor.sensorId) ||
+      !INSTALLED_SENSOR_KINDS.has(sensor.kind) ||
+      (sensor.fieldId !== null && !nonEmpty(sensor.fieldId)) ||
+      (sensor.coverageAcres !== null &&
+        !nonNegativeFinite(sensor.coverageAcres)) ||
+      !isYear(sensor.installedAt?.yearIndex ?? Number.NaN) ||
+      !isDay(sensor.installedAt?.day ?? Number.NaN) ||
+      !isYear(sensor.expiresYearIndex) ||
+      !isDay(sensor.expiresDay) ||
+      !(sensor.noiseMultiplier > 0 && sensor.noiseMultiplier <= 1) ||
+      !nonNegativeFinite(sensor.costCents)
+    ) {
+      throw new TypeError(`infoNetwork.sensors entry ${sensor.id} is invalid`);
+    }
+    installedSensorIds.add(sensor.id);
   }
   const reads = info.adviceReads ?? [];
   if (!Array.isArray(reads) || reads.length > MAX_ADVICE_READS) {

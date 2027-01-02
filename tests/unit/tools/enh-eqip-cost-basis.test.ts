@@ -80,12 +80,19 @@ function completedPlantOrder(fieldId: string): WorkOrderState {
 
 function preapproved(state: FarmState): FarmState {
   const field = firstField(state);
-  const result = invoke('apply_eqip_preapproval', state, {
-    fieldId: field.id,
-    practice: PRACTICE,
-  });
+  // Preapproval must precede practice work, so record it before re-attaching
+  // the completed work orders the test state carries.
+  const { workOrders, ...withoutWork } = state;
+  const result = invoke(
+    'apply_eqip_preapproval',
+    { ...withoutWork, workOrders: [] },
+    {
+      fieldId: field.id,
+      practice: PRACTICE,
+    },
+  );
   expect(result.code).toBe('OK');
-  return result.state;
+  return { ...result.state, workOrders };
 }
 
 describe('EQIP cost basis', () => {

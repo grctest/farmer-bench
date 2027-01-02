@@ -17,7 +17,9 @@ import {
   accumulateMachineOdometerKm,
   COMBINE_ROTOR_LOSS_BASE_PCT,
   MACHINE_SERVICE_DISTANCE_KM,
+  machineRepairQuote,
   machineServiceOverdue,
+  repairDowntimeDays,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -290,7 +292,7 @@ describe('CC9-002 420 bu grain tank and unload_grain loop', () => {
     expect(noticeEnablingTool('GRAIN_TANK_FULL')).toBe('unload_grain');
   });
 
-  test('unload_grain drains the tank, binds the lot to a bin and clears the gate', () => {
+  test('unload_grain drains the onboard lots, binds the lot to a bin and clears the gate', () => {
     const result = harvest({
       acres: 400,
       capacityBu: 420,
@@ -298,6 +300,11 @@ describe('CC9-002 420 bu grain tank and unload_grain loop', () => {
     });
     const tool = findTool('unload_grain');
     if (tool === undefined) throw new Error('unload_grain missing');
+    const harvestedBu = Math.floor(
+      result.next.inventory.find((lot) => lot.id === 'L-WO-CC9-HARVEST')
+        ?.quantity ?? 0,
+    );
+    expect(harvestedBu).toBeGreaterThan(420);
     const roomy = {
       ...result.next,
       structures: result.next.structures.map((structure) =>
@@ -306,23 +313,31 @@ describe('CC9-002 420 bu grain tank and unload_grain loop', () => {
           : structure,
       ),
     };
-    const unloaded = tool.invoke(
-      roomy,
-      { machineId: result.machineId, structureId: 'grain_bin_hopper' },
-      { catalog },
-    );
-    expect(unloaded.code).toBe('OK');
-    expect(dataOf(unloaded)['bushels']).toBe(420);
-    const machine = unloaded.state.machinery.machines.find(
+    let current = roomy;
+    let moved = 0;
+    let calls = 0;
+    while (moved < harvestedBu && calls < 1000) {
+      const step = tool.invoke(
+        current,
+        { machineId: result.machineId, structureId: 'grain_bin_hopper' },
+        { catalog },
+      );
+      expect(step.code).toBe('OK');
+      moved += Number(dataOf(step)['bushels'] ?? 0);
+      current = step.state;
+      calls += 1;
+    }
+    expect(moved).toBe(harvestedBu);
+    const machine = current.machinery.machines.find(
       (candidate) => candidate.machineId === result.machineId,
     );
     expect(machine?.grainTankBu).toBe(0);
     expect(
-      unloaded.state.inventory.find((lot) => lot.id === 'L-WO-CC9-HARVEST')
+      current.inventory.find((lot) => lot.id === 'L-WO-CC9-HARVEST')
         ?.storageStructureId,
     ).toBe('grain_bin_hopper');
     const verdict = machineCapabilityVerdict(
-      unloaded.state,
+      current,
       result.order,
       machine ??
         (() => {
@@ -333,16 +348,75 @@ describe('CC9-002 420 bu grain tank and unload_grain loop', () => {
     expect(verdict.ok).toBe(true);
   });
 
-  test('rejects unloading more than the tank holds or into a non-bin structure', () => {
+  test('partial unloads drain grain above the 420 counter without stranding it', () => {
+    const result = harvest({
+      acres: 400,
+      capacityBu: 420,
+      headerId: 'corn_header_8row',
+    });
+    const tool = findTool('unload_grain');
+    if (tool === undefined) throw new Error('unload_grain missing');
+    const harvestedBu = Math.floor(
+      result.next.inventory.find((lot) => lot.id === 'L-WO-CC9-HARVEST')
+        ?.quantity ?? 0,
+    );
+    let current = {
+      ...result.next,
+      structures: result.next.structures.map((structure) =>
+        structure.id === 'grain_bin_hopper'
+          ? { ...structure, capacity: 1_000_000 }
+          : structure,
+      ),
+    };
+    let movedTotal = 0;
+    let calls = 0;
+    while (movedTotal < harvestedBu && calls < 500) {
+      const step = tool.invoke(
+        current,
+        {
+          machineId: result.machineId,
+          structureId: 'grain_bin_hopper',
+          bushels: Math.min(420, harvestedBu - movedTotal),
+        },
+        { catalog },
+      );
+      if (step.code !== 'OK') {
+        // Only the last remainder can be shorter than 420; the unload still
+        // succeeds because the clamp takes the onboard lots as the truth.
+        throw new Error(`unexpected unload code ${step.code}`);
+      }
+      movedTotal += Number(dataOf(step)['bushels'] ?? 0);
+      current = step.state;
+      calls += 1;
+    }
+    expect(movedTotal).toBe(harvestedBu);
+    const machine = current.machinery.machines.find(
+      (candidate) => candidate.machineId === result.machineId,
+    );
+    expect(machine?.grainTankBu).toBe(0);
+    const drained = tool.invoke(
+      current,
+      { machineId: result.machineId, structureId: 'grain_bin_hopper' },
+      { catalog },
+    );
+    expect(drained.code).toBe('GRAIN_TANK_EMPTY');
+    expect(drained.state).toBe(current);
+  });
+
+  test('rejects unloading more than the onboard grain or into a non-bin structure', () => {
     const result = harvest({ acres: 400, capacityBu: 420 });
     const tool = findTool('unload_grain');
     if (tool === undefined) throw new Error('unload_grain missing');
+    const harvestedBu = Math.floor(
+      result.next.inventory.find((lot) => lot.id === 'L-WO-CC9-HARVEST')
+        ?.quantity ?? 0,
+    );
     const tooMany = tool.invoke(
       result.next,
       {
         machineId: result.machineId,
         structureId: 'grain_bin_hopper',
-        bushels: 421,
+        bushels: harvestedBu + 1,
       },
       { catalog },
     );
@@ -616,5 +690,216 @@ describe('CC9-007 configure_machine stamps machine combine settings', () => {
         (machine) => machine.machineId === unit.machineId,
       )?.combineSettings,
     ).toBeUndefined();
+  });
+});
+
+/** A harvest order bound to a combine for the capability gate tests. */
+function headerlessHarvestOrder(
+  state: ReturnType<typeof baseState>,
+  machineId: string,
+): WorkOrderState {
+  return {
+    ...createWorkOrder({
+      id: 'WO-CC9-HEADER',
+      operation: 'harvest',
+      fieldId: state.fields[0]?.id ?? 'F-001',
+      acres: 40,
+      plan: planOperation(
+        { acres: 40, widthM: 200, lengthM: 200 },
+        { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.8 },
+      ),
+      priority: 0,
+      createdTick: 0,
+    }),
+    machineId,
+    effectData: { kind: 'harvest_crop', cropId: 'corn' },
+  };
+}
+
+describe('CC9-008 headerless grain harvest is refused', () => {
+  test('a combine without a bound header cannot harvest corn', () => {
+    const state = baseState();
+    const unit = class9(state);
+    const order = headerlessHarvestOrder(state, unit.machineId);
+    const headerless = machineCapabilityVerdict(
+      state,
+      order,
+      unit,
+      catalogView,
+    );
+    expect(headerless.ok).toBe(false);
+    expect(headerless.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(headerless.data.enablingTool).toBe('configure_machine');
+
+    const bound = machineCapabilityVerdict(
+      state,
+      order,
+      { ...unit, headerId: 'corn_header_8row' },
+      catalogView,
+    );
+    expect(bound.ok).toBe(true);
+  });
+});
+
+describe('CC9-009 unload_grain drives a haul truck as well as a bin', () => {
+  test('grain unloads onto the owned grain truck within its payload', () => {
+    const result = harvest({
+      acres: 400,
+      capacityBu: 420,
+      headerId: 'corn_header_8row',
+    });
+    const tool = findTool('unload_grain');
+    if (tool === undefined) throw new Error('unload_grain missing');
+    // Mid-summer: no spring-frost axle limit, so the truck payload is the gate.
+    const summer = {
+      ...result.next,
+      clock: { ...result.next.clock, day: 200 },
+    };
+    const unloaded = tool.invoke(
+      summer,
+      {
+        machineId: result.machineId,
+        structureId: 'grain_truck_25t',
+        bushels: 400,
+      },
+      { catalog },
+    );
+    expect(unloaded.code).toBe('OK');
+    expect(dataOf(unloaded)['destinationKind']).toBe('truck');
+    expect(dataOf(unloaded)['bushels']).toBe(400);
+    const truckLot = unloaded.state.inventory.find(
+      (lot) =>
+        lot.truckLoadMachineId === 'grain_truck_25t' && lot.quantity === 400,
+    );
+    expect(truckLot).toBeDefined();
+    // Load a second 420 bu tank, then overflow the 25 t (~833 bu) payload.
+    const second = tool.invoke(
+      unloaded.state,
+      {
+        machineId: result.machineId,
+        structureId: 'grain_truck_25t',
+        bushels: 420,
+      },
+      { catalog },
+    );
+    expect(second.code).toBe('OK');
+    const overloaded = tool.invoke(
+      second.state,
+      {
+        machineId: result.machineId,
+        structureId: 'grain_truck_25t',
+        bushels: 420,
+      },
+      { catalog },
+    );
+    expect(overloaded.code).toBe('PAYLOAD_EXCEEDED');
+  });
+});
+
+describe('CC9-010 COMBINE_SETTINGS_LOSS names its enabling tool', () => {
+  test('the settlement notice carries configure_machine', () => {
+    const fast = harvest({
+      calibrated: true,
+      settings: { groundSpeedKph: 12 },
+    });
+    const notice = fast.next.notices.find(
+      (entry) => entry.code === 'COMBINE_SETTINGS_LOSS',
+    );
+    expect(notice).toBeDefined();
+    expect(notice?.enablingTool).toBe('configure_machine');
+    expect(noticeEnablingTool('COMBINE_SETTINGS_LOSS')).toBe(
+      'configure_machine',
+    );
+  });
+});
+
+describe('CC9-011 breakdown downtime widens for a condition<20 unit', () => {
+  test('condition under 20 takes five days; a healthy unit takes two', () => {
+    expect(
+      repairDowntimeDays({
+        conditionGain: 20,
+        express: false,
+        partsInStock: true,
+        peakSeason: false,
+        vendor: 'dealer',
+        breakdownCondition: 10,
+      }),
+    ).toBe(5);
+    expect(
+      repairDowntimeDays({
+        conditionGain: 20,
+        express: false,
+        partsInStock: true,
+        peakSeason: false,
+        vendor: 'dealer',
+        breakdownCondition: 60,
+      }),
+    ).toBe(2);
+    const broken = { ...class9(baseState()), condition: 10 };
+    const quote = machineRepairQuote({
+      machine: broken,
+      conditionGain: 20,
+      express: false,
+      partsInStock: true,
+      peakSeason: false,
+      vendor: 'dealer',
+      breakdown: true,
+    });
+    expect(quote.days).toBe(5);
+  });
+});
+
+describe('CC9-012 T2 acquisition refusal surfaces the certification path', () => {
+  test('buy_machine names manage_workforce and the hire-first steps', () => {
+    const tool = findTool('buy_machine');
+    if (tool === undefined) throw new Error('buy_machine missing');
+    const result = tool.invoke(
+      baseState(),
+      { equipmentId: 'combine_class9' },
+      { catalog },
+    );
+    expect(result.code).toBe('TIER_NOT_QUALIFIED');
+    expect(dataOf(result)['enablingTool']).toBe('manage_workforce');
+    expect(
+      (dataOf(result)['enablingSteps'] as { tool: string }[] | undefined)?.some(
+        (step) => step.tool === 'hire_worker',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('CC9-013 new and used acquisition NAV are continuous', () => {
+  test('a new purchase books the same sale basis its first wear tick keeps', () => {
+    const tool = findTool('buy_machine');
+    if (tool === undefined) throw new Error('buy_machine missing');
+    const bought = tool.invoke(
+      baseState(),
+      { equipmentId: 'row_hoe' },
+      { catalog },
+    );
+    expect(bought.code).toBe('OK');
+    const machine = bought.state.machinery.machines.find(
+      (candidate) => candidate.equipmentId === 'row_hoe',
+    );
+    expect(machine).toBeDefined();
+    // 25% used-sale haircut is booked at acquisition, not as a cliff on wear.
+    expect(machine?.resaleValueCents).toBe(Math.round(400_000 * 0.75));
+  });
+
+  test('a used purchase NAV matches its used price minus the sale haircut', () => {
+    const tool = findTool('buy_machine');
+    if (tool === undefined) throw new Error('buy_machine missing');
+    const bought = tool.invoke(
+      baseState(),
+      { equipmentId: 'row_hoe', used: true },
+      { catalog },
+    );
+    expect(bought.code).toBe('OK');
+    const machine = bought.state.machinery.machines.find(
+      (candidate) => candidate.equipmentId === 'row_hoe',
+    );
+    // Used 210,000 list: hours + condition depreciation lands on list, then
+    // only the retained 25% sale haircut is booked (no 7-column basis gap).
+    expect(machine?.resaleValueCents).toBe(Math.round(210_000 * 0.75));
   });
 });

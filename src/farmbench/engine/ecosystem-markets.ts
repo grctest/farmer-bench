@@ -135,6 +135,8 @@ export function ecosystemProgramCatalogueRows(
   readonly requiredActions: readonly string[];
   readonly enrollmentPrerequisite: string;
   readonly enablingTool: string;
+  readonly measurement: string;
+  readonly verification: string;
   readonly seasonContractYears: number;
   readonly seasonEnablingTool: string;
   readonly permanenceYears: number;
@@ -157,6 +159,8 @@ export function ecosystemProgramCatalogueRows(
     enrollmentPrerequisite:
       'complete the practice work order and file its operations-log entry, then enroll, then verify',
     enablingTool: 'enroll_ecosystem_market',
+    measurement: program.measurement,
+    verification: program.verification,
     seasonContractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
     seasonEnablingTool: 'enroll_ecosystem_market_season',
     permanenceYears: program.permanence_years,
@@ -292,7 +296,10 @@ export function ecosystemEnrollmentRecord(
       ? {}
       : { measurementUncertaintyPct: input.measurementUncertaintyPct }),
     registryFeeCents: ecosystemRegistryFeeCents(input.program, input.acres),
-    permanenceYears: Math.min(input.program.permanence_years, contractYears),
+    // Permanence is the catalog obligation, independent of the contract term:
+    // the one-season contract settles inside a year but still carries the
+    // program's published permanence window.
+    permanenceYears: input.program.permanence_years,
   };
 }
 
@@ -666,17 +673,25 @@ export function ecosystemEvidenceKind(
   return 'operations_log';
 }
 
-/** Finds a current-year, available soil test backing a field claim. */
+/**
+ * Finds a current-year, available soil test backing a field claim. A test
+ * whose sampling conditions invalidated the nitrate profile (or every
+ * analyte) cannot certify a nitrogen practice: the gate skips it so the
+ * record reports `missing_soil_test` until a usable retest is taken.
+ */
 function ecosystemSoilTestEvidence(
   state: FarmState,
   fieldId: string,
 ): SoilTestRecord | undefined {
   const field = state.fields.find((candidate) => candidate.id === fieldId);
-  return filedSoilTestForYear(
-    field?.soilTests,
-    state.clock.yearIndex,
-    state.clock,
-  );
+  const usable = (field?.soilTests ?? []).filter((test) => {
+    const invalidated = test.invalidatedAnalytes ?? [];
+    return (
+      !invalidated.includes('all') &&
+      !invalidated.includes('nitrateNitrogenPpm')
+    );
+  });
+  return filedSoilTestForYear(usable, state.clock.yearIndex, state.clock);
 }
 
 /** Finds a current-year, unexpired imagery order backing a field claim. */
@@ -691,6 +706,94 @@ function ecosystemImageryEvidence(
       order.orderedYearIndex === state.clock.yearIndex &&
       imageryFresh(order, current),
   );
+}
+
+/**
+ * Finds a persisted current-year third-party inspection outcome on the field.
+ * Purpose: a `third_party` verification program may not self-certify; the
+ * independent check must be an actual recorded PASS outcome on a work order
+ * belonging to the same field.
+ */
+function ecosystemThirdPartyEvidence(
+  state: FarmState,
+  fieldId: string,
+): boolean {
+  return (state.extendedSystems?.verification?.outcomes ?? []).some(
+    (outcome) => {
+      if (
+        outcome.finding !== 'PASS' ||
+        outcome.yearIndex !== state.clock.yearIndex
+      ) {
+        return false;
+      }
+      const order = state.workOrders.find(
+        (candidate) => candidate.id === outcome.workOrderId,
+      );
+      return order !== undefined && order.fieldId === fieldId;
+    },
+  );
+}
+
+/** Uncertainty a fresh imagery reading contributes, from its published quality. */
+export const ECOSYSTEM_IMAGERY_UNCERTAINTY_SCALE_PCT = 25;
+/** Uncertainty a soil-test backed measurement contributes per multiplier unit. */
+export const ECOSYSTEM_SOIL_TEST_UNCERTAINTY_PCT = 5;
+/** Uncertainty a model-based measurement contributes when no field reading exists. */
+export const ECOSYSTEM_MODEL_UNCERTAINTY_PCT = 10;
+
+/**
+ * Measurement uncertainty derived from persisted evidence rather than a caller
+ * answer. Purpose: an agent cannot pick a 0% band and receive full credits; the
+ * uncertainty follows the actual imagery confidence / soil-test quality.
+ */
+export function ecosystemMeasurementUncertaintyPct(
+  state: FarmState,
+  program: EcosystemProgram,
+  fieldId: string,
+): number {
+  const kind = ecosystemEvidenceKind(program);
+  if (kind === 'remote_sensing') {
+    const imagery = ecosystemImageryEvidence(state, fieldId);
+    if (imagery === undefined) return 5;
+    const confidence = Number.isFinite(imagery.confidence)
+      ? Math.max(0, Math.min(1, imagery.confidence))
+      : 0;
+    return (
+      Math.round(
+        (1 - confidence) * ECOSYSTEM_IMAGERY_UNCERTAINTY_SCALE_PCT * 10,
+      ) / 10
+    );
+  }
+  if (kind === 'soil_test') {
+    const test = ecosystemSoilTestEvidence(state, fieldId);
+    if (test === undefined) return 5;
+    const multiplier = Number.isFinite(test.uncertaintyMultiplier)
+      ? Math.max(0.1, test.uncertaintyMultiplier ?? 1)
+      : 1;
+    return (
+      Math.round(ECOSYSTEM_SOIL_TEST_UNCERTAINTY_PCT * multiplier * 10) / 10
+    );
+  }
+  return ECOSYSTEM_MODEL_UNCERTAINTY_PCT;
+}
+
+/**
+ * Acres of a field encumbered by an active habitat-strip ecosystem record.
+ * Purpose: land converted to habitat is out of commercial production for the
+ * contract term, so the plant/harvest gates must respect that reservation.
+ */
+export function ecosystemHabitatAcres(
+  state: FarmState,
+  fieldId: string,
+): number {
+  return (state.ecosystemMarkets?.records ?? [])
+    .filter(
+      (record) =>
+        record.fieldId === fieldId &&
+        ecosystemRecordActive(record) &&
+        record.practice.toLowerCase().includes('habitat'),
+    )
+    .reduce((sum, record) => sum + record.acres, 0);
 }
 
 /**
@@ -752,6 +855,30 @@ export function ecosystemSettlementNoticeId(
 }
 
 /**
+ * Drops a prior verification year's settlement marker so a later contract year
+ * can verify and settle again. A same-year marker is kept so the once-key guard
+ * still reads as settled inside the year it was paid.
+ */
+function clearPriorSettlementMarker(
+  record: EcosystemMarketRecordState,
+  yearIndex: number,
+): EcosystemMarketRecordState {
+  const settledYear =
+    record.settledYearIndex ??
+    ((record.note ?? '') === 'credits settled'
+      ? (record.lastVerificationYearIndex ?? record.startedYearIndex)
+      : undefined);
+  if (settledYear === undefined || settledYear === yearIndex) return record;
+  const {
+    settledYearIndex: _settledYear,
+    settledDay: _settledDay,
+    note: _note,
+    ...rest
+  } = record;
+  return rest;
+}
+
+/**
  * Stable ledger completion key making a field-year's credit payment
  * at-most-once, even when two records claim the same field-year.
  */
@@ -809,8 +936,12 @@ export function verifyEcosystemCredits(
     years,
     uncertainty,
   );
+  // A settled earlier year must not block a new contract year: the marker is
+  // per verification year, so it is dropped when a later year verifies. The
+  // ledger once key stays as the durable at-most-once guard.
+  const carried = clearPriorSettlementMarker(input.record, input.yearIndex);
   const verified = {
-    ...input.record,
+    ...carried,
     status: 'verified' as const,
     creditsIssued,
     creditUnit: input.program.credit_unit,
@@ -971,6 +1102,15 @@ export function verifyEcosystemCreditsFromState(
       reasons: ['record_not_active'],
     };
   }
+  if (ecosystemRecordExpired(record, state.clock.yearIndex, state.clock.day)) {
+    // A contract that has already run out cannot issue another year of credits
+    // before the Night sweep marks it expired.
+    return {
+      record,
+      accepted: false,
+      reasons: ['contract_expired'],
+    };
+  }
   if (!ecosystemEvidenceValid(evidence, record, state)) {
     // A malformed or mismatched evidence call is a caller error, not proof the
     // practice failed: do not persist a rejected status or latch the year, so
@@ -979,6 +1119,29 @@ export function verifyEcosystemCreditsFromState(
       record,
       accepted: false,
       reasons: ['invalid_evidence'],
+    };
+  }
+  const evidenceFieldId = evidence?.fieldId ?? record.fieldId ?? '';
+  if (
+    ecosystemEvidenceKind(program) === 'remote_sensing' &&
+    ecosystemImageryEvidence(state, evidenceFieldId) === undefined
+  ) {
+    // A remote-sensing program's measurement is a hard prerequisite: without a
+    // fresh current-year imagery order the claim cannot be verified.
+    return {
+      record,
+      accepted: false,
+      reasons: ['missing_remote_sensing'],
+    };
+  }
+  if (
+    program.verification === 'third_party' &&
+    !ecosystemThirdPartyEvidence(state, evidenceFieldId)
+  ) {
+    return {
+      record,
+      accepted: false,
+      reasons: ['missing_third_party_verification'],
     };
   }
   const claim = ecosystemFieldPracticeEligible(state, {
@@ -1049,7 +1212,11 @@ export function verifyEcosystemCreditsFromState(
     program,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
-    measurementUncertaintyPct: record.measurementUncertaintyPct ?? 0,
+    measurementUncertaintyPct: ecosystemMeasurementUncertaintyPct(
+      state,
+      program,
+      claimFieldId,
+    ),
     practiceVerified: true,
     state,
     ...(evidence === undefined ? {} : { evidence }),
@@ -1105,21 +1272,23 @@ export function cancelEcosystemEnrollmentRecord(input: {
   readonly program: EcosystemProgram;
   readonly yearsHeld: number;
   readonly reversalPct?: number;
+  /** True when a settlement posting exists even without the record marker. */
+  readonly settled?: boolean;
 }): {
   readonly record: EcosystemMarketRecordState;
   readonly clawback: EcosystemClawback;
 } {
   const clawback = ecosystemPermanenceClawback(input);
-  // An enrolled-but-not-yet-verified record has no credits to claw back, but
-  // cancelling it must still take it out of the active book. Previously the
-  // tool reported success while leaving the enrollment enrolled.
-  const cancelled =
-    clawback.status === 'cancelled' || input.record.status !== 'verified';
+  // Cancelling always takes the record out of the active book, whatever its
+  // status or permanence state: an enrolled record has no credits to claw
+  // back, and a verified record that has finished its permanence obligation
+  // exits with `reason: 'none'`. Previously the tool returned OK with
+  // `cancelled: false` while leaving the verified record active.
   return {
     record: {
       ...input.record,
-      status: cancelled ? 'cancelled' : input.record.status,
-      ...(cancelled ? { creditsIssued: 0 } : {}),
+      status: 'cancelled',
+      creditsIssued: 0,
     },
     clawback,
   };
@@ -1295,13 +1464,19 @@ export function ecosystemPermanenceClawback(input: {
   readonly program: EcosystemProgram;
   readonly yearsHeld: number;
   readonly reversalPct?: number;
+  /**
+   * True when the credit payment is actually settled. The cancel handler
+   * supplies `ecosystemCreditsSettled(record) || hasLedgerOnceKey(...)` so a
+   * settlement posting without the record marker still reads as paid.
+   */
+  readonly settled?: boolean;
 }): EcosystemClawback {
   if (input.record.status !== 'verified') {
     return { clawbackCents: 0, status: 'verified', reason: 'none' };
   }
   // Clawbacks recover money that was actually paid: an unsettled credit is
   // still a receivable in NAV and must never be clawed back at 2x.
-  const settled = ecosystemCreditsSettled(input.record);
+  const settled = input.settled ?? ecosystemCreditsSettled(input.record);
   const paid = settled
     ? ecosystemCreditPaymentCents(
         input.program,
@@ -1349,12 +1524,14 @@ export function ecosystemPendingClawbackCents(
   record: EcosystemMarketRecordState,
   program: EcosystemProgram,
   clock: { readonly yearIndex: number; readonly day: number },
+  settled?: boolean,
 ): number {
   if (record.status !== 'verified') return 0;
   return ecosystemPermanenceClawback({
     record,
     program,
     yearsHeld: ecosystemYearsHeld(record, clock),
+    ...(settled === undefined ? {} : { settled }),
   }).clawbackCents;
 }
 

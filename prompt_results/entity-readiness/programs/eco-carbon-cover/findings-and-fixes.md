@@ -344,3 +344,58 @@ recompute and re-stamp the quote everywhere) and check
 - The habitat evidence items from the other eco-program prompt
   (`certificationHabitatWorkRecorded` / `certificationLowDriftTicketRecorded`)
   are out of scope for the carbon-cover program and were not re-audited here.
+
+---
+
+# Implementation status
+
+Updated 2027-01-01 after implementing and verifying every finding. The original
+audit sections above are preserved verbatim.
+
+| ID | Severity | Status | Files / symbols changed | Regression evidence |
+|---|---|---|---|---|
+| EC-01 | Critical | **Implemented and verified** | `src/farmbench/engine/ecosystem-markets.ts` — `ecosystemFieldPracticeEligible` maps corroborated operations-log entries with `filedByAgent: true`; `practiceEvidenceAction` accepts a completed, on-field work order completed in the claim year | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-01 positive/negative); `tests/ecosystem-evidence.test.ts` dispatcher flow |
+| EC-02 | High | **Implemented and verified** | `ecosystemSettlementOnceKey` (`ecosystem:${fieldId}:${year}`), `ecosystemRecordCoversYear`, `ecosystemStackingConflict`/`ecosystemEnrollmentDuplicate` (whole-term overlap); new state invariant in `src/farmbench/engine/state/invariants-advanced-systems.ts#assertEcosystemMarkets` rejecting two active claims on one field-year | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-02); existing `tests/unit/engine/ecosystem-settlement-once.test.ts` |
+| EC-03 | High | **Implemented and verified** | `ecosystemPermanenceClawback` takes a `settled` input (defaults to the record marker); `cancelEcosystemEnrollmentRecord`/`ecosystemPendingClawbackCents` pass it; `src/farmbench/tools/registry/programs.ts#cancel_ecosystem_enrollment` and `get_ecosystem_markets` pass `ecosystemCreditsSettled(record) \|\| hasLedgerOnceKey(state.ledger, ecosystemSettlementOnceKey(record))` | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-03: unsettled=0, settled=2x, projection agrees) |
+| EC-04 | High | **Implemented and verified** | Caller `measurementUncertaintyPct` removed from both enrollment handlers (echoed in `ignoredArgs`); `ecosystemMeasurementUncertaintyPct` derives from persisted evidence (model = `ECOSYSTEM_MODEL_UNCERTAINTY_PCT` 10%, soil test, imagery confidence) in `verifyEcosystemCreditsFromState`; `ecosystemFieldPracticeEligible` refuses `crop_stand_mismatch` against the persisted field stand | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-04: ignore+echo, model floor 12.6 < 14, stand mismatch); `tests/unit/entity-readiness/programs-eco-biodiversity.test.ts` (EB-05) |
+| EC-05 | Medium | **Implemented and verified** | `ecosystemEnrollmentRecord` ends the one-season contract at `{ yearIndex: input.yearIndex, day: 365 }`; catalog terms still use `addYears` | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-05); `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` in-season expiry/auto-settle |
+| EC-06 | Medium | **Implemented and verified** | `clearPriorSettlementMarker` drops a prior year's marker on re-verification of a later contract year while the ledger once key stays the durable guard | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-06: year 0 and year 1 settle under distinct keys; same-year re-settle refused) |
+| EC-07 | Medium | **Implemented and verified** | `src/farmbench/engine/observe-views-slices.ts` — `'ecosystem'` added to `SALES_SLICE_FLOOR` (budget `SALES_SLICE_CHAR_BUDGET` 12,000) | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-07: slice survives observation) |
+| EC-08 | Medium | **Implemented and verified** | `ecosystemProgramCatalogueRows` publishes `seasonContractYears`/`seasonEnablingTool` (+ `measurement`/`verification`); `observe-views.ts` ecosystem slice picks `enablingTool` by status (`enrolled`→verify, `verified`→settle, others→enroll); `observe-alerts.ts` contract-end deadline is status-aware | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-08) |
+| EC-09 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/advanced-systems.ts#enrollEcosystemTool` blocks any `!eligibility.ok` claim (`acres_exceed_field`, `no_filed_practice`, `crop_stand_mismatch`, coverage) before the registry fee ledger posting | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-09: cash unchanged, no record) |
+| EC-10 | Low | **Implemented and verified** | `src/farmbench/catalog/data/ecosystem-markets/programs.json` now ships `eco-nitrogen-efficiency` (`kind: nitrogen`) | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-10 rate-kind coverage) |
+| EC-11 | Low | **Implemented and verified** | `FIELD_PRACTICE_INELIGIBLE` payloads (both enrollment handlers) carry `enablingTool: 'plant_field'` + `evidenceTool: 'file_log_entry'`; verify `REJECTED` maps `missing_remote_sensing`→`order_imagery`, `missing_third_party_verification`→`verify_field`, otherwise `plant_field`/`file_log_entry` | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-11/EC-09) |
+| EC-12 | Low | **Implemented and verified** | `verify_ecosystem_credits` handler reads `field_id` (`stringArgAny`) and `logged_actions` alias; schema admits both | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-12 snake_case aliases verify) |
+| EC-13 | Low | **Implemented and verified** | `settle_ecosystem_credits` and the Night paths both price with `ecosystemSettlementCents(record)` (the quote fixed at verification); `scoring.ts#defaultEcosystemCreditsCents` skips records with a ledger settlement once key | `tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` (EC-13: quote-paid settlement; NAV fallback 0 for ledger-only settlement) |
+
+## Intentional behaviour changes
+
+- `eco-carbon-cover` is a `verification: third_party` program; verification now
+  requires a persisted current-year PASS inspection outcome for a work order on
+  the field (`verify_field`). Two shared tests were updated to supply that
+  outcome instead of the old advisory-only path:
+  `tests/ecosystem-evidence.test.ts` (dispatcher flow + remote-sensing gate)
+  and `tests/unit/agent-readiness-v2-crossfile.test.ts` (evidence binding).
+- A caller-supplied `measurementUncertaintyPct` is ignored at enrollment and
+  echoed in `ignoredArgs`; verification derives the band from state (a model
+  program carries a 10% floor, so 40 ac × 0.35 = 14 gross credits becomes 12.6
+  credits / 22,680 c).
+- A field's `cropId` must match its persisted crop stand when one exists
+  (`crop_stand_mismatch`); a bare field still enrolls only with a program-
+  eligible crop and corroborated in-year practice evidence.
+
+## Golden / reference artifacts
+
+No golden or reference artifact was regenerated (per task instructions). The
+fixes change behaviour that snapshots may encode: settlement now pays the
+verification quote, later contract years settle under distinct field-year keys,
+season contracts expire on day 365, and the state invariant rejects overlapping
+field-year claims. Any golden/reference output produced from the old behaviour
+is stale and needs regeneration by the normal pipeline before comparison.
+
+## Environment-limited checks
+
+- A scoped `tsc --noEmit` over the touched files (`tsconfig.eco-carbon-tmp.json`)
+  did not finish within 600 s on this machine (no diagnostics emitted before it
+  was stopped); the change set adds only optional fields/parameters, and all
+  touched modules are exercised by the passing targeted `bun test` runs.

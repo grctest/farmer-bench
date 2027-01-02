@@ -40,7 +40,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these manure facility-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and registration.** The facility/duty is `manure management plan` (MMP compliance, compliance). Verify `MANURE_STORAGE_KINDS`/`WASTE_DUTY_REGULATIONS`/`MANURE_PROFILE_BANDS` load `manure management plan` with 25,000¢ initial / 15¢/AU annual and `MMP_RECORD_RETENTION_YEARS = 5`, that `MAX_MANURE_FACILITIES = 12` bounds the record set, and that `manage_manure`/`get_mmp_status`/`get_waste_status`/scouting expose it from state.
+1. **Identity and registration.** The facility/duty is `manure management plan` (MMP compliance, compliance). Verify `src/farmbench/engine/manure-management.ts#MMP_CALIBRATED_FRAMEWORK`, `#manureManagementStatus` and the persisted `extendedSystems.compliance.manureManagementPlan` seam carry the MMP with 25,000¢ initial / 15¢/AU annual and `MMP_RECORD_RETENTION_YEARS = 5`; the storage table (`MANURE_STORAGE_KINDS`: pit/lagoon/stockpile), the waste-duty table (`WASTE_DUTY_REGULATIONS`) and the nutrient profiles (`MANURE_PROFILE_BANDS`) are separate authorities and do not carry the MMP schedule. Verify `MAX_MANURE_FACILITIES = 12` bounds the record set, and that `manage_manure`/`get_mmp_status`/`get_waste_status`/scouting expose it from state.
 
 2. **Daily generation and storage dynamics.** Verify `dailyManureKg` and `advanceManureStorageNight` (called from `finance-system.ts`) add manure by animal unit, apply the compliance capacity and overflow fine, and persist the balance across a tick and a year boundary.
 

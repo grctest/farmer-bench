@@ -108,3 +108,32 @@ None found.
 | PIT-11 | Low | Waste collection | notice-only miss |
 
 None of these is a state-corruption or money-mint path; the existing double-credit guards (`saleSettled`, `storageDrawn`, `curedOnYearIndex`, `mmp_penalized:*`, `waste_*` markers) are `source-verified`.
+## Implementation status (completed 2027-01-02)
+
+All eleven findings are **Implemented and verified** in the current source. Regression coverage lives in `tests/unit/entity-readiness/manure-pit.test.ts` (16 tests, all passing).
+
+| ID | Severity | Status | Files / symbols changed | Regression evidence |
+|---|---|---|---|---|
+| PIT-01 | High | Implemented and verified | `src/farmbench/engine/compliance.ts` — `sweepUnfiledMmpInitial`, `MMP_INITIAL_FILING_DEADLINE_DAY` (90), `MMP_INITIAL_PENALTY_PREFIX`, `MMP_INITIAL_FILING_OVERDUE` notice, `noticeEnablingTool` mapping | `manure-pit.test.ts` PIT-01: unfiled required pit at day 91 posts one dated fine + notice, repeat Night does not recharge; on-time filed plan is never penalised |
+| PIT-02 | Medium | Implemented and verified | `src/farmbench/engine/scenario.ts` (`StartingStateOptions.manureManagementPlan`); `src/farmbench/engine/state/manure-invariants.ts` permits prior-year `initialFiledAt.yearIndex === -1`; `manure-management.ts` `mmpCadenceWindow` computes due years from the prior-year filing | `manure-pit.test.ts` PIT-02: prior-year plan → `manureManagementAnnualFeeDueYears` contains 0, missed update posts `mmp_penalized:0` once |
+| PIT-03 | Medium | Implemented and verified | `src/farmbench/engine/manure-management.ts` — `manureManagementStatus` now appends `storageFacilities` rows (`instanceId: manure-storage:<id>`, `storageKind`, `capacityKg`, `contributingAu`) | `manure-pit.test.ts` PIT-03: registered pit row present with capacity + >500 AU; no storage seam leaves only catalog rows |
+| PIT-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/manure.ts` — `hasManureSpreader` gate + `INSUFFICIENT_CAPACITY`/`buy_machine`, `spreadCostCents` ledger post, `laborMachineryAndSpreadingCost: 'modeled_spread_cost'` | `manure-pit.test.ts` PIT-04: no spreader → `INSUFFICIENT_CAPACITY` with `buy_machine`, cash unchanged; with spreader → OK and spread cost debited |
+| PIT-05 | Medium | Implemented and verified | `src/farmbench/engine/soil-amendments.ts` — idempotent re-hit returns `data.idempotent: true`; `src/farmbench/engine/manure-storage.ts` `applyFinishedCompost` refuses the re-hit with `PRECONDITION_FAILED` before nutrients | `manure-pit.test.ts` PIT-05: second cured windrow on same field/day refused, state unchanged, windrow preserved |
+| PIT-06 | Low | Implemented and verified | `src/farmbench/engine/waste-system.ts` — `defaultWasteDutyForState`, `MANURE_STORAGE_DUTY_FILL_PCT`; `src/farmbench/tools/registry/operations.ts` publishes `defaultDuty` + `dutyRegulations` and uses the state-derived duty when `duty` is omitted | `manure-pit.test.ts` PIT-06: full pit → `get_waste_status` lists `manure_storage` duty/cost and default; `collect_waste` charges `manure_storage`; clean state defaults `container_return`; unknown duty `VALIDATION_ERROR` |
+| PIT-07 | Low | Implemented and verified | `src/farmbench/engine/manure-storage.ts` — `calibratedSpecies` delegates to `normalizeCalibratedSpeciesId` which maps `feedlot → beef_feedlot` (`src/farmbench/engine/calibrated-livestock.ts`) | `manure-pit.test.ts` PIT-07: 100 feedlot = 2,000 kg/day; swine = 150; beef cow-calf = 2,500 |
+| PIT-08 | Low | Implemented and verified | `src/farmbench/tools/registry-types.ts` — `facility_id`/`windrow_id`/`capacity_kg`/`feedstock_kg`/`distance_km` aliases; `registry.ts` `aliasExpandedSchema` expands them into the closed validation schema | `manure-pit.test.ts` PIT-08: dispatch accepts `facility_id`/`capacity_kg`; undeclared key `VALIDATION_ERROR`; `tests/unit/tools/manure-schema-and-invariant.test.ts` (8 pass) |
+| PIT-09 | Low | Implemented and verified | `src/farmbench/engine/manure-storage.ts` — `repairManureFacility`; `src/farmbench/tools/registry/manure-storage.ts` — `repair` action | `manure-pit.test.ts` PIT-09: repair restores condition 100, debits bounded cost once; repeat is `ALREADY_CONTAINED` |
+| PIT-10 | Low | Implemented and verified | `src/farmbench/tools/registry.ts` — `REQUIRED_TOOL_ARGS.apply_manure` groups | `manure-pit.test.ts` PIT-10: empty `apply_manure` → `VALIDATION_ERROR` at the boundary |
+| PIT-11 | Low | Implemented and verified | `src/farmbench/engine/waste-system.ts` — `advanceWasteNightTick` charges the derived duty once per due ordinal via `chargeWasteDuty` | `manure-pit.test.ts` PIT-11: missed pickup posts one fine + notice, repeat Night does not recharge |
+
+### Intentional behaviour changes
+
+- `apply_manure` now requires a serviceable fertilize-capable spreader (fails open when no catalog is supplied) and debits a spread cost; `applyFinishedCompost` refuses a same-field/same-day second windrow (`PRECONDITION_FAILED`) instead of applying free nutrients.
+- `sweepMmpDeadlines` now fines an applicable farm whose initial MMP is unfiled after day 90 (`MMP_INITIAL_FILING_OVERDUE`), and `get_mmp_status.facilities` includes registered storage facilities.
+- `collect_waste`/waste Night tick now default the duty from persisted state (`manure_storage` for ≥90% fill) and charge a missed-pickup duty once per due event.
+- `manage_manure` gains `repair`; the closed schema's validation view accepts the snake_case aliases the handler always read.
+- Audit arithmetic correction: the storage AU conversion divides by `MANURE_STORAGE_DESIGN_DAYS = 180`, so capacity AU is `capacityKg / 4500` (13,000 kg ≈ 2.89 AU, not 520 AU). The CPA threshold on storage capacity alone is ≈2,250,000 kg.
+
+### Remaining blockers
+
+None. (Unrelated shared-tree note: `tests/unit/manure-fixes-gates.test.ts` has two pre-existing failures from the livestock housing-cap invariant on a 100-head dairy fixture; not caused by and not part of this report's findings.)

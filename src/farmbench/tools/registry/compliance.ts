@@ -64,6 +64,10 @@ import type {
   NutrientManagementPlanFiling,
 } from '../../engine/state/types.ts';
 import {
+  noticeToComplyComplyKey,
+  wasteDutySummary,
+} from '../../engine/waste-system.ts';
+import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
@@ -668,6 +672,55 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // A regulator notice-to-comply is filed through the same report tool
+        // its notice advertises; marking it complied stops the overdue fine.
+        if (
+          reportType === 'notice_to_comply' ||
+          reportType === 'notice-to-comply'
+        ) {
+          const applications = state.programsState?.applications ?? [];
+          const requestedNoticeId = stringArgAny(
+            input,
+            'noticeId',
+            'notice_id',
+          );
+          const openNotice = state.notices.find(
+            (candidate) =>
+              candidate.code === 'NOTICE_TO_COMPLY' &&
+              (requestedNoticeId.length === 0 ||
+                candidate.id === requestedNoticeId) &&
+              !applications.includes(noticeToComplyComplyKey(candidate.id)),
+          );
+          if (openNotice === undefined) {
+            return {
+              state,
+              code: 'PREREQUISITE',
+              data: {
+                reportType: 'notice_to_comply',
+                reason: 'no open notice-to-comply to file against',
+                enablingTool: 'get_waste_status',
+              },
+            };
+          }
+          return {
+            state: {
+              ...state,
+              programsState: {
+                applications: [
+                  ...applications,
+                  noticeToComplyComplyKey(openNotice.id),
+                ],
+                funds: state.programsState?.funds ?? {},
+              },
+            },
+            code: 'OK',
+            data: {
+              reportType: 'notice_to_comply',
+              noticeId: openNotice.id,
+              complied: true,
+            },
+          };
+        }
         // Named-requirement filings: one report_type per
         // COMPLIANCE_FILING_REQUIREMENTS id records the filed day; the Night
         // sweeper posts penalties plus a reputation hit for late filings.
@@ -724,6 +777,24 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const previousApplications = state.programsState?.applications ?? [];
+          // A requirement files once per crop year: a stray re-file must not
+          // move the effective filed day or manufacture a late evaluation.
+          const alreadyFiledDay = complianceFiledDay(
+            previousApplications,
+            requirement.id,
+            state.clock.yearIndex,
+          );
+          if (alreadyFiledDay !== null) {
+            return {
+              state,
+              code: 'ALREADY_FILED',
+              data: {
+                reportType: requirement.id,
+                filingId: requirement.id,
+                filedDay: alreadyFiledDay,
+              },
+            };
+          }
           // Filing the lease-notice report is the lease termination notice:
           // write the same per-lease markers `give_lease_notice` writes so the
           // renewal engine reads the filing instead of auto-renewing.
@@ -784,6 +855,14 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state: {
               ...state,
+              extendedSystems: {
+                ...state.extendedSystems,
+                compliance: {
+                  ...(state.extendedSystems?.compliance ?? { filings: 0 }),
+                  filings:
+                    (state.extendedSystems?.compliance?.filings ?? 0) + 1,
+                },
+              },
               programsState: {
                 applications,
                 funds: state.programsState?.funds ?? {},
@@ -877,6 +956,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
                   context?.catalog?.certifications.certifications ?? [],
                 ),
               ),
+              context?.catalog?.animals,
             ),
             sprayStopCompliance: sprayStopComplianceSummary(
               state,
@@ -927,7 +1007,10 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state,
           code: 'OK',
-          data: manureManagementStatus(state, animalCatalog),
+          data: {
+            ...manureManagementStatus(state, animalCatalog),
+            wasteDuty: wasteDutySummary(state),
+          },
         };
       },
     },

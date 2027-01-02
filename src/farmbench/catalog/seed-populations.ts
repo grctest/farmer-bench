@@ -182,14 +182,39 @@ const SEED_POPULATION_BANDS: Readonly<Record<CropId, SeedPopulationBand>> = {
   },
 };
 
+/**
+ * Seeds per pound published by the loaded realism `seed_skus` catalog, keyed
+ * by crop id. Set once by the catalog loader so the provisional table above is
+ * the fallback rather than a second authority.
+ */
+let publishedSeedCounts: ReadonlyMap<string, number> = new Map();
+
+/** Registers the loaded realism seeds-per-pound rows for count-based crops. */
+export function registerSeedSkuSeedCounts(
+  counts: ReadonlyMap<string, number>,
+): void {
+  publishedSeedCounts = counts;
+}
+
 /** Returns the provisional seed-count row for a crop or mixture component. */
 export function seedCountMetadataFor(
   cropId: string,
   component?: string,
 ): SeedCountRow | undefined {
-  return SEED_COUNT_ROWS.find(
-    (row) => row.cropId === cropId && row.component === component,
+  const row = SEED_COUNT_ROWS.find(
+    (candidate) =>
+      candidate.cropId === cropId && candidate.component === component,
   );
+  if (row === undefined) return undefined;
+  // A blend component keeps its own row: one SKU cannot publish a mix.
+  if (component !== undefined) return row;
+  const published = publishedSeedCounts.get(cropId);
+  if (published === undefined) return row;
+  return {
+    ...row,
+    seedsPerPound: published,
+    source: 'realism:seed_skus',
+  };
 }
 
 /** Returns the pounds per bushel used for a crop's bu/ac seed rate. */
@@ -218,6 +243,39 @@ export function seedRateSeedsPerAcre(
   const poundsPerBushel = seedPoundsPerBushel(cropId);
   if (poundsPerBushel === null) return null;
   return rate.quantity * poundsPerBushel * metadata.seedsPerPound;
+}
+
+/**
+ * Seeds-equivalent units published per plug cell. A plug cell establishes one
+ * transplanted plant and is priced per cell; the catalog `seeds_per_unit`
+ * field on every plug SKU publishes the same conversion so ordering and the
+ * planting seed gate agree.
+ */
+export const PLUG_SEEDS_PER_CELL = 1;
+
+/** Converts an order/lot quantity for a seed or plug SKU to seed-equivalent units. */
+export function seedUnitsForSku(productId: string, quantity: number): number {
+  if (!Number.isFinite(quantity)) return quantity;
+  return productId.startsWith('plug-')
+    ? quantity * PLUG_SEEDS_PER_CELL
+    : quantity;
+}
+
+/** Seeds-per-acre population for a SKU order over the booked acres. */
+export function seedPopulationFromSku(
+  productId: string,
+  quantity: number,
+  acres: number,
+): number | null {
+  if (
+    !Number.isFinite(quantity) ||
+    !Number.isFinite(acres) ||
+    acres <= 0 ||
+    !productId.startsWith('plug-')
+  ) {
+    return null;
+  }
+  return seedUnitsForSku(productId, quantity) / acres;
 }
 
 /** Returns the crop's population acceptance band. */

@@ -8,6 +8,15 @@ Re-derived from the current tree on 2026-12-29. No runtime probe was run.
 
 ## Verdict
 
+**Implemented and verified (2026-01-02).** All six findings from the 2026-12-29
+audit (FW05-01..FW05-06) are fixed in the current tree and covered by
+`tests/unit/entity-readiness/water-frost-and-winterisation.test.ts` (10 tests,
+all passing). The original audit verdict, kept below for traceability, was
+**partially functional**; see the "Implementation status" section at the end of
+[findings-and-fixes.md](findings-and-fixes.md).
+
+### Original audit verdict (2026-12-29)
+
 **Partially functional.**
 
 - Technical support: **strong, source-verified** for the core hazard chain. Every
@@ -66,6 +75,10 @@ Re-derived from the current tree on 2026-12-29. No runtime probe was run.
 | 11 ledger / NAV / settlement | pass | pass | pass | pass | pass | pass | pass |
 | 12 profit / invariants / repeatability | pass | pass | pass | partial | n/a | pass | **not verified** |
 
+The gate rows above record the 2026-12-29 audit state. After the 2026-01-02
+implementation pass all six findings below are closed; the "partial"/"defect"
+cells are historical.
+
 ## Findings ranked
 
 | ID | Severity | Summary |
@@ -90,4 +103,13 @@ authority), FW-01 alert gating (winterisation alert is gated on
   finding references), `committed-artifact` (prior report files, not treated as
   current status). No `runtime-probed` claim is made.
 - No source, test, catalog, config or `lat.md/` file was modified.
+
+## Implementation status (2026-01-02)
+
+Findings FW05-01..FW05-06 are all implemented and verified — see
+[findings-and-fixes.md](findings-and-fixes.md) for per-finding files, symbols and
+tests. This implementation pass modified source, catalog and test files; no
+`lat.md` claim required editing (the documented drought curves and the 21-day
+repair window remain accurate). The exact verification commands and results are
+recorded in [verification.md](verification.md).
 

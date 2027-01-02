@@ -99,3 +99,51 @@ Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. Sou
 - Anchors checked: 25; missing: 0; unexported: 0.
 - Open findings: 1 Medium parity (F-01), 1 Medium settlement coupling (F-02), 1 Medium calibration (F-03), 1 Medium dead alert (F-04), 2 Low (F-05, F-06).
 - Overall verdict: **Partially functional**.
+
+---
+
+## Implementation verification (2027-01-02)
+
+Verification of the implementation pass described in [findings-and-fixes.md](findings-and-fixes.md#implementation-status). All commands were run from the repo root `/workspace/farmer-bench` against the current tree.
+
+### Regression suite (new)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/pests-corn-rootworm.test.ts` | **13 pass, 0 fail** (`F-01`, `F-02`, `F-02b`, `F-03`, `F-04`, `F-05`, `F-06`) |
+
+### Touched-function tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/final-pest-pressure.test.ts tests/unit/final-pest-economy.test.ts tests/unit/engine/finaleng-pest-economics.test.ts` | **18 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/pests-corn-rootworm.test.ts tests/unit/engine/p1-wildlife-pressure.test.ts` | **14 pass, 0 fail** |
+| `bun test tests/unit/engine/agronomy-environment-depth.test.ts -t "treatment economics"` | **1 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/pests-gray-leaf-spot.test.ts -t "GLS-12"` | **1 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/pests-fusarium-head-blight.test.ts tests/unit/entity-readiness/pests-dry-bean-sclerotinia-impl.test.ts` | **33 pass, 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts tests/unit/engine/pest-advisory-pressure.test.ts` | pass |
+| `bun test tests/unit/entity-readiness/pests-corn-rootworm.test.ts tests/unit/engine/p1-wildlife-pressure.test.ts tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts tests/unit/engine/pest-advisory-pressure.test.ts tests/unit/final-pest-pressure.test.ts tests/unit/final-pest-economy.test.ts tests/unit/engine/finaleng-pest-economics.test.ts` | **50 pass, 0 fail** |
+
+### Type and lint checks (scoped)
+
+| Command | Result |
+|---|---|
+| `bunx tsc --noEmit -p tsconfig.tmp-crw.json` (touched `src/` + test files, temp config removed after) | **no diagnostics** |
+| `bunx biome check --write tests/unit/entity-readiness/pests-corn-rootworm.test.ts` | clean |
+| `bunx biome check <touched src files>` | only pre-existing shared-tree diagnostics (unused imports / noShadow in files also edited by other workers); no diagnostics in the lines this pass changed |
+
+### Documentation
+
+| Command | Result |
+|---|---|
+| `lat check` | pass (no output) |
+
+### Shared-tree failures observed (not caused by this entity, left untouched)
+
+- `tests/unit/engine/pests.test.ts` → `the shared Sclerotinia profile reaches every host crop` expects `['dry_bean','sunflower']` but the current tree returns `canola` as well (another worker's change).
+- `tests/unit/backlog-r8-agent1.test.ts` (3 observation tests), `tests/unit/engine/agronomy-environment-depth.test.ts` (drift geometry, flowering heat) crash in `src/farmbench/engine/observe-views.ts#floweringProjectionFor` (`gddForDay`: `GDD temperatures must be finite and ordered`) — an in-progress shared-tree edit unrelated to this report.
+
+### Runtime probe status
+
+- No fixed-seed 365-day dispatcher run was executed (same limitation as the audit; long sweeps were out of scope).
+- Behavioural evidence is the targeted regression suite above plus the inline `bun -e`-style probes described in the implementation-status section (threshold arithmetic, harvest economics, Night stamp).

@@ -10,7 +10,10 @@ import {
 import { CALIBRATED_DRYDOWN } from '../../../src/farmbench/engine/calibrated-weather.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import { legumeNCreditForCrop } from '../../../src/farmbench/engine/crop-zones.ts';
-import { cropNitrogenFixationFraction } from '../../../src/farmbench/engine/nutrient-demand.ts';
+import {
+  cropNitrogenFixationFraction,
+  cropNutrientRemovalKgHa,
+} from '../../../src/farmbench/engine/nutrient-demand.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -180,19 +183,27 @@ describe('SB-01 soybean legume N credit reaches the harvested field', () => {
           nitrogenCreditKgHa?: number;
           nitrogenCreditSource?: string;
           nutrientExportKgHa?: { nitrogenKgHa: number };
+          harvestedYieldPerAcre?: number;
         }
       | undefined;
     const exportedN = report?.nutrientExportKgHa?.nitrogenKgHa ?? 0;
     expect(exportedN).toBe(0);
-    expect(report?.nitrogenCreditKgHa).toBeCloseTo(200 - 34.25, 2);
+    const removal = cropNutrientRemovalKgHa({
+      cropId: 'soybean',
+      harvestedYieldPerAcre: report?.harvestedYieldPerAcre ?? 0,
+      yieldUnit: 'bu',
+    });
+    const expectedCredit = 200 - (removal?.nitrogenKgHa ?? 0);
+    expect(expectedCredit).toBeLessThan(200);
+    expect(report?.nitrogenCreditKgHa).toBeCloseTo(expectedCredit, 2);
     expect(report?.nitrogenCreditSource).toBe('soybean');
     expect(
       (soil?.nitrogenKgHa ?? 0) - (fixed.fields[0]?.soil.nitrogenKgHa ?? 0),
-    ).toBeCloseTo(200 - 34.25, 2);
+    ).toBeCloseTo(expectedCredit, 2);
     expect(
       (soil?.nitrateNitrogenKgHa ?? 0) -
         (fixed.fields[0]?.soil.nitrateNitrogenKgHa ?? 0),
-    ).toBeCloseTo((200 - 34.25) * 0.5, 2);
+    ).toBeCloseTo(expectedCredit * 0.5, 2);
     expect(nitrogenStress(soil ?? createSoil('loam'), 200)).toBeLessThan(
       nitrogenStress(fixed.fields[0]?.soil ?? createSoil('loam'), 200),
     );

@@ -1,7 +1,7 @@
 /** Acceptance regressions for the winter-wheat entity-readiness findings (WW-01..WW-12). */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import {
-  cropCalendarWindow,
+  cropHarvestRunDayWindow,
   findCropDefinition,
   loadCropCatalog,
   parseCropCatalog,
@@ -245,7 +245,7 @@ describe('WW-03 Fusarium fungicide must be timed at the head stage', () => {
         headingOrdinal,
         sprays: [
           {
-            productId: 'fungicide-triazole',
+            productId: 'fungicide-generic',
             growthStageAtApplication: 'Feekes 10.5.1',
             completedOrdinal: headingOrdinal,
           },
@@ -260,7 +260,7 @@ describe('WW-03 Fusarium fungicide must be timed at the head stage', () => {
         headingOrdinal,
         sprays: [
           {
-            productId: 'fungicide-triazole',
+            productId: 'fungicide-generic',
             growthStageAtApplication: 'tillering',
             completedOrdinal: headingOrdinal,
           },
@@ -272,7 +272,7 @@ describe('WW-03 Fusarium fungicide must be timed at the head stage', () => {
         headingOrdinal,
         sprays: [
           {
-            productId: 'fungicide-triazole',
+            productId: 'fungicide-generic',
             completedOrdinal: headingOrdinal,
           },
         ],
@@ -400,7 +400,7 @@ describe('WW-01/WW-10 cross-year harvest and guide windows are published', () =>
     const definition = findCropDefinition(fixture.crops, 'winter_wheat');
     if (definition === undefined) throw new Error('winter wheat missing');
     expect(data.harvestWindowRunDays).toEqual(
-      cropCalendarWindow(
+      cropHarvestRunDayWindow(
         definition.harvest.kind === 'date_range'
           ? definition.harvest.window
           : { start: { month: 1, day: 1 }, end: { month: 1, day: 1 } },
@@ -409,6 +409,7 @@ describe('WW-01/WW-10 cross-year harvest and guide windows are published', () =>
           : 0,
       ),
     );
+    expect(data.harvestWindowRunDays?.startDay ?? 0).toBeGreaterThan(365);
     expect(data.yearOffset).toBe(1);
     expect(data.requiresMultiYear).toBe(true);
     expect(data.vernalizationIncluded).toBe(true);

@@ -180,3 +180,34 @@ hazard events.
 | EN-WIN-R3 / WI-R3 | Resolved | `lastSettledWindMultiplier` is persisted and bounded `[0,2]` in `assertDiversifiedState`. |
 | Occupancy caveat | Resolved | `convertFieldToEnergy` returns `FIELD_OCCUPIED` for `enterpriseUse`, perennial blocks, protected structures, pasture, live intercrop and aquaculture ponds. |
 | Proration caveat | Resolved | `settleEnergyContracts` computes `operatingFraction = (365 − installedDay + 1)/365` for install-year sites and applies it to resource and floor. |
+
+## Implementation status (2026-01-02)
+
+Implementation-verified against the current working tree. The shared energy
+engine had already absorbed several parallel fixes (whole-field conversion
+F18-03, metered payback F-09, closed `settle_energy_contracts` schema F-53-4,
+storm-damage repair exception, `energyCapacityFactor` NAV write-down SO-02,
+unique diversified ids, `NOT_DUE` pointing at `end_phase`); this pass verified
+them for the wind entity and added the remaining wind-specific seams.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| EN-WIN-02 | Medium | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts` (`energyConversionQuote` whole-field pricing, `convertFieldToEnergy`) | `tests/unit/engine/wind-turbine-entity-readiness.test.ts` → EN-WIN-02: `acres: 1` on the 40-acre field quotes/charges all 40 acres (`requestedAcres: 1`, `staged: false`); refused partial attempt leaves ledger and structures untouched. |
+| EN-WIN-03 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` (`diversified.energySettlementDue` block + type), `src/farmbench/engine/observe-alerts.ts` (`power:energy_settlement_due` alert, added alongside the solar fix) | EN-WIN-03: day-365 observation publishes `siteIds`, `settlementDueDay`, `dueNow: true`, `enablingTool: 'settle_energy_contracts'` and the alert; early day publishes `daysUntilDue: 364` with no alert; after settlement both disappear; no cash moved by observation. |
+| EN-WIN-04 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` (`diversified.powerExportDue` block + type), `powerExportQuoteCents` import; alert `power:export_meter` verified in `observe-alerts.ts` | EN-WIN-04: observation shows `powerExportDue` after settlement; grid-down points at `get_power_status` and `sell_power_export` returns `GRID_DOWN` with cash unchanged; after `sell_power_export` the due block and alert clear. |
+| EN-WIN-05 | Medium | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts` (`ENERGY_WIND_CATALOG_MEAN_MS = 4.3`, `windCatalogAnnualRevenueCentsPerAcre`, `ENERGY_ECONOMICS.wind` priced from metered physics) | EN-WIN-05: published wind revenue is 105,470¢/acre vs metered 100,800¢ for the neutral audit seed (within ±5%), payback follows the metered kWh once settled (≈13.3 years, not 8.75). |
+| EN-WIN-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery-repair.ts` (`repair_structure` storm-damage exception, crew gate; pre-existing) | EN-WIN-06: storm-damaged wind structure repairs for `basis × gain / 100`, restore condition 100 and `energyCapacityFactor = 1`; `INSUFFICIENT_CASH` and `STRUCTURE_AT_FULL_CONDITION` guards hold; decommission liability unchanged. |
+| EN-WIN-07 | Low | Implemented and verified | `src/farmbench/engine/scoring.ts` (`energyStructureWriteDownCents` routed through `energyCapacityFactor`), `src/farmbench/tools/registry/diversification.ts` (`prospectiveWindMultiplier` on site status and `energyWeather`) | EN-WIN-07: condition-50 structure lowers NAV by `resale × 0.5`; `energySiteStatus[0].prospectiveWindMultiplier` published; displayed multiplier never changes cash. |
+| EN-WIN-08 | Low | Implemented and verified | `src/farmbench/tools/registry/diversification.ts` (closed `settle_energy_contracts` schema, ignored-args echo on export settlement; pre-existing) | EN-WIN-08: `settle_energy_contracts({windMs: 12})` returns `VALIDATION_ERROR` and settles nothing; `sell_power_export` ignores forged `exportKwh`/`priceCents`, returns them in `ignoredArgs`, and pays the state meter only. |
+| EN-WIN-09 | Low | Implemented and verified | `src/farmbench/tools/registry/diversification.ts` (`energySiteStatus[].enablingTool` / `energyWeather.enablingTool` become `null` once settled; `settledThisYear`), `src/farmbench/engine/diversified-enterprises.ts` (`NOT_DUE` returns `enablingTool: 'end_phase'`) | EN-WIN-09: status advertises `settle_energy_contracts` before settlement and `null` after; `NOT_DUE` points at the clock, not itself. |
+| EN-WIN-10 | Low | Implemented and verified | `src/farmbench/engine/weather.ts` (`applyClimateRegime` now reads `REGIME_SOLAR_WIND` and `REGIME_ET0_MULTIPLIER` instead of duplicating the switch) | EN-WIN-10: heat regime now yields `windMs × 0.9` on both `applyClimateRegime` and `applyClimateRegimeState`; neutral regime unchanged. |
+| EN-WIN-11 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts` (`assertDiversifiedState` unique energy-site/digester ids + structure backing; pre-existing) | EN-WIN-11: duplicate wind site id throws `/energy meter/`; canonical converted state passes. |
+
+### Verification commands run
+
+- `bun test tests/unit/engine/wind-turbine-entity-readiness.test.ts` — 10 pass / 0 fail.
+- `bun test tests/energy-settlement.test.ts tests/unit/energy-fixes-weather.test.ts` — 9 pass / 0 fail.
+- `bun test tests/unit/energy-sales-readiness-53.test.ts tests/unit/engine/solar-array-entity-readiness.test.ts` — 10 pass / 0 fail.
+- `bun test tests/unit/energy-fixes-export.test.ts tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` — 23 pass / 2 fail. Both failures are in the shared `p0-energy-ecosystem-integrity.test.ts` and are pre-existing parallel changes to the power-export settlement contract (`settlePowerExport` now returns `ALREADY_SETTLED` on a same-sequence replay; the dispatcher now returns `OK`/`NOTHING_TO_SETTLE` instead of `PHASE_NOT_ALLOWED`). They are outside the wind findings and were not touched.
+- `bunx biome check ...` — no errors on the touched files (pre-existing warnings in shared files only).
+- `bun run types` was not executed (whole-repo check disallowed by the parallel-agent instructions).

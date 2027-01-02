@@ -24,6 +24,8 @@ import {
 import { isEventActive } from '../../engine/events.ts';
 import type { WorkerState } from '../../engine/labor.ts';
 import {
+  MAX_DAILY_WORKED_HOURS,
+  OWNER_OPERATOR_BANDS,
   operatorHoursWorkedOnDay,
   workerAvailable,
 } from '../../engine/labor.ts';
@@ -52,6 +54,7 @@ import {
   seasonalCrewDemand,
   setLabourReserve,
   type WorkerRole,
+  wageBandBoundsForRole,
 } from '../../engine/labour-management.ts';
 import {
   onboardingRampDays,
@@ -92,12 +95,14 @@ import {
 import { recordChoreUpkeep, type UpkeepCategory } from '../../engine/upkeep.ts';
 import { recordWateringRound } from '../../engine/water-operations.ts';
 import { weatherForRunDay, weatherForStateRead } from '../../engine/weather.ts';
+import { workWindowGateForOrder } from '../../engine/work-windows.ts';
 import { workerPerformanceReport } from '../../engine/worker-performance.ts';
 import {
   crewHoursAfterReserve,
   crewPoolStatus,
   recordedOnlyContractorBookingsForState,
   reserveHoursForState,
+  setWorkerSpecialty,
   workerSkillFactor,
   workWindowLabourStatus,
 } from '../../engine/workforce.ts';
@@ -144,7 +149,9 @@ function choreTargetError(
     enablingTool: 'assign_task',
   });
   if (targetId === undefined || targetId.length === 0) {
-    return kind === 'scouting_transect' || DOMAIN_EFFECT_CHORES.has(kind)
+    return kind === 'scouting_transect' ||
+      kind === 'records_filing' ||
+      DOMAIN_EFFECT_CHORES.has(kind)
       ? invalid(`${kind} requires a resolvable target`)
       : undefined;
   }
@@ -152,6 +159,17 @@ function choreTargetError(
     return state.fields.some((field) => field.id === targetId)
       ? undefined
       : invalid(`unknown field ${targetId}`);
+  }
+  if (kind === 'records_filing') {
+    // Filing only changes state when it names a live certification application;
+    // a targetless or unknown target used to consume hours and file nothing.
+    const applications =
+      state.extendedSystems?.certifications?.applications ?? [];
+    return applications.some((application) => application.id === targetId)
+      ? undefined
+      : invalid(
+          `unknown certification application ${targetId}; pass a live application id as targetId`,
+        );
   }
   if (!DOMAIN_EFFECT_CHORES.has(kind)) return undefined;
   if (kind === 'water_round' || kind === 'water_rounds') {
@@ -333,7 +351,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       available: externalLaborAllowed,
       description:
-        'Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands). Certifications cannot be declared at hire; earn them through the paid exam via manage_workforce. Hiring costs a $50 base scaled by the clock-derived season phase (planting 1.35x, harvest 1.4x, calving 1.25x) plus a low-reliability upcharge; the 14-day onboarding ramp stretches to 16 days in peak phases for skill<0.8.',
+        "Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands). A bare hire with no declared skill takes the best candidate in the week's seeded hire market, and every declared skill is clamped to that market ceiling; read the pool with get_hire_market. Pass specialty (spray_hand, machine_operator, milker, stockperson, flower_cutter) to hire straight into the production specialty a mapped work order requires — a field hand with no specialty can bind only unmapped operations; the result's operationReadiness names any remaining specialty/certification/PPE gate. Certifications cannot be declared at hire; earn them through the paid exam via manage_workforce. A machine_operator must also pass the $60 equipment_training certificate before any field or harvest order binds (manage_workforce action=certify), so budget that exam when hiring into the specialty. Hiring costs a $50 base scaled by the clock-derived season phase (planting 1.35x, harvest 1.4x, calving 1.25x) plus a low-reliability upcharge; the 14-day onboarding ramp stretches to 16 days in peak phases for skill<0.8.",
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const existing = state.labour?.workers ?? [];
@@ -355,7 +373,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { max: OWNER_SPAN_OF_CONTROL },
           };
         }
-        const role = stringArg(input, 'role') || 'operator';
+        const requestedRole = stringArg(input, 'role');
         const validRoles = [
           'operator',
           'field',
@@ -363,11 +381,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           'logistics',
           'foreman',
         ];
-        if (!validRoles.includes(role)) {
+        if (requestedRole.length > 0 && !validRoles.includes(requestedRole)) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { role, validRoles },
+            data: { role: requestedRole, validRoles },
           };
         }
         // Hire-market depth is seeded by the run and the crop-year week. A
@@ -413,6 +431,9 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 marketWeek,
                 marketIndex,
               );
+        // An indexed candidate advertises its own role; with no explicit role
+        // the hire follows it, so the band clamp matches the published band.
+        const role = requestedRole || marketCandidate?.role || 'operator';
         // The seeded market ceiling binds every hire, indexed or bare: a named
         // candidate brings its own skill, a bare hire defaults to the week's
         // best candidate, and a declared skill is clamped to the same ceiling.
@@ -665,6 +686,37 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             ...(escalationContact.length === 0 ? {} : { escalationContact }),
           },
         );
+        // A hire may carry a production specialty in the same action, so a
+        // field hand can be hired straight to the harvest/till binding gate
+        // instead of being unspecialised until a second tool call.
+        const requestedSpecialty = stringArg(input, 'specialty');
+        let hiredSeamState = seamState;
+        if (requestedSpecialty.length > 0) {
+          const assigned = setWorkerSpecialty(
+            seamState,
+            worker.id,
+            requestedSpecialty,
+          );
+          if (!assigned.ok) {
+            return {
+              state,
+              code: assigned.code,
+              data: {
+                workerId: worker.id,
+                specialty: requestedSpecialty,
+                reason:
+                  assigned.code === 'SKILL_TOO_LOW'
+                    ? 'worker skill is below the published specialty floor'
+                    : 'unknown production specialty',
+                enablingTool:
+                  assigned.code === 'SKILL_TOO_LOW'
+                    ? 'train_worker'
+                    : 'manage_workforce',
+              },
+            };
+          }
+          hiredSeamState = assigned.state;
+        }
         const ignoredHireArgs: Record<string, unknown> = {
           ...(requestedSeasonPhase.length > 0 &&
           requestedSeasonPhase !== clockDerivedSeasonPhase
@@ -703,7 +755,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           ],
         );
         const nextState: FarmState = {
-          ...seamState,
+          ...hiredSeamState,
           ledger,
           extendedSystems: {
             ...state.extendedSystems,
@@ -780,6 +832,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             reliabilityScore,
             noShowProb,
             workersCompCovered,
+            specialty: hiredSeam?.specialty ?? null,
             ...(escalationContact.length === 0 ? {} : { escalationContact }),
             // A hire counts toward crew hours immediately but cannot bind a
             // machine order until the specialty, certification and PPE gates
@@ -806,7 +859,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'promote',
       phase: 'M/A/E',
       description:
-        'Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.',
+        'Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Promotion re-bands the hourly wage into the foreman (machinery) wage band and reports bandClamped. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const workerId = stringArgAny(input, 'workerId', 'worker_id');
@@ -830,9 +883,21 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { workerId, reason: 'worker is already a foreman' },
           };
         }
+        // Promotion moves the hand onto the foreman wage band (machinery).
+        // Re-clamp the persisted wage so the promoted state passes the
+        // role-band invariant instead of keeping a field hand's pay.
+        const band = wageBandBoundsForRole('foreman');
+        const requestedWageCents = worker.hourlyWageCents;
+        const hourlyWageCents =
+          band === undefined
+            ? requestedWageCents
+            : Math.max(
+                band.minCents,
+                Math.min(band.maxCents, requestedWageCents),
+              );
         const workers = (state.labour?.workers ?? []).map((candidate) =>
           candidate.id === workerId
-            ? { ...candidate, role: 'foreman' }
+            ? { ...candidate, role: 'foreman', hourlyWageCents }
             : candidate,
         );
         return {
@@ -849,6 +914,17 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             workerId,
             role: 'foreman',
             canSupervise: true,
+            hourlyWageCents,
+            requestedWageCents,
+            bandClamped: hourlyWageCents !== requestedWageCents,
+            ...(band === undefined
+              ? {}
+              : {
+                  wageBandCents: {
+                    minCents: band.minCents,
+                    maxCents: band.maxCents,
+                  },
+                }),
             enablingTool: 'assign_report',
           },
         };
@@ -1245,11 +1321,9 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'assign',
       phase: 'M/A/E',
-      available: (state) =>
-        externalLaborAllowed(state) &&
-        (state.labour?.workers.some((worker) => worker.employed) ?? false),
+      available: (state) => externalLaborAllowed(state),
       description:
-        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.',
+        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED carries ownerMustDelegate/enablingTool). records_filing requires targetId to name a live certification application. The owner (workerId W-owner) may take a chore on a solo farm: hours land on the owner daily seam and no wage accrues.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind') || stringArg(input, 'task');
@@ -1275,6 +1349,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 'fence_patrol',
                 'ditch_mowing',
                 'lane_culvert_check',
+                'flower_cut',
               ],
             },
           };
@@ -1283,9 +1358,23 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           stringArg(input, 'workerId') ||
           stringArg(input, 'worker_id') ||
           stringArg(input, 'operatorId');
-        const worker = (state.labour?.workers ?? []).find(
-          (candidate) => candidate.id === workerId,
-        );
+        // The owner is not a WorkerState; a solo farm has no other hands, so
+        // the owner branch synthesizes the same shape from the wellbeing seam.
+        const ownerChore = workerId === ORG_OWNER_ID;
+        const worker: WorkerState | undefined = ownerChore
+          ? {
+              id: ORG_OWNER_ID,
+              role: 'operator',
+              skill: 1,
+              hourlyWageCents: 0,
+              shiftHours: OWNER_OPERATOR_BANDS.maxHoursPerDay,
+              fatigue: state.extendedSystems?.wellbeing?.fatigue ?? 0,
+              payAccruedCents: 0,
+              employed: true,
+            }
+          : (state.labour?.workers ?? []).find(
+              (candidate) => candidate.id === workerId,
+            );
         if (worker === undefined) {
           return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
         }
@@ -1365,7 +1454,13 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'FOREMAN_NOT_AUTHORISED',
-            data: { managerId, kind },
+            data: {
+              managerId,
+              kind,
+              ownerMustDelegate: true,
+              enablingTool: 'assign_task',
+              next: `the owner must issue ${kind} by calling assign_task without a foreman managerId`,
+            },
           };
         }
         const assignedBy = managerId === ORG_OWNER_ID ? 'owner' : 'foreman';
@@ -1416,6 +1511,22 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         });
         if (!planned.ok) {
           return { state, code: planned.code, data: planned.data };
+        }
+        // Night stock chores need installed, working lights; the same gate
+        // also refuses in smoke/lightning weather once the farm is lit.
+        if (kind === 'night_check' || kind === 'lambing_watch') {
+          const gate = workWindowGateForOrder(state, 'night_work');
+          if (gate.code !== 'OK') {
+            return {
+              state,
+              code: gate.code,
+              data: {
+                kind,
+                enablingTool: gate.enablingTool,
+                reason: 'night stock work needs installed lighting',
+              },
+            };
+          }
         }
         const plan = planned.plan;
         // Critical chores are paid only after review: the ticket cannot fail
@@ -1574,15 +1685,42 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               }
             : {}),
         };
+        // The owner's chore hours land on the owner daily seam (there is no
+        // `labour.workers` row to update and no wage to accrue).
+        const ownerChoreHours =
+          ownerChore && plan.attendance !== 'no_show' ? plan.effectiveHours : 0;
+        if (
+          ownerChoreHours > 0 &&
+          next.extendedSystems?.wellbeing !== undefined
+        ) {
+          next = {
+            ...next,
+            extendedSystems: {
+              ...next.extendedSystems,
+              wellbeing: {
+                ...next.extendedSystems.wellbeing,
+                workedHoursToday: Math.min(
+                  MAX_DAILY_WORKED_HOURS,
+                  (next.extendedSystems.wellbeing.workedHoursToday ?? 0) +
+                    ownerChoreHours,
+                ),
+              },
+            },
+          };
+        }
         next = {
           ...next,
-          labour: {
-            ...next.labour,
-            workers: (next.labour?.workers ?? []).map((candidate) =>
-              candidate.id === worker.id ? updatedWorker : candidate,
-            ),
-            wagesPayableCents: next.labour?.wagesPayableCents ?? 0,
-          },
+          ...(ownerChore
+            ? {}
+            : {
+                labour: {
+                  ...next.labour,
+                  workers: (next.labour?.workers ?? []).map((candidate) =>
+                    candidate.id === worker.id ? updatedWorker : candidate,
+                  ),
+                  wagesPayableCents: next.labour?.wagesPayableCents ?? 0,
+                },
+              }),
           notices: [
             ...next.notices,
             {

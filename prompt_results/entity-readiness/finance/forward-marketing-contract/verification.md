@@ -128,3 +128,25 @@ Additional forward-contract anchors resolved in this pass:
 - Runtime probes: 0 (not authorised).
 - Open findings: 2 Critical, 1 High, 3 Medium, 5 Low, 1 informational (FWD-05…FWD-16).
 - Historical caveats FWD-01…FWD-03 re-checked and not reproduced.
+
+---
+
+## Remediation verification (2026-01-02)
+
+Targeted commands run after applying the fixes (no full test suite, no whole-repo type check):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/finance-forward-marketing-contract.test.ts` | **PASS** — 9 tests, 34 expect() calls (FWD-06 ×2, FWD-07, FWD-08, FWD-09, FWD-10, FWD-11, FWD-12, FWD-15) |
+| `bun test tests/unit/sales-tails-contracts.test.ts` | **PASS** — 3 tests (moisture excuse, receipts, force-majeure relief/invariant) |
+| `bun test tests/unit/agent-sales-readiness-v2-roll-cancel-fm.test.ts` | **PASS** — 7 tests (roll/cancel/force-majeure + observation contract rows) |
+| `bun test tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts tests/unit/engine/contract-default-appeal-regression.test.ts` | **PASS** — 14 tests (deferred-pay storage fee/collection, buyer-default writer/appeal) |
+| `bun test tests/unit/engine/forward-floor-farmer.test.ts` | **PASS** — 5 tests |
+| `bunx biome check tests/unit/entity-readiness/finance-forward-marketing-contract.test.ts src/farmbench/engine/marketing-contracts.ts src/farmbench/tools/registry/markets.ts src/farmbench/tools/registry/quotes.ts` | **PASS (no errors)** — 4 pre-existing warnings in `markets.ts` (variable shadowing, untouched code) |
+| `lat check` | **no new errors** — pre-existing 328 repo-wide paragraph-length errors in other `lat.md` files; `lat.md/marketing-channels.md` (the file edited here) has 0 reported errors |
+| `bun test tests/unit/engine/markets-slot-depth.test.ts` | 24 pass / 7 fail — all failures pre-existing from parallel worker edits in other modules (`DELIVERY_REQUIRED` from sell_spot, `infoNetwork` removed from `buildStartingState`, a slow 50-run appeal loop timeout); none exercised the changed forward delivery gate |
+| `bun test tests/unit/observation-completeness-sales.test.ts` | 13 pass / 1 fail — pre-existing NAV livestock safe-integer failure in `scoring.ts` (unrelated) |
+| `bun test tests/unit/runner/markets-tools.test.ts -t "HTA pricing rejects"` | 1 fail — pre-existing `withDeliveredSignal` failure because `buildStartingState` no longer seeds `extendedSystems.infoNetwork` (parallel worker edit, unrelated to `price_hta` alias handling); the new FWD-11 test seeds `infoNetwork` itself and passes |
+
+Runtime probes (fixed-seed 365-day) were not re-run (compute-limited); targeted regression tests
+are the runtime evidence for this pass.

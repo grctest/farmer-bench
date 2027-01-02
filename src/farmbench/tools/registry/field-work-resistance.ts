@@ -1,6 +1,9 @@
 /** Shared spray booking and scouting resistance decisions for field work tools. */
 import { fieldMoaResistanceDetail } from '../../engine/agronomy.ts';
-import { RESISTANCE_SPRAY_GATE } from '../../engine/application-constraints.ts';
+import {
+  CROP_STAGE_LADDER,
+  RESISTANCE_SPRAY_GATE,
+} from '../../engine/application-constraints.ts';
 import { clockAtTick } from '../../engine/clock.ts';
 import {
   consultationIsFresh,
@@ -186,12 +189,41 @@ export function sprayThresholdBlock(
   };
   // Scouting is a pest-threshold decision: with no published pest profile there is
   // no threshold to decide, so scout-before-spray does not apply; the other gates still do.
-  const scoutingApplicable =
-    pestProfileForCrop(stand.cropId, {
-      weeds: 1,
-      insects: 1,
-      disease: 1,
-    }) !== undefined;
+  const cropProfile = pestProfileForCrop(stand.cropId, {
+    weeds: 1,
+    insects: 1,
+    disease: 1,
+  });
+  const scoutingApplicable = cropProfile !== undefined;
+  // A crop with a published pest profile is only sprayable while a profile of
+  // the booked guild is susceptible at the stand's current stage. Without the
+  // stage the fallback compared pressure to the action threshold and booked an
+  // out-of-window potato (mature) fungicide. An unknown stage token (e.g. a
+  // leaf-count alias such as `V4`) is not a published stage and is skipped.
+  const stageKnown =
+    stand.stage !== undefined &&
+    (CROP_STAGE_LADDER as readonly string[]).includes(stand.stage);
+  if (
+    cropProfile !== undefined &&
+    stageKnown &&
+    pestProfileForCrop(
+      stand.cropId,
+      { weeds: 1, insects: 1, disease: 1 },
+      { stage: stand.stage },
+    ) === undefined
+  ) {
+    return {
+      code: 'BELOW_ACTION_THRESHOLD',
+      data: {
+        fieldId,
+        stage: stand.stage,
+        reason: 'pest not susceptible at this stage',
+        enablingTool: 'scout_field',
+        enablingTools: ['scout_field', 'scout_field_visit'],
+        cropId: stand.cropId,
+      },
+    };
+  }
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const freshHistory = (field.scoutingHistory ?? []).filter(
     (entry) =>
@@ -340,23 +372,45 @@ export function sprayThresholdBlock(
       },
     };
   }
-  const resistance = sprayResistanceDecision(
-    state,
-    fieldId,
-    productMode(productId),
-  );
+  const mode = productMode(productId);
+  // Per-zone MOA resistance is the zone-level truth for a scoped pass; a zone
+  // that has hit the same-mode gate refuses the pass even if the field mean is
+  // below the limit.
+  if (mode !== undefined) {
+    for (const zoneId of zoneIds ?? []) {
+      const zoneResistance =
+        field.zoneSpray?.[zoneId]?.resistanceByMoa?.[mode] ?? 0;
+      if (zoneResistance >= RESISTANCE_SPRAY_GATE) {
+        return {
+          code: 'RESISTANCE_LIMIT',
+          data: {
+            fieldId,
+            zoneId,
+            modeOfAction: mode,
+            enablingTool: 'start_work_order',
+            enablingTools: ['start_work_order', 'activate_work_order'],
+            resistance: zoneResistance,
+            reason:
+              'this mode of action is at the resistance limit for this zone; rotate to a mode below the gate or run a mechanical weed pass (start_work_order operation=weed) to lower the accumulated resistance',
+          },
+        };
+      }
+    }
+  }
+  const resistance = sprayResistanceDecision(state, fieldId, mode);
   if (resistance.blocked) {
     return {
       code: 'RESISTANCE_LIMIT',
       data: {
         fieldId,
-        enablingTool: 'scout_field',
-        enablingTools: ['scout_field', 'scout_field_visit'],
+        enablingTool: 'start_work_order',
+        enablingTools: ['start_work_order', 'activate_work_order'],
         resistance: resistance.resistance,
         ...(resistance.mode === undefined
           ? {}
           : { modeOfAction: resistance.mode }),
-        reason: 'same-mode resistance too high for another spray pass',
+        reason:
+          'this mode of action is at the resistance limit; rotate to a mode below the gate or run a mechanical weed pass (start_work_order operation=weed) to lower the accumulated resistance',
       },
     };
   }

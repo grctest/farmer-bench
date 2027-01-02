@@ -218,6 +218,11 @@ describe('CRP and ecosystem stacking conflict', () => {
       filedAcres: 35,
     });
     expect(report.code).toBe('OK');
+    const coverReport = await invokeTool(session, 'file_acreage_report', {
+      crop: 'cover_mix',
+      filedAcres: 35,
+    });
+    expect(coverReport.code).toBe('OK');
     const log = await invokeTool(session, 'file_log_entry', {
       action: 'plant',
       targetId: field.id,
@@ -297,7 +302,9 @@ describe('permanence disclosure before enrollment', () => {
         };
       }
     )?.sales?.ecosystem?.records?.[0];
-    expect(record?.terms?.permanenceYears).toBe(5);
+    // Permanence is the catalog obligation (10 years for eco-carbon-cover),
+    // independent of the contract term.
+    expect(record?.terms?.permanenceYears).toBe(10);
     expect(record?.terms?.earlyExitClawbackMultiplier).toBe(
       ECOSYSTEM_EARLY_EXIT_CLAWBACK_MULTIPLIER,
     );

@@ -147,10 +147,9 @@ describe('EQIP field/practice binding', () => {
       practice: PRACTICE,
       acres: 10,
     });
-    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.code).toBe('PREAPPROVAL_REQUIRED');
     const data = dataOf(result);
     expect(typeof data['reason']).toBe('string');
-    expect(data['enablingTool']).toBe('apply_eqip_preapproval');
     expect(result.state).toBe(state);
     expect(result.state.finance.cashCents).toBe(before.cash);
     expect(result.state.scheduled.length).toBe(before.scheduled);

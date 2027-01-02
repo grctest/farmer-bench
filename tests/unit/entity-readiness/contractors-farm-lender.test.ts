@@ -867,9 +867,12 @@ describe('LEND-21 / LEND-22 / LEND-25 document aliases, ignored args and year sc
 
   test('LEND-22 irrelevant credit-request keys are echoed in ignoredArgs', async () => {
     const run = await createRun({ seed: 'lend22-ignored' });
+    const machineId = run.state.machinery?.machines?.[0]?.machineId;
+    if (machineId === undefined) throw new Error('no starting machine');
     const requested = creditTool('request_credit').invoke(run.state, {
       product: 'equipment_term',
       amountCents: 10_000,
+      collateralId: machineId,
       premiumCents: 1_234,
       salesClosingDay: 30,
     }) as InvokeResult;

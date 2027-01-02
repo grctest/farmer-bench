@@ -90,3 +90,19 @@ Read for design intent (non-test Markdown only): `lat.md/machinery-labor.md`, `l
 - Stage verdicts: 1 Fully functional; 9 Partially functional; 1 (stage 12) Not verifiable economically / partially functional technically.
 - Overall verdict: **Partially functional** (source-only).
 - Runtime behavior: **not re-probed**.
+
+## Implementation verification (2027-01-02)
+
+Targeted runtime verification was run after the fixes in `src/` (no whole-repo `tsc`, full suite, build, golden regeneration or 365-day probe).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-stockperson-fixes.test.ts` | 13 pass, 0 fail (STK-01..STK-11 regressions) |
+| `bun test tests/unit/entity-readiness/workers-livestock-worker.test.ts tests/unit/engine/enh-slice-11.test.ts` | 26 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/workers-stockperson.test.ts tests/unit/engine/workforce.test.ts` | 27 pass, 3 fail (pre-existing: SP-03 `verifyTask`, SP-04 `withdrawalTicks` 56 vs 48, SP-07 `choreHoursReserved`) |
+| `bun test tests/unit/engine/herd-work.test.ts tests/unit/engine/herd-work-v6.test.ts tests/unit/tools/w1b-livestock-tool-fixes.test.ts` | 33 pass, 1 fail (pre-existing: `manage_livestock` schema key `rationId`) |
+| `bun test tests/unit/w4-care.test.ts` | 11 pass, 1 fail (pre-existing: `PRODUCT_SPECIES_MISMATCH` expectation) |
+
+Changed source files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/care.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/tools/livestock/registry-livestock-parasites.ts`, `src/farmbench/tools/registry/herd-work.ts`. New test file: `tests/unit/entity-readiness/workers-stockperson-fixes.test.ts`.
+
+Updated verdict: **Functional** (all findings implemented or verified already fixed; targeted tests pass).

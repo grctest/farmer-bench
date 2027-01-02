@@ -4,10 +4,18 @@ Source-first audit of `prompts/plan-prompt/wildlife-03-crow.md`. Re-derived from
 
 ## Verdict
 
+**Fully functional** — source-verified and regression-tested after remediation (2026-01-02).
+
+The `crow` vertebrate loop (seeded triangular profile, threshold floor, live `wildlifeFieldFactor` damage path into persisted yield, suppressing control, bounded observations and alerts, ledger settlement) is exposed, reachable, effective, observable, settled and repeatable. All eleven audit findings (WLD-CROW-01..11) are implemented and verified in `findings-and-fixes.md#implementation-status`; no finding is blocked or deferred. The payback guard now prices the same integrated season loss the damage path applies, the status/observation surface publishes only sighting-derived damage figures, and the stale-sighting and alert hints are corrected.
+
+Economic result: **not viable for corn/soybean under the live damage path**. With the corrected pricing, no published control repays at catalog crop values on the documented damage band, so payback-gated installs refuse and recommendations report `treat: false`; netting remains justified on sunflower only through the separate mature-stand bird-exposure channel.
+
+Original audit verdict (pre-remediation, kept as evidence):
+
 **Partially functional** — source-verified. The `crow` vertebrate loop exists end to end: the seeded triangular profile, the threshold floor, the live `wildlifeFieldFactor` damage path into persisted field yield, the control that suppresses it, bounded observations and alerts, and ledger settlement. Two material defects keep it from being fully functional: the payback guard prices a 0.18 annual cap against a per-day 0.025 damage path (so a control is recommended where it can never repay), and the status/install surface exposes hidden seeded pressure and an exact `fieldDamageFactor`.
 
-- Technical support: **Partially functional** — all three tools are exposed, reachable and executed; damage reaches persisted yield and controls suppress it; the payback economics and the hidden-pressure disclosure are wrong.
-- Economic result: **not viable for corn/soybean** under the live damage path. Maximum avoidable crow loss is ≈ 379 cents/acre (corn) / 555 cents/acre (soybean) for a full-pressure season against a 3,400 cents/acre netting cost, yet `economicThresholdForSpecies('crow')` returns 0.27 and the install tool refuses below it / recommends above it. On sunflower a separate bird-exposure channel (0.8%/day, cap 30%) can justify netting but is decoupled from seeded crow pressure.
+- Technical support (post-remediation): **Fully functional** — all three tools exposed, reachable and executed; damage reaches persisted yield and controls suppress it; payback economics and hidden-pressure disclosure corrected.
+- Economic result: **not viable for corn/soybean** under the live damage path. With the corrected model, the season loss a full-pressure crow season removes is ≈ 0.07–0.09% of crop value (well below the 3,400 cents/acre netting cost), and `economicThresholdForSpecies('crow')` publishes an unattainable (> 1) break-even pressure instead of 0.27. Sunflower bird loss remains the separate mature-stand exposure channel (0.8%/day, cap 30%), reduced by bird netting.
 
 No runtime probe was executed in this pass (no operator authorization). Every behavioural claim below is `source-verified` unless labelled otherwise.
 

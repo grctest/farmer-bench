@@ -62,6 +62,62 @@ function dataOf(result: { readonly data: unknown }): Record<string, unknown> {
     : {};
 }
 
+/**
+ * Adds a persisted PASS third-party inspection outcome on a field so a
+ * `third_party` catalog program can verify.
+ */
+function withThirdPartyClearance(
+  state: FarmState,
+  fieldId = FIELD_ID,
+): FarmState {
+  const orderId = `WO-TP-${fieldId}`;
+  const order = {
+    id: orderId,
+    operation: 'verify_field',
+    fieldId,
+    acres: 40,
+    machineId: null,
+    operatorId: null,
+    priority: 1,
+    createdTick: state.clock.ticks,
+    dueDay: null,
+    status: 'complete',
+    progressPct: 100,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 10,
+    startedTick: state.clock.ticks,
+    lastProgressTick: state.clock.ticks,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+    effectData: { kind: 'verify_field', checkKind: 'dig_check' },
+  } as unknown as FarmState['workOrders'][number];
+  return {
+    ...state,
+    workOrders: [...state.workOrders, order],
+    extendedSystems: {
+      ...state.extendedSystems,
+      verification: {
+        ...(state.extendedSystems?.verification ?? {}),
+        outcomes: [
+          ...(state.extendedSystems?.verification?.outcomes ?? []),
+          {
+            key: `${orderId}:dig_check:${state.clock.yearIndex}:${state.clock.day}`,
+            workOrderId: orderId,
+            checkKind: 'dig_check' as const,
+            finding: 'PASS' as const,
+            reasons: [],
+            reworkHours: 0,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          },
+        ],
+      },
+    },
+  };
+}
+
 function oneSeason(
   overrides: Partial<CertificationDefinition> = {},
 ): CertificationDefinition {
@@ -412,12 +468,16 @@ describe('COEF-05 — malformed verification does not latch a paid enrollment', 
     );
     expect(stored?.status).toBe('enrolled');
     expect(stored?.lastVerificationYearIndex).toBeUndefined();
-    const fixed = invoke('verify_ecosystem_credits', wrong.state, {
-      recordId,
-      fieldId: FIELD_ID,
-      loggedActions: ['plant'],
-      practice: 'cover_crop',
-    });
+    const fixed = invoke(
+      'verify_ecosystem_credits',
+      withThirdPartyClearance(wrong.state, FIELD_ID),
+      {
+        recordId,
+        fieldId: FIELD_ID,
+        loggedActions: ['plant'],
+        practice: 'cover_crop',
+      },
+    );
     expect(fixed.code).toBe('OK');
     const verified = fixed.state.ecosystemMarkets?.records?.find(
       (candidate) => candidate.id === recordId,

@@ -215,6 +215,13 @@ export interface CropHarvestReport {
   readonly contractSettlementMode?: 'contract' | 'spot_fallback';
   /** Effective book-value factor from the contract/fallback channel. */
   readonly contractFactor?: number;
+  /**
+   * What a sale attempt will do with the same contract state at harvest:
+   * `no_contract` flags a strict crop that must be signed before sale.
+   */
+  readonly contractSaleMode?: 'contract' | 'spot_fallback' | 'no_contract';
+  /** True when the crop's sale is refused until an open buyer contract exists. */
+  readonly saleRequiresSignedBuyer?: boolean;
   /** Legume N credit (SB-01) banked on the harvested field, kg/ha. */
   readonly nitrogenCreditKgHa?: number;
   /** Crop whose legume credit was banked; identifies the one-time credit line. */
@@ -226,6 +233,8 @@ export interface CropHarvestReport {
   readonly varietyId?: string | null;
   /** Specialty programme carried on the field at harvest. */
   readonly programmeId?: string | null;
+  /** Harvest-time pollination factor (hive service and bloom weather). */
+  readonly pollinationFactor?: number;
   /** Bounded rough-handling bruise share (percent 0..100). */
   readonly bruisePct?: number | null;
   /** Bounded bird-exposure loss share for sunflower (percent 0..100). */
@@ -238,6 +247,12 @@ export interface CropHarvestReport {
   readonly lifterBreakagePct?: number | null;
   /** Solanaceous successor pressure folded into potato blight (0..1). */
   readonly solanaceousPressure?: number | null;
+  /**
+   * Days the potato lift led full maturity (0 when lifted at/after the GDD
+   * target). Purpose: exposes the early-lift penalty that grades the lot so an
+   * agent can see why a US No. 2/sample cap applied.
+   */
+  readonly earlyLiftDays?: number;
   /** Excess-N delayed drydown added to the realized harvest moisture. */
   readonly excessNitrogenMoistureUpliftPct?: number;
   /** Pre-cut rain damage fraction fed to alfalfa forage grading. */
@@ -440,18 +455,23 @@ export function combineLossFromSettings(
   const speed = input.groundSpeedKph;
   const rotor = input.rotorSpeedRpm;
   const sieve = input.sieveOpeningMm;
+  const window = COMBINE_SETTING_SAFE_WINDOW;
   let rotorLoss = COMBINE_UNTUNED_ROTOR_LOSS_PCT;
   let cracked = 0;
   if (cylinder !== undefined) {
     if (!Number.isFinite(cylinder))
       throw new RangeError('cylinder gap must be finite');
-    if (cylinder < 3) cracked += (3 - cylinder) * 0.04;
-    if (cylinder > 20) rotorLoss += (cylinder - 20) * 0.15;
+    if (cylinder < window.minCylinderConcaveMm) {
+      cracked += (window.minCylinderConcaveMm - cylinder) * 0.04;
+    }
+    if (cylinder > window.maxCylinderConcaveMm) {
+      rotorLoss += (cylinder - window.maxCylinderConcaveMm) * 0.15;
+    }
     if (
       inSafeWindow(
         cylinder,
-        COMBINE_SETTING_SAFE_WINDOW.minCylinderConcaveMm,
-        COMBINE_SETTING_SAFE_WINDOW.maxCylinderConcaveMm,
+        window.minCylinderConcaveMm,
+        window.maxCylinderConcaveMm,
       )
     ) {
       rotorLoss -= COMBINE_TUNING_CREDIT_PCT;
@@ -459,31 +479,32 @@ export function combineLossFromSettings(
   }
   if (fan !== undefined) {
     if (!Number.isFinite(fan)) throw new RangeError('fan speed must be finite');
-    if (fan > 1200) cracked += ((fan - 1200) / 100) * 0.015;
-    if (fan < 600) rotorLoss += ((600 - fan) / 100) * 0.3;
-    if (fan > 1300) rotorLoss += ((fan - 1300) / 100) * 0.2;
-    if (
-      inSafeWindow(
-        fan,
-        COMBINE_SETTING_SAFE_WINDOW.minFanRpm,
-        COMBINE_SETTING_SAFE_WINDOW.maxFanRpm,
-      )
-    ) {
+    if (fan > window.maxFanRpm) {
+      cracked += ((fan - window.maxFanRpm) / 100) * 0.015;
+    }
+    if (fan < window.minFanRpm) {
+      rotorLoss += ((window.minFanRpm - fan) / 100) * 0.3;
+    }
+    // Beyond the published ceiling the fan blow forces grain out the back.
+    if (fan > window.maxFanRpm + 100) {
+      rotorLoss += ((fan - (window.maxFanRpm + 100)) / 100) * 0.2;
+    }
+    if (inSafeWindow(fan, window.minFanRpm, window.maxFanRpm)) {
       rotorLoss -= COMBINE_TUNING_CREDIT_PCT;
     }
   }
   if (speed !== undefined) {
     if (!Number.isFinite(speed))
       throw new RangeError('ground speed must be finite');
-    // Above ~7 kph rotor loss climbs steeply; below 3 kph only time burns.
-    if (speed > 7) rotorLoss += (speed - 7) * 0.9;
-    if (speed > 10) rotorLoss += (speed - 10) * 1.2;
+    // Above the published ground-speed ceiling rotor loss climbs steeply.
+    if (speed > window.maxGroundSpeedKph) {
+      rotorLoss += (speed - window.maxGroundSpeedKph) * 0.9;
+    }
+    if (speed > window.maxGroundSpeedKph + 3) {
+      rotorLoss += (speed - (window.maxGroundSpeedKph + 3)) * 1.2;
+    }
     if (
-      inSafeWindow(
-        speed,
-        COMBINE_SETTING_SAFE_WINDOW.minGroundSpeedKph,
-        COMBINE_SETTING_SAFE_WINDOW.maxGroundSpeedKph,
-      )
+      inSafeWindow(speed, window.minGroundSpeedKph, window.maxGroundSpeedKph)
     ) {
       rotorLoss -= COMBINE_TUNING_CREDIT_PCT;
     }
@@ -491,14 +512,22 @@ export function combineLossFromSettings(
   if (rotor !== undefined) {
     if (!Number.isFinite(rotor))
       throw new RangeError('rotor speed must be finite');
-    if (rotor > 1100) cracked += ((rotor - 1100) / 100) * 0.02;
-    if (rotor < 600) rotorLoss += ((600 - rotor) / 100) * 0.25;
+    if (rotor > window.maxRotorSpeedRpm) {
+      cracked += ((rotor - window.maxRotorSpeedRpm) / 100) * 0.02;
+    }
+    if (rotor < window.minRotorSpeedRpm) {
+      rotorLoss += ((window.minRotorSpeedRpm - rotor) / 100) * 0.25;
+    }
   }
   if (sieve !== undefined) {
     if (!Number.isFinite(sieve))
       throw new RangeError('sieve opening must be finite');
-    if (sieve < 6) rotorLoss += (6 - sieve) * 0.4;
-    if (sieve > 20) cracked += (sieve - 20) * 0.005;
+    if (sieve < window.minSieveOpeningMm) {
+      rotorLoss += (window.minSieveOpeningMm - sieve) * 0.4;
+    }
+    if (sieve > window.maxSieveOpeningMm) {
+      cracked += (sieve - window.maxSieveOpeningMm) * 0.005;
+    }
   }
   if (input.lodgingPct !== undefined) {
     if (!Number.isFinite(input.lodgingPct))
@@ -662,6 +691,48 @@ export function boundMachineIdFor(order: {
   readonly lastMachineId?: string | null;
 }): string | null {
   return order.machineId ?? order.lastMachineId ?? null;
+}
+
+/**
+ * Resolves the trailed implement that actually did the harvesting work: the
+ * order-configured or machine-bound `attachmentId` (a tractor-mounted lifter)
+ * resolved to a fleet machine record. Purpose: stone damage, digger type and
+ * rock protection belong to the implement that met the soil, not the power
+ * unit in front of it. Owner: harvest completion. Sync: returns undefined for
+ * a self-propelled combine (no attachment) so callers fall back to the bound
+ * machine.
+ */
+export function harvestImplementMachineFor<
+  T extends {
+    readonly machineId: string;
+    readonly equipmentId?: string;
+    readonly attachmentId?: string;
+    readonly configure?: { readonly attachmentId?: string };
+  },
+>(
+  order: {
+    readonly machineId?: string | null;
+    readonly lastMachineId?: string | null;
+    readonly configuredAttachmentId?: string;
+  },
+  machines: readonly T[],
+): T | undefined {
+  const boundId = boundMachineIdFor(order);
+  const bound =
+    boundId === null
+      ? undefined
+      : machines.find((machine) => machine.machineId === boundId);
+  const attachmentId =
+    order.configuredAttachmentId ??
+    bound?.attachmentId ??
+    bound?.configure?.attachmentId;
+  if (attachmentId === undefined || attachmentId.length === 0) return undefined;
+  return machines.find(
+    (machine) =>
+      machine.machineId !== boundId &&
+      (machine.machineId === attachmentId ||
+        machine.equipmentId === attachmentId),
+  );
 }
 
 /**
@@ -1029,7 +1100,7 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
         : 0
       : input.cropId === 'potato'
         ? 2 +
-          clampHarvestLossPct(input.stoneStatePct) * 0.1 +
+          clampHarvestLossPct(input.stoneStatePct) +
           (input.diggerTypeId !== undefined &&
           !input.diggerTypeId.includes('potato')
             ? 8

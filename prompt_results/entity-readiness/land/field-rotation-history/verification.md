@@ -42,22 +42,42 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 
 No duplicate registrations, no placeholder/shadow registration and no `agentSafe: false` gate were found for these tools. All are provider-visible through `providerVisibleTools()`.
 
-## Schema parity checks that failed
+## Schema parity checks (re-checked 2026-01-01, now passing)
 
-- `plant_field` does not admit `rotationPolicy` (exported schema and `validationInputSchema` both closed with `additionalProperties: false`); `strictPolicyFromInput(input, 'rotationPolicy')` at `registry-work-order-planting.ts:1564` cannot be reached through the dispatcher.
-- `decide_rent_renegotiation` exports only `action`, `verb`, `dry_run`; the handler requires `requestId` and `decision` (`land-auctions.ts:930-960`), and the domain validation key set contains `requestId`/`managerId` but not `decision`/`answer`.
-- `get_field_status` export omits `include_zones` although the description advertises it; the handler reads `input['include_zones']` (default true).
+- `plant_field` now admits `rotationPolicy` and `rotation_policy` in the exported schema; strict refusal is reachable on whole-field and zoned paths (`tests/unit/agent-readiness-v6-rotation-planner-farmer.test.ts` R-01).
+- `decide_rent_renegotiation` exports `requestId`/`request_id`/`id`, `decision`/`answer`, `managerId`/`manager_id`; PTF-03 executes request → decide and applies the quoted rent.
+- `get_field_status` exports 19 properties including `include_zones`; the handler reads `input['include_zones']` (default true).
+- Original audit (2026-12-29) had all three gaps; they were fixed by earlier tree work and re-verified by the implementation pass.
 
 ## lat.md references checked
 
-All fourteen focused documents listed by the prompt exist and were read: `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `land-water.md`, `crops.md`, `engine-support.md`, `scoring.md`, `finance.md`, `finance-night.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `simulation.md`, plus root `README.md` and `CHANGELOG.md`. No `lat.md` edit was made.
+All fourteen focused documents listed by the prompt exist and were read: `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `land-water.md`, `crops.md`, `engine-support.md`, `scoring.md`, `finance.md`, `finance-night.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `simulation.md`, plus root `README.md` and `CHANGELOG.md`. No `lat.md` edit was made (the existing claims remain accurate after the changes; `rotationDiversityAdvisory` now has a live `get_field_status` consumer).
 
-## Runtime / horizon evidence
+## Runtime / horizon evidence (implementation pass, 2026-01-01)
 
-- No fixed-seed 365-day or second-season dispatcher run was executed; runtime behaviour is **not re-probed**.
-- Source-derived arithmetic (not a runtime claim) is recorded in stage 6 and stage 12.
+- Fixed-seed engine probe `field-rotation-audit-2026`, five seasons (corn → soybean → corn → corn → corn) on the canonical opening: one history row per crop-year, `fieldHistory.length === 4` after season 5 and year 0 dropped, `assertHistoryAndGradedLots` passes after every season, JSON snapshot restore preserves the bounded history. Test: `tests/unit/entity-readiness/land-field-rotation-history-impl.test.ts` "FH-12 fixed-seed multi-season history persistence" (passed, 0.34 s).
+- Dispatcher wall-clock sweep was attempted and is environment-limited on this machine: `end_phase {wake_in_days:30, interrupt:'none'}` took **92,783 ms** for 30 simulated days; `runScriptedFarmYear('field-rotation-audit-2026')` exceeded a **300 s** timeout with no output (exit 124). The fixed-seed five-season engine probe is the executed runtime evidence, not a full-day dispatcher season.
+- Applied quality factors: `refinedRotationQualityFactor` is the single harvest-time quality authority and `plantingRotationQuality` is not folded into `seedQuality` (`tests/unit/agent-readiness-v6-rotation-planner-farmer.test.ts` R-05); `continuousCornFactorForHistory` is applied inside `zoneHarvestYieldPerAcre` (`crops-corn-soybean-rotation-seam.test.ts` F-01, R-04).
+
+## Commands run (exact) and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/field-history.test.ts` | PASS — 7 tests |
+| `bun test tests/unit/engine/zone-persistence.test.ts` | PASS — 13 tests |
+| `bun test tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts` | PASS — 5 tests |
+| `bun test tests/unit/entity-readiness/crops-cover-mix.test.ts` | PASS — 30 tests |
+| `bun test tests/unit/entity-readiness/land-field-rotation-history-impl.test.ts` | PASS — 10 tests (new regression suite) |
+| `bun test tests/unit/agent-readiness-v6-rotation-planner-farmer.test.ts` | PASS — 17 tests |
+| `bun test tests/unit/engine/pure-tenant-farmer-v6.test.ts` | PASS — 11 tests |
+| `bunx biome check <8 touched files>` | 0 errors (14 pre-existing warnings) |
+| `bunx tsc --noEmit --ignoreConfig --skipLibCheck ... <5 touched src files>` | no errors reported for touched files (global tsc timed out at 240 s) |
+| `timeout 300 bun -e "... runScriptedFarmYear('field-rotation-audit-2026') ..."` | timed out (exit 124), environment-limited |
+| `bun -e "... end_phase wake_in_days:30 ..."` | OK, 92,783 ms per 30 simulated days (environment-limited for a 365-day sweep) |
 
 ## Summary
 
-- Anchors checked: 13; missing: 0; unexported: 0; zero-caller anchors present: 3 (`withFieldAndZoneHistory`, `withFieldAndZoneHistoryOncePerCropYear`, `withZonedHistory`).
-- Named schema gaps: 3 (`rotationPolicy`, `decide_rent_renegotiation` arguments, `include_zones`).
+- Original zero-caller anchors (`withFieldAndZoneHistory`, `withFieldAndZoneHistoryOncePerCropYear`, `withZonedHistory`) now have live callers (`withFieldZoneHistories` and cover-mix termination); `withFieldZoneHistories` delegates to the shared named writer.
+- New producer-facing readouts: `plant_field` `rotationInterval.penaltyFactor` and `get_field_status.rotation` (acceptance verdict, penalty factor, diversity advisory).
+- All findings FH-01..FH-12 are in the Implementation status table of `findings-and-fixes.md`; no finding is left as follow-up work.
+

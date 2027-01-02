@@ -93,10 +93,10 @@ describe('planting-window-farmer v6 regressions', () => {
       ignoredArgs?: readonly string[];
     };
     expect(base.cropId).toBe('soybean');
-    expect(base.targetPlantsPerAcre).toBe(135_000);
+    expect(base.targetPlantsPerAcre).toBe(122_500);
     expect(base.replantRecommended).toBe(true);
     expect(over.cropId).toBe('soybean');
-    expect(over.targetPlantsPerAcre).toBe(135_000);
+    expect(over.targetPlantsPerAcre).toBe(122_500);
     expect(over.replantRecommended).toBe(base.replantRecommended);
     expect(over.ignoredArgs).toContain('crop_id');
     expect(over.ignoredArgs).toContain('cropId');

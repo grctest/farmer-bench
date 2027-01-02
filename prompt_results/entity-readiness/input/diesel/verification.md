@@ -99,3 +99,23 @@ New in this pass: **D-05** (High, `order_input` diesel bypass), **D-07** (Medium
 ## Conclusion
 
 The anchors, catalog row, quotes and main fuel loop are present in current source. The audit establishes the defects listed in [findings-and-fixes.md](findings-and-fixes.md) and does **not** claim runtime success; the overall verdict is **Partially functional (source-verified)**.
+
+---
+
+## Post-implementation verification (2027-01-01)
+
+Re-verified after implementing the fixes. Commands were run one at a time in the shared tree.
+
+| # | Command | Result |
+| --- | --- | --- |
+| 1 | `bun test tests/unit/w3-fuel.test.ts tests/fuel-pricing.test.ts` | 20 pass, 0 fail |
+| 2 | `bun test tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts tests/unit/agent-readiness-v6-input-bulk-buyer-farmer.test.ts` | 30 pass, 0 fail |
+| 3 | `bun test tests/unit/entity-readiness/input-diesel.test.ts` | 16 pass, 0 fail (D-02, D-03, D-04, D-05, D-06, D-07, D-08, D-09) |
+| 4 | `bunx biome check <touched src files + tests/unit/entity-readiness/input-diesel.test.ts>` | touched files clean except pre-existing warnings; `observe.ts` has a pre-existing import-order error from another worker's changes |
+| 5 | `bunx tsc --noEmit -p tsconfig.input-diesel-check.json` (scoped to touched files) | pending/see note below |
+| 6 | `bun test tests/unit/entity-readiness/equipment-fuel-tank-and-water-system.test.ts` | blocked by shared-tree module cycle (`Cannot access 'FROST_CROP_HARDINESS_C' before initialization` in `src/farmbench/engine/water-rights.ts:1387`), not caused by this report's files |
+
+Notes:
+
+- The scoped TypeScript check was started but exceeded the available compute budget; the touched files were exercised at runtime by the test commands above.
+- No 365/730-day sweep, golden regeneration, or full-suite run was performed.

@@ -2,6 +2,7 @@
  * Night payment-failure candidate (lease rent, property tax), plus the upkeep
  * reserve and deferred-upkeep accrual. */
 import { uniqueNoticeId } from '../../core/ids.ts';
+import { CREDIT_DISBURSEMENT_KIND } from '../credit.ts';
 import { applyEffects } from '../effects.ts';
 import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';
 import {
@@ -9,6 +10,7 @@ import {
   expireRentRenegotiationsForState,
   payableLeaseInstallmentCents,
   pendingLeaseSettlements,
+  releaseRefusedLeaseGrounds,
   scheduledCropShareLandlordCents,
   splitLeaseRent,
 } from '../lease-engine.ts';
@@ -26,6 +28,7 @@ import {
   nonCropReEnrolledDay,
   policyActive,
 } from '../non-crop-insurance.ts';
+import { crpEnrollmentEffects } from '../programs.ts';
 import { applyPropertyTax } from '../property-tax.ts';
 import { adjustReputation, landlordReputationKey } from '../reputation.ts';
 import type { FarmState } from '../state/types.ts';
@@ -42,6 +45,11 @@ export interface UpcomingObligationItem {
   readonly amountCents: number;
   readonly overdue?: boolean;
   readonly enablingTool?: string;
+  /** Level term-loan instalment, when the payable is an amortising payment. */
+  readonly installmentCents?: number;
+  /** Next instalment date for an amortising term loan. */
+  readonly nextPaymentYearIndex?: number;
+  readonly nextPaymentDay?: number;
 }
 
 /** Read-only payable wall behind the agent's obligation view. */
@@ -68,7 +76,6 @@ export const PAYABLE_SCHEDULED_KINDS = new Set([
 const LEASE_RENT_DAYS = [1, 215] as const;
 
 const COOP_CALL_PAYABLE_PREFIX = 'coop_call_payable:';
-const COOP_CALL_PAYABLE_CENTS_PREFIX = 'coop_call_payable_cents:';
 
 // @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
 /** Lists known payables due within the horizon without mutating state. */
@@ -89,6 +96,7 @@ export function upcomingObligationItems(
     amountCents: number,
     overdue = false,
     enablingTool?: string,
+    extra?: Partial<UpcomingObligationItem>,
   ): void => {
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return;
     const ordinal = dueYearIndex * 365 + dueDay;
@@ -105,6 +113,7 @@ export function upcomingObligationItems(
       amountCents,
       overdue: overdue || ordinal < start,
       ...(enablingTool === undefined ? {} : { enablingTool }),
+      ...(extra ?? {}),
     });
   };
   const accountsPayableCents = Math.max(
@@ -160,6 +169,22 @@ export function upcomingObligationItems(
     }
   }
   for (const item of state.scheduled) {
+    if (item.kind === CREDIT_DISBURSEMENT_KIND) {
+      // An approved credit disbursement is a scheduled cash inflow; show it
+      // on the wall so a resumed agent can see the pending settlement day.
+      const dueYearIndex = item.dueYearIndex ?? state.clock.yearIndex;
+      push(
+        item.id,
+        'credit_disbursement',
+        `Scheduled credit disbursement${item.productId === undefined ? '' : `: ${item.productId}`}`,
+        dueYearIndex,
+        item.dueDay,
+        item.amountCents ?? 0,
+        dueYearIndex * 365 + item.dueDay < start,
+        'get_credit_status',
+      );
+      continue;
+    }
     if (!PAYABLE_SCHEDULED_KINDS.has(item.kind)) continue;
     const dueYearIndex = item.dueYearIndex ?? state.clock.yearIndex;
     let amountCents = item.amountCents ?? 0;
@@ -182,6 +207,20 @@ export function upcomingObligationItems(
       dueYearIndex * 365 + item.dueDay < start,
     );
   }
+  // A defaulted call's recoverable balance is what `pay_coop_call` demands in
+  // cash; its accounts-payable remainder is already on the wall through the
+  // ledger balance, so the wall must not repeat it under the call id.
+  const coopFunds = state.programsState?.funds ?? {};
+  const coopRecoverableCents = Object.entries(coopFunds)
+    .filter(
+      ([key]) =>
+        key === 'coop_call_default_cents' ||
+        key.startsWith('coop_call_default_cents:'),
+    )
+    .reduce(
+      (total, [, value]) => total + Math.max(0, Math.round(value ?? 0)),
+      0,
+    );
   const applications = state.programsState?.applications ?? [];
   for (const marker of applications) {
     if (!marker.startsWith(COOP_CALL_PAYABLE_PREFIX)) continue;
@@ -189,12 +228,12 @@ export function upcomingObligationItems(
     push(
       `coop-call-payable-${id}`,
       'coop_capital_call',
-      `Defaulted co-op capital call ${id} payable`,
+      `Defaulted co-op capital call ${id} recoverable balance`,
       state.clock.yearIndex,
       state.clock.day,
-      state.programsState?.funds?.[`${COOP_CALL_PAYABLE_CENTS_PREFIX}${id}`] ??
-        0,
+      coopRecoverableCents,
       true,
+      'pay_coop_call',
     );
   }
   for (const obligation of state.obligations) {
@@ -215,24 +254,57 @@ export function upcomingObligationItems(
     );
   }
   for (const loan of state.finance.termLoans ?? []) {
+    const scheduled =
+      loan.nextInstallmentYearIndex !== undefined &&
+      loan.nextInstallmentDay !== undefined &&
+      (loan.remainingInstallments ?? 0) > 0;
+    const dueYearIndex = scheduled
+      ? (loan.nextInstallmentYearIndex as number)
+      : loan.dueYearIndex;
+    const dueDay = scheduled
+      ? (loan.nextInstallmentDay as number)
+      : loan.dueDay;
+    const amountCents = scheduled
+      ? Math.min(loan.installmentCents ?? loan.balanceCents, loan.balanceCents)
+      : loan.balanceCents;
     push(
       `term-loan-${loan.id}`,
       'term_loan',
-      `Term loan ${loan.id} balance due`,
-      loan.dueYearIndex,
-      loan.dueDay,
-      loan.balanceCents,
-      loan.dueYearIndex < state.clock.yearIndex ||
-        (loan.dueYearIndex === state.clock.yearIndex &&
-          loan.dueDay < state.clock.day),
+      scheduled
+        ? `Term loan ${loan.id} instalment due`
+        : `Term loan ${loan.id} balance due`,
+      dueYearIndex,
+      dueDay,
+      amountCents,
+      dueYearIndex < state.clock.yearIndex ||
+        (dueYearIndex === state.clock.yearIndex && dueDay < state.clock.day),
+      'repay_term_loan',
+      scheduled
+        ? {
+            installmentCents: loan.installmentCents,
+            nextPaymentYearIndex: dueYearIndex,
+            nextPaymentDay: dueDay,
+          }
+        : undefined,
     );
   }
   for (const policy of state.insurance?.policies ?? []) {
+    // Only the current coverage year's premium can be billed by
+    // `insuranceBillingNight`: a policy left un-renewed (stale coverage year)
+    // or already billed this crop year is not an upcoming payable.
+    if (
+      (policy.coverageYearIndex ?? state.clock.yearIndex) !==
+      state.clock.yearIndex
+    ) {
+      continue;
+    }
+    if (policy.premiumBilledYearIndex === state.clock.yearIndex) continue;
     if (state.clock.day > policy.premiumDueDay) continue;
     // `premiumCents` is already the producer-paid share stored at enrollment
     // and billed by `insuranceBillingNight`; the wall must show the exact
     // amount the Night debit will post, not re-apply the federal subsidy
-    // (F-RF-02 / F16-13).
+    // (F-RF-02 / F16-13). A cancelled policy keeps its non-refundable premium
+    // owed for the coverage year, matching the billing pass.
     push(
       `crop-premium-${policy.policyId}`,
       'insurance_premium',
@@ -485,6 +557,39 @@ export function postUncoveredObligation(
   };
 }
 
+/**
+ * CRP rent-obligation factor for one lease (0..1). Purpose: when a leased
+ * parcel is enrolled in CRP with the landlord's consent, the conserved acres
+ * leave the cash-rent obligation, so the Night installment must be reduced by
+ * the same `crpEnrollmentEffects` ratio the enrollment response quotes.
+ */
+function crpLeaseRentObligationFactor(
+  state: FarmState,
+  agreement: {
+    readonly parcelId?: string;
+    readonly leaseId: string;
+    readonly conservationRestriction?: { readonly code: string };
+  },
+): number {
+  if (agreement.conservationRestriction?.code !== 'CRP_COVER') return 1;
+  const parcelId = agreement.parcelId ?? agreement.leaseId;
+  if (!(state.programsState?.applications ?? []).includes(`crp:${parcelId}`)) {
+    return 1;
+  }
+  const parcel = state.land.parcels.find(
+    (candidate) => candidate.parcelId === parcelId,
+  );
+  if (parcel === undefined || parcel.acres <= 0) return 1;
+  const effects = crpEnrollmentEffects(
+    parcel.acres,
+    parcel.acres,
+    parcel.tenure === 'leased',
+    true,
+  );
+  if (effects.gateCode !== 'OK') return 1;
+  return Math.max(0, Math.min(1, effects.rentObligationAcres / parcel.acres));
+}
+
 // @lat: [[finance-night#Night finance internals#Tax and obligations]]
 /** Posts lease rent installments on the two canonical payment days. */
 export function leaseRentNight(
@@ -501,6 +606,9 @@ export function leaseRentNight(
     expireRentRenegotiationsForState(state, clock),
     clock,
   );
+  // A refused day-185 renewal gives the ground back once the refused term has
+  // closed, so the parcel and field are never left locked and rent-free.
+  next = releaseRefusedLeaseGrounds(next, clock);
   const agreements = next.leases?.agreements ?? [];
   for (const agreement of agreements) {
     if (agreement.terminated) {
@@ -522,23 +630,25 @@ export function leaseRentNight(
     }
     const dueDays: number[] = [];
     if (clock.day === 1 || clock.day === 215) dueDays.push(clock.day);
-    // A lease created after an installment day backfills the most recent
-    // missed installment so the first crop year is never rent-free.
+    // A lease created after an installment day backfills every missed
+    // installment of the current term so the first crop year is never
+    // rent-free: a day-216 lease owes both the day-1 and day-215 halves.
     if (
       agreement.termStartYearIndex === clock.yearIndex &&
       agreement.createdDay !== undefined &&
       clock.day >= agreement.createdDay
     ) {
-      const missed = LEASE_RENT_DAYS.filter(
-        (day) => day < (agreement.createdDay as number) && day < clock.day,
-      );
-      const latest = missed[missed.length - 1];
-      if (latest !== undefined && !dueDays.includes(latest)) {
-        dueDays.push(latest);
+      for (const day of LEASE_RENT_DAYS) {
+        if (day < (agreement.createdDay as number) && day < clock.day) {
+          if (!dueDays.includes(day)) dueDays.push(day);
+        }
       }
     }
     for (const dueDay of dueDays) {
-      const amount = payableLeaseInstallmentCents(agreement, dueDay);
+      const crpFactor = crpLeaseRentObligationFactor(next, agreement);
+      const amount = Math.round(
+        payableLeaseInstallmentCents(agreement, dueDay) * crpFactor,
+      );
       if (!Number.isSafeInteger(amount) || amount <= 0) {
         continue;
       }

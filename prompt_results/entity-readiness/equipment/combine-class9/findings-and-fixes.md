@@ -249,3 +249,52 @@ Ranking: **Critical** (core-loop blocker / state corruption / money mint),
 | F-EQ-02 odometer realism-only | Resolved. |
 | Acquisition tank / rotor-loss notice-only | Resolved. |
 | F-01..F-04 unexported private helpers | Internal-by-design; not a defect. |
+
+## Implementation status
+
+Implemented on 2027-01-02 against the working tree. Every finding is either
+**Implemented and verified** (live engine change plus a regression or targeted
+probe that passed) or was already resolved by intervening commits and is
+recorded with its evidence. No finding remains partially implemented.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| C9-02 | High | Implemented and verified | `tools/registry/machinery-logistics.ts#unloadGrainToolEntry` — derive movable grain from onboard lots, clamp `grainTankBu` to `min(capacity, onboard)`, default unload moves one capacity-bounded load; `engine/crop-completion-harvest.ts#applyHarvestCompletion` — tank counter is stamped from the settled `lot.quantity` and the onboard lot total, never gross `harvestLogBushels`. | `tests/unit/entity-readiness/equipment-combine-class9.test.ts` CC9-002 "partial unloads drain grain above the 420 counter without stranding it" (28 pass); `tests/unit/engine/enh-combine-unload.test.ts` updated to the clamped-counter contract (pass). |
+| C9-04 | High | Implemented (documented design) and verified | `lat.md/crop-operations.md#Hauling and storage` now publishes the post-field-buffer design: one field harvest mints one settled lot, the onboard counter is clamped to `min(capacity, onboard)`, and `machineCapabilityVerdict` refuses the next pass with `GRAIN_TANK_FULL` while the counter is full; repeated `unload_grain` calls clear it. The report explicitly allowed this path ("If the design is a post-field buffer, publish that explicitly…"). | `lat check md` on `crop-operations.md` introduced no new errors (only 3 pre-existing broken links on other lines). CC9-002 "a full tank refuses the next harvest pass with GRAIN_TANK_FULL" and the unload-loop tests pass. |
+| C9-01 | Medium | Already resolved in current tree; regression added | `engine/machinery.ts#usedMarketFullConditionBasisCents` + `tools/registry/machinery.ts#buy_machine`: used NAV is priced from the actual used list (hours/condition depreciation then the 25% sale haircut), not the new price. | CC9-013 "a used purchase NAV matches its used price minus the sale haircut" passes (row_hoe used 210,000¢ → 157,500¢). |
+| C9-05 | Medium | Already resolved in current tree | Single authority `engine/harvest.ts#combineLossFromSettings` consumed by `applyHarvestCompletion`; the duplicate `applyCombineLoss` / `combineRotorLossPct` / `crackedGrainDockPct` / `COMBINE_SETTING_WINDOWS` path is gone. | `rg` finds no `applyCombineLoss`/`combineRotorLossPct`/`crackedGrainDockPct`/`COMBINE_SETTING_WINDOWS` in `src/` or `tests/`; CC9-001 "the canonical published helpers share one loss contract" passes. |
+| C9-06 | Medium | Implemented and verified | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` — a `combine` bound to a grain crop with a published scoped header must carry a matched header (order stamp, machine binding or activation attachment); otherwise `IMPLEMENT_INCOMPATIBLE` with `enablingTool: configure_machine`. Also forwards `headerId` through the activation binding in `tools/registry-work-order-activation.ts`. | CC9-008 "a combine without a bound header cannot harvest corn" passes (headerless refused, `corn_header_8row` accepted); `tests/unit/agent-readiness-v6-combine-settings.test.ts` C32-F2 passes again. |
+| C9-07 | Medium | Already resolved in current tree | `tools/registry/machinery.ts#get_machinery_status` and `engine/observe-views.ts` project `grainTankBu`/`grainTankCapacityBu`; `engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` maps `GRAIN_TANK_FULL → unload_grain`. | `tests/unit/entity-readiness/equipment-combine-class7-impl.test.ts` CC7-03 (tank readout) passes. |
+| C9-08 | Medium | Implemented and verified | `tools/registry/machinery-logistics.ts#unloadGrainToolEntry` accepts either a `bu` structure or an owned `haul`-capable truck machine; truck loads are validated with `engine/crop-haul.ts#haulLoadGate` (cumulative payload) and stamped with the new `InventoryLotState.truckLoadMachineId`. | CC9-009 "grain unloads onto the owned grain truck within its payload" passes (400+420 ok, next overflows `PAYLOAD_EXCEEDED`); non-bin structures still return `VALIDATION_ERROR`. |
+| C9-09 | Medium | Implemented and verified | `tools/registry/machinery.ts#buy_machine` now stamps both new and used units through `realisticResaleValueCents`, so the 25% used-sale haircut is booked at acquisition instead of as a first-wear NAV cliff. | CC9-013 "a new purchase books the same sale basis its first wear tick keeps" passes (row_hoe purchase = 0.75 × cost). |
+| C9-10 | Low | Already resolved in current tree | Dead `AUCTION_AGE_DEPRECIATION_PER_YEAR`/`AUCTION_MIN_AGE_FACTOR` constants removed; live appraisal is the shared `appraisalResaleCents` basis. | `rg` finds both symbols only in an assertion that they are gone (`equipment-baler-hay-equipment.test.ts:1120-1121`). |
+| C9-11 | Low | Implemented and verified | `engine/machinery.ts#repairDowntimeDays` accepts an optional `breakdownCondition` (condition <20 → 5-day base, else 2), and `machineRepairQuote`/`machinery-system.ts` pass it for Night breakdowns (`breakdown: true`). | CC9-011 "condition under 20 takes five days; a healthy unit takes two" passes; `tests/unit/engine/machinery-09-gaps.test.ts` repair-downtime tests still pass. |
+| C9-12 | Low | Already resolved in current tree | `tools/registry/machinery.ts#buy_machine` returns `TIER_NOT_QUALIFIED` with `enablingTool: manage_workforce` and explicit `hire_worker` → `manage_workforce action=certify equipment_training` steps ("the owner cannot hold the certificate"). | CC9-012 "buy_machine names manage_workforce and the hire-first steps" passes. |
+| C9-13 | Low | Implemented and verified | `engine/crop-completion-harvest.ts` now stamps `enablingTool: 'configure_machine'` on the `COMBINE_SETTINGS_LOSS` notice; `engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` maps `COMBINE_SETTINGS_LOSS`/`COMBINE_UNCALIBRATED`. | CC9-010 "the settlement notice carries configure_machine" passes and `noticeEnablingTool('COMBINE_SETTINGS_LOSS')` returns `configure_machine`. |
+
+### Intended behaviour changes
+
+- `unload_grain`, with no `bushels` argument, now moves one capacity-bounded
+  tank load (previously it attempted the tank counter, which could be zero
+  while grain remained). Callers drain a large lot with repeated calls or pass
+  an explicit `bushels` amount.
+- The onboard `grainTankBu` counter is now always `min(capacity, onboard
+  bushels)` and no longer keeps a phantom balance above the onboard lots.
+- A combine harvest of a grain crop with a published scoped header is refused
+  until a matching header is bound (previously a headerless combine could
+  harvest and bypass the crop-scope/18% mismatch gates).
+- Night breakdown downtime is 5 days when the machine's condition is under 20
+  (previously always the 2-day base plus parts delay).
+- New-machine resale/NAV at purchase now equals the realistic sale basis
+  (purchase price less the used-sale haircut), so the first wear tick no longer
+  steps holding NAV down by 25%.
+
+### Verification environment note
+
+Two unrelated pre-existing failures were observed while running neighbouring
+suites and are not caused by this work: in
+`tests/unit/agent-readiness-v6-combine-settings.test.ts` (C32-F4
+`OUTSIDE_HARVEST_WINDOW`, C32-R2 `ZONE_NOT_MATURE`) and
+`tests/unit/entity-readiness/equipment-corn-header-8row.test.ts` /
+`equipment-grain-header-20ft.test.ts` (opening resale anchor, `ZONE_NOT_MATURE`,
+cold-exposure and `sell_grain` message assertions). They are untouched.

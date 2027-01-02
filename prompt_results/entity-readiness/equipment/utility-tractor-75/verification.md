@@ -110,3 +110,22 @@ All resolved: `lat.md/machinery-labor.md` (incl. `#Machinery wear`, `#Fuel and l
 - lat.md files checked: 21; missing: 0.
 - Findings: 2 Medium, 5 Low; 0 Critical/High.
 - Overall verdict: **Partially functional** (technical), economic result not verified.
+
+## Implementation verification (2026-01-02)
+
+Targeted test runs executed against the updated tree (no full suite, tsc or build):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-utility-tractor-75.test.ts` | pass — 35 pass, 0 fail (includes new F-UT75-02..07 regressions and updated UT75-010 basis) |
+| `bun test tests/unit/entity-readiness/equipment-second-grain-truck.test.ts tests/unit/engine/enh-repair-quote-authority.test.ts` | pass — 30 pass, 0 fail (shared road-haul burn and repair-quote regression guard) |
+
+Source deltas verified:
+
+- `src/farmbench/engine/machinery-system.ts` — `roadHaulBurnL` derives a per-km rate from `fuel_l_per_hour / working_speed_kph` when `fuel_l_per_km` is null (F-UT75-02).
+- `src/farmbench/tools/registry/machinery-repair.ts` — owner-only yard exemption documented in the tool contract (F-UT75-06); response adds `totalCostCents` and corrected `quoteNote` (F-UT75-07).
+- `tests/unit/entity-readiness/equipment-utility-tractor-75.test.ts` — new targeted tests for F-UT75-02..07; stale UT75-010 and UT75-012 assertions updated to the live behaviour.
+
+F-UT75-01/03/04/05 already matched the fixed source at verification time and are now regression-covered by the same test file.
+
+All 43 anchors from the original verification still resolve; no new anchor drift was introduced by the edits above.

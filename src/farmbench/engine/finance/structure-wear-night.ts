@@ -13,6 +13,14 @@ import type { FinanceNightContext } from './night-context.ts';
 export const MANURE_FACILITY_MONTHLY_WEAR_PCT = 0.5;
 
 /**
+ * Perennial block structures are carried as an undepreciated capital asset:
+ * their NAV basis is the establishment cost (see `perennialBlockValueCents`),
+ * not a condition-worn resale. They are excluded from generic structure wear
+ * and removed at their carried resale through `removeBlock`.
+ */
+const PERENNIAL_BLOCK_STRUCTURE_PREFIX = 'PERENNIAL-';
+
+/**
  * Applies monthly structures wear from weather and use.
  *
  * The cadence is keyed to the ordinal absolute run day (`yearIndex * 365 +
@@ -31,10 +39,12 @@ export function structuresWearNight(
   const worn: FarmState = {
     ...state,
     structures: state.structures.map((structure) =>
-      applyStructureConditionWrite(
-        structure,
-        Math.max(0, Math.round((structure.condition - 0.5) * 10) / 10),
-      ),
+      structure.id.startsWith(PERENNIAL_BLOCK_STRUCTURE_PREFIX)
+        ? structure
+        : applyStructureConditionWrite(
+            structure,
+            Math.max(0, Math.round((structure.condition - 0.5) * 10) / 10),
+          ),
     ),
   };
   const storage = worn.extendedSystems?.manureStorage;

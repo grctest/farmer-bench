@@ -345,6 +345,17 @@ describe('clamp protection and bin-prep capacity', () => {
     const base = buildStartingState(catalog);
     const withClamp: FarmState = {
       ...base,
+      structures: [
+        ...base.structures,
+        {
+          id: 'CELLAR-CLAMP',
+          name: 'Clamp cellar',
+          capacity: 1_000,
+          capacityUnit: 'cwt',
+          condition: 100,
+          resaleValueCents: 100_000,
+        },
+      ],
       inventory: [
         ...base.inventory,
         {
@@ -353,6 +364,7 @@ describe('clamp protection and bin-prep capacity', () => {
           quantity: 100,
           unit: 'cwt',
           valueCents: 100_000,
+          storageStructureId: 'CELLAR-CLAMP',
           storageQuality: {
             cropId: 'potato',
             storability: 0.8,

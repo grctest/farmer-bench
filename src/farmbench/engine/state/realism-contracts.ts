@@ -46,6 +46,8 @@ export interface ZoneState {
   /** Adjacent intercrop strip. */
   readonly companionZoneId?: string;
   readonly standStatus?: 'active' | 'failed' | 'terminated' | 'fallow';
+  /** Per-zone workability from the zone's own soil, settled each tick. */
+  readonly trafficable?: boolean;
   readonly pesticidePhiUntilDay?: number;
   readonly pesticidePhiUntilYear?: number;
   readonly soilTempCAtPlant?: number;

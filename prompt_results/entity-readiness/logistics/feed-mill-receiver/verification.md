@@ -81,3 +81,43 @@ No runtime probe (`bun test`, dispatcher run or model provider) was executed.
 - Settlement: once-only freight/handling/proceeds and one NAV count; no feed-mill premium/basis
   because the channel is missing (FM-01).
 - Runtime: not re-probed (declared audit parameters only, see README).
+
+---
+
+## Remediation verification (2027-01-02)
+
+Commands run against the remediated working tree (targeted only; never the full suite).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/logistics-feed-mill-receiver.test.ts` | PASS — 10 tests, 34 expects |
+| `bun test tests/unit/agent-sales-readiness-v2-buyer-ranking.test.ts` | PASS — 11 tests |
+| `bun test tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts` | PASS — 16 tests |
+| `bun test tests/unit/agent-sales-readiness-v2-elevator-ticket.test.ts tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` | 18 pass, 1 fail — pre-existing shared-tree failure (`a booked destination keeps its premium after its capacity fills`: coop premium 0, unrelated to feed_mill; no local diff in that test) |
+| `bun test tests/unit/catalog/grain-handling.test.ts tests/unit/catalog/validate.test.ts` | PASS — 6 tests |
+| `bun test tests/unit/catalog/loader.test.ts` | 8 pass, 1 fail — pre-existing shared-tree failure (crop-base-price register message, unrelated) |
+| `bun test tests/unit/catalog/markets.test.ts` | PASS — 4 tests |
+| `bun test tests/unit/final-equip-grain-truck.test.ts` | 5 pass, 1 fail — pre-existing stale test (`L-SECOND-TRUCK` lot does not exist → `PRECONDITION_FAILED`) |
+| `bun test tests/unit/contractmarket-fixes-settlement-ticket.test.ts` | PASS — 8 tests |
+| `bun test tests/unit/runner/markets-tools.test.ts -t "deferred-payment"` | PASS — updated buyers list assertion |
+| `bun test tests/unit/runner/tool-dispatcher-continued.test.ts -t "forward contracts use engine quotes"` | PASS — updated buyers list assertion |
+| `bunx biome check <7 touched ts files>` | 0 errors on the new test file after `biome check --write`; 2 non-null-assertion warnings |
+| `bun run lat-coverage` | FAIL — pre-existing shared-tree coverage debt (45 unanchored, 24 unreferenced, 21 duplicate, 559 tests unanchored); the new test file adds no new issue |
+| `bun run types` | BLOCKED — `tsc --noEmit` exceeded a 240 s wall clock (killed by timeout); whole-repo type check is environment-limited in this run |
+| `bun run /tmp/probe_feedmill.ts` (ad-hoc probe) | `schedule_delivery dest=feed_mill` OK; `get_elevator_matrix dest=feed_mill` OK; ranked destinations include `feed_mill` |
+| `bun run /tmp/probe_fm02.ts` (ad-hoc probe) | after 6,000 bu haul + complete: `receivingDeliveries` `[feed_mill, 6000]`, remaining 0, next-day 6000, `settle_elevator` OK (`buyerId: feed_mill`) |
+
+### Shared-tree notes
+
+- `src/farmbench/catalog/engine-settlement-legacy.json` gained
+  `engine/manure-storage.ts#COMPOST_TURN_LATE_FINE_CENTS` (added by a parallel worker without a
+  register row, which blocked `loadCatalogBundle` for every test). This unblocks the catalog load
+  and is not part of this report's entity scope.
+- `bun run types` could not finish in the time box; the changed types are additive
+  (`ReceivingDeliveryRecord` on an optional `elevator` field; an optional `provenance` on the
+  capacity row; an optional `receiving` on the grain-handling catalog).
+- Golden/reference artifacts: the catalog hash changes (new `feed_mill` channel row and the
+  receiving table folded into `grainHandling`), so existing golden/reference hashes are stale and
+  were **not** regenerated (per the task instruction). Comparability: catalog-hash equality is no
+  longer comparable across the pre/post change boundary; state-level behavior is otherwise
+  unchanged except for the new `elevator.receivingDeliveries` row written by haul completion.

@@ -109,3 +109,34 @@ Ranking: **Critical** = core-loop blocker, state corruption, harness crash or mo
 
 - Each finding's scenarios belong in the existing unit suite (`tests/unit/`): add a focused test per finding rather than a broad snapshot. Test seeds should be fixed and deterministic.
 - A fixed-seed 365-day dispatcher probe was not run (no operator authorisation). When authorised, one should cover: assign stockperson → roster a care duty → advance 365 days → assert terminal state, no invariant failure, and the STK-01/STK-04 fixes.
+
+## Implementation status
+
+Implemented and verified on 2027-01-02 with targeted `bun test` runs only (no whole-repo tsc, full suite, build or golden regeneration). Regression file: `tests/unit/entity-readiness/workers-stockperson-fixes.test.ts` (13 tests, all pass).
+
+| Finding | Status | Fix location | Evidence |
+|---|---|---|---|
+| STK-01 Night duty cost/cash gate | Verified already fixed | `engine/workforce.ts` `advanceStandingDuties` (cash guard + `pay` before care) | `STK-01` test: deworm posts one 1,500 c veterinary debit, cash reduced once, repeat Night does not re-charge; LW-01 cash-starved test passes |
+| STK-02 `manage_livestock` health actions ungated | Implemented | `tools/livestock/registry-livestock.ts` (`STOCK_OPERATOR_TOOL_ACTIONS` gate for `treat`/`drench`/`footbath`/`fec_test`/`call_vet` when `operatorId` names a hired hand) | `STK-02` tests: plain named hand refused `OPERATOR_NOT_QUALIFIED` with `enablingTool: manage_workforce`, no mutation; stockperson runs `fec_test` OK |
+| STK-03 `manage_herd_work` empty-`operatorId` bypass | Implemented | `tools/registry/herd-work.ts` (omitted `operatorId` resolves the session's bound `herd_work` work-order operator before `stockOperatorQualified`) | `STK-03` tests: plain hand bound to the muster refused with and without `operatorId`; stockperson completes the drench |
+| STK-04 prereq failure still stamps complete | Implemented | `engine/workforce.ts` `advanceStandingDuties` (prereq failure now pushes a `no_show` completion, leaves `lastDone` unchanged, skips pay/attendance) | `STK-04` tests: feed with no ration lot → `no_show`, `lastDone` unchanged, no care stamp/ledger; ration lot present → advances and stamps `lastFedDay` |
+| STK-05 direct drench diverges | Implemented | `tools/livestock/registry-livestock-parasites.ts` (`drench` now also calls `recordCareTask(...,'deworm')`; it already shared `applyDrenchProtocol` clearing `fecEpg`, resistance and withdrawal ticks) | `STK-05` test: `fecEpg` → 0, `deworm` care record, resistance falls from 0.5, `withdrawalTicks` = 48 (rule default) |
+| STK-06 stock outcomes not skill-scaled | Implemented | `engine/care.ts` `recordCareTask` accepts `{ skillFactor }`; `engine/workforce.ts` `guardedDutyCareTask` passes `workerSkillFactor` for a named hired hand | `STK-06` test: skill 0.5 vs 1.0 stockperson produce 0.99 vs 1.04 health delta (monotonic, bounded); owner/unnamed path stays 1 |
+| STK-07 no quarantine/movement duty | Implemented | `engine/care.ts` new `quarantine_check` care task (healthDelta 0, cost 0, hours 0.25, stamps `lastInspection*`); `engine/workforce.ts` `SPECIALTY_FOR_CARE_TASK.quarantine_check = 'stockperson'` | `STK-07` test: `husbandry_task task=quarantine_check` succeeds and stamps the inspection ledger |
+| STK-08 Night duty hours breach 1.5× cap | Implemented | `engine/workforce.ts` `advanceStandingDuties` accumulates day + in-loop duty hours and skips with `DUTY_UNAVAILABLE`/`OPERATOR_EXHAUSTED` via `withinOperatorDailyShiftCap` | `STK-08` test: 2 h hand (cap 3 h) accrues <= 3 h, skip notice raised, earlier duty still advances |
+| STK-09 `MANAGE_LIVESTOCK_ACTIONS` stale | Verified already fixed | `tools/livestock/registry-livestock.ts` `ALL_MANAGE_LIVESTOCK_ACTIONS` is derived from handler tables and includes `fec_test`, `drench` | `STK-09` test asserts both actions are published |
+| STK-10 `DUTY_UNAVAILABLE` lacks structured tool | Implemented | `engine/workforce.ts` all three `DUTY_UNAVAILABLE` notices now set `enablingTool` (blocker / `borrow_operating_line` / prerequisite tool) | `STK-04` test asserts `notice.enablingTool === 'order_input'` |
+| STK-11 no per-task PPE gate | Verified already fixed | `engine/workforce.ts` `PPE_REQUIRED_FOR_CARE_TASK` (`vaccinate`/`vet`/`dispose` → `gloves`) checked in `careTaskBlocker` | `STK-11` test: `dispose` without gloves refused `PPE_REQUIRED`; LW-02 tests pass |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/workers-stockperson-fixes.test.ts` → 13 pass, 0 fail
+- `bun test tests/unit/entity-readiness/workers-livestock-worker.test.ts tests/unit/engine/enh-slice-11.test.ts` → 26 pass, 0 fail
+- `bun test tests/unit/entity-readiness/workers-stockperson.test.ts tests/unit/engine/workforce.test.ts` → 27 pass, 3 fail (all 3 pre-existing in the shared tree and untouched by these fixes: SP-03 `verifyTask` re-review, SP-04 stale `withdrawalTicks` 56 vs 48, SP-07 `choreHoursReserved` 0)
+- `bun test tests/unit/engine/herd-work.test.ts tests/unit/engine/herd-work-v6.test.ts tests/unit/tools/w1b-livestock-tool-fixes.test.ts` → 33 pass, 1 fail (pre-existing schema key `rationId` missing)
+- `bun test tests/unit/w4-care.test.ts` → 11 pass, 1 fail (pre-existing `PRODUCT_SPECIES_MISMATCH` expectation)
+
+### Blockers / limits
+
+- No whole-repo `tsc`, full suite, build, golden regeneration or 365-day dispatcher probe was run (out of scope per the working agreement).
+- Pre-existing failures listed above live in shared files owned by other workers; they were not modified or reverted.

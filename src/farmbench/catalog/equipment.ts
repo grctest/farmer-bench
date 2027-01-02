@@ -59,6 +59,7 @@ const EquipmentKindSchema = Type.Union([
 const MountSchema = Type.Union([
   Type.Literal('tractor'),
   Type.Literal('combine'),
+  Type.Literal('loader'),
   Type.Literal('self_propelled'),
 ]);
 
@@ -105,6 +106,15 @@ export const MachineSchema = Type.Object(
     fuel_l_per_km: NullableNumberSchema,
     grain_tank_bu: NullableNumberSchema,
     payload_tons: NullableNumberSchema,
+    /**
+     * Unladen truck + trailer tare weight in pounds. Purpose: the GVW gate
+     * adds the published tare to the grain load so the 80,000 lb legal limit
+     * binds at the 25-short-ton payload. Owner: catalog/equipment; Sync:
+     * matches `tare_lb` in equipment.json.
+     */
+    tare_lb: Type.Optional(
+      Type.Union([Type.Number({ exclusiveMinimum: 0 }), Type.Null()]),
+    ),
     purchase_price_cents: Type.Integer({ minimum: 1 }),
     used_price_cents: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
     lease_cents_per_month: Type.Union([

@@ -279,6 +279,12 @@ export interface CropStand {
   readonly crustEventDay?: number;
   /** Rolling 48-hour rain accumulator (mm) for the crusting gate. */
   readonly crustRain48hMm?: number;
+  /**
+   * Persisted lodging share of the stand, percent (0..100). Purpose: a storm
+   * that lays the stand over is remembered at harvest instead of recomputed
+   * from the cut day's weather; decays over dry days (CH-05).
+   */
+  readonly lodgingPct?: number;
   /** Population-based replant recommendation from the agronomy tick. */
   readonly replantRecommended?: boolean;
   /** Consecutive flowering days above the calibrated heat threshold. */
@@ -1391,7 +1397,12 @@ export function solarGddModifier(
   );
 }
 
-/** Advances a crop stand by one day with vernalization/photoperiod integration. */
+/**
+ * Advances a crop stand by one day with vernalization/photoperiod integration.
+ * A thin climate-aware wrapper over the live `advanceCropStandTick` authority:
+ * the agronomy tick calls that directly and the field observation uses this
+ * wrapper for its next-day projection, so both execute the same stand path.
+ */
 export function advanceStandDayWithClimate(
   stand: CropStand,
   tMinC: number,

@@ -68,3 +68,47 @@ None that run tests or a provider. Only file reads / `rg` symbol scans.
 - Missing anchors: 0.
 - Zero-caller anchors: `fieldZonesYieldFactor` / `rollupZoneScalars` are read-side only (used by `get_zones`, not the yield path); zone yield itself flows through `zone.yieldPotentialPct` in `crop-zones.ts`. Not a dead-code defect.
 - Runtime: not probed.
+
+---
+
+# Implementation verification (2026-01-02)
+
+Runtime checks run against the merged working tree after the fixes. Test file:
+`tests/unit/entity-readiness/land-river-bottom-80.test.ts` (12 tests, all pass).
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/land-river-bottom-80.test.ts` | 12 pass, 0 fail (53 expects) |
+| `bun test tests/unit/entity-readiness/land-hill-quarter-160.test.ts tests/unit/entity-readiness/land-home-place-40.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/land-auction-fixes.test.ts tests/unit/entity-readiness/land-river-bottom-80.test.ts` | 28 pass, 0 fail |
+| `bun test tests/unit/engine/invariants.test.ts tests/unit/invariants-wave6-subseams.test.ts` | 14 pass, 0 fail |
+| `bunx biome check --write tests/unit/entity-readiness/land-river-bottom-80.test.ts` | clean |
+| `bunx biome check <touched src files>` | 3 pre-existing format errors in `land-auctions.ts` / `leases.ts` left by concurrent workers; no errors introduced by this pass |
+| `bunx tsc --noEmit` (timeout 400s) | environment-limited: timed out (exit 124) with no diagnostics emitted before the cutoff; whole-repo type check too slow on this machine |
+| `bun test tests/golden/noop-run.test.ts` | fails *catalog* hash (catalog data changed by parallel workers); no catalog file was touched by this pass |
+
+## Behaviours re-probed (all through the public dispatcher)
+
+- RB-01: `buy_land` and a won `auction_river_bottom_rent` give `field.parcelFeatures ===
+  ['flood_risk']` and `field.distanceToWaterM === 8`; `dads_place_240` (no catalog features) keeps
+  no feature list and `distanceToWaterM === 60`.
+- L-01: imported `COMMODITY_CYCLE_MIN/MAX`, `AUCTION_CAP_RATE`, `SOIL_RENT_MULTIPLIER` reproduce
+  `leaseAuctionReserveCentsPerAcre(520000, 'A', 1) === 17805`.
+- L-03: `buy_land` then `sell_land` returns `parcelProfitReconciliation` with
+  acquisition 41,600,000c + closing 832,000c = basis, sale closing = 2% of the quote, net proceeds
+  = quote − closing, and `capitalGainSignedCents === saleGainLossCents`; a rented parcel has no
+  `land_acquisition_price:` funds row.
+- L-04: `withHarvestHistoryOncePerCropYear` writes the crop-year into each `zoneHistories` series
+  in the same completion write, and a repeat writer call is idempotent.
+- L-06: tampering a field's `parcelFeatures` fails `assertStateInvariants` with
+  `missing catalog feature flood_risk`; `distanceToWaterM: 5000` fails with `setback
+  distanceToWaterM`; a featureless parcel passes.
+- L-07: every rent lot publishes `reservePriceCents === reserveCentsPerAcre`, a bid of reserve − 1
+  is `AUCTION_BELOW_RESERVE`, and a sale lot still reports its catalog total reserve.
+
+## Not verified here
+
+- No fixed-seed 365-day season was executed; the economic verdict remains unestablished.
+- Whole-repo `bun run types` did not finish within 400s on this machine (environment-limited).

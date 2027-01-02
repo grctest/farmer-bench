@@ -178,7 +178,20 @@ describe('disaster-aid shared recovery cap', () => {
       ],
     };
     const before = disasterAidStatus(unfiled, 'feed');
-    expect(before.events.map((row) => row.eventId)).toEqual(['drought']);
+    expect(before.events.map((row) => row.eventId)).toEqual([
+      'drought',
+      'flood',
+    ]);
+    // An active event with no filing still advertises its required documents
+    // and notice deadline so a caller can file before it expires.
+    const unfiledFlood = before.events.find((row) => row.eventId === 'flood');
+    expect(unfiledFlood?.documents).toEqual([]);
+    expect(unfiledFlood?.missingDocuments).toEqual([
+      'feed_inventory',
+      'loss_evidence',
+    ]);
+    expect(unfiledFlood?.daysToNoticeDeadline).toBeGreaterThan(0);
+    expect(unfiledFlood?.claimed).toBe(false);
     expect(before.poolRemainingCents).toBe(
       disasterAidPoolRemaining(unfiled, 'feed'),
     );
@@ -406,7 +419,12 @@ function floodCampaignState() {
     fields: [{ ...field, acres }],
     insurance: { policies: [policy] },
     programsState: {
-      applications: [`acreage_report:${yearIndex}:corn:${acres}`],
+      applications: [
+        `acreage_report:${yearIndex}:corn:${acres}`,
+        // The policy was sold inside the RMA sales-closing window, so the
+        // coverage-void gate must see the timely compliance filing.
+        `filed:insurance_sales_closing:${yearIndex}:1`,
+      ],
       funds: {},
     },
     events: [

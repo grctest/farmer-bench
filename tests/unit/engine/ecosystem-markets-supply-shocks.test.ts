@@ -44,6 +44,63 @@ const tool = (
   return definition.invoke(state, args, context as never);
 };
 
+/**
+ * Adds a persisted PASS third-party inspection outcome on a field so a
+ * `third_party` ecosystem program can verify. The catalog declares third-party
+ * verification for carbon and biodiversity rows.
+ */
+function withThirdPartyClearance(
+  state: FarmState,
+  fieldId = 'F-001',
+): FarmState {
+  const orderId = `WO-TP-${fieldId}`;
+  const order = {
+    id: orderId,
+    operation: 'verify_field',
+    fieldId,
+    acres: 40,
+    machineId: null,
+    operatorId: null,
+    priority: 1,
+    createdTick: state.clock.ticks,
+    dueDay: null,
+    status: 'complete',
+    progressPct: 100,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 10,
+    startedTick: state.clock.ticks,
+    lastProgressTick: state.clock.ticks,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+    effectData: { kind: 'verify_field', checkKind: 'dig_check' },
+  } as unknown as FarmState['workOrders'][number];
+  return {
+    ...state,
+    workOrders: [...state.workOrders, order],
+    extendedSystems: {
+      ...state.extendedSystems,
+      verification: {
+        ...(state.extendedSystems?.verification ?? {}),
+        outcomes: [
+          ...(state.extendedSystems?.verification?.outcomes ?? []),
+          {
+            key: `${orderId}:dig_check:${state.clock.yearIndex}:${state.clock.day}`,
+            workOrderId: orderId,
+            checkKind: 'dig_check' as const,
+            finding: 'PASS' as const,
+            reasons: [],
+            reworkHours: 0,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          },
+        ],
+      },
+    },
+  };
+}
+
 // @lat: [[unit-engine#Engine unit tests#carbon and ecosystem markets]]
 describe('carbon and ecosystem markets', () => {
   test('eligibility, registry fees, verification and permanence clawbacks', async () => {
@@ -71,7 +128,8 @@ describe('carbon and ecosystem markets', () => {
       status: 'enrolled',
       registryFeeCents: 35_000,
       endsYearIndex: 5,
-      permanenceYears: 5,
+      // Catalog permanence (10y) is independent of the 5y contract term.
+      permanenceYears: 10,
     });
     const verified = verifyEcosystemCredits({
       record,
@@ -312,7 +370,7 @@ describe('ecosystem action-tool execution', () => {
     if (recordId === undefined) throw new TypeError('missing ecosystem record');
     const verified = tool(
       'verify_ecosystem_credits',
-      enrolled.state,
+      withThirdPartyClearance(enrolled.state),
       {
         recordId,
         fieldId: 'F-001',
@@ -409,7 +467,7 @@ describe('ecosystem claim integrity', () => {
     if (recordId === undefined) throw new TypeError('missing ecosystem record');
     const verified = tool(
       'verify_ecosystem_credits',
-      enrolled.state,
+      withThirdPartyClearance(enrolled.state),
       {
         recordId,
         fieldId: 'F-001',

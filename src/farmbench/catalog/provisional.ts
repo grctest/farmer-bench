@@ -1064,6 +1064,15 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'Extension-service band only; no field-release efficacy trial is registered.',
   ),
   provisional(
+    'beneficial-bacillus-subtilis-release-band',
+    'efficacy 0.30; 2600 cents/acre; 21 days',
+    'beneficials',
+    'beneficial-efficacy-unverified',
+    25,
+    'fraction; cents/acre; days',
+    'Extension-service band only; no field-release efficacy trial is registered.',
+  ),
+  provisional(
     'planting-pumpkin-min-soil-temp-c',
     '12 C warm cucurbit seedbed gate',
     'realism-cropping',
@@ -1116,6 +1125,15 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     null,
     'cents/bushel',
     'Engine malting premium; no maltster contract price is recorded.',
+  ),
+  provisional(
+    'NITROGEN_INHIBITOR_CENTS_PER_ACRE',
+    '1200',
+    'nutrients',
+    'engine-constant-unverified',
+    null,
+    'cents/acre',
+    'Engine nitrogen stabiliser charge; no external retailer price schedule is recorded.',
   ),
   provisional(
     'pickup-base-miss-probability',
@@ -1190,6 +1208,24 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'Soil-class ceiling table pending external M9-09 yield calibration.',
   ),
   ...cropBasePriceProvisionalRows(),
+  provisional(
+    'pest:potato_pvy',
+    'max yield loss 0.30; treatment 3800 cents/acre; 420 degree-days; efficacy 0.55',
+    'pests',
+    'potato-provisional-profile-uncalibrated',
+    25,
+    'fraction; cents/acre; C-day',
+    'Provisional PVY epidemiology and economics; no extension-service trial dataset supplied.',
+  ),
+  provisional(
+    'pest:potato_blackleg',
+    'max yield loss 0.28; treatment 3200 cents/acre; 360 degree-days; efficacy 0.50',
+    'pests',
+    'potato-provisional-profile-uncalibrated',
+    25,
+    'fraction; cents/acre; C-day',
+    'Provisional bacterial blackleg epidemiology and economics; no extension-service trial dataset supplied.',
+  ),
   ...MARKET_SEASONAL_CALIBRATION_ENTRIES.map((entry) =>
     provisional(
       entry.constantId,
@@ -1209,6 +1245,24 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     50,
     'share per 1% index move',
     'Provisional commodity-leg pass-through betas pending external review; energy betas are zero until an energy ticker exists.',
+  ),
+  provisional(
+    'COMPLAINT_FILING_FEE_CENTS',
+    '100',
+    'community',
+    'complaint-filing-fee-provisional',
+    25,
+    'cents per filing',
+    'Provisional administrative filing fee for a farm-filed community complaint; no external schedule recorded.',
+  ),
+  provisional(
+    'TOWN_PERMIT_BASE_FEE_CENTS',
+    '2500',
+    'community',
+    'town-permit-fee-provisional',
+    25,
+    'cents per permit',
+    'Provisional municipal permit base fee for the town neighbour service; no external municipal schedule recorded.',
   ),
 ];
 

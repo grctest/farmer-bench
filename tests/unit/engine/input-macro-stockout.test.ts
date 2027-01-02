@@ -25,7 +25,7 @@ function trustedSupplier(state: FarmState): FarmState {
       ...(state.reputation ?? { counterparties: {} }),
       counterparties: {
         ...(state.reputation?.counterparties ?? {}),
-        input_supplier: {
+        'input_supplier:coop_standard': {
           score: 100,
           defaults: 0,
           violations: 0,
@@ -33,6 +33,7 @@ function trustedSupplier(state: FarmState): FarmState {
           lastUpdateDay: 1,
           lastReason: 'trusted supplier fixture',
         },
+
       },
     },
   };

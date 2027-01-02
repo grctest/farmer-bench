@@ -316,14 +316,14 @@
   },
   {
     "name": "assign_task",
-    "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
+    "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED carries ownerMustDelegate/enablingTool). records_filing requires targetId to name a live certification application. The owner (workerId W-owner) may take a chore on a solo farm: hours land on the owner daily seam and no wage accrues.",
     "domain": "labor",
     "action": "assign",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "assign_taskInput",
-      "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
+      "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED carries ownerMustDelegate/enablingTool). records_filing requires targetId to name a live certification application. The owner (workerId W-owner) may take a chore on a solo farm: hours land on the owner daily seam and no wage accrues.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -338,6 +338,17 @@
           "type": "number"
         },
         "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "application_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "application_method": {
           "type": "string",
           "maxLength": 65536
         },

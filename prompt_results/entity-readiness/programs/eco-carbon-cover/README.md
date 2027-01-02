@@ -1,11 +1,42 @@
 # The ecosystem program `eco-carbon-cover` — single-program entity audit
 
+## Post-implementation verdict (2027-01-01)
+
+**Functional.** Every finding below (EC-01–EC-13) is implemented and verified
+against the current source tree; the `eco-carbon-cover` loop now closes:
+a completed `plant` work order on the enrolled field plus a passed third-party
+field inspection verifies the claim, the verification quote is settled once per
+field-year (explicitly or by the Night sweep), the credit lands in NAV and a
+permanence breach claws back the settled payment. See the "Implementation
+status" section of [findings-and-fixes.md](findings-and-fixes.md) for the exact
+files, symbols and regression tests, and [verification.md](verification.md) for
+the commands run.
+
+No finding remains Blocked. No item is left partially implemented. The original
+source-only audit below is preserved as the pre-fix baseline.
+
+| ID | Severity | Status |
+|---|---|---|
+| EC-01 | Critical | Implemented and verified |
+| EC-02 | High | Implemented and verified |
+| EC-03 | High | Implemented and verified |
+| EC-04 | High | Implemented and verified |
+| EC-05 | Medium | Implemented and verified |
+| EC-06 | Medium | Implemented and verified |
+| EC-07 | Medium | Implemented and verified |
+| EC-08 | Medium | Implemented and verified |
+| EC-09 | Medium | Implemented and verified |
+| EC-10 | Low | Implemented and verified |
+| EC-11 | Low | Implemented and verified |
+| EC-12 | Low | Implemented and verified |
+| EC-13 | Low | Implemented and verified |
+
 Audit of `prompts/plan-prompt/program-03-eco-carbon-cover.md`, re-derived from
 the current source tree on 2026-12-29. No source, test, catalog, config or
 `lat.md/` file was modified. No runtime dispatcher probe and no live model
 provider was run in this pass (no operator authorization to probe).
 
-## Overall verdict
+## Original audit verdict (2026-12-29, pre-fix baseline — superseded above)
 
 **Not functional** — the `eco-carbon-cover` loop cannot be completed by an
 agent through the public tool surface. Catalog identity, enrollment and the

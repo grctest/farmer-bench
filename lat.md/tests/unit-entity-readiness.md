@@ -264,6 +264,18 @@ Verifies SF-01 pounds-denominated oilseed storage and spoilage: positive: harves
 
 Covers [[tests/unit/entity-readiness/crops-sunflower.test.ts]] with 33 tests.
 
+## ditch-entity-readiness
+
+Verifies the ditch entity-readiness fixes: the failed ditch no longer blocks its own construct order; construct completion applies the 10-point gain once with a notice; monthly wear gives the day-90 inspection non-zero risk; the field service factor is persisted and consumed; aliases reach the handlers.
+
+Covers [[tests/unit/ditch-entity-readiness.test.ts]] with 22 tests.
+
+## field-entrance-entity-readiness
+
+Verifies the `field_entrance` readiness fixes: year-aware overdue clock, unblocked construct repair, monthly wear and service uplift, year-scoped inspection draw, clean dispose, storm write-down notice, unique default ids and the flood cap.
+
+Covers [[tests/unit/field-entrance-entity-readiness.test.ts]] with 20 tests.
+
 ## equipment-baler-hay-equipment
 
 Verifies BALER-001 bale binding requires the baler and its power floor: positive: tractor plus the 75-hp baler attachment is legal; negative: a tractor without the baler cannot bale; positive: a wet lot loses quantity with a balanced...
@@ -418,7 +430,7 @@ Covers [[tests/unit/entity-readiness/equipment-row-hoe.test.ts]] with 22 tests.
 
 Verifies F-SGT-01 completed haul settles exactly once: a repeated completion mints one received lot, one fee and one ticket; two orders on one source lot create two distinct received lots; a 1,000 bu elevator haul burns from distance,...
 
-Covers [[tests/unit/entity-readiness/equipment-second-grain-truck.test.ts]] with 13 tests.
+Covers [[tests/unit/entity-readiness/equipment-second-grain-truck.test.ts]] with 25 tests (adds SGT-F-01..11 regressions: queue-idle settlement, contractor haul fallback, route-distance fuel, used NAV basis, cargo-bed unload, transport_machine operation, per-unit trailer config, freight-basis disclosure, breakdown condition clause, haul-authority docs and crop test-weight gates).
 
 ## equipment-self-propelled-sprayer
 
@@ -449,6 +461,30 @@ Covers [[tests/unit/entity-readiness/equipment-subsoiler.test.ts]] with 19 tests
 Verifies TM-01 machine-bound ration loop: a delivered wagon mixes, debits lots, posts fuel/wear and stamps the herd; no wagon, or a grounded wagon, rejects without mutating state; the exported schema and dispatch validator admit every...
 
 Covers [[tests/unit/entity-readiness/equipment-tmr-mixer.test.ts]] with 20 tests.
+
+## fence-entity-readiness
+
+Verifies the fence entity-readiness fixes: overdue clock reset, one linked opening fence book, healthy-fence theft deterrence, monthly wear, construct recovery, named pasture refusals, the 15% flood cap and the localized drift.
+
+Covers [[tests/unit/fence-entity-readiness.test.ts]] with 23 tests.
+
+## gate-entity-readiness
+
+Verifies the gate entity-readiness fixes: overdue clock reset, gate theft deterrence, own-field passability, wear, countdown, construct completion, field block, refusal naming and the 15% flood cap.
+
+Covers [[tests/unit/gate-entity-readiness.test.ts]] with 20 tests.
+
+## lane-entity-readiness
+
+Verifies the lane entity-readiness fixes: year-aware overdue clock, monthly wear, construct repair, field service factor, year-scoped draw, storm write-down, dispose, schema and observation rows.
+
+Covers [[tests/unit/lane-entity-readiness.test.ts]] with 20 tests.
+
+## pump-entity-readiness
+
+Verifies the pump entity-readiness fixes: overdue reset, in-flight irrigation block, pump uplift, wear, construct, signed countdown, status pump rows, attribution, year-keyed draw and drift.
+
+Covers [[tests/unit/pump-entity-readiness.test.ts]] with 19 tests.
 
 ## workers-cooperative-representative
 
@@ -545,3 +581,15 @@ Covers [[tests/unit/entity-readiness/certifications-pollinator.test.ts]] with 14
 Verifies welfare certification fixes: whole-acreage enrolment pricing, uncapped processor premium, shared record-count rule, card next tool, expiry, duplicate evidence, direct-channel withholding, notice tools, program surface and lapse.
 
 Covers [[tests/unit/entity-readiness/welfare-certified-implementation.test.ts]] with 14 tests.
+
+## logistics feed mill receiver
+
+Verifies the feed mill is a ranked market channel with its own delivery slots and loaded receiving band, its day band stays charged after a haul completes, its queue reads only its own booking, and its booking never stamps the shared arena slot.
+
+Covers [[tests/unit/entity-readiness/logistics-feed-mill-receiver.test.ts]] with 10 tests.
+
+## finance-option-position
+
+Verifies option-position fixes: standing-aware maintenance floor, integer option args, no dead floor field, contract-size gate, rolled expiry visibility, mark invariants and settlement pricing.
+
+Covers [[tests/unit/entity-readiness/finance-option-position.test.ts]] with 9 tests.

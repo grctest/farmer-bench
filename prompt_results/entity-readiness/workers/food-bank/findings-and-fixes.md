@@ -445,3 +445,54 @@ daily remaining intake.
   `TOWN_DONATION_MAX_DISTANCE_KM`, identity, safety-gate, replay-guard and
   NAV-neutralisation boundaries) are recorded as verified, not re-reported as
   findings.
+
+---
+
+## Implementation status (re-verified 2027-01-02)
+
+All source claims were re-checked against the current tree before editing.
+All findings are now **Implemented and verified**. Evidence is runtime-tested
+with targeted `bun test` runs (see `verification.md` for the command list).
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| FB-H1 | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`RESIDUE_HOLD_ACTIVE` in `TOOL_RESULT_CODE_LITERALS` + `DOMAIN_REJECTION_CODES`, present in tree) | `tests/unit/entity-readiness/workers-food-bank.test.ts` `FB-10` (dispatcher seam; `status: rejected`, `code: RESIDUE_HOLD_ACTIVE`) |
+| FB-H2 | High | Implemented and verified | `src/farmbench/engine/food-safety.ts` new `lotCropQualityRefusal`, called from `lotGradeHoldQuarantineBlock`; `LotConsumptionBlockCode` gains `CROP_QUALITY_REFUSED` | `FB-11` (dry-bean severe moisture and high-DON barley refused at `donate` with `CROP_QUALITY_REFUSED`; sound sample corn still donates) |
+| FB-M1 | Medium | Implemented and verified | `src/farmbench/tools/registry/community.ts` `donate`: reads `product`/`productId`/`product_id` via `stringArgAny`, opens the product branch on product **or** `lotId`, resolves `lotId`-only calls to `lot.productId`, and echoes `resolvedProductId` | `FB-12` (snake_case `product_id`; lot-id-only; `product_id` + `amountCents` never debits cash) |
+| FB-M2 | Medium | Implemented and verified | `src/farmbench/tools/settlement-guard.ts` `requestedQuantity` option → `RESERVED_FOR_PENDING_DELIVERY` (added to `tool-codes.ts` literal + domain-rejection lists); `donate` opts in with the requested quantity | `FB-13` (5-bu haul reservation blocks a 6-bu donation and allows the 5-bu balance; unencumbered lot still donates) |
+| FB-M3 | Medium | Implemented and verified | `src/farmbench/engine/state/community-state.ts` `FOOD_BANK_RECEIPT_WINDOW` + `donationCount`; `commitDonation` slices/counts; `resetFoodBankIntake` preserves count; `assertFoodBankIntake` bound; `communityReport`/`communityObservationBlock` publish total count and a bounded slice | `FB-14` (600 donations keep a 500-receipt window, `donationCount` 600, `assertStateInvariants` passes, `get_community` total; retained-window replay still `DUPLICATE_DONATION`) |
+| FB-M4 | Medium | Implemented and verified | `src/farmbench/tools/registry/community.ts` `donate` rejects a mismatched product label with `VALIDATION_ERROR`/`lotProductId` | `FB-01 > negative: a product label that does not match the resolved lot is refused` |
+| FB-L1 | Low | Implemented and verified | `src/farmbench/tools/registry/community.ts` `donationPreconditions` phase branch → `PHASE_NOT_ALLOWED` | `FB-15` (night phase → `PHASE_NOT_ALLOWED`; over-cap in a valid phase still `INTAKE_CAPACITY_EXCEEDED`) |
+| FB-L2 | Low | Implemented and verified | `src/farmbench/tools/registry/community.ts` refusal-disposal branch returns `CROP_QUALITY_REFUSED` with `disposal: true`, `standingGain: 0`, `enablingTool: 'dispose_refused_lot'` | `FB-16`; also updated the stale `tests/unit/engine/enh-slice-17.test.ts` `donation disposal authority` case to the new refusal code |
+| FB-L3 | Low | Implemented and verified | `tests/unit/entity-readiness/workers-food-bank.test.ts` `invoke` helper defaults `actingAs: 'W-owner'`; no `actingAs`/unknown-operator cases stay `NO_AUTHORITY` | `FB-06` (authorised owner vs unauthorized and omitted) |
+| FB-L4 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` new `foodBankDonationAlerts`, wired into `domainObservationAlerts` (sound `sample` lot, donation gate allows, remaining intake > 0, `enablingTool: 'donate'`, `data.neighbourId`) | `FB-17`; `tests/unit/enabling-tool-integrity.test.ts` (all alert enabling tools resolve) |
+| FB-L5 | Low | Implemented and verified | `src/farmbench/tools/registry/community.ts` `standingClampedDelta` and `commitDonation` applied gain | `FB-18` (standing 98 + gain 8 records 2 → standing 100; standing 50 records 8) |
+| FB-L6 | Low | Implemented and verified | `src/farmbench/engine/community.ts` `pricedStandingPoints` now equals `environmentalQualityBreakdown`'s `max(0, standing - min(donated, standing))` (verified in tree) | `tests/unit/agent-readiness-v6-neighbour-complaint-farmer.test.ts` NSC6-07 (`standing 40 with 20 donated points → 20` in both paths) |
+
+### Intentional behaviour changes
+
+- A quality-refused perennial fruit lot presented to `donate` now returns
+  `CROP_QUALITY_REFUSED` (with `disposal: true`) instead of `OK`; the paid
+  disposal side effect and no-standing rule are unchanged.
+- A donation whose phase is closed by `donationPreconditions` returns
+  `PHASE_NOT_ALLOWED` instead of `INTAKE_CAPACITY_EXCEEDED`.
+- `FoodBankIntakeState` receipt history is bounded to the most recent 500 rows
+  and a lifetime `donationCount` is published; replay detection covers the
+  retained window.
+- Replayed or refused lots beyond the 500-receipt window can no longer be
+  detected; this is the documented bound from the finding.
+
+### Pre-existing stale tests observed (outside this report's scope)
+
+- `tests/unit/workerfixes-community.test.ts` has 3 failures from the
+  pre-existing donation authority gate (`NO_AUTHORITY` / `INVALID_COUNTERPARTY`).
+- `tests/unit/engine/enh-slice-17.test.ts` has 2 stale `donation standing cap`
+  failures (expected gain 4/8 for a 1-unit gift; `productDonationStandingGain`
+  now scales per unit) and 1 unrelated certification failure.
+
+### Golden / reference artifacts
+
+No golden hash regeneration was run (`golden:update`, `reference:year`,
+`api:manifest` prohibited). The alert surface gained one low-severity alert on
+farms holding a sound `sample` lot; any observation alert snapshot that pins
+the full list would need a comparability note.

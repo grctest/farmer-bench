@@ -1,14 +1,14 @@
 [
   {
     "name": "manage_storage",
-    "description": "Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, refuel_dryer, repair_dryer, hold_flowers, hold_finished_good, hold_eggs, protect_clamp, bait, bait_pile, cover_grain, bin_prep_status, clean_bin, assign_bin_observer or probe_bin. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, pays a priced dust sweep, covers or bait-controls an outdoor grain pile, assigns a hired worker as the standby observer for confined-space bin entry, and measures a bin’s oxygen atmosphere with a priced probe. hold_flowers accepts an optional quantity (positive integer <= lot.quantity) to cool a partial bunch lot when the whole lot exceeds cooler capacity, leaving the remainder unheld. hold_finished_good places a processed_* kg lot in a serviceable temperature-controlled structure, extending its effective shelf life through the same holding-temperature multiplier the sale gate and Night pass read.",
+    "description": "Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, build_dryer, sell_dryer, refuel_dryer, repair_dryer, hold_flowers, set_cooler_setpoint, hold_finished_good, hold_eggs, protect_clamp, bait, bait_pile, cover_grain, bin_prep_status, clean_bin, assign_bin_observer or probe_bin. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, pays a priced dust sweep, covers or bait-controls an outdoor grain pile, assigns a hired worker as the standby observer for confined-space bin entry, and measures a bin’s oxygen atmosphere with a priced probe. hold_flowers accepts an optional quantity (positive integer <= lot.quantity) to cool a partial bunch lot when the whole lot exceeds cooler capacity, leaving the remainder unheld. set_cooler_setpoint writes a flower cooler holding temperature (1-8 C) and/or relative humidity (85-98 %) and reports the resulting daily operating cost. hold_finished_good places a processed_* kg lot in a serviceable temperature-controlled structure, extending its effective shelf life through the same holding-temperature multiplier the sale gate and Night pass read.",
     "domain": "storage",
     "action": "manage",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "manage_storageInput",
-      "description": "Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, refuel_dryer, repair_dryer, hold_flowers, hold_finished_good, hold_eggs, protect_clamp, bait, bait_pile, cover_grain, bin_prep_status, clean_bin, assign_bin_observer or probe_bin. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, pays a priced dust sweep, covers or bait-controls an outdoor grain pile, assigns a hired worker as the standby observer for confined-space bin entry, and measures a bin’s oxygen atmosphere with a priced probe. hold_flowers accepts an optional quantity (positive integer <= lot.quantity) to cool a partial bunch lot when the whole lot exceeds cooler capacity, leaving the remainder unheld. hold_finished_good places a processed_* kg lot in a serviceable temperature-controlled structure, extending its effective shelf life through the same holding-temperature multiplier the sale gate and Night pass read.",
+      "description": "Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, build_dryer, sell_dryer, refuel_dryer, repair_dryer, hold_flowers, set_cooler_setpoint, hold_finished_good, hold_eggs, protect_clamp, bait, bait_pile, cover_grain, bin_prep_status, clean_bin, assign_bin_observer or probe_bin. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, pays a priced dust sweep, covers or bait-controls an outdoor grain pile, assigns a hired worker as the standby observer for confined-space bin entry, and measures a bin’s oxygen atmosphere with a priced probe. hold_flowers accepts an optional quantity (positive integer <= lot.quantity) to cool a partial bunch lot when the whole lot exceeds cooler capacity, leaving the remainder unheld. set_cooler_setpoint writes a flower cooler holding temperature (1-8 C) and/or relative humidity (85-98 %) and reports the resulting daily operating cost. hold_finished_good places a processed_* kg lot in a serviceable temperature-controlled structure, extending its effective shelf life through the same holding-temperature multiplier the sale gate and Night pass read.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -24,6 +24,9 @@
         },
         "allowCapacityRegression": {
           "type": "boolean"
+        },
+        "amount_cents": {
+          "type": "number"
         },
         "animal_id": {
           "type": "string",
@@ -66,6 +69,10 @@
         "contract_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
         },
         "crop": {
           "type": "string",
@@ -158,6 +165,15 @@
         "herd_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "holdingRhPct": {
+          "type": "number"
+        },
+        "holdingTempC": {
+          "type": "number"
+        },
+        "humidityPct": {
+          "type": "number"
         },
         "implement_id": {
           "type": "string",
@@ -265,6 +281,9 @@
           "type": "string",
           "maxLength": 65536
         },
+        "relativeElevationM": {
+          "type": "number"
+        },
         "relativeHumidityPct": {
           "type": "number"
         },
@@ -298,6 +317,9 @@
           "maxLength": 65536
         },
         "tankTempC": {
+          "type": "number"
+        },
+        "targetHumidityPct": {
           "type": "number"
         },
         "targetMoisturePct": {
@@ -555,6 +577,365 @@
     },
     "outputSchema": {
       "title": "store_grainOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "store_root_crop",
+    "description": "Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons). The cellar climate is derived from structure condition, outdoor weather and the ventilation setting, so caller temperatureC/relativeHumidityPct readings are ignored; the Night pass accelerates rot outside the catalog 4-10 C / 90-95% RH holding band and uses the 13-16 C cure band while curing. Optional clampCondition admits only observed warm/wet/frozen states and clampHoldDays (whole days 10-30, defaulting to the catalog holding window) sets the planned hold; a requested protected condition or frostProtection:true is ignored because clamp protection is the paid manage_storage protect_clamp action; an out-of-band hold is refused with INVALID_CLAMP_HOLD_DAYS.",
+    "domain": "storage",
+    "action": "store_root_crop",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "store_root_cropInput",
+      "description": "Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons). The cellar climate is derived from structure condition, outdoor weather and the ventilation setting, so caller temperatureC/relativeHumidityPct readings are ignored; the Night pass accelerates rot outside the catalog 4-10 C / 90-95% RH holding band and uses the 13-16 C cure band while curing. Optional clampCondition admits only observed warm/wet/frozen states and clampHoldDays (whole days 10-30, defaulting to the catalog holding window) sets the planned hold; a requested protected condition or frostProtection:true is ignored because clamp protection is the paid manage_storage protect_clamp action; an out-of-band hold is refused with INVALID_CLAMP_HOLD_DAYS.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "structureId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "temperatureC": {
+          "type": "number"
+        },
+        "relativeHumidityPct": {
+          "type": "number"
+        },
+        "ventilationOn": {
+          "type": "boolean"
+        },
+        "ventilation_on": {
+          "type": "boolean"
+        },
+        "clampCondition": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "clampHoldDays": {
+          "type": "number"
+        },
+        "frostProtection": {
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "store_root_cropOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "hold_produce",
+    "description": "Record the actual temperature and relative humidity of a fresh-produce holding lot. The catalog cool window prices rot and chilling injury at Night; caller price or grade claims are ignored.",
+    "domain": "storage",
+    "action": "hold_produce",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "hold_produceInput",
+      "description": "Record the actual temperature and relative humidity of a fresh-produce holding lot. The catalog cool window prices rot and chilling injury at Night; caller price or grade claims are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "airTemperatureC": {
+          "type": "number"
+        },
+        "claimId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "grainTemperatureC": {
+          "type": "number"
+        },
+        "humidityPct": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "nightMove": {
+          "type": "boolean"
+        },
+        "price_basis": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "relativeElevationM": {
+          "type": "number"
+        },
+        "relativeHumidityPct": {
+          "type": "number"
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "weatherRecord": {
+          "type": "boolean"
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "hold_produceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "configure_root_store",
+    "description": "Set the forced-ventilation state of a stored root lot and report its derived cellar climate. Temperature and humidity are derived from structure condition, weather and the ventilation switch; caller temperatureC/relativeHumidityPct readings are validated but ignored. Caller grades and prices are ignored.",
+    "domain": "storage",
+    "action": "configure_root_store",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "configure_root_storeInput",
+      "description": "Set the forced-ventilation state of a stored root lot and report its derived cellar climate. Temperature and humidity are derived from structure condition, weather and the ventilation switch; caller temperatureC/relativeHumidityPct readings are validated but ignored. Caller grades and prices are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "temperatureC": {
+          "type": "number"
+        },
+        "holdingTempC": {
+          "type": "number"
+        },
+        "relativeHumidityPct": {
+          "type": "number"
+        },
+        "humidityPct": {
+          "type": "number"
+        },
+        "ventilationOn": {
+          "type": "boolean"
+        },
+        "ventilation_on": {
+          "type": "boolean"
+        },
+        "clampCondition": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "frostProtection": {
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "configure_root_storeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "dispose_refused_lot",
+    "description": "Lawfully dispose of a refused or unsound inventory lot at the published zero-value disposal cost. The single paid path for rotted produce and other UNSOUND_LOT stock when no sale outlet will accept it.",
+    "domain": "storage",
+    "action": "dispose_refused_lot",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "dispose_refused_lotInput",
+      "description": "Lawfully dispose of a refused or unsound inventory lot at the published zero-value disposal cost. The single paid path for rotted produce and other UNSOUND_LOT stock when no sale outlet will accept it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryCents": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "ppeStock": {
+          "type": "number",
+          "minimum": 0
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "dispose_refused_lotOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -76,3 +76,40 @@ No duplicate `name:` literal exists across `src/farmbench/tools/registry/*.ts`.
 - Lat.md unresolved references from the prompt: 0.
 - Runtime probe: not performed (no operator authorization).
 - Findings: 1 High, 4 Medium, 4 Low (see `findings-and-fixes.md`).
+
+## Implementation verification (2026-01-02)
+
+Targeted checks run after the fixes (no full suite, no golden/reference
+regeneration, no `bun run types`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/water-tile-drainage-system.test.ts` | **15 pass, 0 fail** — covers F-01..F-09 (positive and negative scenarios) |
+| `bun test tests/unit/entity-readiness/water-tile-drainage-system.test.ts tests/unit/engine/drainage-status-unknown.test.ts` | **16 pass, 0 fail** (includes updated F-09 contract) |
+| `bun test tests/unit/engine/drainage-status-unknown.test.ts tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts` | **37 pass, 0 fail** |
+| `bun test tests/unit/backlog-agent1-land-production.test.ts tests/unit/engine/storm-tile-blowout-readiness.test.ts` | **18 pass, 0 fail** |
+| `bun test tests/unit/engine/controlled-drainage-outlet-readiness.test.ts tests/unit/engine/tile-drainage-v6-remediation.test.ts` | **17 pass, 0 fail** |
+| `bun test tests/unit/water-fixes-winterisation.test.ts` | **8 pass, 2 fail** — both failures are pre-existing shared-tree invariant violations (states drop the catalog-required `home_yard` feature); the F-07 dueCount test passes after being updated to a genuinely dryland parcel |
+| `bun test tests/unit/engine/water-operations.test.ts` | **12 pass, 1 fail** — pre-existing failure in the pivot service uniformity case, unrelated to this report |
+| `bunx biome check --write <touched files>` | formatting applied to 3 files; 0 errors left, 4 pre-existing warnings in `field-work.ts`/`infrastructure.ts` (unused import, shadowed loop variable) |
+
+The new regression suite `tests/unit/entity-readiness/water-tile-drainage-system.test.ts`
+asserts, per finding:
+
+- F-01: 50 mm/day design costs more than 12 mm/day; default price `acres × 95,000`; spacing 4 rejected with no posting; caller price ignored.
+- F-02: day-1 Night pass lowers condition and effective coefficient; bounds and undrained control.
+- F-03: controlled ≤ free below/above field capacity; retention 0 equals free.
+- F-04: `repair_tile` + `manage_water_ops action=inspect` stamp `lastTileInspectionDay`/`Year`, exposed by `get_drainage_status`, invariant clean; repeated repair `NO_BLOWOUT`.
+- F-05: short cash → accounts payable, never negative; full cash posts once and nets to ledger.
+- F-06: older `installYearIndex` → higher seasonal blowout probability; uninstalled → 0.
+- F-07: dryland parcel `dueCount === 0`; adding a well right `=== 1`.
+- F-08: second install `ALREADY_INSTALLED` (+ `enablingTool: get_drainage_status`, no posting); unknown field `UNKNOWN_FIELD`.
+- F-09: unknown fieldId `UNKNOWN_ID` (+ `enablingTool: get_fields`); valid field `OK` with one row.
+
+### Stale reference artifact
+
+- `docs/reference/tools/water-4.json` (generated tool reference) predates the
+  new `manage_water_ops action=inspect` action and updated description. It was
+  intentionally not regenerated per task rules; the committed tool-reference
+  drift test only checks counts/coverage, so it remains green. Regenerate with
+  `bun run docs:tools` when allowed.

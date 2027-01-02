@@ -152,22 +152,38 @@ export function potassiumRecommendationKgHa(soilTestKgHa: number): number {
 /** Soil pH agricultural lime moves toward; above it lime is wasted. */
 export const LIME_NEUTRAL_PH = 6.8;
 
+/**
+ * Lime is priced purchased and spread by the US short ton: the catalog `t`
+ * unit is 2,000 lb = 907.18474 kg. This is the single conversion authority for
+ * the lime handlers, so an order of `n` tons consumes exactly `n` units of
+ * `unit: 't'` inventory and `n × 2000` lb.
+ */
+export const LIME_TON_LB = 2000;
+export const LIME_TON_KG = 907.18474;
+
 /** Published accepted band for a caller-supplied lime `targetPh`. */
 export const LIME_TARGET_PH_BAND = { min: 4.5, max: 8.5 } as const;
 /** Published accepted band for a caller-supplied `bufferPh`. */
 export const LIME_BUFFER_PH_BAND = { min: 0, max: 8 } as const;
+/** Rate at which the published pH response saturates (shift 1). */
+export const LIME_SATURATION_TONS_PER_ACRE = 2;
 
 /**
  * Published lime pH response: pH moves toward `LIME_NEUTRAL_PH` by
  * `min(1, tonsPerAcre / 2)` (full incorporation credit), capped at pH 8.5.
  * This is the single authority shared by `applyLime`, the recommendation
- * curve and the advisory projection.
+ * curve and the advisory projection. At or above the neutral target the
+ * correction shift is zero: lime is wasted and never acidifies the soil.
  */
 export function limePhResponse(ph: number, tonsPerAcre: number): number {
   if (!Number.isFinite(ph) || !Number.isFinite(tonsPerAcre)) {
     throw new RangeError('lime pH inputs must be finite');
   }
-  const shift = Math.max(0, Math.min(1, tonsPerAcre / 2));
+  if (ph >= LIME_NEUTRAL_PH) return ph;
+  const shift = Math.max(
+    0,
+    Math.min(1, tonsPerAcre / LIME_SATURATION_TONS_PER_ACRE),
+  );
   return Math.min(8.5, ph + (LIME_NEUTRAL_PH - ph) * shift);
 }
 
@@ -175,7 +191,8 @@ export function limePhResponse(ph: number, tonsPerAcre: number): number {
  * Lime needed to reach `targetPh` using the inverse of the published
  * `limePhResponse` curve. The buffer factor (1..2) scales for buffer capacity,
  * so the recommended rate reaches at least the requested target (capped at the
- * neutral ceiling) instead of stopping partway.
+ * neutral ceiling) instead of stopping partway. The result never exceeds the
+ * published saturation rate: tonnage beyond it buys no further pH response.
  */
 export function limeRecommendationTonsPerAcre(input: {
   readonly ph: number;
@@ -196,7 +213,11 @@ export function limeRecommendationTonsPerAcre(input: {
       (Math.min(input.targetPh, ceiling) - input.ph) / (ceiling - input.ph),
     ),
   );
-  return Math.round(shift * (1 + buffer) * 2 * 100) / 100;
+  const rate = Math.min(
+    LIME_SATURATION_TONS_PER_ACRE,
+    shift * (1 + buffer) * LIME_SATURATION_TONS_PER_ACRE,
+  );
+  return Math.round(rate * 100) / 100;
 }
 export interface ZoneLimeRecommendation {
   readonly zoneId: string;

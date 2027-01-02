@@ -159,3 +159,23 @@ verifiable without a run), but the High findings mean it is not yet safe to
 call fully functional. Technical support and economic viability are reported
 separately in [README.md](README.md).
 
+
+---
+
+## Post-implementation verification (2026-12-29)
+
+Commands actually run after the fixes:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-sunflower-impl.test.ts` | 20 pass, 0 fail (F-01..F-12 regressions) |
+| `bun test tests/unit/entity-readiness/crops-sunflower.test.ts -t SF-02` | 3 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-sunflower.test.ts` | 32 pass, 1 fail: the sole failure is the legacy SF-01 "recordless lot bit-identical" assertion because the shared tree now stamps night storage accounting fields (`lastNightStorageOrdinal`, `stagedExposure`, etc.); all 3 SF-02 tests pass after their lots were moved to the elevator to respect the shared physical-delivery rule; SF-04 passes with the new oil/FFA sample values |
+| `bunx biome check <touched files>` | 0 errors, 4 pre-existing shadow warnings |
+| `bunx lat check` | 329 pre-existing repo-wide paragraph-length errors; none introduced in `lat.md/livestock.md` |
+| `bun run types` | environment-limited: `tsc --noEmit` did not finish within a 240 s timeout and was terminated; bun test compilation + biome check passed on all touched files |
+
+Implementation status per finding is recorded in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-post-audit).
+The fixed-seed runtime probe originally proposed by this report was not run;
+verification is by targeted unit/regression tests and direct tool invocation.

@@ -20,6 +20,8 @@ import {
 import {
   basisLockFeeCentsPerBu,
   CALIBRATED_PROGRAMS,
+  crpContractYears,
+  crpRentalCentsPerAcre,
   FORWARD_TERM_BANDS,
   FSA_CALIBRATED_RULES,
   fsaElectionDeadlineFor,
@@ -55,8 +57,13 @@ import { hasActiveSubscription } from '../../engine/info-subscriptions.ts';
 import {
   CROP_ADJUSTER_HOLD_DAYS,
   CROP_CLAIM_NOTICE_DAYS,
+  claimDocumentsFiledForCrop,
+  cropClaimReadiness,
+  cropPolicyCoversDay,
+  findInsuranceClaimDenial,
   harvestYieldsBefore,
   INSURANCE_ADJUSTER_SERVICE,
+  missingCropClaimDocuments,
   RMA_INSURANCE_DEADLINES,
 } from '../../engine/insurance-engine.ts';
 import { intercropNitrogenRecommendationInput } from '../../engine/intercropping.ts';
@@ -126,14 +133,24 @@ import {
 import { workOrderGateView } from '../../engine/observe-views.ts';
 import { gddForDay } from '../../engine/phenology.ts';
 import {
+  crpCatalogParcelEligible,
+  crpContractFor,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
+  FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+  FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
   filedAcreageFor,
   fsaCropKey,
   fsaEligibilityForState,
+  fsaProgramTerms,
   fsaProgramYearIndexFor,
 } from '../../engine/programs.ts';
-import { reputationReport } from '../../engine/reputation.ts';
+import {
+  CROP_INSURER_REPUTATION_KEY,
+  getCounterpartyReputation,
+  reputationBand,
+  reputationReport,
+} from '../../engine/reputation.ts';
 import {
   SAFETY_CERTIFICATIONS,
   safetyInspectionStatus,
@@ -153,12 +170,17 @@ import {
   scoringPolicyIdentity,
 } from '../../engine/scoring.ts';
 import {
+  BASE_MOISTURE_ERROR_MM,
+  sensorIrrigationAdvice,
+} from '../../engine/sensor-irrigation.ts';
+import {
   limeStaleStatus,
   soilClassYieldMultiplier,
   soilClassYieldTableProvenance,
 } from '../../engine/soil.ts';
 import {
   compactionYieldFactor,
+  deepCompactionLayerView,
   LIME_STALE_DAYS,
 } from '../../engine/soil-grading.ts';
 import {
@@ -170,7 +192,7 @@ import {
   SOIL_TEST_METHODS,
   soilTestAgeDays,
   soilTestErrorModelForVersion,
-  soilTestNitrateCreditForDecision,
+  soilTestNitrateCreditForRecommendation,
   soilTestResultAvailable,
   soilTestStaleness,
 } from '../../engine/soil-test.ts';
@@ -262,6 +284,7 @@ import {
 import { observedSpringPrecipMm } from '../work-order-planning.ts';
 import { certificationDefinitionsFor } from './certification.ts';
 import { informationNetworkSnapshot } from './info-economy.ts';
+import { eqipProgramReadout } from './programs.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Published coarsening applied to free forecast bands (no subscription). */
@@ -1417,7 +1440,13 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           limit: { type: 'integer', minimum: 1, maximum: 25 },
         },
       },
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
+        const current = {
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        };
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const paging = optionalPage(
           state,
           asRecord(args),
@@ -1428,14 +1457,47 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               soilTests: _hiddenSoilTests,
               ...publicField
             } = field;
+            // Operational soil moisture is the sensor-informed reading's band,
+            // never the exact hidden field moisture: a soil probe is what
+            // narrows an irrigation decision.
+            const advice = sensorIrrigationAdvice(
+              field,
+              state.sensors,
+              current,
+              seed,
+            );
+            const errorMm = BASE_MOISTURE_ERROR_MM * advice.noiseMultiplier;
             return {
               ...publicField,
+              ...(publicField.zoneSoils === undefined
+                ? {}
+                : {
+                    zoneSoils: Object.fromEntries(
+                      Object.entries(publicField.zoneSoils).map(
+                        ([zoneId, zoneSoil]) => {
+                          const { waterMm: _hiddenWaterMm, ...rest } = zoneSoil;
+                          return [zoneId, rest];
+                        },
+                      ),
+                    ),
+                  }),
               ...(field.trafficabilityWrittenTick === undefined
                 ? {}
                 : { trafficableSourceTick: field.trafficabilityWrittenTick }),
               soil: {
                 texture: soil.texture,
-                waterMm: soil.waterMm,
+                waterBandMm: {
+                  minMm: Math.max(
+                    0,
+                    Math.round((advice.observedMoistureMm - errorMm) * 10) / 10,
+                  ),
+                  maxMm: Math.min(
+                    soil.fieldCapacityMm,
+                    Math.round((advice.observedMoistureMm + errorMm) * 10) / 10,
+                  ),
+                  errorMm: Math.round(errorMm * 10) / 10,
+                  noiseMultiplier: advice.noiseMultiplier,
+                },
                 temperatureC: soil.temperatureC,
               },
               ...(cropStand === undefined
@@ -1493,6 +1555,14 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               : {
                   shelfLifeRemainingDays: Math.max(0, expires - nowOrdinal),
                   expired: nowOrdinal > expires,
+                }),
+            // Fermented/fertilizer lots carry a stamped `productExpiryDay`:
+            // disclose the verdict so the agent can apply before EXPIRED_PRODUCT.
+            ...(typeof lot.productExpiryDay !== 'number'
+              ? {}
+              : {
+                  expiryDay: lot.productExpiryDay,
+                  expired: state.clock.day > lot.productExpiryDay,
                 }),
           };
         });
@@ -1673,6 +1743,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         const sensorMultiplier = weatherSensorMultiplier(
           info?.sensors,
           current,
+          state.sensors,
         );
         // A weather_premium subscription buys the detailed 80% bands. Free
         // readers still get a usable point forecast and a coarse band, so the
@@ -2151,9 +2222,10 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         const nitrateCredit =
           latestCompletedTest === undefined || field === undefined
             ? null
-            : soilTestNitrateCreditForDecision(
+            : soilTestNitrateCreditForRecommendation(
                 latestCompletedTest,
                 state.clock,
+                field.acres,
               );
         const nitrateCreditLbAc =
           (nitrateCredit?.creditedKgHa ?? 0) * KG_HA_TO_LB_ACRE;
@@ -2632,7 +2704,11 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               );
               const invalidatedAnalytes = test.invalidatedAnalytes ?? [];
               const nitrateCredit = resultAvailable
-                ? soilTestNitrateCreditForDecision(test, state.clock)
+                ? soilTestNitrateCreditForRecommendation(
+                    test,
+                    state.clock,
+                    field.acres,
+                  )
                 : null;
               const staleness = soilTestStaleness(test, state.clock);
               const idwSurface =
@@ -2848,6 +2924,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               ...(field.rootingDepthCm === undefined
                 ? {}
                 : { rootingDepthCm: field.rootingDepthCm }),
+              deepCompactionLayer: deepCompactionLayerView(field),
               ...(coarseEstimate === null
                 ? {}
                 : {
@@ -2924,6 +3001,87 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         );
         const policies = (state.insurance?.policies ?? []).map((policy) => {
           const claim = claimByPolicy.get(policy.policyId);
+          const cropId = policy.cropId ?? 'corn';
+          const denial = findInsuranceClaimDenial(state, {
+            policyId: policy.policyId,
+          });
+          const preventedPlantingClaims = (
+            insurance?.preventedPlantingClaims ?? []
+          ).filter((entry) => entry.policyId === policy.policyId);
+          const claimCount =
+            (policy.claimYearIndex === undefined ? 0 : 1) +
+            preventedPlantingClaims.length;
+          const active =
+            policy.status !== 'cancelled' &&
+            cropPolicyCoversDay(
+              policy,
+              state.clock.yearIndex,
+              state.clock.day,
+            ) &&
+            policy.settledYear !== state.clock.yearIndex;
+          // Publish the derived claim readiness and the single next tool so a
+          // blocked settlement is recoverable from the status surface without
+          // re-deriving the gate (CIE-08).
+          const readiness = cropClaimReadiness(
+            policy,
+            state.clock.yearIndex,
+            state.clock.day,
+            claimDocumentsFiledForCrop(state, state.clock.yearIndex, cropId),
+          );
+          const missingDocuments = missingCropClaimDocuments(
+            state,
+            state.clock.yearIndex,
+            cropId,
+          );
+          const blockedNotice = [...state.notices]
+            .reverse()
+            .find(
+              (notice) =>
+                notice.code === 'INSURANCE_CLAIM_BLOCKED' &&
+                notice.message.includes(policy.policyId),
+            );
+          const blockedReason =
+            blockedNotice === undefined
+              ? undefined
+              : blockedNotice.message.split(': ').pop();
+          const nextEnablingTool =
+            denial !== null
+              ? 'appeal_insurance_denial'
+              : !active
+                ? 'enroll_insurance'
+                : readiness.reason === 'missing_documents' ||
+                    readiness.reason === 'late_notice_and_missing_documents'
+                  ? missingDocuments.includes('acreage_report')
+                    ? 'file_acreage_report'
+                    : 'close_program_documents'
+                  : readiness.reason === 'adjuster_hold'
+                    ? 'advance_one_day'
+                    : readiness.reason === 'no_claim'
+                      ? 'report_crop_loss'
+                      : undefined;
+          const nextAction =
+            denial !== null
+              ? {
+                  enablingTool: 'appeal_insurance_denial',
+                  enablingArgs: {
+                    policyId: policy.policyId,
+                    claimId: denial.claimId,
+                  },
+                }
+              : !active
+                ? {
+                    enablingTool: 'enroll_insurance',
+                    enablingArgs: {
+                      action: 'renew',
+                      policyId: policy.policyId,
+                    },
+                  }
+                : policy.claimYearIndex === state.clock.yearIndex
+                  ? undefined
+                  : {
+                      enablingTool: 'report_crop_loss',
+                      enablingArgs: { policyId: policy.policyId },
+                    };
           return {
             ...policy,
             ...(policy.finalPlantingDay === undefined
@@ -2941,6 +3099,21 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               policy.claimReportedDay !== undefined &&
               policy.adjusterHoldUntilDay !== undefined &&
               state.clock.day >= policy.adjusterHoldUntilDay,
+            claimCount,
+            active,
+            readiness,
+            ...(nextEnablingTool === undefined ? {} : { nextEnablingTool }),
+            ...(blockedReason === undefined
+              ? {}
+              : { claimBlockedReason: blockedReason }),
+            ...(denial === null ? {} : { deniedCents: denial.deniedCents }),
+            ...(nextAction === undefined
+              ? {}
+              : {
+                  nextAction: nextAction.enablingTool,
+                  enablingTool: nextAction.enablingTool,
+                  enablingArgs: nextAction.enablingArgs,
+                }),
             ...(claim?.claimDocumentsComplete === undefined
               ? {}
               : { claimDocumentsComplete: claim.claimDocumentsComplete }),
@@ -3081,11 +3254,22 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                   }),
             };
           });
+        const insurerReputation = getCounterpartyReputation(
+          state,
+          CROP_INSURER_REPUTATION_KEY,
+        );
         return {
           state,
           code: 'OK',
           data: {
             adjusterService: INSURANCE_ADJUSTER_SERVICE,
+            insurerStanding: {
+              counterpartyId: CROP_INSURER_REPUTATION_KEY,
+              score: insurerReputation.score,
+              band: reputationBand(insurerReputation.score),
+              defaults: insurerReputation.defaults,
+              reputationScore: insurerReputation.score,
+            },
             rmaDeadlines: RMA_INSURANCE_DEADLINES,
             rmaDeadlinesPublished: {
               salesClosingDay: RMA_DEADLINES.salesClosingDay,
@@ -3129,6 +3313,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                   finalPlantingRunDay: runDayFromJanDayOfYear(
                     profile.finalPlantingDay,
                   ),
+                  preventedPlantingFactor: profile.preventedPlantingFactor,
                   premiumCentsPerAcreByCoverage:
                     profile.producerPremiumCentsPerAcre,
                   guaranteeBuPerAcreByCoverage: Object.fromEntries(
@@ -3225,12 +3410,25 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               ),
           ),
         ).sort();
-        const fsaPrograms = electionCrops.map((crop) => {
+        // Publish a draft ARC/PLC entry per base-acre crop even before an
+        // election, so a fresh agent can see the crop is eligible, what the
+        // deadlines are, and that apply_grant is the enabling tool.
+        const baseAcreCrops = Object.keys(state.programs.baseAcres)
+          .filter((crop) => (state.programs.baseAcres[crop] ?? 0) > 0)
+          .map((crop) => fsaCropKey(crop));
+        const fsaCrops = Array.from(
+          new Set([...electionCrops, ...baseAcreCrops]),
+        ).sort();
+        const fsaTerms = fsaProgramTerms();
+        const fsaPrograms = fsaCrops.map((crop) => {
           const eligibility = fsaEligibilityForState(state, crop, fsaYearIndex);
           const payment = fsaPaymentReadout(state, { crop });
+          const enrolled = electionCrops.includes(crop);
           return {
             programId: 'arc_plc',
             crop,
+            enrolled,
+            paid: applications.includes(`fsa_paid:${fsaYearIndex}:${crop}`),
             eligible: eligibility.eligible && payment.documentsComplete,
             eligibilityReasons: [
               ...eligibility.reasons,
@@ -3241,6 +3439,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             baseAcres: state.programs.baseAcres[crop] ?? 0,
             filedAcreage: filedAcreageFor(applications, fsaYearIndex, crop),
             payment,
+            terms: fsaTerms,
             deadlines: [
               {
                 id: 'fsa_election',
@@ -3273,6 +3472,39 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         const crpParcels = applications
           .filter((entry) => entry.startsWith('crp:'))
           .map((entry) => entry.slice('crp:'.length));
+        const crpCatalogParcels = context?.catalog?.parcels.parcels ?? [];
+        const crpEligibleParcels = state.land.parcels
+          .filter((parcel) =>
+            crpCatalogParcelEligible(
+              crpCatalogParcels.find(
+                (candidate) => candidate.id === parcel.parcelId,
+              ),
+            ),
+          )
+          .map((parcel) => parcel.parcelId);
+        const crpEnrolledAcres = crpParcels.reduce((total, parcelId) => {
+          const parcel = state.land.parcels.find(
+            (candidate) => candidate.parcelId === parcelId,
+          );
+          return total + (parcel?.acres ?? 0);
+        }, 0);
+        const crpContractYearsBand = crpContractYears();
+        const crpContracts = crpParcels.map((parcelId) => {
+          const record = crpContractFor(applications, parcelId);
+          const elapsedYears =
+            record === null
+              ? null
+              : Math.max(0, state.clock.yearIndex - record.startYearIndex);
+          return {
+            parcelId,
+            startYearIndex: record?.startYearIndex ?? null,
+            elapsedYears,
+            remainingYears:
+              elapsedYears === null
+                ? null
+                : Math.max(0, crpContractYearsBand - elapsedYears),
+          };
+        });
         const eligibleCrops = Object.keys(state.programs.baseAcres)
           .filter((crop) => (state.programs.baseAcres[crop] ?? 0) > 0)
           .sort();
@@ -3334,31 +3566,60 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             certificationPrograms,
             certifications,
             certificationEnablingTool: 'get_certifications',
+            eqip: eqipProgramReadout(state),
+            allocation: {
+              advisoryOnly: true,
+              helper: 'allocateExtendedPrograms',
+              note: 'live programme pools are first-come-first-served in apply order; ranked allocation is advisory only and does not award claims',
+            },
             programs: [
               ...fsaPrograms,
-              ...(crpParcels.length > 0
-                ? [
-                    {
-                      programId: 'crp',
-                      parcels: crpParcels,
-                      contractLengthYears: {
-                        min: CALIBRATED_PROGRAMS.crp.minContractYears,
-                        max: CALIBRATED_PROGRAMS.crp.maxContractYears,
-                      },
-                      paymentMonth: CALIBRATED_PROGRAMS.crp.paymentMonth,
-                      paymentDay: crpPaymentDay(),
-                      annualCapCents: CALIBRATED_PROGRAMS.crp.annualCapCents,
-                      deadlines: [
-                        {
-                          id: 'crp_rental',
-                          dueDay: crpPaymentDay(),
-                          enablingTool: 'get_programs',
-                        },
-                      ],
-                      enablingTool: 'enroll_crp',
-                    },
-                  ]
-                : []),
+              {
+                programId: 'crp',
+                parcels: crpParcels,
+                eligibleParcels: crpEligibleParcels,
+                enrolledParcels: crpParcels,
+                enrolledAcres: crpEnrolledAcres,
+                contractLengthYears: {
+                  min: CALIBRATED_PROGRAMS.crp.minContractYears,
+                  max: CALIBRATED_PROGRAMS.crp.maxContractYears,
+                },
+                contractYears: crpContractYearsBand,
+                contracts: crpContracts,
+                rentalCentsPerAcre: crpRentalCentsPerAcre(),
+                noCommercialUseWithoutEmergency:
+                  CALIBRATED_PROGRAMS.crp.noCommercialUseWithoutEmergency,
+                paymentMonth: CALIBRATED_PROGRAMS.crp.paymentMonth,
+                paymentDay: crpPaymentDay(),
+                annualCapCents: CALIBRATED_PROGRAMS.crp.annualCapCents,
+                signupWindow: {
+                  startDay: FSA_CALIBRATED_RULES.signupStartDay,
+                  endDay: FSA_CALIBRATED_RULES.signupEndDay,
+                  open: fsaSignupOpen(state.clock.day),
+                },
+                enrolmentDeadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+                acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+                requiredAcreageReportCrop: 'cover_mix',
+                spotCheckTolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+                deadlines: [
+                  {
+                    id: 'crp_enrollment',
+                    dueDay: FSA_ENROLMENT_DEADLINE_DAY,
+                    enablingTool: 'enroll_crp',
+                  },
+                  {
+                    id: 'crp_acreage_report',
+                    dueDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+                    enablingTool: 'file_acreage_report',
+                  },
+                  {
+                    id: 'crp_rental',
+                    dueDay: crpPaymentDay(),
+                    enablingTool: 'get_programs',
+                  },
+                ],
+                enablingTool: 'enroll_crp',
+              },
             ],
           },
         };

@@ -40,6 +40,11 @@ import {
   rawInputProductId,
 } from './value-added-processing.ts';
 
+/** Cheapest published processing line capital, the entry cost of the lever. */
+const MIN_PROCESSING_LINE_CAPITAL_CENTS = Math.min(
+  ...Object.values(PROCESSING_LINES).map((profile) => profile.capitalCents),
+);
+
 /** Shipped certification definitions, used to read record completeness. */
 const SHIPPED_CERTIFICATION_DEFINITIONS: readonly CertificationDefinition[] =
   certificationsWithTransitional(
@@ -820,7 +825,7 @@ function opportunityAvailable(
     case 'crop':
       return state.fields.some((field) => field.energyUse === undefined);
     case 'value_added_line':
-      return state.finance.cashCents > 0;
+      return state.finance.cashCents >= MIN_PROCESSING_LINE_CAPITAL_CENTS;
     case 'value_added_batch':
       return valueAddedRawInputAvailable(state);
     case 'value_added_sale':

@@ -6,6 +6,13 @@ probe or test suite was executed (not authorised by the prompt).
 
 ## Verdict
 
+**Fully functional (post-implementation).** All 12 original findings
+(F-01..F-12) are now implemented and verified; see the Implementation status
+section in [findings-and-fixes.md](findings-and-fixes.md). The verdict text
+below is retained as the original source-only audit record from 2026-12-29.
+
+Original audit verdict (pre-implementation):
+
 **Partially functional**
 
 - **Technical support:** the sunflower life cycle is implemented end to end

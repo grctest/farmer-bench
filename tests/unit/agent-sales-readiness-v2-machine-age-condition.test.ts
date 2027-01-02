@@ -147,14 +147,15 @@ describe('machine age/condition orientation and valuation', () => {
     });
     expect(machineAgeYearsAt(stamped, clock)).toBe(0);
     expect(machineSaleQuoteCents(stamped, clock)).toBe(expected);
-    // The unstamped branch still falls back to the hours proxy — the same
-    // authority the auction hammer reads — so the two paths never diverge.
+    // An unstamped machine takes a neutral appraisal age: engine hours already
+    // carry the wear penalty, so they must not be read a second time as age.
+    // Its quote therefore matches a machine acquired today (age 0).
     expect(machineAgeYearsAt(unstamped, clock)).toBe(machineAgeYears(5800));
     expect(machineSaleQuoteCents(unstamped, clock)).toBe(
       realisticResaleValueCents(unstamped, 55, clock),
     );
-    expect(machineSaleQuoteCents(stamped, clock)).toBeGreaterThan(
-      machineSaleQuoteCents(unstamped, clock),
+    expect(machineSaleQuoteCents(unstamped, clock)).toBe(
+      machineSaleQuoteCents(stamped, clock),
     );
   });
 

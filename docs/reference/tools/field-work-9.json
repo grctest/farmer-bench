@@ -1,14 +1,14 @@
 [
   {
     "name": "scout_field",
-    "description": "Scout pest pressure (weeds/insects/disease) with a provisional economic threshold: treat when expected yield loss exceeds ~15% and no recent control is active. Optional zoneId scopes the read to one zone (ZONE_NOT_FOUND when unknown); sensors tighten only covered zones.",
+    "description": "Scout pest pressure (weeds/insects/disease) and return the state-derived economic threshold for the crop profile: treat only when the observed pressure reaches the returned `epidemiology.treatment.economicThreshold` (from crop value, max loss and treatment cost/efficacy) and no recent control is active. Optional zoneId scopes the read to one zone (ZONE_NOT_FOUND when unknown); sensors tighten only covered zones.",
     "domain": "field_work",
     "action": "scout",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "scout_fieldInput",
-      "description": "Scout pest pressure (weeds/insects/disease) with a provisional economic threshold: treat when expected yield loss exceeds ~15% and no recent control is active. Optional zoneId scopes the read to one zone (ZONE_NOT_FOUND when unknown); sensors tighten only covered zones.",
+      "description": "Scout pest pressure (weeds/insects/disease) and return the state-derived economic threshold for the crop profile: treat only when the observed pressure reaches the returned `epidemiology.treatment.economicThreshold` (from crop value, max loss and treatment cost/efficacy) and no recent control is active. Optional zoneId scopes the read to one zone (ZONE_NOT_FOUND when unknown); sensors tighten only covered zones.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -23,6 +23,12 @@
           "type": "string",
           "maxLength": 65536
         },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
         "colony_id": {
           "type": "string",
           "maxLength": 65536
@@ -31,12 +37,31 @@
           "type": "string",
           "maxLength": 65536
         },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
         "creep_zone_warmed": {
           "type": "boolean"
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
         },
         "cursor": {
           "type": "string",
@@ -45,6 +70,9 @@
         "field_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "forecastMaxTempCAtFlowering": {
+          "type": "number"
         },
         "from_day": {
           "type": "number"
@@ -82,11 +110,25 @@
           "type": "string",
           "maxLength": 65536
         },
+        "maxRatio": {
+          "type": "number"
+        },
+        "max_pairs": {
+          "type": "number"
+        },
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "operator_id": {
           "type": "string",
           "maxLength": 65536
         },
         "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
           "type": "string",
           "maxLength": 65536
         },
@@ -114,6 +156,9 @@
           "type": "string",
           "maxLength": 65536
         },
+        "tMaxC": {
+          "type": "number"
+        },
         "to_day": {
           "type": "number"
         },
@@ -130,9 +175,6 @@
           "maxLength": 65536
         },
         "year_index": {
-          "type": "number"
-        },
-        "yieldScore": {
           "type": "number"
         },
         "zone_id": {
@@ -171,14 +213,14 @@
   },
   {
     "name": "soil_test",
-    "description": "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker's daily shift-hour cap.",
+    "description": "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone: composites are sized from the zone's acres and the resulting nitrate credit is bounded to the zone's share of the field (fee and lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker's daily shift-hour cap; without workerId the sampling charges the owner's day hours.",
     "domain": "field_work",
     "action": "soil_test",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "soil_testInput",
-      "description": "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker's daily shift-hour cap.",
+      "description": "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone: composites are sized from the zone's acres and the resulting nitrate credit is bounded to the zone's share of the field (fee and lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker's daily shift-hour cap; without workerId the sampling charges the owner's day hours.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

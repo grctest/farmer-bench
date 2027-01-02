@@ -39,9 +39,9 @@ import {
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import { acreageReportDayFor, parseAcreageReportKey } from './programs.ts';
 import {
-  adjustReputation,
-  COUNTERPARTY,
+  recordRegulatorCleanYearCredit,
   recordViolationReputation,
+  REGULATOR_AWAITING_INSPECTION_STATUS,
 } from './reputation.ts';
 import type {
   AnnualNitrogenApplicationRecordFiling,
@@ -276,12 +276,9 @@ export function complianceFiledDay(
   const recordEarliest = (day: number) => {
     if (latest === null || day < latest) latest = day;
   };
-  const recordLatest = (day: number) => {
-    if (latest === null || day > latest) latest = day;
-  };
-  // Acreage reports keep the earliest filing day (a re-file cannot reset the
-  // compliance clock); every other filing keeps the latest.
-  const record = filingId === 'acreage_report' ? recordEarliest : recordLatest;
+  // Every requirement keeps the earliest filing day so a stray re-file can
+  // never reset the compliance clock to a later, falsely-late day.
+  const record = recordEarliest;
   for (const application of applications) {
     if (!application.startsWith(COMPLIANCE_FILED_PREFIX)) continue;
     const parts = application.split(':');
@@ -525,8 +522,7 @@ export function sweepComplianceFilings(
       );
       if (
         evaluation.state === 'on_time' ||
-        evaluation.state === 'upcoming' ||
-        evaluation.penaltyCents <= 0
+        evaluation.state === 'upcoming'
       ) {
         if (missing && priorMissing.charged === 0) {
           apps.push(missingBase);
@@ -554,6 +550,21 @@ export function sweepComplianceFilings(
             },
           ],
         };
+        continue;
+      }
+      if (evaluation.penaltyCents <= 0) {
+        // A zero-penalty obligation still carries its published reputation
+        // hit: a late or missing filing is a violation of the schedule even
+        // when the daily penalty is zero. Apply it once per requirement/year.
+        if (!apps.includes(penalizedMarker)) {
+          next = recordViolationReputation(next, requirement.id, false);
+          apps.push(penalizedMarker);
+          appsChanged = true;
+        }
+        if (missing && priorMissing.charged === 0) {
+          apps.push(missingBase);
+          appsChanged = true;
+        }
         continue;
       }
       // Never filing must not be cheaper than filing late: the target is the
@@ -771,7 +782,11 @@ export function auditComplianceFilings(
   clock: SimClock,
 ): FarmState {
   if (clock.day < FILING_AUDIT_DAY) return inputState;
-  const state = auditMovementRecords(inputState, clock);
+  const audited = auditMovementRecords(inputState, clock);
+  // One bounded clean-year credit per crop year once the audit window opens;
+  // a year with any violation (late filing, miss, caught inspection, audit
+  // finding) earns nothing.
+  const state = recordRegulatorCleanYearCredit(audited, clock);
   const auditedKey = complianceAuditedKey(clock.yearIndex);
   const applications = state.programsState?.applications ?? [];
   if (applications.includes(auditedKey)) return state;
@@ -782,22 +797,7 @@ export function auditComplianceFilings(
   const matches = applicationRecordMatchesHistory(latest, history);
   const apps = [...applications, auditedKey];
   if (matches) {
-    const yearViolations = (
-      state.extendedSystems?.compliance?.violations ?? []
-    ).filter((violation) => violation.yearIndex === clock.yearIndex);
-    // Bounded positive regulator standing: one clean audited year with no
-    // violations lifts the score by one. The auditedKey guard above makes this
-    // run at most once per crop year.
-    const passed =
-      yearViolations.length === 0
-        ? adjustReputation(
-            withApplications(state, apps),
-            COUNTERPARTY.regulator,
-            1,
-            'clean compliance year',
-            clock,
-          )
-        : withApplications(state, apps);
+    const passed = withApplications(state, apps);
     return {
       ...passed,
       notices: [
@@ -993,12 +993,7 @@ function sweepUnfiledMmpInitial(
       },
     ],
   };
-  next = adjustReputation(
-    next,
-    COUNTERPARTY.regulator,
-    -2,
-    'mmp initial filing late',
-  );
+  next = recordViolationReputation(next, 'mmp_initial_filing', false);
   return withApplications(next, [...apps, marker]);
 }
 
@@ -1031,8 +1026,11 @@ export function sweepMmpDeadlines(
     if (paidThrough !== undefined && dueYear <= paidThrough) continue;
     const penaltyKey = `${MMP_PENALTY_PREFIX}${dueYear}`;
     if (apps.includes(penaltyKey)) continue;
+    // Fall back to the state-derived capacity when the plan carries no filing
+    // row, or an overdue plan would silently post a zero penalty.
     const capacity =
-      plan.filings?.[plan.filings.length - 1]?.animalUnitCapacity ?? 0;
+      plan.filings?.[plan.filings.length - 1]?.animalUnitCapacity ??
+      stateDerivedAnimalUnits(state);
     if (!(capacity > 0)) continue;
     const fee = Math.min(
       MMP_ANNUAL_FEE_CAP_CENTS,
@@ -1082,12 +1080,7 @@ export function sweepMmpDeadlines(
           },
         ],
       };
-      next = adjustReputation(
-        next,
-        COUNTERPARTY.regulator,
-        -2,
-        'mmp annual update late',
-      );
+      next = recordViolationReputation(next, 'mmp_annual_update', false);
     }
     apps.push(penaltyKey);
     appsChanged = true;
@@ -1347,6 +1340,7 @@ export interface ComplianceRequirement {
 export function complianceRequirements(
   state: FarmState,
   certificationRequirements?: readonly ComplianceRequirement[],
+  animalCatalog?: AnimalCatalog,
 ): readonly ComplianceRequirement[] {
   const clock = state.clock;
   const applications = state.programsState?.applications ?? [];
@@ -1409,7 +1403,7 @@ export function complianceRequirements(
       kind: `inspection:${violation.kind}`,
       dueDay: violation.day,
       status: 'awaiting_inspection',
-      enablingTool: 'get_notices',
+      enablingTool: REGULATOR_AWAITING_INSPECTION_STATUS,
       evidenceRequired: `inspection outcome for ${violation.id}`,
       recordId: violation.id,
     });
@@ -1420,6 +1414,28 @@ export function complianceRequirements(
   }
 
   const plan = state.extendedSystems?.compliance?.manureManagementPlan;
+  // An applicable farm that has not filed its initial MMP still owes the
+  // filing; surface the deadline row so the requirement list matches the
+  // Night penalty in `sweepMmpDeadlines`.
+  if (plan?.initialFiledAt === undefined) {
+    const mmpRequired =
+      animalCatalog === undefined
+        ? stateDerivedMmpRequired(state)
+        : manureManagementStatus(state, animalCatalog).mmpRequired;
+    if (mmpRequired) {
+      const dueDay = MMP_INITIAL_FILING_DEADLINE_DAY;
+      const overdue =
+        absoluteRunDay(clock.yearIndex, clock.day) > absoluteRunDay(0, dueDay);
+      requirements.push({
+        kind: 'mmp:initial_filing',
+        dueDay,
+        status: overdue ? 'overdue' : 'due',
+        enablingTool: 'file_report',
+        evidenceRequired: 'initial MMP filed (report_type=mmp)',
+        recordId: `mmp:initial:${clock.yearIndex}`,
+      });
+    }
+  }
   if (
     plan?.initialFiledAt !== undefined &&
     plan.anniversaryDayOfCropYear !== undefined

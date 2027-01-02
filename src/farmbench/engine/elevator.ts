@@ -485,7 +485,12 @@ export function assertLotSaleable(
 
 /** Shared severe moisture disposition constant used across elevator calculations. */
 export const severeMoistureDisposition = elevatorMoistureDisposition;
-/** Shared buyer disposition for moisture constant used across elevator calculations. */
+/**
+ * Pure alias of `elevatorMoistureDisposition` kept for the published engine
+ * surface. The live settlement, spot and negotiation gates call
+ * `elevatorMoistureDisposition` directly; both names are the same function
+ * object, so a caller using this name gets identical classifications.
+ */
 export const buyerDispositionForMoisture = elevatorMoistureDisposition;
 
 /** Buyer-specific receiving terms used when comparing alternative elevators. */
@@ -904,7 +909,13 @@ export interface SettlementTicketInput {
   readonly mixingDockageCents?: number;
   readonly inspectionDockageCents?: number;
   readonly queueCostCents?: number;
-  /** Elevator receiving handling fee in whole cents (see ELEVATOR_HANDLING_CENTS_PER_BU). */
+  /**
+   * Elevator receiving handling fee in whole cents (see ELEVATOR_HANDLING_CENTS_PER_BU).
+   * No live settlement caller sets it: the fee is posted once at haul
+   * completion (`crop-haul.ts#haulHandlingFeeCents`), so a receipt that
+   * advertised it would double-count the haul cost. Kept for callers that
+   * already know a handling charge is part of their own ticket.
+   */
   readonly handlingCents?: number;
   /** Haul freight bill in whole cents (see freightCostCents). */
   readonly freightCents?: number;

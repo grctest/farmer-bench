@@ -162,5 +162,30 @@ These are unit arithmetic only; they do not establish entity profitability.
 
 - Source anchors checked: 50+, missing: 0, zero-caller live anchors: 0.
 - Findings: 2 Medium, 4 Low, 0 High, 0 Critical.
-- Runtime: not probed. Overall verdict: **Partially functional**.
+- Runtime: not probed. Overall verdict (2026-12-29 audit): **Partially functional** (superseded by the 2026-01-02 implementation verification below).
+
+---
+
+## Implementation verification (2026-01-02)
+
+Commands run against the fixed tree, with results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/water-frost-and-winterisation.test.ts` | **10 pass, 0 fail** (33 expect calls) — new FW05-01..FW05-06 regressions |
+| `bun test tests/unit/water-fixes-tariff-observation.test.ts` | **9 pass, 0 fail** |
+| `bun test tests/unit/catalog/cross-references.test.ts tests/unit/entity-readiness/water-domestic-well.test.ts` | **13 pass, 0 fail** (catalog still validates; domestic-well regressions unaffected by the reclaimed row) |
+| `bun test tests/unit/w3-read-tools.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-slice-21.test.ts tests/unit/w3-land-water.test.ts` | **20 pass, 1 fail** — the failure is `CL-01/CL-04/CL-06/CL-07 land enterprises > NAV bucket exposes a haircut key and the contract value` (land-enterprise NAV bucket returns 0, unrelated to water; pre-existing shared-tree issue). Both `selectWaterSource` drought tests pass with the reclaimed row. |
+| `bun test tests/unit/water-fixes-winterisation.test.ts` | **7 pass, 3 fail** — all three fail on the shared-tree `hasIrrigationSystem` now treating `parcelSupportsIrrigation(parcelFeatures)` (canonical opening field `home_yard`) as an irrigation system: `winterise defaults its target from state and refuses dryland`, `servicePivot refuses a dryland field even with a home_yard parcel feature`, and `observation dueCount ignores dryland fields past the deadline`. These pre-date this worker's edits; the FW05-03 dueCount/alerts invariant holds in the new regression. |
+| `bunx biome check <13 touched files>` | **0 errors** (23 pre-existing warnings: noShadow / noUnusedImports etc.) |
+| `bun run types` | **environment-limited** — `tsc --noEmit` did not complete within a 300 s timeout and was terminated (SIGTERM); no type error was emitted before termination. |
+
+No `lat.md` file changed, so `lat check` was not run.
+
+Known golden/reference impact: `src/farmbench/catalog/data/water/water.json` gained
+a third source row, so any committed golden or reference artifact that snapshots
+the count or ordering of `catalog.water.sources` (including the `get_water_status`
+`sources[]` list) will differ. Those artifacts were **not** regenerated (per
+instruction); a golden refresh would be needed to compare them.
 

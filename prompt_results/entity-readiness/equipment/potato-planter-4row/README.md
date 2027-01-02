@@ -6,19 +6,29 @@ current `src/` and `lat.md/` tree on 2026-12-29.
 
 ## Overall verdict
 
-**Partially functional** (source-verified; runtime not probed).
+**Implemented and verified (2027-01-02).** All six findings from the 2026-12-29
+source audit — two Medium (F-01 leased planter calibration, F-02 worn-implement
+rate scaling) and four Low (F-03 zone stand parity, F-04 breakdown notice,
+PLANTER-01 effective work-order rate, F-05 catalog planting-window guard) — are
+now in the tree and covered by regression tests in
+`tests/unit/entity-readiness/equipment-potato-planter-4row-implementation.test.ts`.
+No finding is left Blocked and none is left partially implemented.
 
-- **Technical support:** the end-to-end planter loop is present in source, with
-  two Medium defects (a leased planter arrives uncalibrated; a worn planter's
-  condition does not slow the pass) and four Low defects/caveats.
-- **Economic result:** **not verifiable** from source alone. No fixed-seed
-  365-day run was executed, so no profitability claim is made.
+- **Technical support:** the end-to-end planter loop is present, the two Medium
+  defects are fixed, and the four Low defects are fixed. No Critical or High
+  findings were established.
+- **Economic result:** **not verified** by a fixed-seed 365-day run; this pass
+  adds source/unit-level regression tests only. No profitability claim is made.
+
+The original audit verdict (2026-12-29) was "partially functional
+(source-verified; runtime not probed)" with findings F-01..F-05 and PLANTER-01
+open; that audit evidence is kept intact below and in the stage documents.
 
 ## Evidence classes
 
 - **source-verified** — every claim below was checked against the current tree.
-- **runtime-probed** — none (no fixed-seed dispatcher probe was authorized for
-  this pass).
+- **runtime-probed** — unit/regression tests only (no fixed-seed dispatcher
+  probe was run).
 - **committed-artifact / historical** — prior reports were not used to establish
   current status.
 

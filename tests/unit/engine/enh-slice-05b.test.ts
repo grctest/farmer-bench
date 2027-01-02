@@ -412,14 +412,9 @@ describe('root occupancy counts only root weight units', () => {
       { id: 'G-1', quantity: 5_000, unit: 'bu', storageStructureId: 'S-ROOT' },
       { id: 'R-3', quantity: 50, unit: 'cwt', storageStructureId: 'OTHER' },
     ];
-    expect(rootOccupancyCwt(inventory, 'S-ROOT', 'NONE')).toBeCloseTo(
-      100 + 22.046226,
-      5,
-    );
-    expect(rootOccupancyCwt(inventory, 'S-ROOT', 'R-1')).toBeCloseTo(
-      22.046226,
-      5,
-    );
+    // Tonne conversion rounds once to whole cwt (RC-10).
+    expect(rootOccupancyCwt(inventory, 'S-ROOT', 'NONE')).toBe(122);
+    expect(rootOccupancyCwt(inventory, 'S-ROOT', 'R-1')).toBe(22);
   });
 });
 

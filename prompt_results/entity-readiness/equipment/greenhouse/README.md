@@ -6,24 +6,27 @@ source tree on 2026-12-29.
 
 ## Overall verdict
 
-**Partially functional.**
+**Implemented and verified (all 13 findings closed).**
 
-- **Technical support: partially functional.** The field seam
-  (`field.greenhouseClimate`) is real, the `manage_greenhouse` surface is
-  registered once, nightly climate/humidity drift and mode-scaled energy run in
-  the shared night pass, and the humidity disease curve reaches whole-field
-  crop quality. Several advertised capabilities are dead or partial on the
-  default paths (zoned settlement drops the disease penalty and the protected
-  yield lift; scouting is effectively pressure-blind; a heater fault cannot
-  freeze a crop; no irrigation/lighting setpoints; IPM actions consume no
-  labour; the repair notice names a tool that fails until a loader construct
-  order completes).
+- **Technical support: functional.** The field seam (`field.greenhouseClimate`),
+  the single `manage_greenhouse` surface, nightly climate/humidity drift and
+  mode-scaled energy all run live. The previously dead or partial paths are now
+  enforced: zoned settlement applies the greenhouse disease penalty and the
+  protected yield lift (F-01), scouting pressure tracks humidity/degree-hour
+  pest pressure (F-02), a heater fault removes the cover's frost buffer (F-04),
+  the climate tool advertisement is closed (F-11), the first scout after enable
+  works and the three-day cadence remains (F-09), IPM actions consume owner
+  hours and under-cover releases price covered acres (F-06), transplant bench
+  capacity scales with covered acres (F-07), nightly energy cost is observable
+  (F-08), and protected structures repair directly without a loader construct
+  order (F-03/F-13).
 - **Economic result: not established, and source-derived arithmetic points
   negative on the standard 40-acre opening field.** A greenhouse costs
   6,000,000 c for 1 covered acre, earns only `1 + 0.35 × (1/40) = 1.00875`
   yield on the opening field, and a heating night costs 2,400 c scaled 1–2×.
   A 20,000-cell transplant batch reaches only ~14 % of a 40-acre stand on the
-  3,500 seeds/ac crops (pumpkin, dry bean).
+  3,500 seeds/ac crops (pumpkin, dry bean); the bench ceiling now scales with
+  covered acres (100,000 cells/covered acre).
 
 ## Evidence classes used
 

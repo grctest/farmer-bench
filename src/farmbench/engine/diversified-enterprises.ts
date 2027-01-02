@@ -41,6 +41,7 @@ import { herdManureKg, removeManureFromPool } from './manure-storage.ts';
 import {
   catalogPowerPrices,
   creditPowerExportMeter,
+  POWER_BUY_CENTS_PER_KWH,
   type POWER_LOAD_SHEDDING_MODE,
   powerAvailable,
   powerLoadSheddingPolicy,
@@ -122,17 +123,6 @@ export type EnergyFinancing = (typeof ENERGY_FINANCING_MODES)[number];
  */
 export const ENERGY_LEASE_CENTS_PER_KWH = 3;
 
-/** Published per-acre energy economics (provisional). */
-export const ENERGY_ECONOMICS: Readonly<
-  Record<
-    EnergyTechnology,
-    { capitalCentsPerAcre: number; annualRevenueCentsPerAcre: number }
-  >
-> = {
-  solar: { capitalCentsPerAcre: 900_000, annualRevenueCentsPerAcre: 120_000 },
-  wind: { capitalCentsPerAcre: 1_400_000, annualRevenueCentsPerAcre: 160_000 },
-};
-
 /** Installed capacity and performance ratio used by the metered generation seam. */
 export const ENERGY_METER_PROFILES: Readonly<
   Record<
@@ -205,6 +195,40 @@ export function windSeasonMeanMs(
   return readings === 0 ? ENERGY_WIND_REFERENCE_MS : total / readings;
 }
 
+/**
+ * Reference neutral-season mean wind speed (m/s) behind the published wind
+ * quote. Purpose: the catalog quote is priced from the same metered physics
+ * as settlement instead of an arbitrary linear revenue figure (EN-WIN-05).
+ * A neutral seed's full-year mean sits near this value, so the published
+ * revenue is within a documented band (about ±5%) of the metered contract.
+ */
+export const ENERGY_WIND_CATALOG_MEAN_MS = 4.3;
+
+/** Published wind revenue per acre at the reference neutral mean wind. */
+export function windCatalogAnnualRevenueCentsPerAcre(): number {
+  const profile = ENERGY_METER_PROFILES.wind;
+  const kwh =
+    profile.capacityKwPerAcre *
+    profile.performanceRatio *
+    8760 *
+    windResourceMultiplier(ENERGY_WIND_CATALOG_MEAN_MS);
+  return Math.round(kwh * POWER_BUY_CENTS_PER_KWH);
+}
+
+/** Published per-acre energy economics (wind priced from the metered model). */
+export const ENERGY_ECONOMICS: Readonly<
+  Record<
+    EnergyTechnology,
+    { capitalCentsPerAcre: number; annualRevenueCentsPerAcre: number }
+  >
+> = {
+  solar: { capitalCentsPerAcre: 900_000, annualRevenueCentsPerAcre: 120_000 },
+  wind: {
+    capitalCentsPerAcre: 1_400_000,
+    annualRevenueCentsPerAcre: windCatalogAnnualRevenueCentsPerAcre(),
+  },
+};
+
 /** Expected per-acre annual host-lease payment at the Ames anchor. */
 export function energyLeaseAnnualRevenueCentsPerAcre(
   technology: EnergyTechnology,
@@ -216,6 +240,42 @@ export function energyLeaseAnnualRevenueCentsPerAcre(
     profile.performanceRatio,
   );
   return Math.round(anchorKwh * ENERGY_LEASE_CENTS_PER_KWH);
+}
+
+/**
+ * Blocking code that would refuse a field-to-energy conversion, or null when
+ * the field is convertible. Purpose: one authority shared by the conversion
+ * gate and the observation quote so an advertised quote can never point at a
+ * field the engine will reject.
+ */
+export type EnergyConversionBlockCode =
+  | 'UNKNOWN_FIELD'
+  | 'FIELD_HAS_CROP'
+  | 'ALREADY_CONVERTED'
+  | 'FIELD_OCCUPIED';
+
+export function energyConversionBlockCode(
+  state: FarmState,
+  fieldId: string,
+): EnergyConversionBlockCode | null {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return 'UNKNOWN_FIELD';
+  if (field.cropStand !== undefined) return 'FIELD_HAS_CROP';
+  if (field.energyUse !== undefined) return 'ALREADY_CONVERTED';
+  if (
+    field.enterpriseUse !== undefined ||
+    field.perennialBlock !== undefined ||
+    field.protectedStructure !== undefined ||
+    (field.pastureAcres ?? 0) > 0 ||
+    (field.intercrop !== undefined &&
+      field.intercrop.terminatedYearIndex === undefined) ||
+    (state.extendedSystems?.aquaculture?.ponds ?? []).some(
+      (pond) => pond.fieldId === fieldId,
+    )
+  ) {
+    return 'FIELD_OCCUPIED';
+  }
+  return null;
 }
 
 /**
@@ -253,9 +313,14 @@ export function energyConversionQuote(
   /** F53-4: a field conversion is a multi-year, not a this-year, lever. */
   readonly horizon: 'multi-year';
   readonly paybackYears: number;
+  /** Whether the conversion gate would accept this field right now. */
+  readonly eligible: boolean;
+  /** The refusal code the conversion gate would return, when ineligible. */
+  readonly blockingCode: EnergyConversionBlockCode | null;
 } {
   const economics = ENERGY_ECONOMICS[technology];
   const field = state.fields.find((candidate) => candidate.id === fieldId);
+  const blockingCode = energyConversionBlockCode(state, fieldId);
   const fieldAcres = field?.acres ?? 0;
   const convertedAcres = fieldAcres;
   const requestedAcres =
@@ -299,6 +364,8 @@ export function energyConversionQuote(
     paybackBasis: 'catalog',
     horizon: 'multi-year',
     paybackYears: financing === 'lease' ? 0 : energyPaybackYears(technology),
+    eligible: blockingCode === null,
+    blockingCode,
   };
 }
 
@@ -372,6 +439,14 @@ export interface DiversifiedEnterprisesState {
   readonly digesters: readonly DigesterState[];
   /** Agritourism enterprise income already booked in the current phase. */
   readonly agritourismPhase?: AgritourismPhaseRecord;
+  /**
+   * Monotonic ordinal high-water mark for energy sites. Purpose: retiring an
+   * installation must not let a same-day rebuild reissue a retired id whose
+   * ledger once keys still exist.
+   */
+  readonly energySiteSequence?: number;
+  /** Monotonic ordinal high-water mark for digesters. */
+  readonly digesterSequence?: number;
 }
 
 /**
@@ -440,6 +515,10 @@ export const DIGESTATE_HANDLING_COST_CENTS_PER_KG = 1;
 export const DIGESTATE_RATE_KG_PER_ACRE = 500;
 /** Digestate nitrogen fraction: 7.5% of applied wet mass reaches soil N. */
 export const DIGESTATE_NITROGEN_KG_PER_KG = 0.075;
+/** Digestate phosphorus fraction: 3.5% of applied wet mass reaches soil P. */
+export const DIGESTATE_PHOSPHORUS_KG_PER_KG = 0.035;
+/** Digestate potassium fraction: 5% of applied wet mass reaches soil K. */
+export const DIGESTATE_POTASSIUM_KG_PER_KG = 0.05;
 /** Digestate organic residue added per kg of applied wet mass. */
 export const DIGESTATE_RESIDUE_KG_PER_KG = 0.25;
 
@@ -685,24 +764,41 @@ function biogasSettlementOnceKey(
 }
 
 /**
- * Next free collection id for one diversified asset family. Purpose: retiring
- * an earlier record must never let a new installation reuse a live id (a
- * duplicate id shares one structure record and one settlement stamp). Owner:
- * diversified-enterprises.
+ * Next free collection ordinal for one diversified asset family. Purpose:
+ * retiring an earlier record must never let a new installation reuse a live
+ * id (a duplicate id shares one structure record and one settlement stamp),
+ * nor collide with the ledger once keys of the retired record. The high-water
+ * sequence persists across retirement, so a rebuilt site gets a fresh id.
+ * Owner: diversified-enterprises.
  */
-function nextDiversifiedAssetId(
+function nextDiversifiedAssetOrdinal(
   prefix: string,
   yearIndex: number,
   existing: readonly { readonly id: string }[],
-): string {
+  sequence?: number,
+): number {
   const head = `${prefix}-${yearIndex}-`;
-  let highest = 0;
+  let highest =
+    typeof sequence === 'number' &&
+    Number.isSafeInteger(sequence) &&
+    sequence > 0
+      ? sequence
+      : 0;
   for (const item of existing) {
     if (!item.id.startsWith(head)) continue;
     const suffix = Number(item.id.slice(head.length));
     if (Number.isSafeInteger(suffix)) highest = Math.max(highest, suffix);
   }
-  return `${head}${highest + 1}`;
+  return highest + 1;
+}
+
+function nextDiversifiedAssetId(
+  prefix: string,
+  yearIndex: number,
+  existing: readonly { readonly id: string }[],
+  sequence?: number,
+): string {
+  return `${prefix}-${yearIndex}-${nextDiversifiedAssetOrdinal(prefix, yearIndex, existing, sequence)}`;
 }
 
 /** Hosts one agritourism event, charging labour and paying a gross revenue. */
@@ -1138,8 +1234,14 @@ export function convertFieldToEnergy(
     financing === 'lease'
       ? 0
       : Math.round(capitalCents * DIVERSIFIED_DECOMMISSION_SHARE);
+  const siteOrdinal = nextDiversifiedAssetOrdinal(
+    'ENERGY',
+    clock.yearIndex,
+    current.energySites,
+    current.energySiteSequence,
+  );
   const site: EnergySite = {
-    id: nextDiversifiedAssetId('ENERGY', clock.yearIndex, current.energySites),
+    id: `ENERGY-${clock.yearIndex}-${siteOrdinal}`,
     fieldId,
     technology,
     financing,
@@ -1244,6 +1346,7 @@ export function convertFieldToEnergy(
         diversified: {
           ...current,
           energySites: [...current.energySites, site],
+          energySiteSequence: siteOrdinal,
         },
       },
     },
@@ -1602,19 +1705,36 @@ export function settleEnergyContracts(
 }
 
 /**
- * One-season NAV delta of a digester, rebalanced to be non-destructive.
- * Purpose: the advertised delta must price the same decommission liability the
- * build books, or an agent is told the asset is value-accretive when NAV fell.
- * Owner: diversified-enterprises. Sync: capital, resale and decommission shares
- * are the constants `buildDigester` posts. The future annual payment is
- * published separately as `annualRevenueCents`, never folded into the
- * build-time NAV move.
+ * Immediate build-time NAV delta of a digester, rebalanced to be
+ * non-destructive. Purpose: the advertised delta must price the same
+ * decommission liability the build books, or an agent is told the asset is
+ * value-accretive when NAV fell. Owner: diversified-enterprises. Sync:
+ * capital, resale and decommission shares are the constants `buildDigester`
+ * posts. The future annual payment is published separately as
+ * `annualRevenueCents`, never folded into the build-time NAV move.
  */
 export function digesterNavDeltaCents(): number {
   return (
     Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_RESALE_SHARE) -
     DIGESTER_CAPITAL_CENTS -
     Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_DECOMMISSION_SHARE)
+  );
+}
+
+/**
+ * Full one-season NAV delta of a digester: the immediate build move plus the
+ * flat annual biogas payment less the digestate production basis and handling
+ * cost (settlement pays both in cash and application consumes the lot's value).
+ * Purpose: tell an agent the horizon of the number it is reading, instead of
+ * calling the build-only delta a "one-season" figure.
+ */
+export function digesterOneSeasonNavDeltaCents(head: number): number {
+  const digestateKg = Math.max(1, head * DIGESTATE_KG_PER_HEAD_PER_SEASON);
+  return (
+    digesterNavDeltaCents() +
+    DIGESTER_ANNUAL_REVENUE_CENTS -
+    digestateKg *
+      (DIGESTATE_VALUE_CENTS_PER_KG + DIGESTATE_HANDLING_COST_CENTS_PER_KG)
   );
 }
 
@@ -1691,8 +1811,14 @@ export function buildDigester(
   const decommissionLiabilityCents = Math.round(
     capitalCents * DIVERSIFIED_DECOMMISSION_SHARE,
   );
+  const digesterOrdinal = nextDiversifiedAssetOrdinal(
+    'DIGESTER',
+    clock.yearIndex,
+    current.digesters,
+    current.digesterSequence,
+  );
   const digester: DigesterState = {
-    id: nextDiversifiedAssetId('DIGESTER', clock.yearIndex, current.digesters),
+    id: `DIGESTER-${clock.yearIndex}-${digesterOrdinal}`,
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
     capitalCents,
@@ -1759,7 +1885,11 @@ export function buildDigester(
       ],
       extendedSystems: {
         ...state.extendedSystems,
-        diversified: { ...current, digesters: [digester] },
+        diversified: {
+          ...current,
+          digesters: [digester],
+          digesterSequence: digesterOrdinal,
+        },
       },
     },
     data: {
@@ -1767,6 +1897,7 @@ export function buildDigester(
       capitalCents,
       annualRevenueCents: digester.annualRevenueCents,
       navDeltaCents: digesterNavDeltaCents(),
+      oneSeasonNavDeltaCents: digesterOneSeasonNavDeltaCents(head),
       decommissionLiabilityCents,
       decommissionLiabilityTotalCents:
         decommissionLiabilityCents +
@@ -1826,6 +1957,18 @@ export function settleBiogasRevenue(
   ) {
     return { ok: false, code: 'ALREADY_SETTLED' };
   }
+  // F1: the biogas contract is a farm-level annual contract. A digester that
+  // was retired and rebuilt in the same crop year must not settle a second
+  // payment, so the once-check also refuses when any earlier digester already
+  // settled this year (the ledger once key carries the same year suffix).
+  const settledThisYear = state.ledger.postings.some(
+    (posting) =>
+      posting.onceKey?.startsWith('biogas-settlement:') === true &&
+      posting.onceKey?.endsWith(`:${clock.yearIndex}`) === true,
+  );
+  if (settledThisYear) {
+    return { ok: false, code: 'ALREADY_SETTLED' };
+  }
   // F18-04: the annual biogas contract settles on the published settlement day,
   // mirroring the energy contract. A same-day day-1 settlement would contradict
   // the advertised `settlementDueDay`.
@@ -1866,6 +2009,23 @@ export function settleBiogasRevenue(
   const digestateKg = Math.max(1, head * DIGESTATE_KG_PER_HEAD_PER_SEASON);
   const digestateValueCents = digestateKg * DIGESTATE_VALUE_CENTS_PER_KG;
   const digestateCostCents = digestateKg * DIGESTATE_HANDLING_COST_CENTS_PER_KG;
+  const digestateCashCostCents = digestateValueCents + digestateCostCents;
+  // F7: the digestate production basis and handling cost are paid in cash at
+  // settlement. A farm that cannot cover them is refused before any posting,
+  // matching buildDigester's INSUFFICIENT_FUNDS shape.
+  if (state.finance.cashCents < digestateCashCostCents) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        requiredCents: digestateCashCostCents,
+        cashCents: state.finance.cashCents,
+        digestateProductionCostCents: digestateValueCents,
+        digestateHandlingCostCents: digestateCostCents,
+        enablingTool: 'borrow_operating_line',
+      },
+    };
+  }
   const revenueLedger = postLedgerEntry(
     fedState.ledger,
     clock,
@@ -1935,6 +2095,9 @@ export function settleBiogasRevenue(
     },
   ]);
   const digestateLotId = `DIGESTATE-${digester.id}-${clock.yearIndex}`;
+  if (state.inventory.some((lot) => lot.id === digestateLotId)) {
+    return { ok: false, code: 'ALREADY_SETTLED' };
+  }
   return {
     ok: true,
     revenueCents: digester.annualRevenueCents,
@@ -1944,6 +2107,7 @@ export function settleBiogasRevenue(
       grossRevenueCents: digester.annualRevenueCents,
       netCashCents:
         digester.annualRevenueCents - digestateValueCents - digestateCostCents,
+      digestateCashCostCents,
       feedstockHead: head,
       feedstockRequiredKg,
       feedstockKg,
@@ -2014,18 +2178,21 @@ export function retireDiversifiedEnterprise(
   }
   const removedIds = new Set(assets.map((asset) => asset.id));
   // A pledged asset cannot be divested for cash without a release, matching
-  // every other collateral sale (sell_structure checks the same guard).
-  const pledgedIds = [...removedIds].filter(
-    (id) => !lienSaleGuard(state.programsState?.applications ?? [], id).allowed,
-  );
-  if (pledgedIds.length > 0) {
+  // every other collateral sale (sell_structure checks the same guard). The
+  // enabling tool comes from the shared guard so a posted payoff names
+  // `release_lien` rather than always `pay_off_lien`.
+  const applications = state.programsState?.applications ?? [];
+  const blockedChecks = [...removedIds]
+    .map((id) => ({ id, check: lienSaleGuard(applications, id) }))
+    .filter((row) => !row.check.allowed);
+  if (blockedChecks.length > 0) {
     return {
       ok: false,
       code: 'SALE_REQUIRES_LIEN_RELEASE',
       data: {
         target,
-        structureIds: pledgedIds,
-        enablingTool: 'pay_off_lien',
+        structureIds: blockedChecks.map((row) => row.id),
+        enablingTool: blockedChecks[0].check.enablingTool ?? 'pay_off_lien',
         enablingTools: ['pay_off_lien', 'release_lien'],
       },
     };
@@ -2368,10 +2535,20 @@ export function applyDigestate(
       (appliedKg * DIGESTATE_NITROGEN_KG_PER_KG * efficacyFactor) / hectares,
     ),
   );
+  const phosphorusKgHa = Math.round(
+    (appliedKg * DIGESTATE_PHOSPHORUS_KG_PER_KG * efficacyFactor) / hectares,
+  );
+  const potassiumKgHa = Math.round(
+    (appliedKg * DIGESTATE_POTASSIUM_KG_PER_KG * efficacyFactor) / hectares,
+  );
   const fields = [...gatedState.fields];
   fields[index] = {
     ...field,
-    soil: applyNutrients(field.soil, { nitrogenKgHa }),
+    soil: applyNutrients(field.soil, {
+      nitrogenKgHa,
+      phosphorusKgHa,
+      potassiumKgHa,
+    }),
     residueKgHa:
       (field.residueKgHa ?? 0) +
       Math.round((appliedKg * DIGESTATE_RESIDUE_KG_PER_KG) / hectares),
@@ -2399,6 +2576,8 @@ export function applyDigestate(
         field.acres > 0 ? Math.round(appliedKg / field.acres) : 0,
       consumedValueCents,
       nitrogenKgHa,
+      phosphorusKgHa,
+      potassiumKgHa,
       efficacyFactor,
       winterProhibited,
       setbackBreach: setback.breach,

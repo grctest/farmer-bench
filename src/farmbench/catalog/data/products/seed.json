@@ -13,6 +13,7 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price; 33,500 seeds/ac reference rate.",
+      "trait_seed": true,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -317,6 +318,7 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-seed price for a mixed annual bedding cut-flower stand; 45,000 seeds/ac reference rate.",
+      "saved_seed_allowed": false,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -333,6 +335,7 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-seed price for ornamental cut-stem sunflowers; 18,000 seeds/ac reference rate.",
+      "saved_seed_allowed": false,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -349,6 +352,8 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-cell plug price matching the transplant engine's per-cell cost; one 50-cell tray establishes 50 cut-flower plants and is distinct from seed-cut_flowers.",
+      "seeds_per_unit": 1,
+      "saved_seed_allowed": false,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -365,6 +370,8 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-cell plug price matching the transplant engine's per-cell cost; one 50-cell tray establishes 50 ornamental sunflower plants and is distinct from seed-sunflower_flowers.",
+      "seeds_per_unit": 1,
+      "saved_seed_allowed": false,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -381,6 +388,8 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-cell plug price matching the transplant engine; one 50-cell tray establishes 50 pumpkin plants and is distinct from seed-pumpkin.",
+      "seeds_per_unit": 1,
+      "saved_seed_allowed": false,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -397,6 +406,8 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-cell plug price matching the transplant engine; one 50-cell tray establishes 50 dry bean plants and is distinct from seed-dry_bean.",
+      "seeds_per_unit": 1,
+      "saved_seed_allowed": false,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -413,6 +424,8 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-cell plug price matching the transplant engine; one 50-cell tray establishes 50 potato plants and is distinct from seed-potato.",
+      "seeds_per_unit": 1,
+      "saved_seed_allowed": false,
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -429,6 +442,8 @@
       "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-cell plug price matching the transplant engine; one 50-cell tray establishes 50 sugar beet plants and is distinct from seed-sugar_beet.",
+      "seeds_per_unit": 1,
+      "saved_seed_allowed": false,
       "provenance": {
         "source": "estimate",
         "confidence": "low"

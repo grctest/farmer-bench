@@ -49,6 +49,7 @@ describe('Night pass order', () => {
       'manureStorage',
       'marketRhythm',
       'inventoryCarry',
+      'soilTests',
       'stripTrials',
       'covenants',
     ]);

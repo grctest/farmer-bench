@@ -255,3 +255,53 @@ no behavioural change.
 
 **Negative regression:** the error code union still accepts the literal and no
 second code is introduced.
+
+---
+
+## Implementation status (2027-01-01)
+
+All findings were re-checked against the current tree before editing; some
+cost-stack lines (seed, fertilizer, field machinery, cutter purchase,
+postharvest cost) had already been added by earlier work. The remaining gaps
+were implemented at the root cause and covered by
+`tests/unit/engine/flower-enterprise-budget-entity.test.ts` (unless noted) plus
+the existing flower suites. Files changed:
+`src/farmbench/engine/flower-enterprise.ts`,
+`src/farmbench/engine/postharvest.ts`,
+`src/farmbench/engine/crop-completion.ts`,
+`src/farmbench/tools/registry/market-channels.ts`,
+`src/farmbench/tools/registry/market-sale-redirect.ts`,
+`src/farmbench/core/errors.ts`,
+`tests/unit/engine/enh-flower-cost-stack.test.ts`,
+`tests/unit/engine/flower-enterprise-budget-entity.test.ts`, and
+`lat.md/flowers.md` + `lat.md/marketing-channels.md`.
+
+| Id | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| FBE-07 | High | Implemented and verified | `flower-enterprise.ts#flowerEnterpriseBudget` (seed, fertilizer, machinery, cutter purchase + `Equipment lease flower_cutter`, postharvest, transplants, protected, irrigation, pollination lines) | `flower-enterprise-budget-entity.test.ts` FBE-07 lease case; `cut-flowers-entity-readiness.test.ts` CF-12; `enh-flower-cost-stack.test.ts` |
+| FBE-08 | High | Implemented and verified | `market-channels.ts#sell_direct` (`flowerDirectDemandBunchEquivalents`, `CAPACITY_EXCEEDED`, `flowerDemand.settlements` record) | `flower-enterprise-budget-entity.test.ts` FBE-08 (cap refusal + headroom consumption); `flower-demand.test.ts` |
+| FBE-09 | High | Implemented and verified | `flower-enterprise.ts#settleFloristDemand` (lien via `lienSaleStatusForLot`, `gradedLotSaleGate`, `lotFoodSafetyBlock`, `storagePestBuyerGate`) | `flower-enterprise-budget-entity.test.ts` FBE-09 (pledged refusal, unpledged settle) |
+| FBE-10 | Medium | Implemented and verified | `flower-enterprise.ts#flowerEnterpriseBudget` (cull share includes settled culls; leftover books scaled value, grade preserved) | `flower-enterprise-budget-entity.test.ts` FBE-10; `cut-flowers-entity-readiness.test.ts` CF-05 |
+| FBE-11 | Medium | Implemented and verified | `flower-enterprise.ts` year-scoped sale/cooler/cull helpers; cooler build capex excluded from operating cost | `enh-flower-cost-stack.test.ts` (capex exclusion); FBE-13/10 tests |
+| FBE-12 | Medium | Implemented and verified | `flowerEnterpriseBudget.cuts` rows; `crop-completion.ts` stamps `cutNumber` on whole-field flower lots; `flowerEnterpriseObservation` publishes rows by crop | `flower-enterprise-budget-entity.test.ts` FBE-12 |
+| FBE-13 | Medium | Implemented and verified | `postharvest.ts` posting carries `enterpriseId`; `flowerEnterpriseBudget.postharvestCents` + `gradingValueCents`; margin adds grading value | `flower-enterprise-budget-entity.test.ts` FBE-13; `high-input-flower-farmer` F-10 |
+| FBE-14 | Low | Implemented and verified | `market-sale-redirect.ts#cropSaleRedirectFor` flower bunch/cull branch, optional `channel` | `flower-enterprise-budget-entity.test.ts` FBE-14 |
+| FBE-15 | Low | Implemented and verified | `settleFloristDemand` refuses unpriced market (`UNPRICED_CROP`) and empty take before once-key write | `flower-enterprise-budget-entity.test.ts` FBE-15; `flower-demand.test.ts` |
+| FBE-16 | Low | Implemented and verified | `core/errors.ts#SALE_REQUIRES_LIEN_RELEASE` named export | `flower-enterprise-budget-entity.test.ts` FBE-16 |
+
+Intentional behavior changes:
+- The cooler build capital debit (400,000c) is no longer part of the annual
+  enterprise operating cost; it remains in NAV.
+- `sell_direct` on flower bunches (and finished flower goods, converted to
+  bunch equivalents) now charges the same crop-day demand headroom as
+  `settle_florist_demand`; exceeding it returns `CAPACITY_EXCEEDED`.
+- `settle_florist_demand` now refuses pledged/held/unpriced lots before any
+  mutation.
+- Per-cut `cuts` rows and `gradingValueCents` are additive fields on the
+  budget/observation payload.
+
+Unrelated pre-existing failures observed in the tree (not caused by these
+edits and not in this report's scope): `tests/unit/agent-readiness-v6-high-input-flower-farmer.test.ts`
+F-07 (cooler split count) and F-09 (specialty contract headroom) fail on the
+current shared tree.
+

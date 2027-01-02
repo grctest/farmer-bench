@@ -169,9 +169,10 @@ describe('FW-01 allowlisted chores reach real engine seams', () => {
     expect(watered.code).toBe('OK');
     expect(dataOf(watered)['wateredFieldId']).toBe('F-001');
     expect(watered.state.water?.irrigationEvents?.[0]?.fieldId).toBe('F-001');
-    expect(watered.state.water?.lastIrrigationDay).toBe(
-      watered.state.clock.day,
-    );
+    // A watering round is an oversight pass, not a pumped application: it must
+    // not stamp the annual allocation reset marker (`normalizeWater` owns that).
+    expect(watered.state.water?.lastIrrigationYearIndex).toBeUndefined();
+    expect(watered.state.water?.lastIrrigationDay).toBeUndefined();
 
     const fed = invoke('assign_task', watered.state, {
       kind: 'feeding_assist',

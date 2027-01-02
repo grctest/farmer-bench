@@ -4,7 +4,47 @@ Source-first audit of the `corn_header_8row` equipment entity for
 `prompts/plan-prompt/equipment-32-corn-header-8row.md`, re-derived from the
 current tree on 2026-12-29.
 
-## Overall verdict
+## Implementation verdict (2027-01-02)
+
+**Implemented and verified.** Every finding raised by the original audit is now
+enforced and covered by regression tests in
+`tests/unit/entity-readiness/equipment-corn-header-8row.test.ts` (the new `CH-*`
+blocks):
+
+- CH-01 (High): a harvest activation naming a header with no owned, delivered
+  fleet record is refused (`UNKNOWN_MACHINE`, `MACHINE_NOT_DELIVERED`,
+  `MACHINE_OUT_OF_SERVICE`, `MACHINE_LAID_UP`) and an unowned header no longer
+  grants the 6.1 m / 8 kph catalog capacity.
+- CH-02 (Medium): additional `kind: 'header'` copies can be purchased/leased
+  (second header for capacity); non-header duplicates still return
+  `DUPLICATE_EQUIPMENT` naming `sell_machine`.
+- CH-03 (Medium): the exported `configure_machine` schema advertises the
+  combine-setting and binding keys (combine keys, `machine_id`, `headerId`,
+  `crop_id`, `operation`, `attachmentId`, `options`, `mismatchOverride`).
+- CH-04 (Medium): one published authority, `COMBINE_SETTING_SAFE_WINDOW` in
+  `engine/harvest.ts`, drives both settlement and the machinery status window.
+- CH-05 (Medium): lodging is persisted on the crop stand (`CropStand.lodgingPct`)
+  by the agronomy tick, decays on dry days, and is read by harvest settlement,
+  zone commitment and the pre-commit alert instead of being recomputed from the
+  cut day's weather.
+- CH-06 (Low): a mounted header adds a 5 % fuel-burn uplift
+  (`HEADER_FUEL_DRAW_PCT`).
+- CH-07 (Low): documentation-only — the live machine storm path is
+  `applyMachineStormDamage` with `lay_up_machine` / `machineStormSheltered`.
+- CH-08 (Low): the opening header carries a 0 h service baseline so the 100 h
+  clock is meaningful from day 1, and a due header services at Night for the
+  quoted cost.
+
+Economic result remains unverified (no fixed-seed 365-day dispatcher probe was
+run in this pass); that is a measurement gap, not an outstanding engine defect.
+The pre-existing audit narrative below is retained intact as historical
+evidence.
+
+## Original audit verdict (2026-12-29 — superseded by the implementation verdict above)
+
+> Retained verbatim as historical audit evidence. As of 2027-01-02 every item
+> flagged in this section is implemented and verified (see the Implementation
+> verdict above).
 
 **Partially functional.**
 

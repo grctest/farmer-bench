@@ -693,7 +693,7 @@ describe('one-off chores across the full set ()', () => {
         instructionText: 'Run the full water round on F-001 before noon today',
       },
       records_filing: {
-        targetId: 'F-001',
+        targetId: 'APP-CHORE-FILE',
         instructionText: 'File the spray records for F-001 in the binder today',
       },
       night_check: {
@@ -705,6 +705,30 @@ describe('one-off chores across the full set ()', () => {
         targetId: 'H-001',
         stopRule: 'call vet on malpresentation',
         instructionText: 'Watch H-001 through the night for lambing signs now',
+      },
+    };
+    // records_filing now requires a resolvable certification application: seed
+    // one so the generic chore sweep exercises the valid path.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          certifications: {
+            applications: [
+              {
+                id: 'APP-CHORE-FILE',
+                certificationId: 'organic',
+                status: 'applying' as const,
+                startedAt: session.run.state.clock,
+                acres: 10,
+                feeCents: 1000,
+                recordCount: 0,
+              },
+            ],
+          },
+        },
       },
     };
     let taskCount = 0;

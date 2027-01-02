@@ -14,14 +14,21 @@ import {
 import { createLeaseAgreement } from './lease-engine.ts';
 import { NAMED_LANDLORD_ID } from './lease-shared.ts';
 import { createLedgerState, postLedgerEntry } from './ledger.ts';
+import { deliveredCalibrationDaysForMachine } from './calibration.ts';
 import {
   applyStructureConditionWrite,
+  dayOrdinal,
   machineAgeYears,
+  structureResaleValueAtCondition,
   withRecomputedResale,
 } from './machinery.ts';
 import { fuelCapacityFor } from './machinery-system.ts';
 import { createMarketState, marketCrop } from './markets.ts';
-import { COUNTERPARTY, createReputationState } from './reputation.ts';
+import {
+  COUNTERPARTY,
+  createReputationState,
+  processorReputationKey,
+} from './reputation.ts';
 import {
   coverFractionForField,
   createSoil,
@@ -35,7 +42,10 @@ import type {
   RulesetId,
   SpatialCellM,
 } from './state/advanced-systems-state.ts';
-import { assertStateInvariants } from './state/invariants.ts';
+import {
+  assertStateInvariants,
+  parcelFeatureContext,
+} from './state/invariants.ts';
 import type { GridRef, ZoneState } from './state/realism-contracts.ts';
 import type {
   FarmState,
@@ -44,6 +54,7 @@ import type {
   InventoryLotState,
   LandParcelState,
   MachineState,
+  ManureManagementPlanState,
   ReputationState,
   StructureState,
 } from './state/types.ts';
@@ -117,7 +128,7 @@ function startingSoil(): SoilState {
   };
 }
 
-const STRUCTURES: StructureState[] = [
+export const STRUCTURES: StructureState[] = [
   {
     id: 'barn',
     name: 'Barn',
@@ -144,6 +155,19 @@ const STRUCTURES: StructureState[] = [
     infrastructureAssetId: 'grain_bin',
   },
   {
+    // The silo is a bushel storage structure in its own right, linked to the
+    // opening `silo` infrastructure asset so its failure/inspection state
+    // prices the grain actually stored inside it. Capacity doubles the hopper
+    // bin on the same per-bushel resale anchor (800,000 c / 1,000 bu).
+    id: 'silo',
+    name: 'Grain silo',
+    capacity: 2_000,
+    capacityUnit: 'bu',
+    condition: 70,
+    resaleValueCents: 1_600_000,
+    infrastructureAssetId: 'silo',
+  },
+  {
     id: 'fuel_tank',
     name: 'Fuel tank',
     capacity: 2_000,
@@ -166,6 +190,7 @@ const STRUCTURES: StructureState[] = [
     capacityUnit: 'ac',
     condition: 60,
     resaleValueCents: 400_000,
+    infrastructureAssetId: 'perimeter_fence',
   },
 ];
 
@@ -174,16 +199,26 @@ export { flowerCoolerStructureTemplate } from './infrastructure-assets.ts';
 /**
  * Opening storage assets paired with the bushel structures above. Purpose: the
  * hopper bin and silo carry failure/inspection state, so day 160/210 due
- * notices are observable in a standard run without a registration call.
- * Owner: scenario; due days come from `infrastructureDueDay`. Repair basis is a
- * provisional 15% of the calibrated 1,000 bu registration anchor (estimate/low).
+ * notices are observable in a standard run without a registration call. The
+ * perimeter fence is the infrastructure record of the opening `perimeter_fence`
+ * structure (same physical book), seeded at the structure's condition so storm
+ * damage, theft exposure and repair all read one fence. Owner: scenario; due
+ * days come from `infrastructureDueDay`. Repair basis is a provisional 15% of
+ * the calibrated 1,000 bu registration anchor (estimate/low).
  */
 const OPENING_INFRASTRUCTURE: readonly {
   readonly id: string;
-  readonly kind: Extract<InfrastructureAssetKind, 'grain_bin' | 'silo'>;
+  readonly kind: Extract<
+    InfrastructureAssetKind,
+    'grain_bin' | 'silo' | 'fence'
+  >;
+  readonly conditionPct?: number;
 }[] = [
   { id: 'grain_bin', kind: 'grain_bin' },
   { id: 'silo', kind: 'silo' },
+  // Healthy at opening so the farm-wide theft exposure baseline stays 1.0;
+  // storm damage or a failed inspection then lowers it like any other fence.
+  { id: 'perimeter_fence', kind: 'fence', conditionPct: 100 },
 ];
 
 const INVENTORY: InventoryLotState[] = [
@@ -386,8 +421,10 @@ function openingZoneSoilsForField(input: {
     );
     const offsetPoints = 100 + Math.round(draw * 100);
     const basisPoints = 1000 + (index % 2 === 0 ? offsetPoints : -offsetPoints);
+    // basisPoints is per mille (1000 = unchanged): the strip offset is a
+    // +/-10..20% nutrient nudge around the field mean, never a tenth of it.
     const scaled = (value: number): number =>
-      Math.round((Math.round(value * 1000) * basisPoints) / 10_000) / 1000;
+      Math.round(((value * basisPoints) / 1000) * 1000) / 1000;
     zoneSoils[zone.id] = {
       ...input.soil,
       phosphorusKgHa: scaled(input.soil.phosphorusKgHa),
@@ -506,6 +543,13 @@ export interface StartingStateOptions {
    * opening byte-identical.
    */
   readonly reputationSeed?: ReputationState;
+  /**
+   * Prior-year manure management plan carried into a new season (crop year
+   * index -1). Purpose: lets a seeded second-season/prior-year plan put the
+   * first annual MMP anniversary inside the scored horizon, so the annual fee
+   * cadence and its late penalty are reachable in a year-0 run.
+   */
+  readonly manureManagementPlan?: ManureManagementPlanState;
 }
 
 /**
@@ -604,6 +648,18 @@ export function buildStartingState(
       // old each unit already is, so stamp a matching acquisition date (a
       // prior-year offset) instead of leaving the calendar-age branch dead.
       const openingAgeYears = machineAgeYears(machine.engine_hours);
+      // A serviceable fleet unit ships calibrated for the routines its catalog
+      // kind publishes; a missing stamp would read as "never calibrated" and
+      // penalise the opening planter from day 0 (NEW-CAL-DEBT).
+      const openingCalibration = deliveredCalibrationDaysForMachine(
+        {
+          equipmentId: machine.machine_id,
+          ...(equipmentRow?.kind === undefined
+            ? {}
+            : { kind: equipmentRow.kind }),
+        },
+        dayOrdinal(0, initialClock().day),
+      );
       return withRecomputedResale(
         {
           machineId: machine.machine_id,
@@ -617,6 +673,9 @@ export function buildStartingState(
           fullConditionValueCents,
           acquisitionYearIndex: -openingAgeYears,
           acquisitionDay: 1,
+          ...(openingCalibration === undefined
+            ? {}
+            : { calibrationDays: openingCalibration }),
           ...(capacity === null
             ? {}
             : {
@@ -723,6 +782,17 @@ export function buildStartingState(
     (total, lot) => total + lot.valueCents,
     0,
   );
+  const openingStructures = STRUCTURES.map((structure) =>
+    applyStructureConditionWrite(structure, structure.condition),
+  );
+  // Opening structures arrive with the farm rather than being bought: their
+  // condition-scaled value is booked as capital (`structures` debit against
+  // `owner_equity`) so a sale retires book value instead of realizing the whole
+  // proceeds as `other_income`.
+  const openingStructuresValueCents = openingStructures.reduce(
+    (total, structure) => total + structureResaleValueAtCondition(structure),
+    0,
+  );
   const ledger = postLedgerEntry(
     createLedgerState(),
     clock,
@@ -739,9 +809,17 @@ export function buildStartingState(
         amountCents: openingInventoryValueCents,
       },
       {
+        accountId: 'structures',
+        direction: 'debit',
+        amountCents: openingStructuresValueCents,
+      },
+      {
         accountId: 'owner_equity',
         direction: 'credit',
-        amountCents: STARTING_CASH_CENTS + openingInventoryValueCents,
+        amountCents:
+          STARTING_CASH_CENTS +
+          openingInventoryValueCents +
+          openingStructuresValueCents,
       },
     ],
   );
@@ -823,6 +901,11 @@ export function buildStartingState(
     ...Object.values(COUNTERPARTY),
     NAMED_LANDLORD_ID,
     ...neighbours.map((neighbour) => `neighbour:${neighbour.id}`),
+    // Every catalog processor's own reputation key is seeded so a per-id
+    // read (get_reputation, observation) never fabricates a neutral fallback.
+    ...(catalog.markets.processors ?? []).map((processor) =>
+      processorReputationKey(processor.id),
+    ),
   ]);
   const reputation: ReputationState =
     options.reputationSeed === undefined
@@ -856,9 +939,7 @@ export function buildStartingState(
     land: { parcels },
     fields,
     machinery: { machines },
-    structures: STRUCTURES.map((structure) =>
-      applyStructureConditionWrite(structure, structure.condition),
-    ),
+    structures: openingStructures,
     inventory: INVENTORY.map((lot) => ({ ...lot })),
     livestock: LIVESTOCK.map((herd) => ({ ...herd })),
     apiary: [],
@@ -886,6 +967,14 @@ export function buildStartingState(
       waste: {
         spills: [],
       },
+      ...(options.manureManagementPlan === undefined
+        ? {}
+        : {
+            compliance: {
+              filings: options.manureManagementPlan.filings?.length ?? 0,
+              manureManagementPlan: options.manureManagementPlan,
+            },
+          }),
     },
     neighbours,
     reputation,
@@ -896,7 +985,7 @@ export function buildStartingState(
       addInfrastructureAsset(next, {
         id: row.id,
         kind: row.kind,
-        conditionPct: 70,
+        conditionPct: row.conditionPct ?? 70,
         repairCostCents: Math.max(
           1,
           Math.round(infrastructureRegistrationCostCents(row.kind) * 0.15),
@@ -906,6 +995,7 @@ export function buildStartingState(
   );
   assertStateInvariants(withInfrastructure, {
     grainHandling: catalog.grainHandling,
+    parcelFeatures: parcelFeatureContext(catalog.parcels.parcels),
   });
   return withInfrastructure;
 }

@@ -211,3 +211,47 @@ schema/document/helper drift).
 
 Each finding must ship with a positive and a negative scenario in the
 entity-readiness test suite. None were runtime-probed in this pass.
+
+---
+
+## Implementation status (re-verified on 2027-01-02)
+
+Every finding below was re-checked against the current tree and either fixed or
+verified as already satisfied. Regression tests live in
+`tests/unit/entity-readiness/equipment-corn-header-8row.test.ts` (new `CH-*`
+describe blocks). No golden/reference artifacts were regenerated.
+
+| ID | Severity | Status | Files / symbols | Regression evidence |
+|---|---|---|---|---|
+| CH-01 | High | **Implemented and verified** | `tools/registry-work-order-activation.ts#resolveMachineBinding` (header branch now resolves the owned fleet record through `state.machinery.machines.find(machineId||equipmentId)`, refuses `UNKNOWN_MACHINE`/`MACHINE_OUT_OF_SERVICE`/`MACHINE_LAID_UP`/`MACHINE_NOT_DELIVERED`, then reads the catalog row from `fleetMachine.equipmentId`); `tools/registry-work-orders.ts` (capacity `headerRow` only when `ownedHeaderEquipmentId` resolves to a fleet record); `engine/scheduler/machine-capability.ts` (fail-closed `UNKNOWN_MACHINE` when a header id has no fleet record) | `CH-01 a harvest order must bind an owned fleet header` — positive owned bind + 6.1 m rate; negative unowned id → `UNKNOWN_MACHINE`, state unchanged, rate falls from ~9.65 to ~7.12 Ac/h; undelivered → `MACHINE_NOT_DELIVERED`; capability `UNKNOWN_MACHINE` |
+| CH-02 | Medium | **Implemented and verified** | `engine/equipment-acquisition.ts#AcquisitionLedgerOptions.allowDuplicate` + `buyMachine`; `tools/registry/machinery.ts` `buy_machine` and `lease_machine` skip `duplicateEquipmentAcquisition` for `equipment.kind === 'header'` and pass `allowDuplicate: true`; `buy_machine` description documents multiple headers | `CH-02 a second header acquisition is allowed` — second `corn_header_8row` purchase `OK` with 7-day lead and 2,200,000¢ debit, two headers owned; duplicate combine still `DUPLICATE_EQUIPMENT` with `enablingTool: sell_machine`; probe also confirmed `lease_machine` `OK` |
+| CH-03 | Medium | **Implemented and verified** | No further code change required: the exported schema already admits all combine-setting and binding keys through `tools/input-schema-fallbacks.ts#CROSSFIX_HANDLER_ARG_KEYS.configure_machine` (merge landed before this pass). Locked by tests. | `CH-03 configure_machine advertises its combine settings` — exported `inputSchema` covers combine settings + `machine_id`/`headerId`/`crop_id`/`operation`/`attachmentId`/`options`/`mismatchOverride`; every `handlerArgSurfaceFor('configure_machine', {strict:true})` key admitted by `validationInputSchema` |
+| CH-04 | Medium | **Implemented and verified** | No further code change required: the current tree has a single authority, `engine/harvest.ts#COMBINE_SETTING_SAFE_WINDOW`, consumed by `combineLossFromSettings` and published by `get_machinery_status`; the previously divergent `combineRotorLossPct`/`COMBINE_SETTING_WINDOWS` pair no longer exists. | `CH-04 one published combine-setting window authority` — in-window setting yields zero extra rotor loss; one kph over the published ceiling penalises |
+| CH-05 | Medium | **Implemented and verified** | `engine/phenology.ts` (`CropStand.lodgingPct`); `engine/crop-zones.ts` (`CropStandTelemetry` pick); `engine/agronomy.ts` whole-field and zone tick stamp persisted lodging from weather with a 5-point dry-day recovery; consumers `engine/crop-completion-harvest.ts`, `engine/crop-zone-commit.ts`, `engine/observe-alerts.ts` read the persisted value (weather only as fallback) | `CH-05 lodging is a persisted stand condition` — persisted lodging 60 settles fewer bushels than 0 on a calm cut day; no-storm/0 match; probe confirmed storm day stamps 35.28 and day-from-100 decays to 95 |
+| CH-06 | Low | **Implemented and verified** | `engine/machinery.ts#HEADER_FUEL_DRAW_PCT` + `machineWeightFuelUpliftPct({headerMounted})`; `engine/machinery-system.ts#regimeFuelUplift` sets `headerMounted` when a harvest has a bound/configured header | `CH-06 a mounted header draws extra fuel` — mounted uplift > bare and burn `machineFuelBurnL(10,32,...)` increases; unmounted equals bare |
+| CH-07 | Low | **Implemented and verified (documentation)** | No engine gap; the live machine path remains `engine/infrastructure-assets.ts#applyMachineStormDamage` called from `engine/events.ts`, with `lay_up_machine` / `machineStormSheltered` as the protection seam. This report records the corrected reference. | `F-08a storms damage uncovered headers` (positive) passes; the prompt-name correction is recorded in this section |
+| CH-08 | Low | **Implemented and verified** | Opening header `lastServiceEngineHours` is `0` so `machineHoursUntilService` is 100 from day 1; `schedule_maintenance` documents the Night-tick model and `runScheduledMaintenance` services at Night for the quoted cost | `CH-08 routine service is reachable from day 1` — due header (200 h) schedules `OK`, Night restores condition to 100 and resets the service clock; fresh header returns `SERVICE_NOT_DUE` with `hoursUntilService: 100` and state unchanged |
+
+### Intentional behaviour changes
+
+- `buy_machine`/`lease_machine` now allow additional copies of any `kind:
+  'header'` catalog row (a second corn header for capacity); non-header
+  duplicates keep `DUPLICATE_EQUIPMENT`.
+- A harvest activation naming a header with no owned/delivered fleet record is
+  refused with `UNKNOWN_MACHINE` (or `MACHINE_NOT_DELIVERED` /
+  `MACHINE_OUT_OF_SERVICE` / `MACHINE_LAID_UP`), and an unowned header no longer
+  grants the catalog width/speed capacity.
+- Harvest settlement now prefers the persisted `CropStand.lodgingPct` over the
+  cut-day weather value, so a storm earlier in the season is remembered and a
+  dry cut day does not erase it.
+- A combine-mounted header adds a 5% fuel-burn uplift.
+
+### Pre-existing unrelated test drift (not caused by this pass)
+
+The shared, uncommitted working tree has other workers' in-flight changes that
+make these older assertions in `equipment-corn-header-8row.test.ts` fail
+independently of CH-01..CH-08: `F-01` (opening resale now applies the used-sale
+haircut: 525,000 vs 700,000), `F-05` (soybean fixture missing zone maturity →
+`ZONE_NOT_MATURE`), `F-08a`/`F-08b` (lay-up stamp shape drift in the storm/cold
+fixtures), and `F-13` (BIN_FULL notice now names `sell_spot`). These are
+recorded here rather than overwritten because they belong to parallel work.

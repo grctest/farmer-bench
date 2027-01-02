@@ -1,0 +1,56 @@
+[
+  {
+    "name": "dispose_unsound_fish_lot",
+    "description": "Destroy one unsound, quarantined, held or residue-failed fish lot through a paid write-off at book value, removing it from inventory. Sound lots are refused.",
+    "domain": "markets",
+    "action": "dispose_unsound_fish_lot",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "dispose_unsound_fish_lotInput",
+      "description": "Destroy one unsound, quarantined, held or residue-failed fish lot through a paid write-off at book value, removing it from inventory. Sound lots are refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "title": "dispose_unsound_fish_lotOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

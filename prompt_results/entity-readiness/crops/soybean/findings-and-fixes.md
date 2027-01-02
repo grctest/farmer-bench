@@ -37,3 +37,35 @@ Re-derived from the current tree on 2026-12-29 for
 - SB-01/SB-02/SB-03 are the material blockers for a fully functional verdict;
   the rest are localised drift or observability/documentation defects.
 
+
+## Implementation status
+
+Re-verified against the current tree on 2027-01-02 after implementation. All
+ten findings are closed. The source-date claims for SB-01 (date curve part),
+SB-05, SB-06 and SB-10 had already been repaired by parallel workers in the
+same tree; the remaining gaps were implemented here and verified with the
+targeted tests/probes named below.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence | Behaviour change |
+|---|---|---|---|---|---|
+| SB-01 | High | Implemented and verified | `src/farmbench/engine/crop-zones.ts` (`plantZone`) now calls `finalPlantingCoverage`/`FINAL_PLANTING_VOID_FACTOR` on the zoned path (the date curve already resolved through `plantingDateFitnessFactor` → `calibratedPlantingYieldFactor`) | `tests/unit/entity-readiness/crops-soybean-impl.test.ts` "SB-01…" (2 tests); probe `/tmp/probe-sb01.ts` (Jan 150 fitness 1, Jan 167 0.948×0.7, Jan 182 0.768×0.7) | zoned soybean planted past the day-166 final date now takes the same 0.7 coverage void as whole-field |
+| SB-02 | Medium | Implemented and verified | `src/farmbench/engine/harvest-gate-rules.ts` (`harvestWindowBlock`) adds `soybean` to the enforced dated-window list | impl test "SB-02…"; probe `/tmp/probe-sb02.ts` (Sep 10 & Dec 1 `OUTSIDE_HARVEST_WINDOW`, Oct 20 null) | soybean harvest now refused outside Sep 25–Nov 15 (whole-field, zoned and contractor paths all call the same gate) |
+| SB-03 | Medium | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts` (`harvestShatterFactor`) composes `stand.shatterPct`/`standingShatterPct(daysDelayed)` with the calibrated soybean moisture curve; `get_field_status` already publishes `shatterPct` | impl test "SB-03…" (2 tests); probe `/tmp/probe-sb03.ts` (30-day delayed 0.88 = 1 − 12%); updated `tests/unit/engine/zoned-harvest-parity.test.ts` and `tests/unit/entity-readiness/crops-soybean.test.ts` (N-credit now derives export from actual yield) | a mature soybean stand left standing now sheds its accrued shatter instead of harvesting at full yield |
+| SB-04 | Low | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/crop-zone-commit.ts` sprout gate extended to `soybean`; `src/farmbench/tools/registry/observability.ts` publishes `sproutRiskPct` for soybean | impl test "SB-04…" (2 tests, incl. delayed harvest persisting `sproutDamagePct` and `sprout_damaged` grade) | wet/delayed soybean harvests now draw the field sprout damage and grade, matching wheat |
+| SB-05 | Low | Implemented and verified | `src/farmbench/engine/phenology.ts` doc comment corrected: `advanceStandDayWithClimate` has a live caller in `src/farmbench/engine/observe-views.ts` next-day projection (call already present in tree) | `rg advanceStandDayWithClimate src tests` shows the live observe-views caller | none (documentation only) |
+| SB-06 | Low | Implemented and verified | `weatherYearFor` no longer exists in `src/farmbench/engine/weather.ts` (already removed by parallel work) | `rg weatherYearFor src tests` shows only tests asserting its absence; `weatherYear` remains at `weather.ts:2133` | none |
+| SB-07 | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts` imports and publishes `etWaterQualityCounterfactual` on each `get_field_status` field row | impl test "SB-07…" | `get_field_status` now returns `etWaterQualityCounterfactual { rainfedFactor, irrigatedFactor, ky, kyStageFallback }` |
+| SB-08 | Low | Implemented and verified (documentation route) | `lat.md/engine-support.md` wording aligned: `soilTemperatureGate` reports warm-enough; cold seedbeds warn, lower predicted germination and block only at zero predicted quality (alfalfa keeps its hard 5 °C gate); calibrated threshold is `calibratedPlantingSoilTempGate` | `lat check` (no new errors from the edited line); `crops.md` already documented the advisory contract | none (documentation only; the live behaviour is the documented warn-and-book gate) |
+| SB-09 | Low | Implemented and verified | `src/farmbench/engine/timing-curves.ts` `REPLANT_TRIGGERS.soybean.targetPlantsPerAcre` 135,000 → 122,500 (catalog 140,000 × 0.875) | impl test "SB-09…"; probe `/tmp/probe-sb09.ts`; updated `tests/unit/agent-readiness-v6-planting-window-farmer.test.ts` expectations | soybean replant target baseline now equals the catalog final stand |
+| SB-10 | Low | Implemented and verified | `src/farmbench/engine/varieties.ts#canonicalVarietiesForCrop` (merged engine + catalog list with a conflict guard) is what `get_crop_guide` publishes and `plant_field` accepts (`observability.ts` guide) | impl test "SB-10…" (2 tests, incl. conflicting duplicate throws TypeError); probe `/tmp/probe-sb10.ts` lists all 3 soybean varieties | guide now lists `soybean_early_group_1` with GDD 1128 / yield 0.97 matching planting |
+
+### Implementation verification commands
+
+- `bun test tests/unit/entity-readiness/crops-soybean-impl.test.ts` — 11 pass / 0 fail
+- `bun test tests/unit/entity-readiness/crops-soybean.test.ts tests/unit/agent-readiness-v6-planting-window-farmer.test.ts` — 19 pass / 0 fail
+- `bun test tests/unit/engine/zoned-harvest-parity.test.ts` — 8 pass / 2 fail (2 pre-existing unrelated dry_bean failures: sclerotinia factor, bloom-spray 0.94 vs 0.88; the soybean shatter test was updated and passes)
+- `bun test tests/unit/engine/chunk-t2-windows.test.ts` — 6 pass / 4 fail (pre-existing stale legacy-slope assertions on corn/sorghum and a 17-vs-18 crop count)
+- `bun test tests/unit/engine/crop-zones.test.ts tests/unit/engine/planting-establishment.test.ts` — 21 pass / 6 fail (pre-existing `order_input` VALIDATION_ERROR in planting-establishment; crop-zones file passes)
+- `bun test tests/unit/w2-soil-timing.test.ts tests/unit/entity-readiness/crops-potato-impl.test.ts` — 23 pass / 0 fail
+- `bunx biome check --write <7 touched src files>` — 0 errors (warnings pre-existing)
+- `lat check` — 328 pre-existing errors repo-wide; none added by the edited `lat.md/engine-support.md` line

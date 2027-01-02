@@ -172,3 +172,117 @@ flower cut and books the crew cost once.
 - `applyMachineOdometer` runs unconditionally each phase.
 - The single `flower_cutter` catalog row with exact
   `[cut_flowers, sunflower_flowers]` scope exists.
+
+## Implementation status (2027-01-02)
+
+All seven findings were re-checked against the current tree and closed. Regression
+coverage lives in `tests/unit/entity-readiness/equipment-flower-cutter.test.ts`
+(9 tests, all passing) plus the existing `tests/cut-hours.test.ts`,
+`tests/unit/engine/flower-cut-labour-gate.test.ts`,
+`tests/unit/engine/cut-flowers-entity-readiness.test.ts` and
+`tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts`.
+
+### FC-F1 — High — Per-cut worker wage posting bypassed on the scheduler path
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`
+  (`settledOperatorId = order.operatorId ?? order.lastOperatorId ?? null`, used for
+  the labour posting, the owner fallback gate and `workerSkillFactor`);
+  `src/farmbench/engine/crop-zone-commit.ts#settleZoneFlowerCutLabour`
+  (uses `order.operatorId ?? order.lastOperatorId ?? 'W-owner'`). `completeWorkOrder`
+  already stamps `lastOperatorId` before releasing the binding.
+- **Test/probe evidence:** `equipment-flower-cutter.test.ts` "FC-F1 the settled
+  operator is the pre-release cutter who worked the cut" — completes an order via
+  `completeWorkOrder` (operatorId null, lastOperatorId = worker), settles it, and
+  asserts one `flowerCutLabour` posting with `workerId = worker` and positive pay and
+  no `Flower cut labour` cash ledger line. Negative control: a `machine_operator`
+  seam is refused for the flower harvest.
+- **Intentional behavior change:** settlement now charges the actual cutter's wage
+  hours instead of falling through to the owner/zero-wage path.
+
+### FC-F2 — High — No schedulable flower-cut operation; specialty not bound
+
+- **Status:** Implemented and verified (crop-aware harvest specialty gate).
+- **Files/symbols changed:** no further source change required;
+  `src/farmbench/engine/workforce.ts#requiredSpecialtyForOperation` already maps a
+  `harvest` work order whose `effectData.cropId` is a flower crop to the published
+  `flower_cutter` specialty, and `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation`
+  consumes that crop-aware requirement. `WORK_ORDER_OPERATIONS` stays the shared
+  `harvest` vocabulary so the order still settles through the real flower harvest path.
+- **Test/probe evidence:** `equipment-flower-cutter.test.ts` "FC-F1 negative" and
+  "FC-F2/SL-03 ..." assert `flower_cutter` binds a `cut_flowers` harvest, a
+  `machine_operator` is refused, and a flower cutter is refused on a `corn` harvest.
+  `tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts` SL-03 also covers the
+  specialty and `flower_cut` roster duty.
+
+### FC-F3 — Medium — Double labour charge for a custom-cut crew
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`
+  (`crewCoveredCut` via `customCrewCovers` skips `postFlowerCutLabour`/`cutLabourCents`
+  and consumes the booking through `consumeCustomCrewCoverage`);
+  `src/farmbench/engine/crop-zone-commit.ts#settleZoneFlowerCutLabour` applies the same
+  single-authority rule on zoned cuts.
+- **Test/probe evidence:** `equipment-flower-cutter.test.ts` "FC-F3 a booked custom
+  crew is the single labour cost for the cut" books a crew with `bookCustomCrew`,
+  settles the cut, and asserts one lot, no worker posting and no additional
+  `Flower cut labour` ledger line.
+
+### FC-F4 — Medium — Cooler capacity advisory at the cut
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`
+  calls `flowerCoolerCapacityGate` before minting: a full cooler refuses with
+  `COOLER_FULL` (no lot, stand intact); partial room caps the cut and reports the
+  overflow. `src/farmbench/engine/crop-zone-commit.ts` applies the same gate on the
+  zoned path.
+- **Test/probe evidence:** `equipment-flower-cutter.test.ts` "FC-F4 a full cooler
+  refuses the cut with COOLER_FULL and mints no lot"; existing
+  `cut-flowers-entity-readiness.test.ts` CF-02 covers capacity capping and overflow.
+
+### FC-F5 — Medium — Two conflicting per-cut hour authorities
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/labor.ts#flowerCutBookedHours`
+  now delegates to `flowerCutHoursForAcres` (the published acre rate,
+  `FLOWER_CUT_HOURS_PER_ACRE`) and uses `FLOWER_CUT_STEM_CUT_RATE` only as the
+  fallback when no acreage rate exists. This makes settlement (`postFlowerCutLabour`),
+  the value haircut and the Night labour pass (`labor-system.ts`) agree.
+- **Test/probe evidence:** `equipment-flower-cutter.test.ts` "FC-F5 the acreage rate
+  is the single per-cut hour authority" asserts `flowerCutBookedHours === flowerCutHoursForAcres`
+  for 1 and 4 acres and checks the settlement posting hours are the per-hand share.
+  Existing `tests/cut-hours.test.ts` remains green.
+
+### FC-F6 — Medium — Bloom window / per-cut labour absent from the primary observation
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/observe-views.ts#projectFieldBlocks`
+  (the builder used by `buildObservation`) now publishes `flowerCutting.perCutLabour`
+  (`crewSize`, `crewHours`, `perHandHours`, `costCentsPerAcre`, `costCents`,
+  `enablingTool: 'manage_harvest'`) alongside the existing `gddToNextCut` and
+  `enablingTool` cut-window readout; `src/farmbench/engine/observe.ts#FieldObservation`
+  type extended. `flowerCutting` and `flowerOutlook` already reach the whole-field
+  block through this builder.
+- **Test/probe evidence:** `equipment-flower-cutter.test.ts` "FC-F6 the primary
+  observation publishes per-cut labour and the next tool" asserts
+  `flowerCutting.enablingTool === 'harvest_field'`, `perCutLabour.crewHours`,
+  `perHandHours` and `enablingTool === 'manage_harvest'`.
+
+### FC-F7 — Low — Owner-only or crewless farm refuses a flower cut
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/labor.ts#postFlowerCutLabour`
+  handles `W-owner` explicitly (records owner cut hours, zero wage, requires
+  `cut_gloves`); `applyFlowerHarvestCompletion` resolves an unnamed completed order
+  to `W-owner`; `src/farmbench/engine/harvest-logistics.ts#handHarvestCrewCovered`
+  accepts the owner as a valid hand-harvest operator so an owner-only farm with a
+  custom crew is not stranded.
+- **Test/probe evidence:** `equipment-flower-cutter.test.ts` "FC-F7 an owner-only farm
+  with a booked custom crew settles the cut once" and "FC-F7 an owner-only farm with
+  no PPE refuses the cut with PPE_REQUIRED".
+
+### Controlled verification commands
+
+- `bun test tests/unit/entity-readiness/equipment-flower-cutter.test.ts` — 9 pass, 0 fail.
+- `bun test tests/cut-hours.test.ts tests/unit/engine/flower-cut-labour-gate.test.ts tests/unit/engine/cut-flowers-entity-readiness.test.ts` — 20 pass, 0 fail.
+- `bun test tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts tests/flower-cooler.test.ts tests/unit/engine/sunflower-flowers-entity-readiness.test.ts` — 37 pass, 0 fail.

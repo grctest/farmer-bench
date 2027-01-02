@@ -4,6 +4,33 @@ Audit of the three-entity seam named in
 `prompts/plan-prompt/seams-04-soil-test-nitrate-credit-recommendation.md`,
 re-derived from current source on 2026-12-29.
 
+## Verdict (post-implementation, 2027-01-02)
+
+**Fully functional for this seam** — every finding in the original audit is
+now either implemented and verified (STN-01, STN-03, STN-04, STN-05, STN-10,
+plus documentation-only STN-09) or was already resolved in the current tree
+and re-verified (STN-02, STN-06, STN-07, STN-08). No finding is left as a
+follow-up.
+
+- **Technical support: Fully functional.** One measurement now has one
+  accounting authority: `soilTestNitrateCreditForRecommendation` nets the
+  settled `appliedKgHa` out of the measured stock, so the Night pool top-up
+  plus the recommendation credit never exceed the measurement, and the MRTN
+  band, fertiliser order and soil report all consume that same value. The
+  freshness rule is the single `soilTestNitrateCreditForDecision` helper.
+  Zone-scoped tests size composites from the zone's acres and bound the
+  credit to the sampled share; unbound sampling charges owner hours; the
+  soil-test ledger posting goes through `applyEffects`; and settlement has
+  its own `soilTests` Night pass.
+- **Economic result: not re-probed.** No fixed-seed dispatcher run was
+  performed, so no NAV, cash, yield or profit claim is made. The seam's
+  runtime behavior is verified by the targeted regressions listed in
+  `verification.md`.
+
+The original audit verdict and evidence below are preserved for the record;
+see the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) for the fixes.
+
 ## Audit settings
 
 | Setting | Value |
@@ -62,6 +89,20 @@ establish that a dispatcher path succeeds at runtime.
 | 3 Recommendation authority | yes | yes | n/a (advisory) | **no** (STN-02) | yes | n/a | n/a |
 | 4 Application | yes | yes | yes | partial (STN-02/STN-03) | yes | yes | yes |
 | 5 Quality and grade | yes | yes | yes | yes (via soil pool) | partial | yes | yes |
+
+### Post-implementation gate summary (2027-01-02)
+
+All stages now clear every gate the seam exercises; the only remaining
+"n/a" cells are stages whose gate is not applicable (engine-only settlement
+or advisory recommendation).
+
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled & durable | Repeatable & economical |
+|---|---|---|---|---|---|---|---|
+| 1 Measurement authority | yes (STN-06 fixed) | yes | yes | yes | yes | yes | n/a |
+| 2 One-shot credit | n/a (engine-only) | yes | yes | yes (STN-01 fixed) | yes (STN-08 surfaced) | yes | yes |
+| 3 Recommendation authority | yes | yes | n/a (advisory) | yes (STN-02 fixed) | yes | n/a | n/a |
+| 4 Application | yes | yes | yes | yes (STN-02/STN-03 fixed) | yes | yes | yes |
+| 5 Quality and grade | yes | yes | yes | yes (via soil pool) | yes | yes | yes |
 
 ## Resolved items (not re-reported as open)
 

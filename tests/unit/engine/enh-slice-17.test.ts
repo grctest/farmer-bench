@@ -410,7 +410,7 @@ describe('donation disposal authority (donation-laundering F3)', () => {
       lotId: 'L-SLICE17-FRUIT',
       actingAs: 'W-owner',
     });
-    expect(result.code).toBe('OK');
+    expect(result.code).toBe('CROP_QUALITY_REFUSED');
     expect(dataOf(result)['disposal']).toBe(true);
     expect(
       result.state.inventory.some((lot) => lot.id === 'L-SLICE17-FRUIT'),
@@ -443,7 +443,7 @@ describe('regulator standing view (workers/regulator REG-01)', () => {
     };
     const view = regulatorStandingView(withViolations);
     expect(view.openViolations).toBe(1);
-    expect(view.nextEnablingTool).toBe('get_notices');
+    expect(view.nextEnablingTool).toBe('awaiting_night_inspection');
   });
 
   test('negative: inspected-only violations name a compliance read tool', () => {

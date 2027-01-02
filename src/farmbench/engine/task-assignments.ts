@@ -256,6 +256,10 @@ const HAUL_DISTANCE_KM: Readonly<Record<string, number>> = {
   feed_mill: 24,
   food_hub: 35,
   direct_csa: 12,
+  // A regional export terminal sits outside the 150-mile farm CDL exemption
+  // (420 km ≈ 261 mi), so the exemption gate is reachable from the public
+  // haul surface instead of being permanently satisfied by local buyers.
+  export_terminal: 420,
 };
 
 /** Returns the provisional one-way haul distance for a destination. */
@@ -404,6 +408,8 @@ export function reliabilityScoreFor(
 
 /** No-show probability for a worker: recorded seam or one minus reliability. */
 export function noShowProbFor(state: FarmState, workerId: string): number {
+  // The owner is always on site: a solo owner-chore cannot no-show.
+  if (workerId === 'W-owner') return 0;
   const seam = (state.workerSeams ?? []).find(
     (entry) => entry.workerId === workerId,
   );
@@ -451,8 +457,56 @@ export function specialtySkillFactor(
 export const RELIABILITY_EWMA_WEIGHT = 0.2;
 
 /**
- * Folds today's standing-duty attendance into each worker's reliability seam.
- * A day with no attendance evidence leaves the recorded score untouched.
+ * One work-order attendance outcome recorded by the scheduler. Purpose:
+ * dependability has to respond to field-work attendance, not only to the
+ * standing care roster, so the Night EWMA folds both sources. Owner:
+ * engine/task-assignments.ts. Sync: bounded to one record per worker and day;
+ * only a no-show is written (an attended day leaves the score untouched).
+ */
+export interface WorkOrderAttendanceRecord {
+  readonly workerId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly status: 'no_show';
+}
+
+/** Cap on retained work-order attendance records (rolling window). */
+export const MAX_WORK_ORDER_ATTENDANCE_RECORDS = 256;
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly workOrderAttendance?: readonly WorkOrderAttendanceRecord[];
+  }
+}
+
+/** Records a work-order no-show for the Night reliability EWMA. */
+export function recordWorkOrderAttendance(
+  state: FarmState,
+  record: WorkOrderAttendanceRecord,
+): FarmState {
+  const current = state.extendedSystems?.workOrderAttendance ?? [];
+  const duplicate = current.some(
+    (entry) =>
+      entry.workerId === record.workerId &&
+      entry.yearIndex === record.yearIndex &&
+      entry.day === record.day,
+  );
+  if (duplicate) return state;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      workOrderAttendance: [...current, record].slice(
+        -MAX_WORK_ORDER_ATTENDANCE_RECORDS,
+      ),
+    },
+  };
+}
+
+/**
+ * Folds today's standing-duty attendance and work-order no-shows into each
+ * worker's reliability seam. A day with no attendance evidence leaves the
+ * recorded score untouched.
  */
 export function rollWorkerReliabilityNight(state: FarmState): FarmState {
   const seams = state.workerSeams ?? [];
@@ -463,18 +517,32 @@ export function rollWorkerReliabilityNight(state: FarmState): FarmState {
       entry.yearIndex === state.clock.yearIndex &&
       entry.day === state.clock.day,
   );
-  if (today.length === 0) return state;
+  const workOrderNoShows = (
+    state.extendedSystems?.workOrderAttendance ?? []
+  ).filter(
+    (entry) =>
+      entry.yearIndex === state.clock.yearIndex &&
+      entry.day === state.clock.day,
+  );
+  if (today.length === 0 && workOrderNoShows.length === 0) return state;
   let changed = false;
   const updated = seams.map((seam) => {
-    const entries = today.filter((entry) => entry.workerId === seam.workerId);
-    if (entries.length === 0) return seam;
+    const dutyEntries = today.filter(
+      (entry) => entry.workerId === seam.workerId,
+    );
+    const noShowEntries = workOrderNoShows.filter(
+      (entry) => entry.workerId === seam.workerId,
+    );
+    if (dutyEntries.length === 0 && noShowEntries.length === 0) return seam;
+    const observedValues = [
+      ...dutyEntries.map((entry) =>
+        entry.status === 'present' ? 1 : entry.status === 'late' ? 0.6 : 0,
+      ),
+      ...noShowEntries.map(() => 0),
+    ];
     const observed =
-      entries.reduce(
-        (total, entry) =>
-          total +
-          (entry.status === 'present' ? 1 : entry.status === 'late' ? 0.6 : 0),
-        0,
-      ) / entries.length;
+      observedValues.reduce((total, value) => total + value, 0) /
+      observedValues.length;
     const prior = reliabilityScoreFor(state, seam.workerId);
     const score =
       Math.round(
@@ -1011,11 +1079,13 @@ export function planChore(input: {
     };
   }
   const requiredSpecialty = SPECIALTY_TASK_REQUIREMENTS[input.kind];
-  const assignedSpecialty = (input.state.workerSeams ?? []).find(
-    (entry) => entry.workerId === input.worker.id,
-  )?.specialty;
+  const assignedSpecialty =
+    (input.state.workerSeams ?? []).find(
+      (entry) => entry.workerId === input.worker.id,
+    )?.specialty ?? input.worker.specialty;
   if (
-    requiredSpecialty === 'stockperson' &&
+    requiredSpecialty !== undefined &&
+    (requiredSpecialty === 'stockperson' || input.kind === 'flower_cut') &&
     assignedSpecialty !== requiredSpecialty
   ) {
     return {

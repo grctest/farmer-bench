@@ -502,7 +502,25 @@ describe('worker skill, authority, and standing rosters', () => {
   });
 
   test('duty round charges the published care cost', async () => {
-    const state = hireStockperson(await base());
+    const stockState = hireStockperson(await base());
+    const state: FarmState = {
+      ...stockState,
+      labour: {
+        ...(stockState.labour ?? { workers: [], wagesPayableCents: 0 }),
+        workers: (stockState.labour?.workers ?? []).map((item) =>
+          item.id === WORKER
+            ? { ...item, certifications: ['vet_assistant'] }
+            : item,
+        ),
+      },
+      extendedSystems: {
+        ...stockState.extendedSystems,
+        labourCompliance: {
+          filings: [],
+          ppe: [{ ppeId: 'gloves', quantity: 1 }],
+        },
+      },
+    };
     const herd = withHerd(state);
     const booked = setStandingDuty(
       state,

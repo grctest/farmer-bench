@@ -117,11 +117,9 @@ export function infrastructureDaysUntilDue(
   asset: InfrastructureAssetState,
 ): number {
   const origin = infrastructureDueOrigin(state, asset);
-  return -(
-    (state.clock.yearIndex - origin) * 365 +
-    state.clock.day -
-    asset.dueDay
-  );
+  const overdue =
+    (state.clock.yearIndex - origin) * 365 + state.clock.day - asset.dueDay;
+  return overdue === 0 ? 0 : -overdue;
 }
 
 /**
@@ -265,16 +263,23 @@ export function fieldInfrastructureServiceFactor(
       ) * 1000,
     ) / 1000;
   // A working drainage asset is a positive service over the no-asset baseline:
-  // the crossing/waterway sheds surface water the absent asset cannot.
+  // the crossing/waterway sheds surface water the absent asset cannot. A
+  // healthy pump is the same kind of paid service uplift: it delivers the
+  // water that a dry/absent pumping path cannot, so owning one is not a pure
+  // liability. The published cap keeps the two uplifts from stacking.
   const healthyDrainage = DRAINAGE_ASSET_KINDS.some(
     (kind) =>
       kinds.includes(kind) &&
       infrastructureKindFactor(state, kind, fieldId) >= 1,
   );
-  const uplift = healthyDrainage
-    ? Math.round((base * (1 + FIELD_INFRASTRUCTURE_SERVICE_UPLIFT)) * 1000) /
-      1000
-    : base;
+  const healthyPump =
+    kinds.includes('pump') &&
+    infrastructureKindFactor(state, 'pump', fieldId) >= 1;
+  const uplift =
+    healthyDrainage || healthyPump
+      ? Math.round(base * (1 + FIELD_INFRASTRUCTURE_SERVICE_UPLIFT) * 1000) /
+        1000
+      : base;
   return Math.min(1 + FIELD_INFRASTRUCTURE_SERVICE_UPLIFT, uplift);
 }
 
@@ -353,7 +358,10 @@ export type InfrastructureFieldGate =
  * Purpose: a generic weather pause hides the cause; callers need one authority
  * that names the failed assets even when the asset is farm-wide. Owner:
  * infrastructure. Sync: mirrors `infrastructureBlocksField` so unrelated
- * failures such as a barn, pump or generator cannot block field work.
+ * failures such as a barn, pump or generator cannot block field work. A
+ * field-scoped `gate` is this field's controllable entry point and blocks its
+ * crop work; an unscoped gate stays a pasture/perimeter asset and does not
+ * pause crop work on every field.
  */
 export function infrastructureFieldGate(
   state: FarmState,
@@ -362,8 +370,9 @@ export function infrastructureFieldGate(
   const failed = (state.extendedSystems?.infrastructure?.assets ?? []).filter(
     (asset) =>
       asset.failed === true &&
-      DRAINAGE_ASSET_KINDS.some((kind) => kind === asset.kind) &&
-      (asset.fieldId === fieldId || asset.fieldId === undefined),
+      ((DRAINAGE_ASSET_KINDS.some((kind) => kind === asset.kind) &&
+        (asset.fieldId === fieldId || asset.fieldId === undefined)) ||
+        (asset.kind === 'gate' && asset.fieldId === fieldId)),
   );
   if (failed.length === 0) return { blocked: false };
   const kinds = [...new Set(failed.map((asset) => asset.kind))];

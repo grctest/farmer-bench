@@ -101,3 +101,22 @@ No fixed-seed dispatcher probe, `bun test`, check chain or live model provider w
 - Findings: 8 source findings (3 Medium, 5 Low) + 1 Medium economic calibration finding.
 - Overall verdict: **Partially functional** (source-verified, runtime not probed).
 
+
+## Implementation verification (2027-01-02)
+
+Commands run in `/workspace/farmer-bench`, narrowest scope only:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/processing-cheese-line.test.ts` | **pass** — 9 tests, 70 `expect()` calls (new regression suite for F-01..F-08 and E-01) |
+| `bun test tests/unit/entity-readiness/processing-butter-line.test.ts` | **pass** — 11 tests |
+| `bun test tests/unit/agent-sales-readiness-v2-value-added.test.ts` | **pass** — 6 tests (fixture gained the matching structure and traceability now breaks on the finished lot, not the batch record) |
+| `bun test tests/unit/processing-fixes-gates.test.ts` | 10/12 pass; the two failing graded-potato tests fail with `UNIT_MISMATCH` on a pre-existing shared-tree catalog/unit gate unrelated to this report (unchanged by this work). The three lien-guard tests now pass after the fixture gained the matching structure |
+| `bunx biome check` on the 9 touched source/test files | no errors from these edits (4 pre-existing `noShadow` warnings in shared files; formatting applied to the edited files) |
+| `lat check` | ran to completion; the three edited `lat.md` files (`crop-operations.md`, `marketing-channels.md`, `crops.md`) report no new broken links from this work (pre-existing/concurrent errors elsewhere remain, e.g. missing `FROST_CROP_HARDINESS_C`) |
+| `bun test tests/unit/tools/wave-a-value-added.test.ts` | fails at `manage_livestock collect` (`VALIDATION_ERROR`: "milk is collected in the catalogue lb unit") from a concurrent shared-tree change outside this report's scope; not caused by these edits |
+
+Runtime probe evidence: the new `processing-cheese-line.test.ts` drives the real engine and
+tool handlers (`build_processing_line`, `process_value_added_batch`, `get_value_added_status`,
+`sell_product`, `sell_direct`, `validateToolArgs`, `assertValueAddedState`), so the
+previously source-only findings now have runtime coverage.

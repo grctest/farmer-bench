@@ -1,6 +1,10 @@
 /** Models seeded multi-round negotiation with suppliers, buyers, landlords and labour. */
 import type { NegotiationProfile } from '../catalog/schemas.ts';
+import shippedMarketsCatalog from '../catalog/data/markets/markets.json' with {
+  type: 'json',
+};
 import { uniform } from '../core/rng.ts';
+import { SPOT_ELEVATOR_CHANNEL_ID } from './buyer-standing.ts';
 import { COOP_DELIVERY_BUYER_ID, COOP_NEIGHBOUR_ID } from './coop.ts';
 import { NAMED_LANDLORD_ID } from './lease-shared.ts';
 import { COUNTERPARTY } from './reputation.ts';
@@ -16,6 +20,7 @@ export type NegotiationDirection = 'farmer_buys' | 'farmer_sells';
 export type CounterpartyKind =
   | 'coop_buyer'
   | 'npc_farm'
+  | 'neighbour_farm'
   | 'buyer'
   | 'supplier'
   | 'landlord'
@@ -39,9 +44,25 @@ export function counterpartyKind(counterpartyId: string): CounterpartyKind {
     return 'coop_buyer';
   }
   if (counterpartyId.startsWith('npc-')) return 'npc_farm';
+  // Neighbour standing rows are keyed `neighbour:<id>`; they are real trading
+  // counterparties distinct from the NPC competitor arena.
+  if (counterpartyId.startsWith('neighbour:')) return 'neighbour_farm';
+  // A per-processor reputation key is a real buyer only when the catalog
+  // names that processor; an unknown `processor:<id>` stays `unknown`.
+  const processorPrefix = `${COUNTERPARTY.processor}:`;
+  if (
+    counterpartyId.startsWith(processorPrefix) &&
+    (shippedMarketsCatalog.processors ?? []).some(
+      (processor) =>
+        processor.id === counterpartyId.slice(processorPrefix.length),
+    )
+  ) {
+    return 'buyer';
+  }
   if (
     counterpartyId === COUNTERPARTY.elevator ||
     counterpartyId === COUNTERPARTY.elevatorStaff ||
+    counterpartyId === SPOT_ELEVATOR_CHANNEL_ID ||
     counterpartyId === COUNTERPARTY.processor ||
     counterpartyId === 'feed_mill' ||
     counterpartyId === 'food_hub' ||
@@ -111,6 +132,22 @@ export interface PersistedNegotiationSession extends NegotiationSessionState {
   readonly runSeed?: string;
   /** Catalog-derived relationship factor resolved at open; never caller-set. */
   readonly relationshipFactor?: number;
+  /**
+   * The active catalog negotiation profile's published terms, persisted at open
+   * so observation publishes the concession schedule and reservation spread the
+   * counterparty actually plays. The seeded reservation price stays hidden.
+   */
+  readonly profileTerms?: NegotiationProfileTerms;
+}
+
+/** Published terms of the negotiation profile a session was opened against. */
+export interface NegotiationProfileTerms {
+  readonly maxRounds: number;
+  readonly initialConcessionPct: number;
+  readonly perRoundConcessionPct: number;
+  readonly relationshipWeightPct: number;
+  readonly reservationSpreadPct: number;
+  readonly expiryDays: number;
 }
 
 /** Max multiple of the engine mark allowed when a negotiated sale settles. */
@@ -460,6 +497,14 @@ export function createNegotiationSession(
       input.profile,
       relationshipScore,
     ),
+    profileTerms: {
+      maxRounds: input.profile.max_rounds,
+      initialConcessionPct: input.profile.initial_concession_pct,
+      perRoundConcessionPct: input.profile.per_round_concession_pct,
+      relationshipWeightPct: input.profile.relationship_weight_pct,
+      reservationSpreadPct: input.profile.reservation_spread_pct,
+      expiryDays: input.profile.expiry_days,
+    },
     offers: [],
   };
 }

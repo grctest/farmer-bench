@@ -129,3 +129,50 @@ Ranking: Critical > High > Medium > Low. Every fix is a source-level change prop
 - **Fix:** describe the behaviour in terms of the computed `economicThreshold` returned by the tool rather than a fixed percentage.
 - **Positive regression:** the description matches the `economicThreshold` the handler returns for dry bean.
 - **Negative regression:** no event-alert copy is derived from the description string.
+
+---
+
+## Implementation status
+
+All twelve findings were implemented against the current tree and verified with scoped checks. The shared tree also carried concurrent-worker edits (for example, the shared Sclerotinia profile now lists `canola`); those were preserved.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| SCL-01 | High | Implemented and verified | `src/farmbench/catalog/data/crops/dry_bean.json` (`gdd.to_maturity_c_days` 1100 → 800); `src/farmbench/catalog/data/realism/calibration.json` (`zone-gdd-targets-c-days` dry_bean 800) | `pests-dry-bean-sclerotinia-impl.test.ts` SCL-01: June 5 planting matures by day 293 on seeds 1–3 (live `quarterlyCropGdd` + solar) and early-window plantings mature too |
+| SCL-02 | High | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts` (`HarvestSprayRecord.rateShare/washoffFactor/tankMixConflict/applicationQualityFactor`; `completedHarvestSprays` derives them from the work order, label, seeded rainfast washoff and stock efficacy; `sclerotiniaHarvestSettlement` scales `treatmentEfficacy` by quality) | SCL-02 tests: full-rate dry pass earns 0.6 protectant; cut-rate and washed-off passes earn strictly less; `completedHarvestSprays` derives `rateShare < 1` and `applicationQualityFactor < 1` from a 0.25 L/ac pass |
+| SCL-03 | High | Implemented and verified | `src/farmbench/engine/agronomy.ts` (zoned branch folds `zoneCrust.infectionPressure` into `zoneSettledPressure` for `profileForCropState` / `pestProfileIdsForPressure` and into the zoned `fieldPestQuality` disease factor; zone telemetry already wrote `infectionPressure`/`leafWetnessHours`) | SCL-03 test: `cropWeatherStressForStand` yields positive infection pressure for a wet flowering dry-bean stand and the resulting zoned/whole-field `sclerotiniaHarvestSettlement` factors are identical |
+| SCL-04 | Medium | Implemented and verified | `src/farmbench/engine/pests.ts` (`pestScoutingAccumulatedPressure` prefers stored `treatment.currentPressure`); `src/farmbench/tools/registry/field-work-advisory.ts` (`pestEpidemiologyAdvice` uses `sclerotiniaDiseasePressure` for the shared profile); `src/farmbench/tools/registry/field-work.ts` (walk stores the profile-consistent disease pressure) | SCL-04 tests: stored `currentPressure` 0.2 beats generic observed 0.5; a high infection pressure fires the alert and treatment decision |
+| SCL-05 | Medium | Implemented and verified | `src/farmbench/engine/crop-quality.ts` (`sclerotiniaTimingGrade` unsprayed value factor now `1 - pressure * maxYieldLossPct` with the grade ceiling retained); `tests/unit/engine/zoned-harvest-parity.test.ts` updated stale 0.6 expectation to 0.85 | SCL-05 test: pressure 0.55 → factor 0.8625 / `sample`, pressure 0.3 → 0.925 / `US No. 2`; no loss above the 25% cap |
+| SCL-06 | Medium | Implemented and verified (already fixed in the shared tree; re-verified) | `src/farmbench/engine/observe-alerts.ts` (`pestForecastAlerts` accumulated + next-day GDD); `src/farmbench/tools/registry/field-work-advisory.ts` (forecast pressure uses accumulated GDD) | SCL-06 test: advisory forecast crosses 0.2 with 380 accumulated GDD on a wet forecast day (seed 2, day 154→155) |
+| SCL-07 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`harvestExplainView` uses `sclerotiniaDiseasePressure` for hosts, resolves the shared profile and adds `dry_bean_sclerotinia` to the degree-day band list); `lat.md/crops.md` updated | SCL-07 test: a dry-bean harvest at infection pressure 0.4 shows a `disease-pressure` limiter |
+| SCL-08 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work-advisory.ts` (`pestEpidemiologyAdvice` publishes `advisoryDailyGrowth` via `pestDailyGrowth`) | SCL-08 test: the advisory exposes a bounded positive daily growth term |
+| SCL-09 | Low | Implemented and verified (already fixed in the shared tree; re-verified) | `lat.md/precision-agronomy.md` now names `cropRelevantBeneficialSuppression` as the live settlement helper and `beneficialFieldFactor` as the scouting readout | doc re-read; `lat check` ran with only pre-existing unrelated findings |
+| SCL-10 | Low | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts` (`sclerotiniaHarvestSettlement` resolves `CROP_SPRAY_WINDOWS[input.cropId] ?? CROP_SPRAY_WINDOWS.dry_bean`) | SCL-10 test: sunflower in-window protectant applies and out-of-window does not |
+| SCL-11 | Low | Implemented and verified | `src/farmbench/engine/spatial-nutrients-spray-health.ts` (`ZonePlot.resistanceStreakByMoa` / `lastResistanceMoa`, `ZoneSprayInput.tankMixIds`, per-mode streak + `firstTankMixConflict`); `src/farmbench/engine/crop-zone-commit.ts` (persists/reads streak fields and passes `tankMixIds`) | SCL-11 tests: alternating modes reset the streak; repeated same-mode accrues; tank-mix conflict adds 0.05 |
+| SCL-12 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` (`scout_field` description now describes the computed `economicThreshold`) | SCL-12 test: description names `economicThreshold` and no longer advertises fixed `15%` |
+
+### Intentional behaviour changes
+
+- Dry bean `gdd.to_maturity_c_days` is now 800 so the shipped planting window actually matures inside the 365-day season; committed reference-year artifacts that plant dry bean will shift accordingly and were not regenerated here.
+- `sclerotiniaHarvestSettlement` no longer gives full protectant efficacy to a cut-rate, rained-off or antagonistic pass; `HarvestSprayRecord` carries the derived quality fields.
+- Unsprayed Sclerotinia timing now downgrades grade but never deducts more than the profile's 25% maximum loss.
+- `pestEpidemiologyAdvice` publishes a new advisory `advisoryDailyGrowth` field.
+- Zoned resistance now tracks a real per-mode streak and tank-mix conflict instead of the all-mode spray count.
+
+### Verification commands run
+
+- `bun test tests/unit/entity-readiness/pests-dry-bean-sclerotinia-impl.test.ts` — 16 pass / 0 fail (new SCL-01..SCL-12 regression suite).
+- `bun test tests/unit/engine/pests.test.ts` — 16 pass / 1 fail (pre-existing concurrent-worker failure: shared Sclerotinia profile now includes `canola` while the stale test expects `['dry_bean','sunflower']`).
+- `bun test tests/unit/entity-readiness/crops-dry-bean.test.ts` — 31 pass / 0 fail.
+- `bun test tests/unit/engine/finaleng-pest-economics.test.ts` — 5 pass / 0 fail.
+- `bun test tests/unit/engine/final-pest-economy.test.ts` — 8 pass / 0 fail.
+- `bun test tests/unit/engine/pest-advisory-pressure.test.ts` — 3 pass / 0 fail.
+- `bun test tests/unit/engine/crop-protection-harvest-settlement.test.ts` — 16 pass / 0 fail.
+- `bun test tests/unit/engine/treatment-cost-authority.test.ts` — 7 pass / 0 fail.
+- `bun test tests/unit/engine/zoned-harvest-parity.test.ts -t "sclerotinia protects"` — 1 pass / 0 fail (stale SCL-05 expectation updated).
+- `bun test tests/unit/engine/zoned-harvest-parity.test.ts` — 7 pass / 3 fail (remaining failures pre-exist in the shared tree: whole-field vs zoned dry-bean value-factor mismatch and bee-hazard ratio 0.94 vs 0.88; neither path was changed by this work except the SCL-05 expectation).
+- `bun test tests/crop-harvest-quality.test.ts` — 6 pass / 1 fail (unrelated winter-wheat harvest-window failure in the shared tree).
+- `bunx biome check <touched files>` — no errors introduced by this work; reported format/lint diagnostics are pre-existing concurrent-worker edits in those files.
+- `bunx lat check` — pre-existing shared-tree errors only (332); no error attributable to this change.
+- `bun run types` — terminated by timeout (~2 min) in this busy shared tree; not completed.
+

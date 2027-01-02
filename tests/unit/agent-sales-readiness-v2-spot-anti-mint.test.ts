@@ -274,7 +274,16 @@ describe('harvest loop into a saleable corn lot', () => {
     );
     session.run = {
       ...session.run,
-      state: { ...(session.run.state as any), fields },
+      state: {
+        ...(session.run.state as any),
+        fields,
+        // The corn harvest window is Sep 20 - Nov 10 (run days ~249-255);
+        // plant and grow at day 110, then harvest inside the published window.
+        clock: clockAtTick((245 - 1) * 4),
+        // Jumping the clock past the open seed-shortage shock invalidates its
+        // record; clear it so the invariant stays satisfied.
+        supplyShocks: { records: [] },
+      },
     } as typeof session.run;
     await call(session, 'configure_machine', {
       machineId: 'combine_class7',

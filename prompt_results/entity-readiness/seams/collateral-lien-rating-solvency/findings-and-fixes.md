@@ -155,3 +155,43 @@ Historical finding: `deliver_to_coop` (`community.ts:516`) and `donate`
 - No source, tests, catalogs, configuration or `lat.md/` files were modified
   by this audit.
 
+---
+
+## Implementation status
+
+Implemented and verified on **2026-01-02** against the current `src/` tree.
+Every open finding is now enforced at the root cause and covered by a
+regression test in
+`tests/unit/entity-readiness/seams-collateral-lien-rating-solvency.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F2 | High | **Implemented and verified** | `src/farmbench/engine/lender.ts` — `operatingLineDrawCeilingCents` returns `debtCents` when `creditRatingFromApplications(...) === 'D'`; `rolloverOperatingLine` refuses to restore a `operating_line_pre_freeze:` line while the rating is D. `src/farmbench/engine/finance/lending-night.ts` — `interestAccrualNight` blocks the Night auto-draw at D (alongside the existing covenant-default block). `serviceDueTermLoans` inherits the ceiling D gate. `borrow_operating_line` already refused D-rated draws via `creditProductAvailable`. | `seams-collateral-lien-rating-solvency.test.ts` F2 suite: ceiling zeroes headroom at D; Night auto-draw leaves a D-rated overdraft uncovered; term-loan auto-borrow defaults instead of drawing at D; rollover does not restore a pre-freeze line at D; B-rated controls still restore/draw. Existing `finance-operating-line.test.ts` OL-12 (D refusal, C still draws) passes. |
+| F3 | Medium | **Implemented and verified** | `src/farmbench/engine/lender.ts` — `LENDER_BAND_TERMS.STABLE` spread `0` → `0.5` (limit stays `0.97`), so C is strictly worse than STRONG on both limit and spread. `src/farmbench/engine/finance/lending-night.ts` — `operatingLineRateBps` uses an explicit `D_RATING_SPREAD_PCT = 8` for D instead of mapping D onto C, and quotes a D rate above the band ceiling but bounded by `crisisMaxRatePct`. | `seams-collateral-lien-rating-solvency.test.ts` F3 suite: band terms monotonic; `operatingLineLimit` prices C below A; `operatingLineRateBps` A < C < D and D ≤ crisis max. `contractors-farm-lender.test.ts` M-3 band-ordering test passes. |
+| F4 | Low | **Implemented and verified** | `src/farmbench/engine/credit.ts` — `applyOverdraftDistress` requires `operatingLineCents > 0`. `src/farmbench/engine/scoring.ts` — `bankruptcyReason` `persistent_negative_cash` branch and `forcedWindowDeadline` `creditExhausted` require `operatingLineCents > 0`. `src/farmbench/engine/finance/lending-night.ts` — `paymentFailureCandidate` requires `operatingLineCents > 0`. | `seams-collateral-lien-rating-solvency.test.ts` F4 suite: zero-line overdraft is a no-op and not `persistent_negative_cash`; a real line still posts one `OVERDRAFT_DISTRESS` fee and trips `persistent_negative_cash`. |
+| F1 | High | **Closed (re-verified)** | none (already fixed in tree) | `src/farmbench/tools/registry/community.ts` still calls `lotSettlementGuard` for `deliver_to_coop` and `donate`; `lotSettlementGuard` invokes `lienSaleGuard`. No regression. |
+
+**Intentional behavior changes.**
+- A D-rated draw by tool is refused with `NO_NEW_CREDIT` (current published
+  contract from the operating-line work), not `LOAN_LIMIT_EXCEEDED` as the
+  original audit text outlined; the security property (D headroom = 0) holds.
+- A D-rated `operatingLineRateBps` quote can exceed the normal 8.75% band
+  ceiling up to the 10.75% crisis max; A/B/C quotes remain inside the band.
+- `lat.md` updates: `lat.md/finance.md` (D-rate premium, non-zero-line
+  overdraft / `persistent_negative_cash`) and `lat.md/finance-night.md`
+  (D-rated Night draw block, non-zero-line payment-failure promotion).
+
+**Commands run for this implementation (all pass unless noted).**
+- `bun test tests/unit/entity-readiness/seams-collateral-lien-rating-solvency.test.ts` → 9 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/finance-operating-line.test.ts` → 17 pass, 0 fail.
+- `bunx biome check <touched files>` → 0 errors (5 pre-existing warnings).
+- `lat check` → no errors in `lat.md/finance.md` or `lat.md/finance-night.md`
+  (repo-wide check reports 334 unrelated pre-existing errors from other
+  in-flight work).
+- `bun test tests/unit/entity-readiness/contractors-farm-lender.test.ts` → 43 pass,
+  4 unrelated failures (see verification.md); M-3 band test passes.
+- `bun test tests/unit/engine/finance-night-wiring.test.ts` → 12 pass, 1 unrelated
+  failure (covenant waiver fee).
+- `bun test tests/unit/engine/collateral-lien-badges.test.ts` → 6 pass, 1 unrelated
+  failure (`LOT_NOT_FROM_LEASE`).
+

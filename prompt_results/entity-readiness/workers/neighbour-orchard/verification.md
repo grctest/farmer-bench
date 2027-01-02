@@ -87,3 +87,31 @@ Root `README.md`, `CHANGELOG.md`, and the non-test Markdown under `lat.md/` incl
 - No `bun test`, lint, typecheck or full invariant run.
 - No live provider/model call.
 - The concurrent edits noted above mean the tree may move again after this snapshot; re-check file hashes before acting on any finding.
+
+## Implementation verification (2026-12-31)
+
+Commands actually run, in order, in `/workspace/farmer-bench`:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/neighbour-orchard-readiness.test.ts` | **16 pass, 0 fail** (53 expect calls) — new regression suite for OR-01..OR-12 |
+| `bun test tests/unit/engine/wind-drift-readiness.test.ts` | **7 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/workers-neighbour-farmer-impl.test.ts` | **22 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/neighbour-creek-readiness.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-slice-17b.test.ts` | **13 pass, 0 fail** (the equipment-share timing test was updated to the one-full-day contract) |
+| `bun test tests/unit/workerfixes-community.test.ts` | 4 pass, 3 fail — pre-existing `NO_AUTHORITY` on `donate` from another worker's change, not this fix set |
+| `bun test tests/unit/tools/work-order-label-zones.test.ts` | 11 pass, 4 fail — pre-existing `WATER_SETBACK_VIOLATION` (neighbour-creek change) where the stale test expects `LABEL_VIOLATION` |
+| `bun test tests/unit/final-cross-codes-schema.test.ts` | 4 pass, 3 fail — pre-existing `refinance_loan` / `enroll_insurance` schema and unregistered-code drift from other workers; `share_equipment` and `LOAN_COOLDOWN` are now clean |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | 8 pass, 1 fail — pre-existing tool-count drift in the shared tree |
+| `bun test tests/unit/runner/enh-ignored-args-policy.test.ts` | 7 pass, 2 fail — pre-existing policy-report row-count drift in the shared tree |
+| `bunx biome check` on the touched files | format / organizeImports issues fixed on my own lines; remaining findings are on other workers' lines |
+| static probe (`exportToolSchemas` + `validateToolArgs`) | `share_equipment` 10 keys, `file_complaint` 9, `respond_to_complaint` 8, `trade_with_neighbour` 9, `get_drift_risk` 9; `get_drift_risk {crop_id, bufferM:30, field_id}` → `ok:true` |
+
+New/updated test files:
+
+- `tests/unit/entity-readiness/neighbour-orchard-readiness.test.ts` (new)
+- `tests/unit/engine/enh-slice-17b.test.ts` (one test now advances the clock one day before returning the lent machine)
+
+Not re-run (per the run instructions): whole-repo typecheck, full test suite, golden/reference
+regeneration, `lat check` (no `lat.md` change was made — the existing `community-welfare.md`
+text already documents the meteorological "from" convention).

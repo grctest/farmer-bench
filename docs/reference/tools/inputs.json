@@ -111,6 +111,15 @@
           "type": "string",
           "maxLength": 65536
         },
+        "idempotencyKey": {
+          "type": "string",
+          "description": "Optional replay key; a repeat call with the same key returns the original order without a second debit.",
+          "maxLength": 65536
+        },
+        "idempotency_key": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "implementId": {
           "type": "string",
           "maxLength": 65536
@@ -247,9 +256,15 @@
           "type": "string",
           "maxLength": 65536
         },
+        "seedTreatment": {
+          "type": "boolean"
+        },
         "seed_lot_id": {
           "type": "string",
           "maxLength": 65536
+        },
+        "seed_treatment": {
+          "type": "boolean"
         },
         "storageCondition": {
           "type": "string",
@@ -434,14 +449,14 @@
   },
   {
     "name": "mix_tmr",
-    "description": "Mix a complete TMR from hay, silage, cattle-grain (or the protein alias) and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. All four categories are required and the grain share must be 40-85% of the mix by weight. The handler posts state-derived fuel and wear, persists the composition/setting on the tmr-ration lot and stamps the 7-day dairy top-dress.",
+    "description": "Mix a complete TMR from hay, silage, cattle-grain (or the protein alias) and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. All four categories are required and the grain share must be 40-85% of the mix by weight; a batch above the published 12,000 kg drum cap is refused. Pad temperature/wetness and frozen/soaked feed conditions derive from the run weather/soil and lot condition when omitted (pass trafficOverride:true to force). The handler scales mixing time by the wagon work-rate factor, rolls breakdown and cold-start risk (seeded), charges crew hours (operatorId, default W-owner), posts state-derived fuel and wear, and persists the composition/setting on the tmr-ration lot; the 7-day dairy top-dress is stamped only when that lot is actually fed (manage_livestock action=feed or the automatic feeder).",
     "domain": "inputs",
     "action": "mix_tmr",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "mix_tmrInput",
-      "description": "Mix a complete TMR from hay, silage, cattle-grain (or the protein alias) and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. All four categories are required and the grain share must be 40-85% of the mix by weight. The handler posts state-derived fuel and wear, persists the composition/setting on the tmr-ration lot and stamps the 7-day dairy top-dress.",
+      "description": "Mix a complete TMR from hay, silage, cattle-grain (or the protein alias) and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. All four categories are required and the grain share must be 40-85% of the mix by weight; a batch above the published 12,000 kg drum cap is refused. Pad temperature/wetness and frozen/soaked feed conditions derive from the run weather/soil and lot condition when omitted (pass trafficOverride:true to force). The handler scales mixing time by the wagon work-rate factor, rolls breakdown and cold-start risk (seeded), charges crew hours (operatorId, default W-owner), posts state-derived fuel and wear, and persists the composition/setting on the tmr-ration lot; the 7-day dairy top-dress is stamped only when that lot is actually fed (manage_livestock action=feed or the automatic feeder).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -454,6 +469,22 @@
           "maxLength": 65536
         },
         "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
           "type": "string",
           "maxLength": 65536
         },
@@ -676,298 +707,6 @@
     },
     "outputSchema": {
       "title": "relicense_seedOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "cancel_input_order",
-    "description": "Cancel a scheduled input order. Refunds the prepaid total less the seed restocking fee (deposit share); other categories refund in full.",
-    "domain": "inputs",
-    "action": "cancel_input_order",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "cancel_input_orderInput",
-      "description": "Cancel a scheduled input order. Refunds the prepaid total less the seed restocking fee (deposit share); other categories refund in full.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "animalId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "animal_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "colonyId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "colony_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "contractId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "contract_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cropId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "crop_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cursor": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "fieldId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "field_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herdId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "herd_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "implementId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "implement_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "inventoryLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loanId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "loan_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "machineId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "machine_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "operatorId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "operator_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "orderId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "policyId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "policy_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "premisesId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "premises_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "productId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "product_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "programId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "program_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "supplierId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "supplier_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "workOrderId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "work_order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "workerId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "worker_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "yearIndex": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zoneId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "zone_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "expiredStock": {
-          "type": "boolean",
-          "readOnly": true
-        },
-        "expired_stock": {
-          "type": "boolean",
-          "readOnly": true
-        },
-        "expired": {
-          "type": "boolean",
-          "readOnly": true
-        },
-        "expiryDay": {
-          "type": "number",
-          "readOnly": true
-        },
-        "expiry_day": {
-          "type": "number",
-          "readOnly": true
-        },
-        "expiredOverride": {
-          "type": "boolean",
-          "readOnly": true
-        },
-        "expired_override": {
-          "type": "boolean",
-          "readOnly": true
-        },
-        "priceCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "price_cents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "pricePerLb": {
-          "type": "number",
-          "readOnly": true
-        },
-        "price_per_lb": {
-          "type": "number",
-          "readOnly": true
-        },
-        "salePriceCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "marketValueCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "grossCents": {
-          "type": "number",
-          "readOnly": true
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "cancel_input_orderOutput",
       "type": "object",
       "properties": {
         "ok": {

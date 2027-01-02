@@ -32,6 +32,17 @@ function limeState(limeTons: number): FarmState {
   return {
     ...base,
     finance: { ...base.finance, cashCents: 50_000_000 },
+    fields: base.fields.map((field, index) =>
+      index === 0
+        ? {
+            ...field,
+            // One 400 kg hopper load covers a whole-field 2 t/ac pass.
+            acres: 0.2,
+            soil: { ...field.soil, ph: 5.6 },
+            zones: field.zones?.map((zone) => ({ ...zone, acres: 0.1 })),
+          }
+        : field,
+    ),
     inventory: [
       ...base.inventory,
       {
@@ -102,14 +113,14 @@ describe('F-LP-01 zoned lime completion settles inventory, ledger and field.lime
       state.clock,
       catalog.crops,
     );
-    expect(limeQuantity(afterFirstZone)).toBe(60);
+    expect(limeQuantity(afterFirstZone)).toBe(99.8);
     expect(firstField(afterFirstZone).lime).toBeUndefined();
     expect(
       firstField(afterFirstZone).zoneSoils?.['Z-01']?.ph ?? 0,
     ).toBeGreaterThan(6.5);
     // The area-weighted field scalar is refreshed from the zone commit so
     // whole-field reads see the zone pH change.
-    expect(firstField(afterFirstZone).soil.ph).toBeGreaterThan(6.5);
+    expect(firstField(afterFirstZone).soil.ph).toBeGreaterThan(5.6);
 
     const afterSecondZone = applyZoneDECommit(
       afterFirstZone,
@@ -118,7 +129,7 @@ describe('F-LP-01 zoned lime completion settles inventory, ledger and field.lime
       state.clock,
       catalog.crops,
     );
-    expect(limeQuantity(afterSecondZone)).toBe(20);
+    expect(limeQuantity(afterSecondZone)).toBe(99.6);
     expect(firstField(afterSecondZone).lime?.status).toBe('incorporated');
     const limePostings = afterSecondZone.ledger.postings.filter((posting) =>
       posting.memo.startsWith('Apply lime'),
@@ -136,7 +147,7 @@ describe('F-LP-01 zoned lime completion settles inventory, ledger and field.lime
       state.clock,
       catalog.crops,
     );
-    expect(limeQuantity(replayed)).toBe(20);
+    expect(limeQuantity(replayed)).toBe(99.6);
     expect(
       replayed.ledger.postings.filter((posting) =>
         posting.memo.startsWith('Apply lime'),
@@ -145,7 +156,7 @@ describe('F-LP-01 zoned lime completion settles inventory, ledger and field.lime
   });
 
   test('a second order with no remaining stock is refused INSUFFICIENT_INVENTORY', () => {
-    const state = limeState(80);
+    const state = limeState(0.4);
     const { state: booked, order } = bookedLimeOrder(state, {});
     const after = applyZoneDECommit(
       applyZoneDECommit(booked, order, 'Z-01', state.clock, catalog.crops),
@@ -417,7 +428,7 @@ describe('F-LP-10 expectedPhDelta scales by the treated zone share', () => {
     );
     expect(booked.code === 'OK' || booked.code === 'QUEUED').toBe(true);
     const data = booked.data as { expectedPhDelta: number; fieldAcres: number };
-    expect(data.fieldAcres).toBe(20);
+    expect(data.fieldAcres).toBe(0.1);
     const fullFieldDelta = applyLime(field.soil, 2).ph - field.soil.ph;
     expect(data.expectedPhDelta).toBeCloseTo(fullFieldDelta * 0.5, 2);
   });

@@ -117,3 +117,49 @@ Evaluated the exported pure helpers (no dispatcher, no state mutation):
 - No storm event simulation; storm damage and repair behaviour is derived from
   `events.ts` / `applyStructureWeatherDamage` / `repair_structure` source.
 - No tests were run; committed tests are cited only as existing artifacts.
+
+## Post-implementation verification (2026-01-02)
+
+All findings EN-WIN-02 through EN-WIN-11 were re-checked against the current
+working tree. The original audit used `source-verified` / `source-arithmetic`
+classes only; the following runtime probes were executed after the fixes.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/wind-turbine-entity-readiness.test.ts` | 10 pass, 0 fail (69 expectations) — covers every EN-WIN finding end to end. |
+| `bun test tests/energy-settlement.test.ts tests/unit/energy-fixes-weather.test.ts` | 9 pass, 0 fail. |
+| `bun test tests/unit/energy-sales-readiness-53.test.ts tests/unit/engine/solar-array-entity-readiness.test.ts` | 10 pass, 0 fail. |
+| `bun test tests/unit/energy-fixes-export.test.ts tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` | 23 pass, 2 fail — both failures are pre-existing shared-tree changes to the power-export settlement contract (unrelated to the wind findings). |
+| `bunx biome check src/farmbench/engine/weather.ts src/farmbench/engine/diversified-enterprises.ts src/farmbench/engine/observe.ts src/farmbench/tools/registry/diversification.ts tests/unit/engine/wind-turbine-entity-readiness.test.ts` | No errors; only pre-existing warnings in shared files. |
+
+Not run (per parallel-agent instructions): whole-repo `bun run types`,
+directory-wide test sweeps, golden/reference regeneration.
+
+### Post-fix arithmetic check
+
+- Neutral audit seed (`wind-audit-2026`), weatherForRunDay season mean wind
+  4.110 m/s → multiplier 0.6849 → 12,600 kWh/acre → 100,800¢ contracted +
+  export at 8¢.
+- Published wind quote (`ENERGY_WIND_CATALOG_MEAN_MS = 4.3`) = 105,470¢/acre
+  (4.6% above the metered contract, inside the documented ±5% band).
+- Metered payback for a settled 40-acre site = 1,400,000 / 104,960-equivalent
+  metered revenue ≈ 13.3 years (not the old 8.75 advisory).
+- Whole-field conversion (EN-WIN-02) charges 56,000,000¢ for the 40-acre field
+  with `requestedAcres: 1`; a caller without cash receives `INSUFFICIENT_FUNDS`
+  without moving cash, ledger or structures.
+- Observation at day 365 carries `diversified.energySettlementDue` and the
+  `power:energy_settlement_due` alert; after settlement both clear and
+  `diversified.powerExportDue` appears; grid-down switches its enabling tool to
+  `get_power_status`.
+- Storm-damaged wind structure: `repair_structure` cost equals
+  `round(resaleBasis × gainApplied / 100)` and restores condition 100 and
+  `energyCapacityFactor = 1` without touching the decommission liability.
+- `applyClimateRegime(..., 'heat')` wind now equals
+  `round(windMs × 0.9)` and matches `applyClimateRegimeState`.
+
+### Known shared-tree noise
+
+`tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` has two failing
+assertions produced by parallel workers' power-export settlement changes
+(`ALREADY_SETTLED` vs `NO_POWER_EXPORT`, and `OK`/`NOTHING_TO_SETTLE` vs
+`PHASE_NOT_ALLOWED`). They are outside the wind scope and were left untouched.

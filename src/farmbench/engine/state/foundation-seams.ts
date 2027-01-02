@@ -94,6 +94,7 @@ export const TASK_KINDS = [
   'ditch_mowing',
   'lane_culvert_check',
   'milking',
+  'flower_cut',
 ] as const;
 /** Named task kind variant used across foundation seams. */
 export type TaskKind = (typeof TASK_KINDS)[number];
@@ -169,6 +170,17 @@ export const TILL_SETTINGS_DEFAULTS = {
   passes: 1,
 } as const;
 
+/**
+ * Working-depth band (cm) over which a deep-rip pass ramps from no subsoil
+ * relief to full relief. Shallow of `reachStartCm` a pass does not touch the
+ * deep layer; at or beyond `reachFullCm` it reaches the full 55 % relief.
+ * Shared by the engine relief curve and the published field readout.
+ */
+export const DEEP_TILL_REACH_BAND = {
+  reachStartCm: 25,
+  reachFullCm: 45,
+} as const;
+
 // @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
 /** Seed contamination kinds persisting a tainted lot into settlement. */
 export type SeedLotContaminationKind =
@@ -216,6 +228,12 @@ export interface LimeIncorporationState {
   readonly appliedYearIndex?: number;
   readonly appliedDay?: number;
   readonly spreaderId?: string;
+  /**
+   * Booked rate of the pass that is waiting for incorporation (t/ac). A
+   * surface application credits only 30% of it; the tillage pass that
+   * incorporates the lime re-applies this rate to grant the full correction.
+   */
+  readonly pendingTonsPerAcre?: number;
 }
 
 /** Sprayer setup + tank mix carried on the spray effect (no mechanics here). */
@@ -341,6 +359,13 @@ export interface BaleSettingsState {
   readonly densityKgPerM3?: number;
 }
 
+/** Truck trailer configuration persisted on the machine configure seam. */
+export interface TrailerConfigurationState {
+  readonly trailerType: string;
+  readonly axles: number;
+  readonly ratedPayloadTons: number;
+}
+
 /** Machine configure/attach reservation: plates, headers, ballast, tyres. */
 export interface MachineConfigureState {
   readonly attachmentId?: string;
@@ -353,6 +378,13 @@ export interface MachineConfigureState {
   readonly trafficLaneId?: string;
   readonly downForcePsi?: number;
   readonly tenderCleanoutVerified?: boolean;
+  /**
+   * Trailer / load-securement configuration for a grain truck. Purpose: the
+   * truck+trailer pairing is a persisted machine fact stamped by
+   * `configure_machine`, read by the haul compliance gates and published by
+   * `get_machinery_status` — never a caller-supplied label.
+   */
+  readonly trailer?: TrailerConfigurationState;
   /**
    * Baler bale size/density settings. Purpose: a configured bale setting must
    * persist on the machine and stamp the bale lot with the chosen density, so
@@ -368,6 +400,15 @@ export interface MachineConfigureState {
    * MACHINE_FACTORY_OPTIONS and are never priced again at plant time.
    */
   readonly installedOptions?: readonly string[];
+  /**
+   * Row-hoe working geometry. Purpose: a row hoe's row spacing and working
+   * depth are real settings that must match the planted rows and not slice
+   * the crop roots. Owner: `configure_machine`; read by the `weed` activation
+   * gate and `weedPassTimingOutcome` at completion. Absent settings keep the
+   * legacy behaviour.
+   */
+  readonly rowSpacingM?: number;
+  readonly workingDepthM?: number;
 }
 
 /** Lead time / parts / workshop reservation for acquisition + repair-as-time. */
@@ -409,6 +450,8 @@ export interface WorkerSeamState {
   readonly performanceScore?: number;
   /** Count of scored lifecycle tasks (excludes refusals). */
   readonly tasksCompleted?: number;
+  /** Count of completed milking sessions folded into the rolling score. */
+  readonly milkingSessions?: number;
   /** Count of reviewed-bad outcomes. */
   readonly reworkCount?: number;
   /** Count of failed or refused lifecycle tasks. */
@@ -418,7 +461,7 @@ export interface WorkerSeamState {
   readonly warningCount?: number;
   /** Last lifecycle task id already folded into the rolling score. */
   readonly lastScoredTaskId?: string;
-  /** Manager review of the operator's most recent haul work order. */
+  /** Manager review of the operator's most recent reviewed work order (any operation). */
   readonly haulReview?: {
     readonly orderId: string;
     readonly outcome: 'ok' | 'bad';
@@ -457,12 +500,27 @@ export interface WorkerSeamState {
   readonly hoursWorkedToday?: number | undefined;
   readonly hoursWorkedTodayDay?: number | undefined;
   /**
+   * Per-cut flower hours already settled synchronously (overtime premium and
+   * fatigue included) on the stamped absolute day. Purpose: the Night labor
+   * cycle must not re-charge overtime or fatigue for the same cut. Owner:
+   * engine/labor.ts; Sync: cleared by the Night pass with the day seam.
+   */
+  readonly cutHoursSettledToday?: number | undefined;
+  readonly cutHoursSettledDay?: number | undefined;
+  /**
    * Effective chore hours planned for this hand on the stamped absolute day.
    * Persisted at `assign_task` from the `planChore` outcome; capacity readers
    * use it without re-running the chore roll.
    */
   readonly choreHoursToday?: number | undefined;
   readonly choreHoursTodayDay?: number | undefined;
+  /**
+   * Parlor hours milked on the stamped absolute day. Purpose: the Night injury
+   * roll treats animal handling at a lower strain threshold than field work.
+   * Owner: engine/labor.ts; Sync: cleared by the Night pass with the day seam.
+   */
+  readonly milkingHoursToday?: number | undefined;
+  readonly milkingHoursDay?: number | undefined;
 }
 
 /** Hive-move / stand / extraction seam per colony (ApiaryState itself is untouched). */

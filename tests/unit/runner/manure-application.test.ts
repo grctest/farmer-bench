@@ -8,6 +8,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../../helpers/manure-spreader.ts';
 
 // @lat: [[unit-runner#Runner unit tests#manure application tools]]
 describe('manure application tools', () => {
@@ -19,7 +20,7 @@ describe('manure application tools', () => {
     if (herd === undefined) throw new Error('missing starting layer herd');
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         clock: clockAtTick(32 * 4),
         livestock: run.state.livestock.map((candidate) =>
@@ -27,7 +28,7 @@ describe('manure application tools', () => {
             ? { ...candidate, manureKg: 1_000 }
             : candidate,
         ),
-      },
+      }),
     });
     const soilBefore = session.run.state.fields[0]?.soil;
     if (soilBefore === undefined) throw new Error('missing starting field');
@@ -54,7 +55,7 @@ describe('manure application tools', () => {
       },
       remainingManureKg: 1_000 - 907,
       futureOrganicNitrogenRelease: 'not_modeled',
-      laborMachineryAndSpreadingCost: 'not_modeled',
+      laborMachineryAndSpreadingCost: 'modeled_spread_cost',
     });
     expect(session.run.state.fields[0]?.soil.nitrogenKgHa).toBeGreaterThan(
       soilBefore.nitrogenKgHa,
@@ -112,14 +113,14 @@ describe('manure application tools', () => {
     if (herd === undefined) throw new Error('missing starting layer herd');
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         livestock: run.state.livestock.map((candidate) =>
           candidate.id === herd.id
-            ? { ...candidate, speciesId: 'sheep', manureKg: 10 }
+            ? { ...candidate, speciesId: 'llama', manureKg: 10 }
             : candidate,
         ),
-      },
+      }),
     });
     const initialState = session.run.state;
 
@@ -152,7 +153,7 @@ describe('manure application tools', () => {
     const makeSession = (day: number) =>
       createSession({
         ...run,
-        state: {
+        state: withManureSpreader({
           ...run.state,
           clock: clockAtTick((day - 1) * 4),
           livestock: run.state.livestock.map((candidate) =>
@@ -160,7 +161,7 @@ describe('manure application tools', () => {
               ? { ...candidate, manureKg: 100 }
               : candidate,
           ),
-        },
+        }),
       });
 
     for (const day of [296, 32]) {

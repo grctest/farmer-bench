@@ -319,17 +319,17 @@
       "properties": {
         "action": {
           "type": "string",
+          "enum": [
+            "buy",
+            "sell"
+          ],
           "maxLength": 65536
         },
-        "animal_id": {
+        "neighbourId": {
           "type": "string",
           "maxLength": 65536
         },
-        "colony_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "contract_id": {
+        "neighbour_id": {
           "type": "string",
           "maxLength": 65536
         },
@@ -337,92 +337,11 @@
           "type": "string",
           "maxLength": 65536
         },
-        "crop_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "cursor": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "field_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "implement_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "inputProductId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "inventoryLotId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "logged_actions": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 65536
-          },
-          "maxItems": 256
-        },
-        "lot_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "machine_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "neighbourDistanceKm": {
-          "type": "number"
-        },
-        "neighbour_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "operator_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "order_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "outputProductId": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "policy_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "premises_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "price_basis": {
-          "type": "string",
-          "maxLength": 65536
-        },
         "product": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
           "type": "string",
           "maxLength": 65536
         },
@@ -430,56 +349,605 @@
           "type": "string",
           "maxLength": 65536
         },
-        "program_id": {
-          "type": "string",
-          "maxLength": 65536
-        },
-        "qty": {
-          "type": "number"
-        },
         "quantity": {
           "type": "number"
         },
-        "quantityL": {
+        "qty": {
           "type": "number"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "trade_with_neighbourOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
         },
-        "quantity_bu": {
-          "type": "number",
-          "minimum": 0
+        "code": {
+          "type": "string"
         },
-        "quantity_kg": {
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
           "type": "number"
-        },
-        "supplier_id": {
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "notify_neighbour",
+    "description": "Record a pre-spray advance notice to a neighbour. A live notice discounts the drift-complaint odds for any spray completed within the published window (NEIGHBOUR_NOTIFICATION_WINDOW_DAYS) and is surfaced by get_community. Optional fieldId/cropId narrow the notice to a planned pass.",
+    "domain": "community",
+    "action": "notify_neighbour",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "notify_neighbourInput",
+      "description": "Record a pre-spray advance notice to a neighbour. A live notice discounts the drift-complaint odds for any spray completed within the published window (NEIGHBOUR_NOTIFICATION_WINDOW_DAYS) and is surfaced by get_community. Optional fieldId/cropId narrow the notice to a planned pass.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "neighbourId": {
           "type": "string",
           "maxLength": 65536
         },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
+        "neighbour_id": {
           "type": "string",
           "maxLength": 65536
         },
-        "work_order_id": {
+        "fieldId": {
           "type": "string",
           "maxLength": 65536
         },
-        "worker_id": {
+        "field_id": {
           "type": "string",
           "maxLength": 65536
         },
-        "year_index": {
-          "type": "number"
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "zone_id": {
+        "crop_id": {
           "type": "string",
           "maxLength": 65536
         }
       }
     },
     "outputSchema": {
-      "title": "trade_with_neighbourOutput",
+      "title": "notify_neighbourOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "share_equipment",
+    "description": "Lend a specific owned machine to a neighbour, or borrow one, under a loan with a due day. direction=lend earns the published custom-work rate; direction=borrow pays it. The fee is engine-derived; caller feeCents is ignored.",
+    "domain": "community",
+    "action": "share_equipment",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "share_equipmentInput",
+      "description": "Lend a specific owned machine to a neighbour, or borrow one, under a loan with a due day. direction=lend earns the published custom-work rate; direction=borrow pays it. The fee is engine-derived; caller feeCents is ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "neighbourId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbour_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "counterparty_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "managerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "manager_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "lend",
+            "borrow"
+          ],
+          "maxLength": 65536
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "lend",
+            "borrow"
+          ],
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbourMachineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbour_machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "feeCents": {
+          "type": "number"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "neighbourId"
+              ],
+              "properties": {
+                "neighbourId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "neighbour_id"
+              ],
+              "properties": {
+                "neighbour_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "counterpartyId"
+              ],
+              "properties": {
+                "counterpartyId": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
+            {
+              "required": [
+                "counterparty_id"
+              ],
+              "properties": {
+                "counterparty_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "share_equipmentOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "return_equipment",
+    "description": "Return a machine lent to a neighbour (or received from one) and close its open equipment loan; the machine becomes available again.",
+    "domain": "community",
+    "action": "return_equipment",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "return_equipmentInput",
+      "description": "Return a machine lent to a neighbour (or received from one) and close its open equipment loan; the machine becomes available again.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbourId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbour_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "counterparty_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "return_equipmentOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "donate",
+    "description": "Donate cash or product to a food bank or town with an owner-authorized actingAs. Sound unsellable lots are accepted; held, untraceable, residue-failed or unsound lots are refused. Daily intake is bounded. Standing is persisted and its donated portion is neutralized in NAV, so a gift books no NAV credit.",
+    "domain": "community",
+    "action": "donate",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "donateInput",
+      "description": "Donate cash or product to a food bank or town with an owner-authorized actingAs. Sound unsellable lots are accepted; held, untraceable, residue-failed or unsound lots are refused. Daily intake is bounded. Standing is persisted and its donated portion is neutralized in NAV, so a gift books no NAV credit.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "neighbourId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbour_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "recipient": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "qty": {
+          "type": "number"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "amount_cents": {
+          "type": "number"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "actingAs": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "neighbourId"
+              ],
+              "properties": {
+                "neighbourId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "neighbour_id"
+              ],
+              "properties": {
+                "neighbour_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "recipient"
+              ],
+              "properties": {
+                "recipient": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "donateOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "pay_town_permit",
+    "description": "Pay a municipal permit fee to a town neighbour. The fee is the published base fee times the town standing terms multiplier, so a friendlier town charges less and a hostile town more; the payment is an expense with no cash return.",
+    "domain": "community",
+    "action": "pay_town_permit",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "pay_town_permitInput",
+      "description": "Pay a municipal permit fee to a town neighbour. The fee is the published base fee times the town standing terms multiplier, so a friendlier town charges less and a hostile town more; the payment is an expense with no cash return.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "neighbourId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbour_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "counterparty_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "permitType": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "permit_type": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "actingAs": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "pay_town_permitOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "file_complaint",
+    "description": "The farm files a complaint against a neighbour within the published drift-distance radius (drift/odour/runoff/noise/trespass/crop_damage). This lowers that neighbour standing; use respond_to_complaint to answer a complaint filed against the farm.",
+    "domain": "community",
+    "action": "file_complaint",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "file_complaintInput",
+      "description": "The farm files a complaint against a neighbour within the published drift-distance radius (drift/odour/runoff/noise/trespass/crop_damage). This lowers that neighbour standing; use respond_to_complaint to answer a complaint filed against the farm.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "neighbourId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbour_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "counterparty_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "magnitude": {
+          "type": "number"
+        },
+        "evidence": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "evidenceId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "evidence_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "citation": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "neighbourId"
+              ],
+              "properties": {
+                "neighbourId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "neighbour_id"
+              ],
+              "properties": {
+                "neighbour_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "counterpartyId"
+              ],
+              "properties": {
+                "counterpartyId": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
+            {
+              "required": [
+                "counterparty_id"
+              ],
+              "properties": {
+                "counterparty_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "file_complaintOutput",
       "type": "object",
       "properties": {
         "ok": {

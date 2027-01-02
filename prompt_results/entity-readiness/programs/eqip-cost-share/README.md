@@ -16,34 +16,38 @@ readiness, re-derived from the current tree on 2026-12-29 for
 
 ## Verdict
 
-**Partially functional** — the EQIP path is live and state-bound for most of the
-loop (preapproval marker, field/practice binding, 50% share, CRP stacking
-conflict, one scheduled receivable settled once by `grantReceiptsNight`), but the
-"preapproval must precede practice work" gate is evadable, the cost basis is
-over-broad, and the conservation gate, practice scope and allocation band are
-only partially enforced. Runtime behaviour was **not** re-probed.
+**Enforced (implemented 2027-01-02)** — the original 2026-12-29 audit found the
+EQIP path partially functional (EQ-01..EQ-12). Every finding has since been
+fixed at the root cause and verified with targeted bun tests; the original audit
+stage evidence below is preserved for history. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-02)
+for the per-finding status and the pre/post implementation notes.
 
 - **Technical support result:** EQIP is exposed (`COST_SHARE_DEFINITIONS.eqip`
-  + `apply_grant` + `apply_eqip_preapproval`), reachable from `F-001`, and
-  settles through one state-bound path; coverage is partial because the
-  retroactive-preapproval loophole (EQ-03, High) and cost-basis overreach
-  (EQ-02, High) break two documented gates, and the calibrated lag, conservation
-  gate, practice scope and allocation helper diverge from the published terms.
-- **Economic result:** the 50% share is derived from state/practice cost, never
-  a caller-declared amount; the settlement is once-only and reaches cash and
-  NAV through `receivables`. The published lag band (60–120 days) is not what is
-  paid (live tool pays the band minimum, 60 days), and the fallback path prices
-  50% of a synthesized band cost. Not re-probed at runtime.
+  + `apply_grant` + `apply_eqip_preapproval`), reachable from `F-001`, and now
+  enforces every published gate: approval-day ordering (no retroactive
+  preapproval), practice allowlist, current-year conservation violations,
+  practice-matching cost evidence, cumulative per-field acreage, parcel-scoped
+  CRP conflict, the published band-midpoint lag (90 days), infrastructure
+  service-factor scaling, and `get_programs` EQIP state readout.
+- **Economic result:** the 50% share is derived from practice-scoped,
+  state-persisted cost (never a caller-declared amount; `declaredCostCents`
+  returns `CALLER_COST_REJECTED`); the settlement is once-only and reaches cash
+  and NAV through `receivables` after 90 days. `allocateExtendedPrograms`
+  remains a ranking helper only and is labelled `advisoryOnly: true`.
 
 ## Stage verdicts (section-3 stages)
 
-| Stage | Result | Headline evidence (all `source-verified`) |
+Rows show the **current post-implementation state**; the original audit gaps are
+recorded in each stage document and in `findings-and-fixes.md`.
+
+| Stage | Result | Headline evidence |
 |---|---|---|
-| 1. Program identity | Partial | `COST_SHARE_DEFINITIONS.eqip` has share 50, lag 60 (band min), per-acre rate 3,800 (band midpoint), conflicts `crp`; **no practice scope field exists** (EQ-07). |
-| 2. Preapproval | **Not enforced** | `apply_grant` returns `PRACTICE_BEFORE_APPROVAL` only when no preapproval exists **at claim time**; `apply_eqip_preapproval` never checks for completed work, so a retroactive preapproval succeeds (EQ-03, High). |
-| 3. Conservation gate | Partial | `evaluateExtendedProgram` returns `CONSERVATION_NONCOMPLIANCE`, but the live flag only inspects `crp_planting` violations, unscoped by year (EQ-06); the gate does not inspect the specific practice. |
-| 4. Stacking conflict | Functional (over-broad) | `programStackingConflict` includes `eqip:crp` and both `apply_grant` and `evaluateExtendedProgram` fire it; the conflict is farm-wide, not acreage-scoped (EQ-10). |
-| 5. Payment and provenance | Partial | Single state-derived share posts after the live lag; receivable is created and settled once by `grantReceiptsNight`; lag diverges from the band (EQ-01) and the cost basis is over-broad (EQ-02); `allocateExtendedPrograms` is advisory-only (EQ-04). |
+| 1. Program identity | Enforced | `COST_SHARE_DEFINITIONS.eqip` publishes share 50, lag 90 (band midpoint), per-acre rate 3,800, conflict `crp`, and the practice allowlist `EQIP_PRACTICES` (EQ-01, EQ-07). |
+| 2. Preapproval | Enforced | `apply_eqip_preapproval` refuses when practice work is already complete; claim compares the approval day to the earliest practice work order and refuses retroactive work (EQ-03). |
+| 3. Conservation gate | Enforced | `conservationCompliantForEqip` checks the current crop year's conservation violation kinds (`crp_planting`, manure, irrigation, spray) (EQ-06). |
+| 4. Stacking conflict | Enforced | Stacking conflict fires per claimed field parcel: `crp:<other-parcel>` no longer blocks, `crp:<field-parcel>` does (EQ-10). |
+| 5. Payment and provenance | Enforced | Live lag 90, practice/account-scoped cost basis, infrastructure service-factor scaling, cumulative acreage cap, `CALLER_COST_REJECTED`/`PREAPPROVAL_REQUIRED` reachable, advisory allocation labelled, `get_programs` EQIP readout (EQ-02, EQ-04, EQ-05, EQ-09, EQ-11, EQ-12). |
 
 ## Report contents
 

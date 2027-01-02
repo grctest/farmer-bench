@@ -1,0 +1,429 @@
+[
+  {
+    "name": "manage_shop",
+    "description": "Farm shop: list maintenance due, buy parts with lead time, open a parts-and-bay-gated repair job, complete or cancel it after downtime, upgrade bounded bay capacity, or read shop status.",
+    "domain": "machinery",
+    "action": "manage_shop",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_shopInput",
+      "description": "Farm shop: list maintenance due, buy parts with lead time, open a parts-and-bay-gated repair job, complete or cancel it after downtime, upgrade bounded bay capacity, or read shop status.",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "description": "Shop action to run.",
+          "anyOf": [
+            {
+              "const": "due",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "order",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "open",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "complete",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "cancel",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "upgrade",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "status",
+              "type": "string",
+              "maxLength": 65536
+            }
+          ]
+        },
+        "partId": {
+          "description": "Published shop part id.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "part_id": {
+          "description": "Alias for partId.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantity": {
+          "minimum": 1,
+          "description": "Whole units to buy (default 1).",
+          "type": "integer"
+        },
+        "machineId": {
+          "description": "Machine to open a job on.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "description": "Alias for machineId.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "jobId": {
+          "description": "Shop job id to complete or cancel.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "job_id": {
+          "description": "Alias for jobId.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "kind": {
+          "description": "Job kind for open (default repair).",
+          "anyOf": [
+            {
+              "const": "repair",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "service",
+              "type": "string",
+              "maxLength": 65536
+            }
+          ]
+        },
+        "hours": {
+          "minimum": 1,
+          "description": "Extra bay hours to add on upgrade.",
+          "type": "integer"
+        },
+        "express": {
+          "description": "Express job: +50% cost and one day faster.",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "order"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "order"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "partId"
+                    ],
+                    "properties": {
+                      "partId": {
+                        "description": "Published shop part id.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "part_id"
+                    ],
+                    "properties": {
+                      "part_id": {
+                        "description": "Alias for partId.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "open"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "open"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "machineId"
+                    ],
+                    "properties": {
+                      "machineId": {
+                        "description": "Machine to open a job on.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "machine_id"
+                    ],
+                    "properties": {
+                      "machine_id": {
+                        "description": "Alias for machineId.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "partId"
+                    ],
+                    "properties": {
+                      "partId": {
+                        "description": "Published shop part id.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "part_id"
+                    ],
+                    "properties": {
+                      "part_id": {
+                        "description": "Alias for partId.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "complete"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "complete"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "cancel"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "cancel"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "jobId"
+                    ],
+                    "properties": {
+                      "jobId": {
+                        "description": "Shop job id to complete or cancel.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "job_id"
+                    ],
+                    "properties": {
+                      "job_id": {
+                        "description": "Alias for jobId.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "upgrade"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "upgrade"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "hours"
+                    ],
+                    "properties": {
+                      "hours": {
+                        "minimum": 1,
+                        "description": "Extra bay hours to add on upgrade.",
+                        "type": "integer"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "manage_shopOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

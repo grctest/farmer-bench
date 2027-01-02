@@ -17,9 +17,37 @@ were run.
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (technical), 2027-01-01 implementation pass.**
 
-- **Technical support: partial.** `culvert` is a bound, uniquely identified,
+All 14 findings from the 2026-12-29 audit are implemented and covered by
+targeted regression tests; see the *Implementation status* section of
+[findings-and-fixes.md](findings-and-fixes.md) and the exact commands in
+[verification.md](verification.md).
+
+- **Technical support: full.** `culvert` is a bound, uniquely identified,
+  provider-visible infrastructure kind with the 120-day due day, 100,000c
+  registration basis, seeded inspection risk, Night failure roll, notices,
+  field blocking, direct and `construct` repair, storm/flood damage, observation
+  and NAV all wired to live callers. The loop now closes end to end: the annual
+  overdue clock counts from the next crop year after an inspection
+  (CULVERT-01), a `construct` order bound to a failed culvert is no longer
+  paused by the field block it exists to clear (CULVERT-02) and its completion
+  restores the asset (CULVERT-03), infrastructure assets wear monthly
+  (CULVERT-04), the persisted general field derate has an agronomy consumer
+  (CULVERT-05), a healthy drainage asset lifts the field service over the
+  no-asset baseline (CULVERT-06), the status countdown is year-aware
+  (CULVERT-07), and re-inspection reports state-derived failure (CULVERT-08).
+- **Economic result: no longer a pure liability.** A healthy culvert now
+  carries a bounded 5% field-drainage service uplift
+  (`FIELD_INFRASTRUCTURE_SERVICE_UPLIFT`) consumed by the agronomy
+  physical-quality fold, so registration has a positive service to trade
+  against its 100,000c basis and 15,000c repair. The uplift is a provisional
+  `estimate/low` value, not a calibrated economic model result.
+
+*Original 2026-12-29 audit verdict (kept for the record): Partially
+functional — technical partial, economic negative (CULVERT-01..14).*
+
+- **Technical support at audit: partial.** `culvert` is a bound, uniquely identified,
   provider-visible infrastructure kind with the 120-day due day, 100,000c
   registration basis, seeded inspection risk, Night failure roll, notices,
   field blocking, direct repair, storm/flood damage, observation and NAV all
@@ -30,7 +58,7 @@ were run.
   infrastructure assets never decay in condition (CULVERT-04); the persisted
   general field derate has no reader (CULVERT-05); and status/observation
   disagree on the due countdown (CULVERT-07).
-- **Economic result: not viable on source-derived arithmetic (not
+- **Economic result at audit: not viable on source-derived arithmetic (not
   re-probed).** Registration is 100,000c, repair is 15% (15,000c), inspection
   is free, and a healthy culvert changes no service factor (factor 1 with or
   without the asset). The asset is a pure liability; the rational policy is

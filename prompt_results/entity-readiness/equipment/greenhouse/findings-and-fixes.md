@@ -36,3 +36,39 @@ schema/document/helper drift).
 - Storm/flood damage reaches protected structures via
   `events.ts:1189` (`applyStructureWeatherDamage`) and
   `registry/infrastructure.ts:1017` (`protectAssetsFromFlood`).
+
+
+## Implementation status (2026-01-02)
+
+All thirteen findings were cross-checked against the current source and closed.
+Where an earlier worker had already implemented part of a finding, the current
+behaviour was verified and the acceptance test added/updated rather than
+re-implemented.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/agronomy.ts` zoned `fieldPestQuality` call now applies `greenhouseSettlementDiseaseFactor` over `protectedCoverShare`; `src/farmbench/engine/crop-zones.ts#zoneHarvestYieldPerAcre` and `ZoneHarvestInput` accept and apply `protectedYieldFactor`; `src/farmbench/engine/crop-zone-commit.ts` passes `protectedYieldFactor(field)` into the zoned harvest, preview and `harvestZone` input | `bun test tests/unit/entity-readiness/equipment-greenhouse.test.ts` GH-13 "F-01 zoned harvest applies the protected yield lift" |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/greenhouse-climate.ts#scoutGreenhouse` derives sticky pressure from the larger of the degree-hour integral and `greenhouseDiseaseFactor − 1` (stored humidity disease state) | GH-13 "F-02 humid cover raises sticky-card pressure" |
+| F-03 | Medium | Implemented and verified | Current `repair_structure` allows a direct bounded repair of a protected structure with no prior loader construct order (storm-damaged covers require a crew and return `NO_CREW` naming `hire_worker`); the structure failure alert/notice now points at a reachable tool; `greenhouse-climate.ts` notices unchanged | GH-07 + GH-13 "F-03 repair_structure restores a damaged cover without a construct order"; probe showed repair reached the cash gate with no construct precondition |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/greenhouse-climate.ts#greenhouseFrostBufferC` returns 0 frost buffer while a heater fault is active on a heat/closed cover; `src/farmbench/engine/agronomy.ts` feeds it into both whole-field and zone kill gates | GH-13 "F-04 a heater fault removes the frost buffer on a heated cover" |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/greenhouse.ts` omits `targetHumidityPct` when absent (engine default keeps the stored target) — confirmed in current source | GH-13 "F-05 changing mode keeps a stored humidity target" |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/beneficials.ts#releaseBeneficials` prices on `protectedCoverAcres` when covered (already present); `src/farmbench/engine/greenhouse-climate.ts` adds `chargeGreenhouseOwnerHours`, `GREENHOUSE_SCOUT_OWNER_HOURS` and `GREENHOUSE_BENEFICIAL_RELEASE_OWNER_HOURS`, failing with `INSUFFICIENT_LABOR` when the owner day is full | GH-13 "F-06 owner hours are charged and under-cover release prices covered acres" |
+| F-07 | Medium | Implemented and verified | `src/farmbench/engine/transplants.ts#transplantBenchCapacityCells` / `TRANSPLANT_CELLS_PER_COVERED_ACRE` (100,000 cells/ac), `BENCH_CAPACITY_EXCEEDED`; `crop-animal-expansion.ts` raise rejection carries `benchCapacityCells` + `reason`; `manage_greenhouse status` publishes `transplantBenchCells` | GH-13 "F-07 transplant bench scales with covered acres and refuses overflow" |
+| F-08 | Medium | Implemented and verified | `energyRateCentsPerNight` is published by `manage_greenhouse status` (`registry/greenhouse.ts`) and the field observation (`observe.ts`); irrigation/lighting setpoints remain outside the seam as the finding makes them conditional on extending it | GH-13 "F-08 status publishes the nightly energy rate"; GH-06 |
+| F-09 | Low | Implemented and verified | `enableGreenhouseClimate` stamps `lastScoutDay = clock.day − 3` so the first scout is allowed immediately; subsequent scouts keep the three-day cooldown | GH-04 updated; `tests/unit/engine/greenhouse-climate.test.ts` cadence test updated |
+| F-10 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` greenhouse block uses `greenhouseSettlementDiseaseFactor` (confirmed in current source) | GH-13 F-08/GH-06 read; existing observation assertions |
+| F-11 | Low | Implemented and verified | `src/farmbench/tools/registry/greenhouse.ts` declares an explicit closed `inputSchema` (`additionalProperties: false`) with only the honoured keys | GH-13 "F-11 manage_greenhouse advertises a closed schema"; GH-11 |
+| F-12 | Low | Implemented and verified | Structure sale is the structure auction path: `sell_structure` prices from `structureSaleGrossCents` and settles with `auctionSettlement` (commission + transport); `auctionRealisedGrossCents` remains machine-only by design | GH-10 + GH-13 F-08/GH-10 destroyed-cover resale |
+| F-13 | Low | Implemented and verified | `applyStructureConstruction` allows multiple construct orders per year up to `STRUCTURE_CONSTRUCT_MAX_YEAR_GAIN_PCT = 40`; `repair_structure` also restores up to 25 points directly (confirmed in current source) | GH-13 F-03 repair test; source cross-check |
+
+### Intentional behavior changes
+
+- The first `manage_greenhouse action=scout` right after `action=enable` now
+  succeeds instead of being refused for three days (F-09); later scouts remain
+  gated by the three-day cadence.
+- Scouting and biological-control releases consume owner hours
+  (`wellbeing.workedHoursToday`) and can fail with `INSUFFICIENT_LABOR`.
+- A heater fault on a heat/closed greenhouse zeroes its frost buffer until the
+  fault clears or is serviced (F-04).
+- Oversized transplant batches now fail with `BENCH_CAPACITY_EXCEEDED` above
+  100,000 cells per covered acre (F-07).

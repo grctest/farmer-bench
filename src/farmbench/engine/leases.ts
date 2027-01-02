@@ -9,6 +9,7 @@ export {
   landlordStandingDelta,
   leaseInstallments,
   leaseNoticeRequiredDay,
+  leaseNoticeTermYearIndex,
   missedNoticeRecurrenceDay,
 } from './lease-shared.ts';
 

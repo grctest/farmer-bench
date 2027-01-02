@@ -1,2 +1,2 @@
-v6:9ec865b56f57eac07532992ab23897d9cec8d91e
-{"path":"src/farmbench/tools/registry/workforce.ts","symbols":[{"name":"workforceToolEntries","kind":"const","startLine":36,"endLine":343,"signature":"const workforceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3388360000026296,"hashMs":0.04111999999440741,"cacheReadMs":2.2932769999970333,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.0606360000019777}}
+v6:d34d53b1dabe1249e8e7564b9173519eed84cb02
+{"path":"src/farmbench/tools/registry/workforce.ts","symbols":[{"name":"workforceToolEntries","kind":"const","startLine":38,"endLine":393,"signature":"const workforceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":7.329195000005711,"hashMs":0.04161000000021886,"cacheReadMs":5.417442999998457,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":3.22413200000301}}

@@ -31,6 +31,7 @@ import {
   mastitisRiskFromMissedMilking,
   mastitisSccUplift,
   milkLitresToUnits,
+  milkUnitsToLitres,
   rebreedingStatus,
   tankDumpNotice,
 } from './dairy-operations.ts';
@@ -742,11 +743,12 @@ function finalizeHerdTick(input: {
         [
           { accountId: 'losses', direction: 'debit', amountCents: lossCents },
           {
-            accountId: 'livestock_sales',
+            accountId: 'owner_equity',
             direction: 'credit',
             amountCents: lossCents,
           },
         ],
+        `DUMPED-MILK:${herd.id}:${context.completedClock.yearIndex}-${context.completedClock.day}-${context.completedClock.phase}`,
       );
     }
   }
@@ -770,13 +772,29 @@ function finalizeHerdTick(input: {
         [
           { accountId: 'losses', direction: 'debit', amountCents: lossCents },
           {
-            accountId: 'livestock_sales',
+            accountId: 'owner_equity',
             direction: 'credit',
             amountCents: lossCents,
           },
         ],
+        `TANK-OVERFLOW:${herd.id}:${context.completedClock.yearIndex}-${context.completedClock.day}-${context.completedClock.phase}`,
       );
     }
+    const overflowL =
+      Math.round(milkUnitsToLitres(tankOverflowUnits) * 100) / 100;
+    notices.push({
+      id: uniqueNoticeId(
+        `NOTICE-TANK-FULL-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+        notices,
+      ),
+      day: context.completedClock.day,
+      yearIndex: context.completedClock.yearIndex,
+      phase: context.completedClock.phase,
+      code: 'TANK_FULL',
+      message:
+        `Bulk tank full: ${herd.id} milk overflowed ${overflowL} L and was lost; ` +
+        'sell productId=milk to free headroom',
+    });
   }
   const breedingTag = herdBreedingSpecies(herd.speciesId);
   if (night && breedingTag !== null && herd.breeding?.status !== 'bred') {

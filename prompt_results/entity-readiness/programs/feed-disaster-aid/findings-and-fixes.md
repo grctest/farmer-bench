@@ -194,3 +194,34 @@ resolved.
   declaration (**source-verified**, see `verification.md`).
 - No Critical or High finding remains in the current source.
 
+
+
+---
+
+## Implementation status (post-remediation, 2027-01-02)
+
+All finding IDs below were re-checked against the current tree and closed with code + a
+regression test that was executed. The verification commands are recorded in
+[verification.md](verification.md).
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| FD-02 | Medium | **Implemented and verified** | `engine/disaster-aid.ts#evaluateDisasterAid` returns the unclamped `reportedDay + DISASTER_AID_LAG_DAYS`; claim handler rollover computes `dueYearIndex`/`dueDay` | `tests/unit/tools/feed-disaster-aid-readiness.test.ts` FD-02: day-350 → dueDay 30 next year and `grantReceiptsNight` pays there; day-320 → dueDay 365 same year; day-364 → next year dueDay 44 |
+| FD-03 | Medium | **Implemented and verified** | `engine/disaster-aid.ts#aidAcreageCeilingFor`, `AidFiling.fieldId`, `evaluateDisasterAid` field-ceiling check; `tools/registry/logistics.ts#file_disaster_aid_documents` accepts `fieldId`/`field_id`, validates the field, persists it, rejects acres over the field ceiling; `farmAcreageForAid` sums `max(acres, pastureAcres)` (`input-schema-fallbacks.ts` exposes `fieldId`) | FD-03 tests: pasture is not double-counted; a 10-acre field rejects a 100-acre filing with `INVALID_ACRES` and stores 10; whole-farm 40-acre filing pays `40 × 12,000 = 480,000` |
+| FD-04 | Medium | **Implemented and verified** | `tools/registry/logistics.ts#file_disaster_aid_documents` resolves `aidRequiredDocuments(kind)` and persists the filing; `evaluateDisasterAid` and `disasterAidStatus` use the same per-kind set | FD-04 tests: feed pair and grazing pair both `OK`; missing `loss_evidence` → `MISSING_DOCUMENT`; unknown document id → `VALIDATION_ERROR` with no filing mutation |
+| FD-05 | Medium | **Implemented and verified** | `engine/disaster-aid.ts#disasterAidStatus` emits one row per active qualifying event (`startTick <= clock.ticks < expiresAtTick`), filed or not, with `missingDocuments`, `daysToNoticeDeadline` and `enablingTool`; `tools/registry/quotes.ts#get_disaster_aid_status` description updated | FD-05 tests: active unfiled event row has required/missing docs, positive deadline, `claimed: false`; after filing a single row; after claim `claimed: true`; status never posts ledger entries |
+| FD-06 | Low | **Implemented and verified** | `tools/registry/quotes.ts#getDisasterAidStatus` validates `kind` against `DISASTER_AID_KINDS` and returns `VALIDATION_ERROR` with `allowed` | FD-06 tests: `grazing`/`feed` return their sets; `kind: 'grazing_disaster'` → `VALIDATION_ERROR` with `allowed: ['feed','grazing']` |
+| FD-07 | Low | **Implemented and verified** | `tools/registry/programs.ts#DISASTER_PROGRAMS` uses `DISASTER_AID_LAG_DAYS` for `feed_disaster`/`grazing_disaster`; `deadlineDay` commented as closure-only metadata; `DISASTER_PROGRAMS` exported for the test | FD-07 tests: `paymentLagDays === DISASTER_AID_LAG_DAYS`, feed documents match, `apply_grant('feed_disaster')` → `UNSUPPORTED` with `enablingTool: 'claim_disaster_aid'` |
+| FD-08 | Low | **Implemented and verified** | `tools/registry/disaster-aid.ts` claim handler adopts `filing.acres` when `acres` is absent or 0; any other value must still match | FD-08 tests: claim with no `acres` pays `filing.acres × rate`; 4 and 11 acre claims return `INVALID_ACRES` and post no ledger entry |
+| FD-09 | Low | **Implemented and verified** | `claim_disaster_aid` input schema rejects `rate` as an additional property; the handler also returns `VALIDATION_ERROR` if `rate` reaches it directly | FD-09 tests: handler `rate: 999_000` → `VALIDATION_ERROR` with no state change; `validateToolArgs` rejects `rate` with `unsupportedArgs: ['rate']` |
+
+### Notes
+
+- `FD-01` (notice laundering), `FD-03` cross-bucket key and `FD-07` rate/pool references
+  were already resolved in the pre-existing tree and remain covered by the existing tests.
+- `disasterRecoveryView` remains kind-agnostic (it serves both aid kinds and compound
+  campaign events), so its document checklist continues to publish the union of
+  `REQUIRED_AID_DOCUMENTS`; the per-kind rule is enforced on the live
+  filing/status/claim path.
+- No latent behavior was left unverified: every finding above has an executed test in
+  `tests/unit/tools/feed-disaster-aid-readiness.test.ts` or `tests/disaster-aid-cap.test.ts`.

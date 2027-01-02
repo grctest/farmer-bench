@@ -23,6 +23,16 @@ import {
   type SharedConsumptionOutlet,
   sharedOutletLotBlock,
 } from './food-safety.ts';
+import {
+  DEFAULT_FROST_HARDINESS_C,
+  FROST_CROP_HARDINESS_C,
+  frostHardinessForCrop,
+  isFrostTenderCrop,
+} from './frost-hardiness.ts';
+import {
+  PUMP_DEPENDENT_ORDER_BLOCKED_CODE,
+  pumpDependentOrdersGate,
+} from './infrastructure-assets.ts';
 import { postLedgerEntry } from './ledger.ts';
 import { failWorkOrder, type WorkOrderState } from './scheduler/work-orders.ts';
 import type { FieldState as FieldStateDecl } from './state/field-state.ts';
@@ -42,12 +52,6 @@ import {
   variableIrrigationFactor,
   withIrrigationSettlement,
 } from './variable-irrigation.ts';
-import {
-  DEFAULT_FROST_HARDINESS_C,
-  FROST_CROP_HARDINESS_C,
-  frostHardinessForCrop,
-  isFrostTenderCrop,
-} from './weather.ts';
 
 declare module './state/field-state.ts' {
   interface FieldState {
@@ -105,7 +109,7 @@ export const DEFAULT_ANNUAL_LIMIT_ML = 25;
 export const DEFAULT_WELL_FLOW_LPM = 3_000;
 
 /** Provisional pumping energy per megalitre at perfect efficiency. */
-export const DEFAULT_ENERGY_KWH_PER_ML = 1.8;
+export const DEFAULT_ENERGY_KWH_PER_ML = 30;
 
 /** Proportional pumping-energy uplift at full drought severity (percent). */
 export const DROUGHT_ENERGY_UPLIFT_PCT = 35;
@@ -150,6 +154,15 @@ function catalogWaterSourceForType(
   ) as CatalogWaterSource | undefined;
 }
 
+function catalogWaterSourceForId(
+  sourceId: string | undefined,
+): CatalogWaterSource | undefined {
+  if (sourceId === undefined) return undefined;
+  return waterCatalogData.sources.find((source) => source.id === sourceId) as
+    | CatalogWaterSource
+    | undefined;
+}
+
 /** Allocated megalitres of a held right, honouring the foundation allocation seam. */
 function allocatedMlForRight(right: WaterAllocationState): number {
   return Math.max(0, right.allocationMl ?? right.annualLimitMl);
@@ -160,11 +173,27 @@ function curtailmentShareForRight(right: WaterAllocationState): number {
   return clamp((right.curtailmentPct ?? 0) / 100, 0, 1);
 }
 
-/** Remaining volume of a held right after curtailment and use. */
-export function remainingMlForRight(right: WaterAllocationState): number {
+/**
+ * Remaining volume of a held right after curtailment, drought cut and use.
+ * The drought cut is applied to the annual allocation through the same
+ * source-graded availability curve that caps daily well capacity, so a
+ * surface right cannot dribble its full annual volume at a drought severity
+ * that has already closed the source.
+ */
+export function remainingMlForRight(
+  right: WaterAllocationState,
+  droughtSeverity = 0,
+): number {
+  const availability = droughtAvailabilityForSource(
+    right.sourceType,
+    droughtSeverity,
+    right.sourceId,
+  );
   return Math.max(
     0,
-    allocatedMlForRight(right) * (1 - curtailmentShareForRight(right)) -
+    allocatedMlForRight(right) *
+      (1 - curtailmentShareForRight(right)) *
+      availability -
       right.usedMl,
   );
 }
@@ -177,12 +206,19 @@ export function remainingMlForRight(right: WaterAllocationState): number {
 function droughtAvailabilityForSource(
   sourceType: WaterAllocationState['sourceType'],
   droughtSeverity: number,
+  sourceId?: string,
 ): number {
   const severity = clamp(droughtSeverity, 0, 1);
-  const source = catalogWaterSourceForType(sourceType);
-  return source === undefined
-    ? 1 - severity * 0.25
-    : waterSourceDroughtAvailability(source, severity);
+  const source =
+    catalogWaterSourceForId(sourceId) ?? catalogWaterSourceForType(sourceType);
+  if (source !== undefined) {
+    return waterSourceDroughtAvailability(source, severity);
+  }
+  // Catalog rows may not exist for a source type carried by a legacy or
+  // state-seeded right: mirror the catalog's per-type curve so a reclaimed
+  // right keeps its 10% cut instead of falling through to the well curve.
+  if (sourceType === 'reclaimed') return 1 - severity * 0.1;
+  return 1 - severity * 0.25;
 }
 
 /**
@@ -239,6 +275,30 @@ function normalizeWater(
   };
 }
 
+/**
+ * Read-only year rollover for status readouts: use belongs to the current crop
+ * year only, so a `usedMl` stamped in an earlier crop year is reported as zero
+ * without mutating state. A state that has not been year-stamped yet (a
+ * hand-built or mid-first-season fixture) keeps its use, matching the write
+ * path's once-per-year normalisation. Never writes state.
+ */
+export function normalisedWaterForYear(
+  water: WaterState | undefined,
+  yearIndex: number,
+  day = 1,
+): WaterState {
+  if (water === undefined) {
+    return { rights: [], wells: [], irrigationEvents: [] };
+  }
+  if (
+    water.lastIrrigationYearIndex === undefined ||
+    water.lastIrrigationYearIndex === yearIndex
+  ) {
+    return water;
+  }
+  return normalizeWater(water, yearIndex, day);
+}
+
 /** Default right. */
 function defaultRight(
   field: FieldState,
@@ -247,6 +307,7 @@ function defaultRight(
   return {
     id: permitId(field.id),
     sourceType: 'well',
+    implicit: true,
     acres: field.acres,
     annualLimitMl: DEFAULT_ANNUAL_LIMIT_ML,
     usedMl: 0,
@@ -303,11 +364,22 @@ export function ensureFieldWater(
     if (!parcelSupportsIrrigation(parcelFeatures)) return undefined;
     right = defaultRight(field, yearIndex);
     rights.push(right);
-  } else if (
-    right.expiresYearIndex !== undefined &&
-    right.expiresYearIndex < yearIndex
-  ) {
-    return undefined;
+  } else {
+    // A held right never overrides an explicitly unserviced parcel: an
+    // explicit feature list without pivot/home_yard is refused, while an
+    // absent list (legacy save) keeps compatibility.
+    if (
+      parcelFeatures !== undefined &&
+      !parcelSupportsIrrigation(parcelFeatures)
+    ) {
+      return undefined;
+    }
+    if (
+      right.expiresYearIndex !== undefined &&
+      right.expiresYearIndex <= yearIndex
+    ) {
+      return undefined;
+    }
   }
   const wellIndex = wells.findIndex((well) => well.id === wellId(field.id));
   let well = wellIndex >= 0 ? wells[wellIndex] : undefined;
@@ -352,10 +424,11 @@ export function acquireWaterRight(
   const right: WaterAllocationState = {
     id: permitId(field.id),
     sourceType: source.sourceType,
+    sourceId: source.id,
     acres: field.acres,
     annualLimitMl: source.annualLimitMl,
     usedMl: Math.min(priorRight?.usedMl ?? 0, source.annualLimitMl),
-    priorityYear: yearIndex,
+    priorityYear: priorRight?.priorityYear ?? yearIndex,
     expiresYearIndex: yearIndex + Math.max(1, years),
   };
   const well: WellCapacityState = {
@@ -395,6 +468,7 @@ export function wellCapacityMm(
   acres: number,
   droughtSeverity = 0,
   sourceType: WaterAllocationState['sourceType'] = 'well',
+  sourceId?: string,
 ): number {
   if (!Number.isFinite(well.capacityLpm) || well.capacityLpm <= 0) {
     throw new RangeError('well capacity must be finite and positive');
@@ -404,6 +478,7 @@ export function wellCapacityMm(
   const availability = droughtAvailabilityForSource(
     sourceType,
     droughtSeverity,
+    sourceId,
   );
   const litresPerDay =
     Math.max(0, well.capacityLpm) * 1_440 * condition * availability;
@@ -751,8 +826,10 @@ export type IrrigationFeasibility =
       readonly ok: false;
       readonly code:
         | 'NO_WATER_RIGHT'
+        | 'WATER_RIGHT_EXPIRED'
         | 'WATER_RIGHT_ACREAGE_EXCEEDED'
         | 'WATER_RIGHT_EXCEEDED'
+        | 'SOURCE_UNAVAILABLE_DROUGHT'
         | 'WELL_CAPACITY_EXCEEDED'
         | 'PIPE_BURST_ACTIVE'
         | 'SOIL_SATURATED'
@@ -777,7 +854,7 @@ export function checkIrrigationFeasibility(
   }
   // Single burst-pipe gate shared with soil-water settlement: a burst system
   // is refused here with the same stamp `applyIrrigateCompletion` reads.
-  const burstGate = applyBurstFromField(input.field, {
+  const burstGate = pipeBurstIrrigationGate(input.field, {
     yearIndex: input.yearIndex,
     day: input.day,
     phase: 'afternoon',
@@ -801,10 +878,38 @@ export function checkIrrigationFeasibility(
     input.day,
   );
   if (resolved === undefined) {
+    // An expired held right is a distinct condition from never holding one: it
+    // matches the code `applyIrrigateCompletion` and the observation use, so
+    // order time and settlement speak the same refusal for the same state.
+    const heldRight = (input.water?.rights ?? []).find(
+      (candidate) => candidate.id === permitId(input.field.id),
+    );
+    const expired =
+      heldRight?.expiresYearIndex !== undefined &&
+      heldRight.expiresYearIndex <= input.yearIndex;
+    if (expired) {
+      return {
+        ok: false,
+        code: 'WATER_RIGHT_EXPIRED',
+        data: {
+          fieldId: input.field.id,
+          permitId: permitId(input.field.id),
+          expiresYearIndex: heldRight?.expiresYearIndex,
+          reason: 'water right expired',
+          enablingTool: 'buy_water_right',
+          remedies: ['buy_water_right'],
+        },
+      };
+    }
     return {
       ok: false,
       code: 'NO_WATER_RIGHT',
-      data: { fieldId: input.field.id, reason: 'no water right on this field' },
+      data: {
+        fieldId: input.field.id,
+        reason: 'no water right on this field',
+        enablingTool: 'buy_water_right',
+        remedies: ['buy_water_right'],
+      },
     };
   }
   const { water, right, well } = resolved;
@@ -821,6 +926,8 @@ export function checkIrrigationFeasibility(
         waterMm: soil.waterMm,
         fieldCapacityMm: soil.fieldCapacityMm,
         reason: 'soil is already at field capacity',
+        enablingTool: null,
+        remedies: ['wait_for_et', 'wait_for_drainage'],
       },
     };
   }
@@ -838,6 +945,8 @@ export function checkIrrigationFeasibility(
         waterMm: soil.waterMm,
         wiltingPointMm: soil.wiltingPointMm,
         reason: 'no standing crop to irrigate below wilting point',
+        enablingTool: 'plant_field',
+        remedies: ['plant_field'],
       },
     };
   }
@@ -850,11 +959,38 @@ export function checkIrrigationFeasibility(
         permitId: right.id,
         permittedAcres: right.acres,
         requestedAcres: input.acres,
+        enablingTool: 'buy_water_right',
+        remedies: ['buy_water_right'],
+        reason:
+          'the right covers fewer acres than requested; buy a whole-field right',
+      },
+    };
+  }
+  const droughtSeverity = clamp(input.droughtSeverity ?? 0, 0, 1);
+  const droughtAvailability = droughtAvailabilityForSource(
+    right.sourceType,
+    droughtSeverity,
+    right.sourceId,
+  );
+  if (droughtAvailability <= 0) {
+    return {
+      ok: false,
+      code: 'SOURCE_UNAVAILABLE_DROUGHT',
+      data: {
+        fieldId: input.field.id,
+        permitId: right.id,
+        sourceType: right.sourceType,
+        droughtSeverity,
+        availabilityFactor: droughtAvailability,
+        enablingTool: 'get_water_status',
+        remedies: ['wait_for_drought_end', 'switch_source'],
+        reason:
+          'the active drought has closed this source; wait for the drought to end or switch source',
       },
     };
   }
   const remainingRightMm =
-    (remainingMlForRight(right) * LITRES_PER_ML) /
+    (remainingMlForRight(right, droughtSeverity) * LITRES_PER_ML) /
     (input.acres * LITRES_PER_ACRE_MM);
   if (input.mm > remainingRightMm + 1e-9) {
     return {
@@ -865,6 +1001,10 @@ export function checkIrrigationFeasibility(
         permitId: right.id,
         remainingMm: remainingRightMm,
         requestedMm: input.mm,
+        enablingTool: 'buy_water_right',
+        remedies: ['wait_for_next_crop_year', 'buy_larger_limit_source'],
+        reason:
+          'annual allocation is exhausted; wait for the crop-year reset or buy a larger-limit source',
       },
     };
   }
@@ -872,12 +1012,14 @@ export function checkIrrigationFeasibility(
     wellCapacityMm(
       well,
       input.acres,
-      clamp(input.droughtSeverity ?? 0, 0, 1),
+      droughtSeverity,
       right.sourceType,
+      right.sourceId,
     ) -
     pumpedTodayLitres(water, input.field.id, input.yearIndex, input.day) /
       (input.acres * LITRES_PER_ACRE_MM);
   if (input.mm > capacityMm + 1e-9) {
+    const droughtCurtailed = droughtAvailability < 1;
     return {
       ok: false,
       code: 'WELL_CAPACITY_EXCEEDED',
@@ -887,10 +1029,14 @@ export function checkIrrigationFeasibility(
         remainingCapacityMm: Math.max(0, capacityMm),
         requestedMm: input.mm,
         suggestedMm: Math.max(0, Math.floor(capacityMm * 100) / 100),
-        enablingTool: 'irrigate_field',
-        remedies: ['reduce_mm', 'split_across_days', 'end_drought'],
+        enablingTool: droughtCurtailed ? 'get_water_status' : 'irrigate_field',
+        remedies: droughtCurtailed
+          ? ['reduce_mm', 'split_across_days', 'wait_for_drought_end']
+          : ['reduce_mm', 'split_across_days'],
         reason:
-          'well cannot deliver the requested depth today; reduce the pass, split it across days, or wait out the drought cut',
+          right.sourceType === 'surface'
+            ? 'surface source cannot deliver the requested depth today; reduce the pass, split it across days, or wait out the drought cut'
+            : 'well cannot deliver the requested depth today; reduce the pass, split it across days, or wait out the drought cut',
       },
     };
   }
@@ -982,6 +1128,19 @@ export const IRRIGATION_STAGE_WEIGHTS: Readonly<Record<string, number>> = {
 };
 
 /**
+ * Crop-independent stage bands shared by every stand: seedlings waterlog
+ * easily (0.7) and mature/failed stands carry little yield value (0.5).
+ */
+export const IRRIGATION_STAGE_FALLBACK_WEIGHTS: Readonly<
+  Record<string, number>
+> = {
+  planted: 0.7,
+  emergence: 0.7,
+  mature: 0.5,
+  failed: 0.5,
+};
+
+/**
  * Water-value weight for a crop at a growth stage. Seedlings waterlog easily
  * (0.7); named peaks (tasseling, pod fill, bulking, canopy, flowering) score
  * above 1 so the same mm inside the peak window is worth more.
@@ -993,9 +1152,7 @@ export function irrigationStageWeight(
   if (cropId === undefined || stage === undefined) return 1;
   const peak = IRRIGATION_STAGE_WEIGHTS[`${cropId}:${stage}`];
   if (peak !== undefined) return peak;
-  if (stage === 'planted' || stage === 'emergence') return 0.7;
-  if (stage === 'mature' || stage === 'failed') return 0.5;
-  return 1;
+  return IRRIGATION_STAGE_FALLBACK_WEIGHTS[stage] ?? 1;
 }
 
 /** Structured irrigation window advice exchanged between water rights callers. */
@@ -1024,12 +1181,17 @@ export function irrigationWindowAdvice(
       : Object.entries(IRRIGATION_STAGE_WEIGHTS).filter(([key]) =>
           key.startsWith(prefix),
         );
-  const stageWeights = Object.fromEntries(
-    cropWeights.map(([key, value]) => [
-      key.slice(prefix === undefined ? 0 : prefix.length),
-      value,
-    ]),
-  ) as Readonly<Record<string, number>>;
+  // Publish the full ladder: the crop-independent fallback bands are part of
+  // the same advice an agent reads to time a pass, not hidden in the helper.
+  const stageWeights = {
+    ...IRRIGATION_STAGE_FALLBACK_WEIGHTS,
+    ...Object.fromEntries(
+      cropWeights.map(([key, value]) => [
+        key.slice(prefix === undefined ? 0 : prefix.length),
+        value,
+      ]),
+    ),
+  } as Readonly<Record<string, number>>;
   const peakStages = Object.entries(stageWeights)
     .filter(([, value]) => value > 1)
     .map(([stageName]) => stageName)
@@ -1293,15 +1455,22 @@ export function applyBurstFromField(
 
 /**
  * True when a field carries an irrigation system that must be winterised: an
- * existing water right on record, or a pivot whose uniformity state is
- * tracked. Dryland fields have nothing to burst.
+ * existing water right on record, a pivot whose uniformity state is tracked, or
+ * a catalog parcel feature that provisions a pivot (`irrigation_pivot`). The
+ * feature check keeps a freshly acquired pivot field serviceable before the
+ * lazy water right is materialised. Dryland fields have nothing to burst.
  */
 export function hasIrrigationSystem(input: {
   readonly water?: WaterState;
   readonly fieldId: string;
   readonly pivotUniformityPct?: number;
+  readonly parcelFeatures?: readonly string[];
 }): boolean {
   if (input.pivotUniformityPct !== undefined) return true;
+  // Only a pivot parcel feature provisions an irrigation system to winterise.
+  // A `home_yard` parcel carries the legacy farmstead well (a stock-water
+  // right), not an irrigation system, so it stays a dryland field here.
+  if (input.parcelFeatures?.includes('irrigation_pivot') === true) return true;
   return (
     (input.water?.rights ?? []).some(
       (right) => right.id === `WR-${input.fieldId}`,
@@ -1333,17 +1502,31 @@ export function applyWinteriseCompletion(
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
   const fields = [...state.fields];
+  // Bind the field stamp to the owned pivot when one backs the winterisation:
+  // the order's bound machine wins, else the pivot installed on that field.
+  const pivot =
+    state.machinery?.machines.find(
+      (machine) =>
+        machine.equipmentId === 'irrigation_pivot' &&
+        machine.machineId === order.machineId,
+    ) ??
+    state.machinery?.machines.find(
+      (machine) =>
+        machine.equipmentId === 'irrigation_pivot' &&
+        machine.installedFieldId === field.id,
+    );
   fields[fieldIndex] = {
     ...field,
     winterisedYearIndex: completedClock.yearIndex,
     winterisedDay: completedClock.day,
+    ...(pivot === undefined ? {} : { winterisedMachineId: pivot.machineId }),
   };
   return { ...state, fields };
 }
 
 /**
- * Single frost-hardiness authority (°C) re-exported from engine/weather.ts, which
- * holds the literal; extend that table instead of adding a per-crop switch.
+ * Single frost-hardiness authority (°C) re-exported from engine/frost-hardiness.ts,
+ * which holds the literal; extend that table instead of adding a per-crop switch.
  */
 export {
   DEFAULT_FROST_HARDINESS_C,
@@ -1830,12 +2013,50 @@ export function applyIrrigateCompletion(
   );
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
+  // Replay guard: an already-settled order is an idempotent no-op, so a
+  // duplicate completion cannot append a second IRR event or electricity debit.
+  if (
+    (state.water?.irrigationEvents ?? []).some(
+      (event) => event.id === `IRR-${order.id}`,
+    )
+  ) {
+    return state;
+  }
+  // Paired pump/well gate: a pump that fails after the order was dispatched
+  // must fail the settlement instead of booking water and energy. The order is
+  // refused with the shared gate code and a repair path, leaving soil water
+  // and the ledger untouched (a matching Night notice is the exposure log).
+  const pumpGate = pumpDependentOrdersGate(state, field.id);
+  if (pumpGate.blocked) {
+    const notice: NoticeState = {
+      id: uniqueNoticeId(
+        `NOTICE-${PUMP_DEPENDENT_ORDER_BLOCKED_CODE}-${order.id}`,
+        state.notices,
+      ),
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: PUMP_DEPENDENT_ORDER_BLOCKED_CODE,
+      message:
+        `Irrigation ${order.id} on ${field.id} blocked: failed pump ` +
+        `${pumpGate.failedPumpAssetIds.join(', ') || 'none'} / failed well ` +
+        `${pumpGate.failedWellAssetIds.join(', ') || 'none'}; use ${pumpGate.enablingTool}`,
+      enablingTool: pumpGate.enablingTool,
+    };
+    return failIrrigationOrder(
+      state.notices.some((entry) => entry.id === notice.id)
+        ? state
+        : { ...state, notices: [...state.notices, notice] },
+      order,
+      PUMP_DEPENDENT_ORDER_BLOCKED_CODE,
+    );
+  }
   const callerInputs = resolveIrrigationCallerInputs(
     effectData as Readonly<Record<string, unknown>>,
   );
   // Physical gate: a burst system cannot take water until repaired, via the single
   // shared burst-pipe gate. No permit usage, soil water or energy is booked.
-  const burstGate = applyBurstFromField(field, completedClock);
+  const burstGate = pipeBurstIrrigationGate(field, completedClock);
   if (burstGate.blocked) {
     const notice: NoticeState = {
       id: uniqueNoticeId(`NOTICE-PIPE-BURST-GATE-${order.id}`, state.notices),
@@ -1846,6 +2067,7 @@ export function applyIrrigateCompletion(
       message:
         `Irrigation ${order.id} blocked on ${field.id}: burst pipe active ` +
         `until day ${burstGate.data.burstUntilDay}; call repair_burst_pipe`,
+      enablingTool: 'repair_burst_pipe',
     };
     return state.notices.some((entry) => entry.id === notice.id)
       ? state
@@ -1864,7 +2086,7 @@ export function applyIrrigateCompletion(
     );
     const expired =
       heldRight?.expiresYearIndex !== undefined &&
-      heldRight.expiresYearIndex < completedClock.yearIndex;
+      heldRight.expiresYearIndex <= completedClock.yearIndex;
     const code = expired ? WATER_RIGHT_EXPIRED_CODE : NO_WATER_RIGHT_CODE;
     const notice: NoticeState = {
       id: uniqueNoticeId(`NOTICE-${code}-${order.id}`, state.notices),
@@ -1887,12 +2109,94 @@ export function applyIrrigateCompletion(
     );
   }
   const { right, well } = resolved;
-  const remainingRightMl = remainingMlForRight(right);
+  // Soil gates are re-checked against the completion state: rain between order
+  // admission and completion can saturate the root zone or push a bare field
+  // below wilting point, and a pass that cannot be retained must fail instead
+  // of charging the permit and the electricity meter.
+  if (field.soil.waterMm >= field.soil.fieldCapacityMm - 1e-9) {
+    const notice: NoticeState = {
+      id: uniqueNoticeId(`NOTICE-SOIL-SATURATED-${order.id}`, state.notices),
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: 'SOIL_SATURATED',
+      message:
+        `Irrigation ${order.id} on ${field.id} blocked: soil is already at ` +
+        'field capacity; wait for ET or drainage before watering again',
+      enablingTool: 'advance_one_day',
+    };
+    return failIrrigationOrder(
+      state.notices.some((entry) => entry.id === notice.id)
+        ? state
+        : { ...state, notices: [...state.notices, notice] },
+      order,
+      'SOIL_SATURATED',
+    );
+  }
+  if (
+    field.soil.wiltingPointMm !== undefined &&
+    field.soil.waterMm < field.soil.wiltingPointMm &&
+    field.cropStand === undefined
+  ) {
+    const notice: NoticeState = {
+      id: uniqueNoticeId(
+        `NOTICE-BELOW-WILTING-POINT-${order.id}`,
+        state.notices,
+      ),
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: 'BELOW_WILTING_POINT',
+      message:
+        `Irrigation ${order.id} on ${field.id} blocked: the bare field is ` +
+        'below wilting point with no standing crop to water',
+      enablingTool: 'plant_field',
+    };
+    return failIrrigationOrder(
+      state.notices.some((entry) => entry.id === notice.id)
+        ? state
+        : { ...state, notices: [...state.notices, notice] },
+      order,
+      'BELOW_WILTING_POINT',
+    );
+  }
+  // Defence in depth: the right's permitted acres are also enforced at the
+  // write, so a legacy state with a narrower right cannot settle past it.
+  if (order.acres > right.acres + 1e-9) {
+    const notice: NoticeState = {
+      id: uniqueNoticeId(
+        `NOTICE-WATER-RIGHT-ACREAGE-EXCEEDED-${order.id}`,
+        state.notices,
+      ),
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: 'WATER_RIGHT_ACREAGE_EXCEEDED',
+      message:
+        `Irrigation ${order.id} on ${field.id} blocked: the right covers ` +
+        `${right.acres} acres but the order spans ${order.acres}`,
+      enablingTool: 'buy_water_right',
+    };
+    return failIrrigationOrder(
+      state.notices.some((entry) => entry.id === notice.id)
+        ? state
+        : { ...state, notices: [...state.notices, notice] },
+      order,
+      'WATER_RIGHT_ACREAGE_EXCEEDED',
+    );
+  }
+  const droughtSeverity = droughtSeverityForState(state);
+  const remainingRightMl = remainingMlForRight(right, droughtSeverity);
   const remainingRightMm =
     (remainingRightMl * LITRES_PER_ML) / (order.acres * LITRES_PER_ACRE_MM);
-  const droughtSeverity = droughtSeverityForState(state);
   const remainingCapacityMm =
-    wellCapacityMm(well, order.acres, droughtSeverity, right.sourceType) -
+    wellCapacityMm(
+      well,
+      order.acres,
+      droughtSeverity,
+      right.sourceType,
+      right.sourceId,
+    ) -
     pumpedTodayLitres(
       resolved.water,
       field.id,
@@ -1921,6 +2225,7 @@ export function applyIrrigateCompletion(
             `Irrigation ${order.id} on ${field.id} requested ${effectData.mm.toFixed(2)} mm ` +
             `but only ${Math.max(0, remainingCapacityMm).toFixed(2)} mm was deliverable; ` +
             `applied ${appliedMm.toFixed(2)} mm`,
+          enablingTool: 'irrigate_field',
         }
       : null;
   const withCapacityNotice = (next: FarmState): FarmState =>
@@ -1998,8 +2303,13 @@ export function applyIrrigateCompletion(
       field.soil.waterMm,
   );
   const wastedWaterMm = Math.max(0, effectiveMm - retainedMm);
-  const volumeMl =
-    irrigationVolumeLitres(appliedMm, order.acres) / LITRES_PER_ML;
+  // Integer-litre precision at the event boundary: 1 ML = 1e6 L, so rounding
+  // to six decimals makes metered volume and usedMl exact whole litres.
+  const roundLitresMl = (value: number): number =>
+    Math.round(value * LITRES_PER_ML) / LITRES_PER_ML;
+  const volumeMl = roundLitresMl(
+    irrigationVolumeLitres(appliedMm, order.acres) / LITRES_PER_ML,
+  );
   const energyKwh = irrigationEnergyKwh({
     mm: appliedMm,
     acres: order.acres,
@@ -2024,7 +2334,13 @@ export function applyIrrigateCompletion(
   });
   const rights = (resolved.water.rights ?? []).map((candidate) =>
     candidate.id === right.id
-      ? { ...candidate, usedMl: candidate.usedMl + volumeMl }
+      ? {
+          ...candidate,
+          usedMl: Math.min(
+            candidate.annualLimitMl,
+            roundLitresMl(candidate.usedMl + volumeMl),
+          ),
+        }
       : candidate,
   );
   const event: IrrigationEventState = {
@@ -2070,7 +2386,9 @@ export function applyIrrigateCompletion(
       effectiveMm: zoneEffectiveMm,
       soilWaterMm: Math.min(
         field.soil.fieldCapacityMm,
-        (zone.soilWaterMm ?? field.soil.waterMm) + zoneEffectiveMm,
+        (field.zoneSoils?.[zone.zoneId]?.waterMm ??
+          zone.soilWaterMm ??
+          field.soil.waterMm) + zoneEffectiveMm,
       ),
     };
   });
@@ -2078,21 +2396,28 @@ export function applyIrrigateCompletion(
     zoneSettlement.length > 0
       ? withIrrigationSettlement(field, zoneSettlement)
       : field;
-  const zones =
-    zoneSettlement.length > 0 && field.zones !== undefined
-      ? field.zones.map((zone) => {
-          const matched = zoneSettlement.find(
-            (entry) => entry.zoneId === zone.id,
-          );
-          return matched === undefined
-            ? zone
-            : { ...zone, soilWaterMm: matched.soilWaterMm };
-        })
-      : field.zones;
+  // A pass recharges the zone's own soil water (the single per-zone water
+  // truth); the zone row no longer carries a shadow copy (F-04).
+  const zoneSoils =
+    zoneSettlement.length > 0 && field.zoneSoils !== undefined
+      ? Object.fromEntries(
+          Object.entries(field.zoneSoils).map(([zoneId, zoneSoil]) => {
+            const matched = zoneSettlement.find(
+              (entry) => entry.zoneId === zoneId,
+            );
+            return [
+              zoneId,
+              matched?.soilWaterMm === undefined
+                ? zoneSoil
+                : { ...zoneSoil, waterMm: matched.soilWaterMm },
+            ];
+          }),
+        )
+      : field.zoneSoils;
   const fields = [...state.fields];
   fields[fieldIndex] = {
     ...settledField,
-    ...(zones === field.zones ? {} : { zones }),
+    ...(zoneSoils === field.zoneSoils ? {} : { zoneSoils }),
     ...(field.pivotUniformityPct === undefined
       ? {}
       : {
@@ -2120,6 +2445,7 @@ export function applyIrrigateCompletion(
             `${Math.round(pivotOutcome.underWateredShare * 100)}% of the circle missed ` +
             `(uniformity ${uniformityPct ?? 'unmetered'}%, source ${uniformityAuthority.source}); ` +
             'walk the pivot and clean/replace nozzles',
+          enablingTool: 'manage_water_ops action:pivot',
         }
       : null;
   const overApplicationNotice =
@@ -2137,6 +2463,7 @@ export function applyIrrigateCompletion(
             `Irrigation ${order.id} on ${field.id} could not retain ` +
             `${wastedWaterMm.toFixed(2)} mm against field capacity; ` +
             'the pumped volume is charged to the water right and electricity',
+          enablingTool: 'irrigate_field',
         }
       : null;
   const deliveryShortfallNotice =
@@ -2155,6 +2482,7 @@ export function applyIrrigateCompletion(
             `${appliedMm.toFixed(2)} mm but only ` +
             `${effectiveMm.toFixed(2)} mm reached the root zone ` +
             '(VRI/setback delivery efficiency); the pumped volume stays charged',
+          enablingTool: 'set_variable_irrigation',
         }
       : null;
   const callerInputNotice =
@@ -2177,6 +2505,7 @@ export function applyIrrigateCompletion(
               .join(' | ')}. Delivery reads persisted soil water and rights. ` +
             `Authority: pivot uniformity ${uniformityAuthority.source}, ` +
             `growth stage ${stageAuthority.source}.`,
+          enablingTool: 'irrigate_field',
         }
       : null;
   const newNotices = [
@@ -2200,7 +2529,57 @@ export function applyIrrigateCompletion(
             ),
           ],
         };
-  if (costCents <= 0) return flagAllocation(withCapacityNotice(withNotice));
+  // Setback/runoff escalation: a third breach on the same field in one crop
+  // year records a violation (once per field/year), so the documented repeat
+  // escalation reaches the regulator seam instead of staying an efficacy-only
+  // warning. A first or second breach stays advisory.
+  const setbackMarkerPrefix = `setback_breach:${order.fieldId}:${completedClock.yearIndex}:`;
+  const setbackViolationKey = `setback_violation:${order.fieldId}:${completedClock.yearIndex}`;
+  const flagSetback = (next: FarmState): FarmState => {
+    if (!setback.breach) return next;
+    const applications = next.programsState?.applications ?? [];
+    const marker = `${setbackMarkerPrefix}${order.id}`;
+    const breaches = new Set(
+      applications.filter((entry) =>
+        entry.startsWith(setbackMarkerPrefix),
+      ),
+    );
+    const firstForOrder = !breaches.has(marker);
+    if (firstForOrder) breaches.add(marker);
+    const applicationsNext = firstForOrder
+      ? [...applications, marker]
+      : applications;
+    const withMarker = firstForOrder
+      ? {
+          ...next,
+          programsState: {
+            applications: applicationsNext,
+            funds: next.programsState?.funds ?? {},
+          },
+        }
+      : next;
+    if (
+      breaches.size < 3 ||
+      applications.includes(setbackViolationKey)
+    ) {
+      return withMarker;
+    }
+    const recorded = recordViolation(withMarker, {
+      kind: 'irrigation_allocation',
+      fieldId: order.fieldId,
+      reason: 'third water-setback breach in one crop year',
+    });
+    return {
+      ...recorded,
+      programsState: {
+        applications: [...applicationsNext, setbackViolationKey],
+        funds: recorded.programsState?.funds ?? {},
+      },
+    };
+  };
+  if (costCents <= 0) {
+    return flagSetback(flagAllocation(withCapacityNotice(withNotice)));
+  }
   const ledger = postLedgerEntry(
     state.ledger,
     completedClock,
@@ -2210,14 +2589,16 @@ export function applyIrrigateCompletion(
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
   );
-  return flagAllocation({
-    ...withCapacityNotice(withNotice),
-    ledger,
-    finance: {
-      ...withNotice.finance,
-      cashCents: withNotice.finance.cashCents - costCents,
-    },
-  });
+  return flagSetback(
+    flagAllocation({
+      ...withCapacityNotice(withNotice),
+      ledger,
+      finance: {
+        ...withNotice.finance,
+        cashCents: withNotice.finance.cashCents - costCents,
+      },
+    }),
+  );
 }
 
 /** Absolute crop-year ordinal shared by water and agronomy frost checks. */
@@ -2313,16 +2694,21 @@ export function fieldWaterBudgetView(
   state: FarmState,
   field: FieldState,
 ): FieldWaterBudgetView {
-  const persistedRights = (state.water?.rights ?? []).filter(
+  const yearWater = normalisedWaterForYear(
+    state.water,
+    state.clock.yearIndex,
+    state.clock.day,
+  );
+  const persistedRights = (yearWater.rights ?? []).filter(
     (right) => right.id === permitId(field.id),
   );
-  const persistedWells = (state.water?.wells ?? []).filter(
+  const persistedWells = (yearWater.wells ?? []).filter(
     (well) => well.id === wellId(field.id),
   );
   // Resolve the same lazily created right/well that `irrigate_field` uses so
   // the readout and the write path cannot disagree about the home-yard well.
-  // Only resolve when no persisted right exists: `ensureFieldWater` normalises
-  // yearly use, which would erase the persisted `usedMl` read on a fresh year.
+  // Only resolve when no persisted right exists: a held right's year rollover
+  // is applied to the readout copy above by `normalisedWaterForYear`.
   const resolved =
     persistedRights.length > 0
       ? undefined
@@ -2369,6 +2755,7 @@ export function fieldWaterBudgetView(
   const droughtAvailability = droughtAvailabilityForSource(
     rights[0]?.sourceType ?? 'well',
     droughtSeverity,
+    rights[0]?.sourceId,
   );
   const droughtAdjustedWellCapacityLpm =
     Math.round(
@@ -2389,7 +2776,7 @@ export function fieldWaterBudgetView(
     rightsMl,
     usedMl,
     remainingMl: rights.reduce(
-      (total, right) => total + remainingMlForRight(right),
+      (total, right) => total + remainingMlForRight(right, droughtSeverity),
       0,
     ),
     wellCapacityLpm,

@@ -179,3 +179,37 @@ economics, but not to assert runtime success.
   Whole-farm crop, harvest, livestock and labour management were not audited
   except where a till pass directly depends on them.
 
+
+## Implementation verification (2027-01-02)
+
+Commands run after implementing FC-01..FC-07 (targeted only; no full-suite
+runs, no golden/reference regeneration, no `lat.md` change so no `lat check`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts` | 36 pass, 3 fail (39 tests). The 3 failures are pre-existing/out-of-scope: `FC-04 lease return...` (×2) and `FC-06 no phantom fuel tank...` (refuel `TANK_FULL`), introduced by concurrent audits, not by this report's findings. |
+| `bun test tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts -t "finding FC\|FC-03 the catalog\|FC-05 catalog"` | 10 pass, 0 fail (38 expect calls). Covers FC-01, FC-02, FC-03, FC-04, FC-05, FC-06, FC-07. |
+| `bun test tests/unit/entity-readiness/equipment-chisel-plow-12ft.test.ts` | 38 pass, 0 fail (shared-file regression check after the `publishedWorkingSpeedKph` / `machinePhysicsForOrder` / `buyMachine` edits). |
+| `bun test tests/unit/engine/equipment-labour-input-safety-wellbeing.test.ts -t "equipment, labour"` | 1 pass, 0 fail (`buyMachine` caller unaffected). |
+| `bun test tests/unit/engine/p0-machinery-integrity.test.ts -t "documented acquisition helpers"` | 1 pass, 0 fail (`buyMachine` caller unaffected). |
+| `bun test tests/unit/v6-markets-storage.test.ts -t "equipment purchases record a tax basis"` | 1 pass, 0 fail (`buyMachine` caller unaffected). |
+| `bunx biome check src/farmbench/tools/registry/machinery.ts src/farmbench/engine/crop-operations.ts src/farmbench/engine/equipment-acquisition.ts tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts` | 0 errors, 7 pre-existing warnings. |
+
+Before the implementation edits the same test file ran 29 pass / 4 fail:
+the FC-03 resale assertion expected 600,000 against source arithmetic 450,000
+(FC-06 finding), plus the two out-of-scope failures above. After the edits the
+only remaining failures are the two out-of-scope acceptance blocks.
+
+New/updated regression tests (in
+`tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`):
+
+- `finding FC-01 ... an overdue cultivator_depth stamp raises the tank draw by the shared 3 percent`
+- `finding FC-02 ... the used cultivator does not take a same-day >50 % write-down`
+- `finding FC-03 ... workingSpeedKph and acresPerHour match the capacity plan`
+- `finding FC-04 ... a second cultivator and an unqualified T2 purchase are refused`
+- `finding FC-05 ... legacy 4 %/yr constants are gone and the single appraisal rate is live`
+- `finding FC-07 ... a till order with no configure weight uses the catalog 2400 kg floor`
+- `FC-03 the catalog resale anchor is the engine basis` (updated to 450,000 resale)
+
+Runtime-probe limitation is unchanged: no fixed-seed 365-day public-dispatcher
+run was executed, so the economic-result claim remains "not established".

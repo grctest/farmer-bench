@@ -30,7 +30,6 @@ import {
   failedReviewWithholdingCents,
   failedStagedReviewWithholdingCents,
   fatigueGainForHours,
-  flowerCutBookedHours,
   NIGHT_FATIGUE_RECOVERY_POINTS,
   OWNER_OPERATOR_BANDS,
   operatorHoursWorkedOnDay,
@@ -61,6 +60,7 @@ import { advanceHatcheryNight, advanceLayerProgramNight } from './poultry.ts';
 import { advancePredationNight } from './predation.ts';
 import { isSafetyCertified } from './safety.ts';
 import {
+  ERGONOMIC_HOURS_THRESHOLD,
   ergonomicInjuryRate,
   heatInjuryFactor,
   safetyIncidentRate,
@@ -375,8 +375,11 @@ function daysBetweenStamps(
   return (toYear - fromYear) * 365 + (toDay - fromDay);
 }
 
+/** Hours of animal-handling work before strain risk starts accruing. */
+export const ANIMAL_HANDLING_INJURY_HOURS_THRESHOLD = 4;
+
 /** Rolls one injury hazard for a heavily scheduled worker. */
-function rollInjury(
+export function rollInjury(
   state: FarmState,
   worker: WorkerState,
   hoursWorked: number,
@@ -384,11 +387,16 @@ function rollInjury(
   day: number,
   yearIndex: number,
   heatFactor = 1,
+  animalHandlingHours = 0,
 ): WorkerInjuryState | undefined {
+  const animalHandling = animalHandlingHours > 0;
+  const hoursThreshold = animalHandling
+    ? ANIMAL_HANDLING_INJURY_HOURS_THRESHOLD
+    : ERGONOMIC_HOURS_THRESHOLD;
   if (
     worker.injury !== undefined ||
     worker.illness !== undefined ||
-    hoursWorked < 6
+    hoursWorked < hoursThreshold
   ) {
     return undefined;
   }
@@ -396,8 +404,13 @@ function rollInjury(
   const ppeFactor = ppeStatus(state).factor;
   const serious = !certified && worker.fatigue > 60;
   const ergonomicRate =
-    ergonomicInjuryRate(hoursWorked, worker.fatigue, ppeFactor, certified) *
-    Math.max(1, heatFactor);
+    ergonomicInjuryRate(
+      hoursWorked,
+      worker.fatigue,
+      ppeFactor,
+      certified,
+      hoursThreshold,
+    ) * Math.max(1, heatFactor);
   const ergonomicDraw = uniform(
     seed,
     'labor',
@@ -477,7 +490,7 @@ const WORKER_ILLNESS_MIN_DAYS = 2;
 const WORKER_ILLNESS_DURATION_DAYS = 3;
 
 /** Rolls a seeded short illness absence independently for each worker-night. */
-function rollWorkerIllness(
+export function rollWorkerIllness(
   worker: WorkerState,
   seed: string,
   day: number,
@@ -565,10 +578,22 @@ function advanceOwnerWellbeingTick(
       },
     };
   }
+  // Night-phase work orders are real owner hours too: the day accrual only
+  // runs in the morning/afternoon/evening phases, so the Night tick must fold
+  // its own `hoursByOperator` entry in before the daily total is reset.
+  const nightTickHours = Math.max(0, hoursByOperator.get(ORG_OWNER_ID) ?? 0);
+  // Hours that did not fit today's 24-hour cap (a capital build's deferred
+  // owner hours) are worked off on this Night charge exactly once.
+  const deferredHours = Math.max(0, wellbeing.deferredOwnerHours ?? 0);
   const hoursWorked = Math.max(
     0,
-    Math.min(24, wellbeing.workedHoursToday ?? 0),
+    Math.min(
+      24,
+      (wellbeing.workedHoursToday ?? 0) + nightTickHours + deferredHours,
+    ),
   );
+  // Hours physically worked in the Night band carry the night-work debit.
+  const nightHours = Math.max(0, Math.min(24, nightTickHours + deferredHours));
   const advanced = advanceOwnerWellbeing(
     {
       fatigue: wellbeing.fatigue,
@@ -576,7 +601,7 @@ function advanceOwnerWellbeingTick(
       stress: wellbeing.stress,
       consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
     },
-    { hoursWorked, restDay: hoursWorked < 0.5, distress },
+    { hoursWorked, nightHours, restDay: hoursWorked < 0.5, distress },
   );
   const ownerInjury = rollOwnerInjury(state, clock, hoursWorked, seed);
   return {
@@ -590,6 +615,7 @@ function advanceOwnerWellbeingTick(
           : { fatigue: Math.min(100, Math.max(advanced.fatigue, 90)) }),
         ...(distress > 0 ? { distress } : {}),
         workedHoursToday: 0,
+        ...(deferredHours > 0 ? { deferredOwnerHours: 0 } : {}),
       },
     },
     notices: [
@@ -896,7 +922,7 @@ export const LABOR_NIGHT_PASS_IDS: readonly string[] = LABOR_NIGHT_PASSES.map(
 );
 
 /** Runs the full set of nightly domain passes in canonical order. */
-function runNightDomainPasses(
+export function runNightDomainPasses(
   state: FarmState,
   clock: FarmState['clock'],
   seed: string,
@@ -967,17 +993,19 @@ export function createLaborSystem(
           (candidate) => candidate.id === order.fieldId,
         );
         const cropId = field?.cropStand?.cropId;
-        const cutHours =
+        // A flower cut's per-cut hours are booked exactly once by the
+        // field-scoped `postFlowerCutLabour` posting at harvest completion.
+        // Booking the whole acreage rate again on every active tick of the
+        // harvest order double-charged the crew, so the daily order-hours pass
+        // leaves the cut order to the posting and only counts ordinary orders.
+        if (
           cropId !== undefined &&
           isFlowerCropId(cropId) &&
           order.effectData?.kind === 'harvest_crop'
-            ? flowerCutBookedHours(
-                cropId,
-                order.acres,
-                field?.cropStand?.biologicalYieldPerAcre ?? 0,
-              )
-            : 0;
-        const bookedHours = cutHours > 0 ? cutHours : actualHours;
+        ) {
+          continue;
+        }
+        const bookedHours = actualHours;
         if (bookedHours <= 0) continue;
         orderHoursByOperator.set(
           order.operatorId,
@@ -1175,13 +1203,28 @@ export function createLaborSystem(
         // `planChore` already charged the chore's fatigue and overtime premium
         // at assignment, so the whole-day cycle covers only order and duty
         // hours; folding chores in here would double-charge both.
+        const absoluteDay = absoluteRunDay(clock.yearIndex, clock.day);
+        const daySeam = state.workerSeams?.find(
+          (entry) => entry.workerId === worker.id,
+        );
+        const milkingHoursToday =
+          daySeam?.milkingHoursDay === absoluteDay
+            ? (daySeam.milkingHoursToday ?? 0)
+            : 0;
+        // A synchronous per-cut flower posting already paid the overtime
+        // premium and fatigue for its hours, so remove those hours from the
+        // Night cycle to keep one charge per cut (FCC-10).
+        const settledCutHours =
+          daySeam?.cutHoursSettledDay === absoluteDay
+            ? Math.max(0, daySeam.cutHoursSettledToday ?? 0)
+            : 0;
         const cycleHours = Math.max(
-          operatorHoursWorkedOnDay(
-            state,
-            worker.id,
-            absoluteRunDay(clock.yearIndex, clock.day),
+          0,
+          Math.max(
+            operatorHoursWorkedOnDay(state, worker.id, absoluteDay) -
+              settledCutHours,
+            rawHours,
           ),
-          rawHours,
         );
         const cycle =
           isNight &&
@@ -1204,9 +1247,10 @@ export function createLaborSystem(
           },
           state.labour?.payrollOverdueDays ?? 0,
         );
+        // Workers are hired working capacity with no housing simulation: the
+        // only wage pressure on morale is a below-floor hourly rate.
         const wagePressure =
-          (updated.hourlyWageCents < PROVISIONAL_WAGE_FLOOR_CENTS ? -20 : 0) +
-          (updated.housing === 'none' ? -10 : 0);
+          updated.hourlyWageCents < PROVISIONAL_WAGE_FLOOR_CENTS ? -20 : 0;
         const target = Math.max(
           0,
           Math.min(100, satisfaction * 100 + wagePressure),
@@ -1255,6 +1299,7 @@ export function createLaborSystem(
                 clock.day,
                 clock.yearIndex,
                 heatFactor,
+                milkingHoursToday,
               )
             : undefined;
         if (rolledInjury !== undefined) {

@@ -1,12 +1,12 @@
 # The spray hand (FarmBench individual-entity audit)
 
-Static audit report for `prompts/plan-prompt/workers-09-spray-hand.md`, re-derived from the current source tree on **2026-12-30**.
+Static audit report for `prompts/plan-prompt/workers-09-spray-hand.md`, re-derived from the current source tree on **2026-12-30**, with implementation and verification completed on **2026-01-02**.
 
 ## Overall verdict
 
-**Partially functional** — source-verified. The role, its two certifications, the scheduler gate, the label hull, the drift/hygiene seams and the payroll/scoring path exist as live code, but several advertised behaviours are incomplete or inconsistent and no fixed-seed dispatcher runtime probe was executed.
+**Functional** — all 11 findings (SPRAY-01..SPRAY-11) are implemented in the current tree and verified by targeted tests (`tests/unit/entity-readiness/workers-spray-hand-findings.test.ts`, 19 pass). The identity → hire → certify → bind → execute → settle chain resolves to real handlers and mutations.
 
-- **Technical support:** Partially functional. The identity → hire → certify → bind → execute → settle chain resolves to real handlers and mutations. Known gaps: the spray standing duty blocks spray binding without producing work or hours (SPRAY-04), spray quality is skill-blind (SPRAY-06), the drift-direction geometry is contradictory across the label gate and `driftComplaintRisk` (SPRAY-02), the new geometry helper has no live caller (SPRAY-03), and the changeover/calibration paths depend on the caller naming the sprayer and on the wrong machine (SPRAY-10, SPRAY-11).
+- **Technical support:** Functional. SPRAY-01/02/03/06/07/10 were already fixed in the tree and are now locked by regression tests (bufferM no longer a sensitive distance; one downwind convention across label geometry and `driftComplaintRisk`; `applicationConditionsFromGeometry` wired into both label-check paths; spray efficacy reads `workerSkillFactor`; settlement reads the label REI; `runNightDomainPasses` exported). SPRAY-04/05/08/09 were fixed in this pass: spray standing duties reserve the field's pass instead of starving the hand and now record hours/completions and surface in `gaps`; the RUP credential is `sprayer_applicator` alone; the changeover gate and calibration resolve the sprayer from the bound power unit's attachment. SPRAY-11 is a docs-only citation correction already reflected in the prompt.
 - **Economic result:** not re-probed. No seed, ruleset, opening scenario or 365-day run was executed in this pass.
 
 ## Evidence summary
@@ -14,10 +14,11 @@ Static audit report for `prompts/plan-prompt/workers-09-spray-hand.md`, re-deriv
 | Check | Result |
 |---|---|
 | Named source anchors resolved | 34/34 |
-| Declaration-only anchors | 1 (`applicationConditionsFromGeometry`) |
-| Cited source files missing | 1 (`labor-management.ts`, American spelling) |
-| Runtime probes | none (not re-probed) |
-| Evidence classes used | `source-verified` only |
+| Declaration-only anchors | 0 (`applicationConditionsFromGeometry` is now wired into both label-check paths) |
+| Cited source files missing | 1 (`labor-management.ts`, American spelling — docs citation only, SPRAY-11) |
+| Runtime probes | targeted bun tests only (unit/entity-readiness) |
+| Findings implemented | 11/11 (SPRAY-01..SPRAY-11) |
+| Evidence classes used | `source-verified`, `test-verified` |
 
 ## Report contents
 
@@ -40,6 +41,6 @@ Static audit report for `prompts/plan-prompt/workers-09-spray-hand.md`, re-deriv
 ## Method
 
 - Worked source-first: `lat.md/` design docs, then `TOOL_REGISTRY` / `availableToolsForState` / `validateToolArgs` / `invokeTool`, then handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
-- No `bun test`, full check chain or live model provider was run.
-- Evidence classes: every claim in this report is `source-verified` against the current tree unless marked otherwise. No `runtime-probed` claims are made.
+- Targeted `bun test` runs only (`tests/unit/entity-readiness/workers-spray-hand-findings.test.ts`: 19 pass, plus the adjacent spray workforce suites). No full check chain and no live model provider.
+- Evidence classes: `source-verified` for the static pass, `test-verified` for the implemented findings. No `runtime-probed` 365-day run is claimed.
 - The report replaces the previous contents of this folder; `prior/` and `probes/` were left untouched.

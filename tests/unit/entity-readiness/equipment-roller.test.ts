@@ -1,7 +1,10 @@
 /** Acceptance regressions for the roller audit findings (R-01..R-13). */
 
 import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   applyCropWorkOrderCompletion,
   effectivePlantingSeedRate,
@@ -10,19 +13,27 @@ import {
   applyFieldOperationCompletion,
   cropOrdinal,
 } from '../../../src/farmbench/engine/crop-operations.ts';
+import { applyMachineWear } from '../../../src/farmbench/engine/machinery.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
+import {
+  createSchedulerSystem,
+  runScheduler,
+} from '../../../src/farmbench/engine/scheduler/index.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
 import {
+  activateWorkOrder,
   createWorkOrder,
+  reserveWorkOrder,
   type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type {
   FarmState,
   MachineState,
 } from '../../../src/farmbench/engine/state/types.ts';
+import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#equipment-roller]]
 const catalog = await loadCatalogBundle();
@@ -700,5 +711,196 @@ describe('R-01 / R-13 no phantom condition or calibration stamp', () => {
     expect(result.state).toBe(state);
     expect(result.state.ledger).toBe(state.ledger);
     expect(cropOrdinal(0, 1)).toBe(1);
+  });
+});
+
+describe('ROLLER-01 zoned roll settles the stand agronomically', () => {
+  function zonedRollState(
+    plantingDay: number,
+    rollDay: number,
+  ): {
+    readonly state: FarmState;
+    readonly zone: { readonly id: string; readonly acres: number };
+  } {
+    const state = withRoller(baseState());
+    const target = field(state);
+    const firstZone = target.zones?.[0];
+    if (firstZone === undefined) throw new Error('missing opening zone');
+    const corn = catalog.crops.crops.find((item) => item.id === 'corn');
+    if (corn === undefined) throw new Error('missing corn catalog row');
+    const seedRate = effectivePlantingSeedRate(corn);
+    const plantOrder: WorkOrderState = {
+      ...completionOrder(state, 'WO-PLANT'),
+      operation: 'plant',
+      effectData: {
+        kind: 'plant_crop',
+        cropId: 'corn',
+        seedUnits: seedRate.quantity * target.acres,
+        seedUnit: seedRate.unit,
+        populationFactor: 1,
+      },
+    } as WorkOrderState;
+    const planted = applyCropWorkOrderCompletion(
+      state,
+      plantOrder,
+      catalog.crops,
+      clockAtTick((plantingDay - 1) * 4),
+    );
+    const stressed = {
+      ...planted,
+      clock: clockAtTick((rollDay - 1) * 4),
+      fields: planted.fields.map((candidate, index) => {
+        if (index !== 0) return candidate;
+        const stand = candidate.cropStand;
+        if (stand === undefined) throw new Error('missing planted stand');
+        return {
+          ...candidate,
+          residueKgHa: 1000,
+          soil: { ...candidate.soil, saturation: 0.4 },
+          cropStand: {
+            ...stand,
+            crustRain48hMm: 12,
+            crustLossPct: 20,
+            emergedPlantsPerAcre: 20000,
+            targetPlantsPerAcre: 32000,
+            yieldPotentialPerAcre: 180,
+          },
+        };
+      }),
+    };
+    return {
+      state: stressed,
+      zone: { id: firstZone.id, acres: firstZone.acres },
+    };
+  }
+
+  function zonedRollOrder(
+    state: FarmState,
+    zone: { readonly id: string; readonly acres: number },
+  ): FarmState {
+    const target = field(state);
+    const created = createOperationWorkOrder(state, 'roll', {
+      fieldId: target.id,
+      zones: [{ id: zone.id, acres: zone.acres }],
+      implementWidthM: 6.1,
+      speedKmh: 8,
+    });
+    if (created.code !== 'OK') {
+      throw new Error(`roll order refused: ${created.code}`);
+    }
+    const proposed = created.state.workOrders.at(-1);
+    if (proposed === undefined) throw new Error('missing roll order');
+    const active = activateWorkOrder(
+      reserveWorkOrder(proposed, TRACTOR_ID, 'W-owner'),
+      0,
+    );
+    return { ...created.state, workOrders: [active] };
+  }
+
+  test('a zoned in-window roll breaks crust, recovers stand and earns the bonus', () => {
+    const { state, zone } = zonedRollState(121, 123);
+    const seeded = zonedRollOrder(state, zone);
+    const before = field(seeded);
+    const scheduler = createSchedulerSystem({
+      resources: { crew: 2, machines: 1, trucks: 0 },
+    });
+    let current = seeded;
+    for (let tickIndex = 0; tickIndex < 80; tickIndex += 1) {
+      current = runTick(current, [scheduler], undefined, undefined, {
+        allowPartialSystems: true,
+      });
+      if (current.workOrders[0]?.status === 'complete') break;
+    }
+    expect(current.workOrders[0]?.status).toBe('complete');
+    const after = field(current);
+    const stand = after.cropStand;
+    expect(stand?.crustLossPct ?? 0).toBeLessThan(
+      before.cropStand?.crustLossPct ?? 0,
+    );
+    expect(stand?.emergedPlantsPerAcre ?? 0).toBeGreaterThan(
+      before.cropStand?.emergedPlantsPerAcre ?? 0,
+    );
+    expect(stand?.yieldPotentialPerAcre ?? 0).toBeCloseTo(180 * 1.025, 3);
+    expect(after.residueKgHa ?? 0).toBeLessThan(before.residueKgHa ?? 0);
+    expect(after.lastRollDay).toBe(123);
+  });
+
+  test('a zoned late roll emits ROLL_WINDOW_CLOSED and gains no bonus', () => {
+    const { state, zone } = zonedRollState(121, 128);
+    const seeded = zonedRollOrder(state, zone);
+    const scheduler = createSchedulerSystem({
+      resources: { crew: 2, machines: 1, trucks: 0 },
+    });
+    let current = seeded;
+    for (let tickIndex = 0; tickIndex < 80; tickIndex += 1) {
+      current = runTick(current, [scheduler], undefined, undefined, {
+        allowPartialSystems: true,
+      });
+      if (current.workOrders[0]?.status === 'complete') break;
+    }
+    expect(current.workOrders[0]?.status).toBe('complete');
+    expect(
+      current.notices.some((notice) => notice.code === 'ROLL_WINDOW_CLOSED'),
+    ).toBe(true);
+    // The late pass settles residue but neither gains the 1.025 yield leg
+    // nor penalises the stand.
+    expect(field(current).cropStand?.yieldPotentialPerAcre).toBeCloseTo(180, 3);
+    expect(field(current).residueKgHa ?? 0).toBeLessThan(1000);
+  });
+});
+
+describe('ROLLER-R-02 crustingStandFactor is a test-only deprecated alias', () => {
+  function srcFiles(dir: string): string[] {
+    const entries: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) entries.push(...srcFiles(path));
+      else if (entry.name.endsWith('.ts')) entries.push(path);
+    }
+    return entries;
+  }
+
+  test('no src module calls crustingStandFactor outside its definition', () => {
+    const srcDir = new URL('../../../src/farmbench/engine', import.meta.url)
+      .pathname;
+    const offenders = srcFiles(srcDir).filter((path) => {
+      if (path.endsWith('timing-curves.ts')) return false;
+      return readFileSync(path, 'utf8').includes('crustingStandFactor');
+    });
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('ROLLER-03 mudWorkHours counts only saturated-ground work', () => {
+  function freshRoller(): MachineState {
+    return rollerMachine('M-MUD');
+  }
+
+  test('a fit warm pass and a frozen pass do not add mud hours; a saturated pass does', () => {
+    const fit = applyMachineWear(freshRoller(), {
+      hours: 2,
+      wearFactor: 1,
+      weather: { waterFraction: 0.4, temperatureC: 15 },
+    });
+    expect(fit.mudWorkHours ?? 0).toBe(0);
+    const frozen = applyMachineWear(freshRoller(), {
+      hours: 2,
+      wearFactor: 1,
+      weather: { waterFraction: 0.4, temperatureC: -3 },
+    });
+    expect(frozen.mudWorkHours ?? 0).toBe(0);
+    expect(frozen.weatherWearDeltaPct ?? 0).toBeGreaterThan(0);
+    const forced = applyMachineWear(freshRoller(), {
+      hours: 2,
+      wearFactor: 1,
+      weather: { waterFraction: 0.4, temperatureC: 15, trafficOverride: true },
+    });
+    expect(forced.mudWorkHours ?? 0).toBe(0);
+    const muddy = applyMachineWear(freshRoller(), {
+      hours: 2,
+      wearFactor: 1,
+      weather: { waterFraction: 0.9, temperatureC: 15 },
+    });
+    expect(muddy.mudWorkHours ?? 0).toBe(2);
   });
 });

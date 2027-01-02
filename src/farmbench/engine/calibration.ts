@@ -91,6 +91,45 @@ export const CALIBRATION_INTERVAL_DAYS: Readonly<
 };
 
 /**
+ * Calibration stamps a delivered machine ships with, keyed by its catalog kind
+ * (with a few equipment-id-only specialists). Shared by the opening fleet and
+ * the acquisition paths so a fresh unit is never "never calibrated" on day 0.
+ */
+export function deliveredCalibrationDaysForMachine(
+  input: {
+    readonly equipmentId?: string;
+    readonly kind?: string;
+  },
+  ordinal: number,
+): Record<string, number> | undefined {
+  const byKind: Readonly<Record<string, readonly CalibrationKind[]>> = {
+    tractor: ['tyres'],
+    mower: ['mower', 'tyres'],
+    combine: ['combine', 'tyres'],
+    sprayer: ['sprayer', 'tyres'],
+    truck: ['tyres'],
+    loader: ['tyres'],
+    planter: ['planter'],
+    tillage: ['cultivator_depth'],
+    irrigation: ['irrigation'],
+    baler: ['baler'],
+    mulcher: ['mulcher'],
+  };
+  const byId: Readonly<Record<string, readonly CalibrationKind[]>> = {
+    bulk_tank: ['thermostat'],
+    tmr_mixer: ['tmr_mixer'],
+    milking_parlor: ['milking_parlor'],
+    irrigation_pivot: ['irrigation'],
+  };
+  const kinds =
+    byId[input.equipmentId ?? ''] ?? byKind[input.kind ?? ''] ?? [];
+  if (kinds.length === 0) return undefined;
+  const stamped: Record<string, number> = {};
+  for (const kind of kinds) stamped[kind] = ordinal;
+  return stamped;
+}
+
+/**
  * Mower setup for forage-quality settlement: cutting height, conditioner and
  * windrow width as state-derived inputs (mm, boolean, m). Optional, so legacy
  * machines stay neutral.
@@ -111,6 +150,10 @@ declare module './state/land-state.ts' {
 export const MOWER_CUTTING_HEIGHT_TARGET_MM = 70;
 /** Provisional tolerance (mm) around the target before feed value suffers. */
 export const MOWER_CUTTING_HEIGHT_TOLERANCE_MM = 20;
+/** Physical range (mm) a mower cutting-height setting may be entered at. */
+export const MOWER_CUTTING_HEIGHT_BOUNDS_MM = { min: 20, max: 300 } as const;
+/** Physical range (m) a mower windrow-width setting may be entered at. */
+export const MOWER_WINDROW_WIDTH_BOUNDS_M = { min: 0.5, max: 20 } as const;
 /** Maximum disclosed forage quality loss from mower setup, percent. */
 export const MOWER_MAX_QUALITY_LOSS_PCT = 8;
 
@@ -244,6 +287,11 @@ export function sprayerAppliedRateErrorPct(input: {
   return Math.round(Math.abs(errorPct) * 10_000) / 10_000;
 }
 
+/** Overlap reduction a fresh RTK guidance kit removes (10%). */
+const RTK_FRESH_OVERLAP_REDUCTION = 0.1;
+/** Overlap reduction a lapsed RTK guidance signal still removes (5%). */
+const RTK_LAPSED_OVERLAP_REDUCTION = 0.05;
+
 /** GPS guidance overlap reduction, with RTK strength and lapse effects. */
 export function gpsOverlapReductionPct(input: {
   readonly autosteer: boolean;
@@ -252,13 +300,46 @@ export function gpsOverlapReductionPct(input: {
 }): number {
   const { autosteer, rtkAvailable } = input;
   if (!autosteer) return 0;
-  if (rtkAvailable) return 0.1;
+  if (rtkAvailable) return RTK_FRESH_OVERLAP_REDUCTION;
   const lapseDays = input.rtkLapsedDays ?? 0;
   if (!Number.isSafeInteger(lapseDays) || lapseDays < 0) {
     throw new RangeError('RTK lapse must be a non-negative safe integer');
   }
-  if (lapseDays > 0) return 0.05;
+  if (lapseDays > 0) return RTK_LAPSED_OVERLAP_REDUCTION;
   return 0;
+}
+
+/**
+ * Overlap waste share for a sprayer given its guidance kit and lapse stamp.
+ * Purpose: prices overlap from guidance strength (`gpsOverlapReductionPct`)
+ * rather than kit presence alone — a fresh RTK kit eliminates the published
+ * 7.5% lapsed waste, a lapsed signal recovers half the benefit, and an
+ * unguided sprayer keeps the published 7.5% waste. Owner: engine/calibration.
+ * Sync: the Night consequence pass and the spray completion charge both call
+ * this helper so they price the same overlap share.
+ */
+export function sprayerOverlapWastePct(input: {
+  readonly rtkInstalled: boolean;
+  readonly rtkLapsedDays?: number;
+}): number {
+  const lapseDays =
+    input.rtkLapsedDays !== undefined &&
+    Number.isFinite(input.rtkLapsedDays) &&
+    input.rtkLapsedDays > 0
+      ? Math.round(input.rtkLapsedDays)
+      : 0;
+  const reduction = gpsOverlapReductionPct({
+    autosteer: input.rtkInstalled,
+    rtkAvailable: input.rtkInstalled && lapseDays === 0,
+    rtkLapsedDays: lapseDays,
+  });
+  const strength = Math.max(
+    0,
+    Math.min(1, reduction / RTK_FRESH_OVERLAP_REDUCTION),
+  );
+  return (
+    Math.round(LAPSED_OVERLAP_WASTE_PCT * (1 - strength) * 10_000) / 10_000
+  );
 }
 
 /** Parts lead time in days, with peak-season delay. */

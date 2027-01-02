@@ -22,6 +22,7 @@ export { CONTRACTOR_RATE_CEILING_MULTIPLE };
 /** Contractor services that share the capacity model but keep their own seasonal curve. */
 export type ContractorService =
   | 'combine_harvest'
+  | 'potato_harvest'
   | 'spraying'
   | 'hauling'
   | 'tiling'
@@ -29,11 +30,14 @@ export type ContractorService =
   | 'trucking'
   | 'till'
   | 'plant'
-  | 'drill';
+  | 'drill'
+  | 'irrigation'
+  | 'construct';
 
 /** Published service ids accepted by booking handlers and state invariants. */
 export const CONTRACTOR_SERVICE_IDS: readonly ContractorService[] = [
   'combine_harvest',
+  'potato_harvest',
   'spraying',
   'hauling',
   'tiling',
@@ -42,6 +46,8 @@ export const CONTRACTOR_SERVICE_IDS: readonly ContractorService[] = [
   'till',
   'plant',
   'drill',
+  'irrigation',
+  'construct',
 ];
 
 /** Published display names for contractor services used by discovery readouts. */
@@ -49,6 +55,7 @@ export const CONTRACTOR_SERVICE_LABELS: Readonly<
   Record<ContractorService, string>
 > = {
   combine_harvest: 'Custom combine harvest',
+  potato_harvest: 'Custom potato lifting',
   spraying: 'Custom spraying',
   hauling: 'Custom hauling',
   tiling: 'Tile drainage installation',
@@ -57,6 +64,8 @@ export const CONTRACTOR_SERVICE_LABELS: Readonly<
   till: 'Custom tillage',
   plant: 'Custom planting',
   drill: 'Custom drilling',
+  irrigation: 'Custom irrigation',
+  construct: 'Custom structure construction',
 };
 
 /**
@@ -74,6 +83,8 @@ export const CONTRACTOR_SERVICE_FOR_OPERATION: Readonly<
   till: 'till',
   plant: 'plant',
   bale_straw: 'baling',
+  irrigate_run: 'irrigation',
+  construct: 'construct',
 };
 
 /**
@@ -84,6 +95,7 @@ export const CONTRACTOR_SERVICE_ENABLING_TOOL: Readonly<
   Record<ContractorService, string>
 > = {
   combine_harvest: 'hire_contractor',
+  potato_harvest: 'hire_contractor',
   spraying: 'spray_field',
   hauling: 'haul_load',
   tiling: 'hire_contractor',
@@ -92,6 +104,8 @@ export const CONTRACTOR_SERVICE_ENABLING_TOOL: Readonly<
   till: 'hire_contractor',
   plant: 'plant_field',
   drill: 'plant_field',
+  irrigation: 'hire_contractor',
+  construct: 'hire_contractor',
 };
 
 /** Resolves a service id to its next tool; unknown ids fall back to the notice map. */
@@ -104,6 +118,9 @@ export function contractorServiceEnablingTool(
 /** Provisional base price for each service in cents per acre-equivalent unit. */
 export const BASE_RATE_CENTS: Record<ContractorService, number> = {
   combine_harvest: 3500,
+  // Root lifting is slower than a grain combine pass and the contractor
+  // brings a dedicated lifter, so the base rate sits above combine harvest.
+  potato_harvest: 4500,
   spraying: 900,
   hauling: 700,
   // Tile installation is priced from the same catalog basis as the public
@@ -116,12 +133,18 @@ export const BASE_RATE_CENTS: Record<ContractorService, number> = {
   till: 2500,
   plant: 3200,
   drill: 2800,
+  irrigation: 1800,
+  // One structure is billed as one acre-equivalent crew unit; the fixed unit
+  // price sits beside the loader purchase so a farm without a loader can
+  // still restore a failed structure through the regional crew.
+  construct: 150_000,
 };
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Contractor capacity]]
 /** Week of the March-1 crop year at which NPC demand for each service peaks. */
 export const PEAK_WEEK: Record<ContractorService, number> = {
   combine_harvest: 30,
+  potato_harvest: 27,
   spraying: 16,
   hauling: 31,
   tiling: 38,
@@ -130,6 +153,8 @@ export const PEAK_WEEK: Record<ContractorService, number> = {
   till: 5,
   plant: 6,
   drill: 6,
+  irrigation: 22,
+  construct: 8,
 };
 
 /** Width in weeks of the seasonal demand window for each service. */
@@ -138,6 +163,7 @@ export const SEASON_SPREAD_WEEKS = 3;
 /** Base weekly crew-day pool for each service before seeded variation. */
 export const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
   combine_harvest: 24,
+  potato_harvest: 20,
   spraying: 40,
   hauling: 60,
   tiling: 12,
@@ -146,6 +172,8 @@ export const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
   till: 30,
   plant: 30,
   drill: 20,
+  irrigation: 4,
+  construct: 8,
 };
 
 /** Fraction of a locked booking forfeited when the agent cancels before use. */

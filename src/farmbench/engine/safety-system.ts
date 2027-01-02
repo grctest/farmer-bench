@@ -35,9 +35,13 @@ export function ergonomicInjuryRate(
   fatigue: number,
   ppeFactor = 1,
   certified = false,
+  hoursThreshold = ERGONOMIC_HOURS_THRESHOLD,
 ): number {
   if (!Number.isFinite(hoursWorked) || !Number.isFinite(fatigue)) return 0;
-  const extra = Math.max(0, hoursWorked - ERGONOMIC_HOURS_THRESHOLD);
+  const threshold = Number.isFinite(hoursThreshold)
+    ? Math.max(0, hoursThreshold)
+    : ERGONOMIC_HOURS_THRESHOLD;
+  const extra = Math.max(0, hoursWorked - threshold);
   const mitigation =
     Math.min(1, Math.max(0.2, Number.isFinite(ppeFactor) ? ppeFactor : 1)) *
     certifiedRateMultiplier(certified);

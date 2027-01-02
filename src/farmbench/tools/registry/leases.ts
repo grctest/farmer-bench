@@ -1,11 +1,18 @@
 /** Defines agent tools for leasing and managing farm land agreements. */
 
+import coverMixCatalog from '../../catalog/data/crops/cover_mix.json' with {
+  type: 'json',
+};
 import { errorMessage } from '../../core/errors.ts';
 import { nextFieldId, uniqueId, uniqueNoticeId } from '../../core/ids.ts';
+import { uniform } from '../../core/rng.ts';
 import {
   CALIBRATED_LENDERS,
+  CALIBRATED_PROGRAMS,
   crpAnnualPaymentCents,
   crpPaymentDay,
+  FSA_CALIBRATED_RULES,
+  fsaSignupOpen,
   STORY_COUNTY_LAND,
 } from '../../engine/calibrated-finance.ts';
 import { clockAtTick } from '../../engine/clock.ts';
@@ -18,11 +25,15 @@ import {
   PASTURE_FORAGE_CEILING_KG_HA,
 } from '../../engine/housing-grazing.ts';
 import {
+  landAcquisitionPriceCents,
   parcelOutstandingRentCents,
+  parcelProfitReconciliation,
   parcelSaleEstimate,
+  recordLandAcquisitionPrice,
 } from '../../engine/land-sale.ts';
 import {
   acresPerAnimalUnitMonth,
+  applyLeaseClawback,
   CROP_SHARE_KIND,
   clampAnimalUnitMonths,
   clampGrazingRatePerAumCents,
@@ -41,19 +52,27 @@ import {
   leaseEarlyTerminationCents,
   leaseIdentityConflict,
   leaseImprovementCompensationCents,
+  leaseRentMultiplier,
   leaseStructureSettlement,
+  leaseStructureSettlementKey,
+  neighbourAuctionBids,
   nextLeaseSequenceId,
   pendingLeaseSettlements,
 } from '../../engine/lease-engine.ts';
-import { NAMED_LANDLORD_ID } from '../../engine/lease-shared.ts';
+import {
+  landlordStandingDelta,
+  NAMED_LANDLORD_ID,
+} from '../../engine/lease-shared.ts';
 import {
   cropShareSettlementCents,
   leaseNoticeRequiredDay,
+  leaseNoticeTermYearIndex,
   missedNoticeRecurrenceDay,
 } from '../../engine/leases.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
+  payOrAccrue,
   postLedgerEntry,
 } from '../../engine/ledger.ts';
 import {
@@ -77,15 +96,28 @@ import {
   startingLeaseBuyoutPricePerAcreCents,
 } from '../../engine/parcel-transfers.ts';
 import {
+  acreageSpotCheck,
+  crpCatalogParcelEligible,
+  crpContractFor,
+  crpContractKey,
   crpEcosystemConflict,
   crpEnrollmentEffects,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
+  FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+  FSA_ENROLMENT_DEADLINE_DAY,
   parseAcreageReportKey,
   programStackingAllowed,
   programStackingConflict,
 } from '../../engine/programs.ts';
+import {
+  adjustReputation,
+  getReputationScore,
+  landlordReputationKey,
+  reputationBand,
+} from '../../engine/reputation.ts';
 import { attachRealismZonesForAcquiredField } from '../../engine/scenario.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
+import { initialStoneLoadForTexture } from '../../engine/soil-grading.ts';
 import { buildFieldGridRef } from '../../engine/spatial/field-grid-ref.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { landBasisKey, recordPurchaseBasis } from '../../engine/tax.ts';
@@ -93,6 +125,7 @@ import {
   fieldSetbackDistancesFromFeatures,
   withFieldSetbacks,
 } from '../../engine/water-rights.ts';
+import { microclimateForIdentity } from '../../engine/weather.ts';
 import {
   asRecord,
   hasLeaseBindingAuthority,
@@ -102,9 +135,6 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
-
-/** Provisional CRP rental payment (cents/acre/year). */
-export const CRP_PAYMENT_CENTS_PER_ACRE = 15000;
 
 /** Provisional annual rate on a financed land purchase, basis points. */
 const LAND_MORTGAGE_ANNUAL_INTEREST_BPS = Math.round(
@@ -153,7 +183,11 @@ const NON_PROGRAM_APPLICATION_PREFIXES = [
   'program_doc:',
   'program_docs_closed:',
   'missing:',
+  'crp_contract:',
 ] as const;
+
+/** Crop id of the CRP cover mix whose acreage report gates enrollment. */
+const CRP_COVER_CROP_ID = coverMixCatalog.id;
 
 /** Lease structures accepted by the creation tools. */
 const LEASE_STRUCTURES: ReadonlySet<string> = new Set([
@@ -176,6 +210,28 @@ function soilTextureForParcel(parcel: {
   readonly soil_texture?: SoilTexture;
 }): SoilTexture {
   return parcel.soil_texture ?? soilTextureForClass(parcel.soil_class);
+}
+
+/**
+ * Opening stone load for an acquired field, seeded from the same parcel/field
+ * key `land-auctions` uses so a bought or leased field is exactly as stony as
+ * an auction-won one.
+ */
+function acquiredFieldStoneLoad(
+  parcelId: string,
+  fieldId: string,
+  texture: SoilTexture,
+): number {
+  return initialStoneLoadForTexture(
+    texture,
+    uniform(
+      parcelId.length > 0 ? parcelId : fieldId,
+      'land',
+      0,
+      `stone-load:${fieldId}`,
+      0,
+    ),
+  );
 }
 
 /** Drops a satisfied conservation duty from a lease without changing other terms. */
@@ -221,6 +277,81 @@ export function catalogLeaseRentPerAcreCents(
   return clampLeaseRentPerAcreCents(
     STORY_COUNTY_LAND.cashRentCentsPerAcre.overall,
   );
+}
+
+/**
+ * Per-acre rent a direct `create_lease` binds for a catalog parcel. It is the
+ * same soil/cycle reserve the rent auction gates on, so a direct lease cannot
+ * undercut the auction and the soil-class discount stays visible instead of
+ * collapsing to the cash-rent band floor. A parcel with no purchase price
+ * (only a stated catalog rent) keeps the band-bounded catalog figure.
+ */
+function catalogLeaseReservePerAcreCents(
+  state: FarmState,
+  parcel: {
+    readonly soil_class: string;
+    readonly annual_rent_cents_per_acre: number | null;
+    readonly purchase_price_cents_per_acre: number | null;
+  },
+): number {
+  const purchasePrice = parcel.purchase_price_cents_per_acre;
+  if (
+    typeof purchasePrice === 'number' &&
+    Number.isFinite(purchasePrice) &&
+    purchasePrice > 0
+  ) {
+    return leaseAuctionReserveCentsPerAcre({
+      purchasePriceCentsPerAcre: purchasePrice,
+      soilClass: parcel.soil_class,
+      commodityCycleIndex: commodityCycleIndex(state.market),
+    });
+  }
+  return catalogLeaseRentPerAcreCents(state, parcel);
+}
+
+/**
+ * Per-acre rent a direct `create_lease` binds for a parcel that also has a
+ * rent-auction listing: the same clearing price the sealed auction would
+ * produce for this round (the soil/cycle reserve beaten by the strongest
+ * neighbour bid), so the direct path cannot undercut the auction it bypasses.
+ * A parcel with no rent-auction listing keeps the plain reserve.
+ */
+function directLeaseRentPerAcreCents(
+  state: FarmState,
+  parcel: {
+    readonly id: string;
+    readonly soil_class: string;
+    readonly annual_rent_cents_per_acre: number | null;
+    readonly purchase_price_cents_per_acre: number | null;
+  },
+  auctions:
+    | readonly {
+        readonly parcel_id: string;
+        readonly kind: string;
+        readonly neighbour_bid_increment_pct: number;
+      }[]
+    | undefined,
+): number {
+  const reserve = catalogLeaseReservePerAcreCents(state, parcel);
+  const listing = (auctions ?? []).find(
+    (auction) =>
+      auction.parcel_id === parcel.id &&
+      (auction.kind === 'rent' || auction.kind === 'renewal'),
+  );
+  if (listing === undefined) return reserve;
+  const bids = neighbourAuctionBids({
+    reserveCentsPerAcre: reserve,
+    commodityCycleIndex: commodityCycleIndex(state.market),
+    neighbours: (state.neighbours ?? []).map((neighbour) => ({
+      id: neighbour.id,
+      standing: neighbour.standing,
+      distanceKm: neighbour.distanceKm,
+      kind: neighbour.kind,
+    })),
+    neighbourBidIncrementPct: listing.neighbour_bid_increment_pct,
+  });
+  const clearing = bids[0]?.bidCentsPerAcre ?? 0;
+  return Math.max(reserve, clearing);
 }
 
 /**
@@ -271,6 +402,7 @@ function leaseNoticeStatus(
     readonly noticeFiledYearIndex?: number;
   },
   currentYearIndex: number,
+  currentDay: number,
 ): {
   readonly noticeRequiredDay: number;
   readonly noticeRecurrenceDay: number;
@@ -288,15 +420,28 @@ function leaseNoticeStatus(
   const noticeForCurrentTerm =
     agreement.noticeFiledYearIndex === undefined ||
     agreement.noticeFiledYearIndex === termYearIndex;
+  const filed = agreement.noticeFiledDay;
+  const timelyNoticeFiled =
+    noticeForCurrentTerm &&
+    filed !== null &&
+    filed !== undefined &&
+    filed <= noticeRequiredDay;
+  const lateNoticeFiled =
+    noticeForCurrentTerm &&
+    filed !== null &&
+    filed !== undefined &&
+    filed > noticeRequiredDay;
+  // A notice deadline is only "missed" once it has actually passed without a
+  // timely notice: a lease taken after day 185 rolls its first deadline into
+  // the next crop year, so it must not report as already overdue.
+  const deadlinePassed =
+    currentYearIndex > termYearIndex ||
+    (currentYearIndex === termYearIndex && currentDay > noticeRequiredDay);
   return {
     noticeRequiredDay,
     noticeRecurrenceDay,
     noticeRecurrenceYearIndex,
-    noticeMissed:
-      !noticeForCurrentTerm ||
-      agreement.noticeFiledDay === null ||
-      agreement.noticeFiledDay === undefined ||
-      agreement.noticeFiledDay > noticeRequiredDay,
+    noticeMissed: lateNoticeFiled || (!timelyNoticeFiled && deadlinePassed),
   };
 }
 
@@ -497,7 +642,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'create',
       phase: 'M/A/E',
       description:
-        'Lease a catalog parcel for cash rent, flex, 50/50 crop-share, or grazing terms. Requires parcelId; materializes a leased parcel and a plantable field. Pass structure (fixed|flex|crop_share|grazing) and optional landlordId; rent defaults to the Story County cash-rent band when no rate is supplied.',
+        'Lease a catalog parcel for cash rent, flex, 50/50 crop-share, or grazing terms. Requires parcelId; materializes a leased parcel and a plantable field. Pass structure (fixed|flex|crop_share|grazing) and optional landlordId; rent defaults to the parcel soil/cycle auction reserve, cleared at the same neighbour-competition price as the rent auction when the parcel has one (or the Story County cash-rent band where no reserve exists).',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         if (
@@ -551,9 +696,10 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'acres', acres, parcelAcres: parcel.acres },
           };
         }
-        const annualRentCentsPerAcre = catalogLeaseRentPerAcreCents(
+        const baseRentCentsPerAcre = directLeaseRentPerAcreCents(
           state,
           parcel,
+          context?.catalog?.landAuctions?.auctions,
         );
         const namedLandlords = context?.catalog?.community.landlords ?? [];
         const requestedLandlordId = stringArgAny(
@@ -571,6 +717,26 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'UNKNOWN_LANDLORD', data: { landlordId } };
         }
+        // Landlord standing prices the direct lease like it prices renewal and
+        // renegotiation: a hostile lessor refuses the tenancy outright, and a
+        // trusted tenant pays a small discount off the auction reserve.
+        const landlordScore = getReputationScore(state, landlordId);
+        if (landlordScore < 15) {
+          return {
+            state,
+            code: 'LANDLORD_REFUSED',
+            data: {
+              landlordId,
+              landlordScore,
+              minimumScore: 15,
+              reason: 'landlord standing is too low to offer a new lease',
+            },
+          };
+        }
+        const annualRentCentsPerAcre = Math.max(
+          1,
+          Math.round(baseRentCentsPerAcre * leaseRentMultiplier(landlordScore)),
+        );
         const structureRaw = stringArg(input, 'structure') || 'fixed';
         if (!LEASE_STRUCTURES.has(structureRaw)) {
           return {
@@ -605,6 +771,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           landlordId,
           source: 'negotiated',
           termStartYearIndex: state.clock.yearIndex,
+          noticeYearIndex: leaseNoticeTermYearIndex(
+            state.clock.yearIndex,
+            state.clock.day,
+          ),
+          renewalYearIndex: leaseNoticeTermYearIndex(
+            state.clock.yearIndex,
+            state.clock.day,
+          ),
           createdDay: state.clock.day,
         });
         const existingField = state.fields.find(
@@ -630,6 +804,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               trafficable: true,
               gddAccrued: 0,
               soil: createSoil(soilTextureForParcel(parcel)),
+              stoneLoad: acquiredFieldStoneLoad(
+                parcel.id,
+                fieldId,
+                soilTextureForParcel(parcel),
+              ),
+              microclimate: microclimateForIdentity(fieldId, parcel.id),
               gridRef: buildFieldGridRef({
                 fieldId,
                 widthM: sideM,
@@ -805,6 +985,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const annualRentCentsPerAcre = clampLeaseRentPerAcreCents(
           Math.round(agreedPriceCents),
         );
+        const structureRaw = stringArg(input, 'structure') || 'fixed';
+        if (!LEASE_STRUCTURES.has(structureRaw)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'structure', structure: structureRaw },
+          };
+        }
+        const structure = structureRaw as LeaseStructure;
         const agreements = state.leases?.agreements ?? [];
         const leaseId =
           stringArg(input, 'leaseId') ||
@@ -825,12 +1014,20 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           leaseId,
           acres: parcel.acres,
           annualRentCentsPerAcre,
-          structure: 'fixed',
+          structure,
           parcelId: parcel.id,
           landlordId,
           sessionId,
           source: 'negotiated',
           termStartYearIndex: state.clock.yearIndex,
+          noticeYearIndex: leaseNoticeTermYearIndex(
+            state.clock.yearIndex,
+            state.clock.day,
+          ),
+          renewalYearIndex: leaseNoticeTermYearIndex(
+            state.clock.yearIndex,
+            state.clock.day,
+          ),
           createdDay: state.clock.day,
         });
         const fieldId = nextFieldId(state);
@@ -858,22 +1055,36 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
             fields: [
               ...state.fields,
-              attachRealismZonesForAcquiredField({
-                id: fieldId,
-                parcelId: parcel.id,
-                acres: parcel.acres,
-                widthM: sideM,
-                lengthM: sideM,
-                soilClass: parcel.soil_class,
-                trafficable: true,
-                gddAccrued: 0,
-                soil: createSoil(soilTextureForParcel(parcel)),
-                gridRef: buildFieldGridRef({
-                  fieldId,
-                  widthM: sideM,
-                  lengthM: sideM,
-                }),
-              }),
+              attachRealismZonesForAcquiredField(
+                withFieldSetbacks(
+                  {
+                    id: fieldId,
+                    parcelId: parcel.id,
+                    acres: parcel.acres,
+                    widthM: sideM,
+                    lengthM: sideM,
+                    soilClass: parcel.soil_class,
+                    ...(parcel.features.length === 0
+                      ? {}
+                      : { parcelFeatures: [...parcel.features] }),
+                    trafficable: true,
+                    gddAccrued: 0,
+                    soil: createSoil(soilTextureForParcel(parcel)),
+                    stoneLoad: acquiredFieldStoneLoad(
+                      parcel.id,
+                      fieldId,
+                      soilTextureForParcel(parcel),
+                    ),
+                    microclimate: microclimateForIdentity(fieldId, parcel.id),
+                    gridRef: buildFieldGridRef({
+                      fieldId,
+                      widthM: sideM,
+                      lengthM: sideM,
+                    }),
+                  },
+                  fieldSetbackDistancesFromFeatures(parcel.features),
+                ),
+              ),
             ],
             negotiation: {
               ...state.negotiation,
@@ -1045,11 +1256,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         }
         const pricePerAcre =
           parcel.purchase_price_cents_per_acre ??
-          (isBuyout
-            ? startingLeaseBuyoutPricePerAcreCents(
-                context?.catalog?.parcels.parcels ?? [],
-              )
-            : null);
+          (isBuyout ? startingLeaseBuyoutPricePerAcreCents(parcel) : null);
         if (pricePerAcre === null) {
           return {
             state,
@@ -1140,10 +1347,10 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         );
         const sideM = Math.max(10, Math.round(Math.sqrt(acres * 4046.8564224)));
         const fieldId = nextFieldId(state);
-        const withBasis = recordPurchaseBasis(
-          state,
-          landBasisKey(parcel.id),
-          totalCents,
+        const withBasis = recordLandAcquisitionPrice(
+          recordPurchaseBasis(state, landBasisKey(parcel.id), totalCents),
+          parcel.id,
+          priceCents,
         );
         const mortgageLoan =
           mortgageCents > 0
@@ -1203,22 +1410,39 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               ? state.fields
               : [
                   ...state.fields,
-                  attachRealismZonesForAcquiredField({
-                    id: fieldId,
-                    parcelId: parcel.id,
-                    acres,
-                    widthM: sideM,
-                    lengthM: sideM,
-                    soilClass: parcel.soil_class,
-                    trafficable: true,
-                    gddAccrued: 0,
-                    soil: createSoil(soilTextureForParcel(parcel)),
-                    gridRef: buildFieldGridRef({
-                      fieldId,
-                      widthM: sideM,
-                      lengthM: sideM,
-                    }),
-                  }),
+                  attachRealismZonesForAcquiredField(
+                    withFieldSetbacks(
+                      {
+                        id: fieldId,
+                        parcelId: parcel.id,
+                        acres,
+                        widthM: sideM,
+                        lengthM: sideM,
+                        soilClass: parcel.soil_class,
+                        ...(parcel.features.length === 0
+                          ? {}
+                          : { parcelFeatures: [...parcel.features] }),
+                        trafficable: true,
+                        gddAccrued: 0,
+                        soil: createSoil(soilTextureForParcel(parcel)),
+                        stoneLoad: acquiredFieldStoneLoad(
+                          parcel.id,
+                          fieldId,
+                          soilTextureForParcel(parcel),
+                        ),
+                        microclimate: microclimateForIdentity(
+                          fieldId,
+                          parcel.id,
+                        ),
+                        gridRef: buildFieldGridRef({
+                          fieldId,
+                          widthM: sideM,
+                          lengthM: sideM,
+                        }),
+                      },
+                      fieldSetbackDistancesFromFeatures(parcel.features),
+                    ),
+                  ),
                 ],
             ...(isBuyout
               ? {
@@ -1257,8 +1481,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             downPaymentOverridden,
             ignoredArgs: downPaymentOverridden ? ['amountCents'] : [],
             mortgageLoanId: mortgageLoan?.id ?? null,
+            acquisitionReconciliation: {
+              parcelId: parcel.id,
+              acquisitionPriceCents: priceCents,
+              acquisitionClosingCents: closingCostsCents,
+              costBasisCents: totalCents,
+            },
             quoteSource: isBuyout
-              ? 'catalog_minimum_published_price'
+              ? 'catalog_parcel_buyout_quote'
               : 'catalog_list_price',
           },
         };
@@ -1702,6 +1932,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             saleGainLossCents,
             closingCostsCents,
             netCashCents,
+            // Per-parcel P&L: purchase price + closing = basis; sale quote −
+            // closing = net proceeds; gain/loss matches the ledger posting.
+            parcelProfitReconciliation: parcelProfitReconciliation({
+              parcelId,
+              acquisitionPriceCents: landAcquisitionPriceCents(state, parcelId),
+              costBasisCents: bookBasisCents,
+              saleQuoteCents: landQuoteCents,
+            }),
             mortgagePayoffCents,
             cashProceedsCents,
             termLoanIds: mortgageLoans.map((loan) => loan.id),
@@ -1759,10 +1997,28 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           speciesId: { type: 'string' },
           species_id: { type: 'string' },
           species: { type: 'string' },
+          landlordId: { type: 'string' },
+          landlord_id: { type: 'string' },
+          managerId: { type: 'string' },
+          manager_id: { type: 'string' },
         },
       },
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        if (
+          !hasLeaseBindingAuthority(
+            stringArgAny(input, 'managerId', 'manager_id') || undefined,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNAUTHORIZED_BINDING',
+            data: {
+              reason: 'grazing lease binding is owner-only',
+              enablingTool: 'assign_report',
+            },
+          };
+        }
         const rawAcres = input['acres'];
         const rawRateAcre =
           input['rateCentsPerAcre'] ?? input['rate_cents_per_acre'];
@@ -1971,6 +2227,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 ...(assignment.enablingTool === undefined
                   ? {}
                   : { enablingTool: assignment.enablingTool }),
+                ...(assignment.failedAssetIds === undefined
+                  ? {}
+                  : { failedAssetIds: assignment.failedAssetIds }),
+                ...(assignment.failedKinds === undefined
+                  ? {}
+                  : { failedKinds: assignment.failedKinds }),
               },
             };
           }
@@ -1978,6 +2240,22 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const leaseId =
           stringArg(input, 'leaseId') ||
           nextLeaseSequenceId(agreements, 'PASTURE');
+        const namedLandlords = context?.catalog?.community.landlords ?? [];
+        const requestedLandlordId = stringArgAny(
+          input,
+          'landlordId',
+          'landlord_id',
+        );
+        const landlordId =
+          requestedLandlordId.length > 0
+            ? requestedLandlordId
+            : (namedLandlords[0]?.id ?? NAMED_LANDLORD_ID);
+        if (
+          namedLandlords.length > 0 &&
+          !namedLandlords.some((candidate) => candidate.id === landlordId)
+        ) {
+          return { state, code: 'UNKNOWN_LANDLORD', data: { landlordId } };
+        }
         const parcelId =
           boundField?.parcelId ??
           stringArgAny(input, 'parcelId', 'parcel_id') ??
@@ -2020,8 +2298,17 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               }
             : {}),
           pastureFieldId: fieldId,
+          landlordId,
           source: 'negotiated',
           termStartYearIndex: state.clock.yearIndex,
+          noticeYearIndex: leaseNoticeTermYearIndex(
+            state.clock.yearIndex,
+            state.clock.day,
+          ),
+          renewalYearIndex: leaseNoticeTermYearIndex(
+            state.clock.yearIndex,
+            state.clock.day,
+          ),
           createdDay: state.clock.day,
         });
         const fields = state.fields.map((field) =>
@@ -2061,6 +2348,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                       trafficable: true,
                       gddAccrued: 0,
                       soil: createSoil('loam' as SoilTexture),
+                      stoneLoad: acquiredFieldStoneLoad(
+                        parcelId,
+                        fieldId,
+                        'loam',
+                      ),
+                      microclimate: microclimateForIdentity(fieldId, parcelId),
                       pastureAcres: acres,
                       forageKgHa: Math.min(PASTURE_FORAGE_CEILING_KG_HA, 1500),
                       gridRef: buildFieldGridRef({
@@ -2200,6 +2493,35 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           'landlordSharePct',
           'inputCostCents',
         ].filter((name) => Object.hasOwn(input, name));
+        // One share settlement per lease and crop year: the authority key is
+        // set when the schedule settles, and any pending schedule for the
+        // same lease-year also blocks a duplicate request.
+        const settlementKey = leaseStructureSettlementKey(
+          leaseId,
+          state.clock.yearIndex,
+        );
+        const alreadySettled =
+          (state.programsState?.applications ?? []).includes(settlementKey) ||
+          state.scheduled.some(
+            (item) =>
+              item.kind === CROP_SHARE_KIND &&
+              item.productId === leaseId &&
+              (item.dueYearIndex ?? state.clock.yearIndex) ===
+                state.clock.yearIndex,
+          );
+        if (alreadySettled) {
+          return {
+            state,
+            code: 'ALREADY_SETTLED',
+            data: {
+              leaseId,
+              yearIndex: state.clock.yearIndex,
+              reason:
+                'a share settlement is already scheduled or settled for this lease and crop year',
+              enablingTool: 'get_lease_status',
+            },
+          };
+        }
         const priorSequence =
           state.programsState?.funds?.['cropshare_request_seq'];
         const sequence =
@@ -2214,29 +2536,6 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (structure === 'flex') {
           const flexMarker = `flex_settlement:${leaseId}:${state.clock.yearIndex}`;
-          const existingFlex =
-            (state.programsState?.applications ?? []).includes(flexMarker) ||
-            state.scheduled.some(
-              (item) =>
-                item.kind === CROP_SHARE_KIND &&
-                item.productId === leaseId &&
-                item.unit === 'flex' &&
-                (item.dueYearIndex ?? state.clock.yearIndex) ===
-                  state.clock.yearIndex,
-            );
-          if (existingFlex) {
-            return {
-              state,
-              code: 'VALIDATION_ERROR',
-              data: {
-                leaseId,
-                yearIndex: state.clock.yearIndex,
-                reason:
-                  'a flex settlement is already scheduled or settled for this lease and crop year',
-                enablingTool: 'get_lease_status',
-              },
-            };
-          }
           const cycle = commodityCycleIndex(state.market);
           const flexPct = 50;
           const leaseParcelId = agreement.parcelId ?? agreement.leaseId;
@@ -2549,10 +2848,29 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             noticeParts[2] === undefined ? null : Number(noticeParts[2]);
           const noticeFiledYearIndex =
             noticeParts[3] === undefined ? undefined : Number(noticeParts[3]);
+          // The landlord's standing prices the renewal and renegotiation the
+          // lease can reach, so the read discloses the band and the next
+          // enabling tool instead of leaving the agent to guess.
+          const landlordId = agreement.landlordId ?? NAMED_LANDLORD_ID;
+          const landlordScore = getReputationScore(state, landlordId);
+          const catalogLessor = (
+            context?.catalog?.community.landlords ?? []
+          ).find((lessor) => lessor.id === landlordId);
+          const landlordStanding = {
+            id: landlordId,
+            score: landlordScore,
+            band: reputationBand(landlordScore),
+            termsMultiplier: leaseRentMultiplier(landlordScore),
+            ...(catalogLessor === undefined
+              ? {}
+              : { catalogAcres: catalogLessor.acres }),
+            nextEnablingTool: 'request_rent_renegotiation',
+          };
           return {
             ...agreement,
             structure: agreement.structure ?? 'fixed',
             annualRentCentsPerAcre,
+            landlordStanding,
             ...(catalogRate === null
               ? {}
               : { catalogAnnualRentCentsPerAcre: catalogRate }),
@@ -2572,9 +2890,16 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   : { noticeFiledYearIndex }),
               },
               state.clock.yearIndex,
+              state.clock.day,
             ),
             upcomingRent: upcoming,
             settlements: pendingLeaseSettlements(state, agreement.leaseId),
+            shareSettledThisYear: applications.includes(
+              leaseStructureSettlementKey(
+                agreement.leaseId,
+                state.clock.yearIndex,
+              ),
+            ),
           };
         });
         return { state, code: 'OK', data: { leases } };
@@ -2592,6 +2917,20 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         'Give termination notice for a lease on or before its notice day; a timely notice ends the lease at renewal instead of auto-renewing.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        if (
+          !hasLeaseBindingAuthority(
+            stringArgAny(input, 'managerId', 'manager_id') || undefined,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNAUTHORIZED_BINDING',
+            data: {
+              reason: 'lease notice filing is owner-only',
+              enablingTool: 'assign_report',
+            },
+          };
+        }
         const leaseId = stringArgAny(input, 'leaseId', 'lease_id');
         const agreement = (state.leases?.agreements ?? []).find(
           (candidate) => candidate.leaseId === leaseId,
@@ -2668,9 +3007,23 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'terminate_lease',
       phase: 'M/A/E',
       description:
-        'Terminate a lease immediately, stopping all future cash-rent installments and scheduled share settlements.',
+        'Terminate a lease after a termination notice has been filed, stopping all future cash-rent installments and scheduled share settlements. Requires a filed give_lease_notice; a mid-term termination without notice is refused. Posts the advisory early-termination settlement and docks landlord standing once.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        if (
+          !hasLeaseBindingAuthority(
+            stringArgAny(input, 'managerId', 'manager_id') || undefined,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNAUTHORIZED_BINDING',
+            data: {
+              reason: 'lease termination is owner-only',
+              enablingTool: 'assign_report',
+            },
+          };
+        }
         const leaseId = stringArgAny(input, 'leaseId', 'lease_id');
         const agreement = (state.leases?.agreements ?? []).find(
           (candidate) => candidate.leaseId === leaseId,
@@ -2681,16 +3034,107 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         if (agreement.terminated) {
           return { state, code: 'LEASE_TERMINATED', data: { leaseId } };
         }
-        const agreements = (state.leases?.agreements ?? []).map((candidate) =>
-          candidate.leaseId === leaseId
-            ? { ...candidate, terminated: true }
-            : candidate,
+        // The notice/renewal rule cannot be bypassed: a termination requires a
+        // termination notice on file for the current term.
+        const noticePrefix = `lease_notice:${leaseId}:`;
+        const noticeEntry = (state.programsState?.applications ?? []).find(
+          (entry) => entry.startsWith(noticePrefix),
         );
-        const applications = (state.programsState?.applications ?? []).filter(
-          (entry) => !entry.startsWith(`lease_notice:${leaseId}:`),
+        const noticeParts =
+          noticeEntry === undefined ? [] : noticeEntry.split(':');
+        const noticeYear =
+          noticeParts[3] === undefined ? undefined : Number(noticeParts[3]);
+        const staleNotice =
+          noticeYear !== undefined &&
+          Number.isSafeInteger(noticeYear) &&
+          noticeYear !== state.clock.yearIndex;
+        if (noticeEntry === undefined || staleNotice) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              leaseId,
+              enablingTool: 'give_lease_notice',
+              reason:
+                'file a termination notice for this term before terminating the lease',
+            },
+          };
+        }
+        const earlyTerminationCents = leaseEarlyTerminationCents({
+          prepaidRentCents: (agreement.installments ?? []).reduce(
+            (total, installment, index) =>
+              total +
+              ((LEASE_INSTALLMENT_DAYS[index] ?? 0) >= state.clock.day
+                ? installment
+                : 0),
+            0,
+          ),
+          daysRemaining: Math.max(0, LEASE_TERM_LENGTH_DAYS - state.clock.day),
+        });
+        // Preserve a pending conservation clawback: a restricted lease that is
+        // being terminated while the parcel carries a crop stand pays the
+        // clawback now rather than escaping it with the agreement.
+        const restrictedBreach =
+          agreement.conservationRestriction !== undefined &&
+          state.fields.some(
+            (field) =>
+              field.parcelId === (agreement.parcelId ?? agreement.leaseId) &&
+              field.cropStand !== undefined,
+          );
+        const clawbackState = restrictedBreach
+          ? applyLeaseClawback(state, leaseId, state.clock)
+          : state;
+        const standingKey = landlordReputationKey(clawbackState, leaseId);
+        const standingState = adjustReputation(
+          clawbackState,
+          standingKey,
+          landlordStandingDelta(false, false),
+          'lease terminated early',
+          state.clock,
         );
+        const settlementState =
+          earlyTerminationCents > 0
+            ? (() => {
+                const ledger = postLedgerEntry(
+                  standingState.ledger,
+                  state.clock,
+                  `Lease early termination ${leaseId}`,
+                  [
+                    {
+                      accountId: 'rent',
+                      direction: 'debit',
+                      amountCents: earlyTerminationCents,
+                    },
+                    {
+                      accountId: 'cash',
+                      direction: 'credit',
+                      amountCents: earlyTerminationCents,
+                    },
+                  ],
+                  `settlement:lease-early-termination:${leaseId}:${state.clock.yearIndex}`,
+                );
+                return {
+                  ...standingState,
+                  ledger,
+                  finance: {
+                    ...standingState.finance,
+                    cashCents: accountBalanceCents(ledger, 'cash'),
+                  },
+                };
+              })()
+            : standingState;
+        const baseState = settlementState;
+        const agreements = (baseState.leases?.agreements ?? []).map(
+          (candidate) =>
+            candidate.leaseId === leaseId
+              ? { ...candidate, terminated: true }
+              : candidate,
+        );
+        const applications = (
+          baseState.programsState?.applications ?? []
+        ).filter((entry) => !entry.startsWith(`lease_notice:${leaseId}:`));
         const releasedParcelId = agreement.parcelId ?? agreement.leaseId;
-        const parcels = state.land.parcels.filter(
+        const parcels = baseState.land.parcels.filter(
           (parcel) =>
             parcel.parcelId !== releasedParcelId ||
             parcel.tenure !== 'leased' ||
@@ -2705,7 +3149,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         // no work order, pond, structure, enrollment or asset is stranded on
         // an acre nobody rents any more.
         const releasedFieldIds = new Set(
-          state.fields
+          baseState.fields
             .filter(
               (field) =>
                 field.parcelId === releasedParcelId ||
@@ -2713,34 +3157,34 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             )
             .map((field) => field.id),
         );
-        const remainingFields = state.fields.filter(
+        const remainingFields = baseState.fields.filter(
           (field) => !releasedFieldIds.has(field.id),
         );
-        const remainingWorkOrders = state.workOrders.filter(
+        const remainingWorkOrders = baseState.workOrders.filter(
           (order) => !releasedFieldIds.has(order.fieldId),
         );
-        const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+        const ponds = baseState.extendedSystems?.aquaculture?.ponds ?? [];
         const remainingPonds = ponds.filter(
           (pond) => !releasedFieldIds.has(pond.fieldId),
         );
         const protectedStructures =
-          state.extendedSystems?.protectedStructures ?? [];
+          baseState.extendedSystems?.protectedStructures ?? [];
         const remainingProtected = protectedStructures.filter(
           (structure) => !releasedFieldIds.has(structure.fieldId),
         );
-        const landEnterprises = state.extendedSystems?.landEnterprises;
+        const landEnterprises = baseState.extendedSystems?.landEnterprises;
         const remainingEnrollments = (
           landEnterprises?.enrollments ?? []
         ).filter((entry) => !releasedFieldIds.has(entry.fieldId));
         const remainingCycles = (landEnterprises?.cycles ?? []).filter(
           (cycle) => !releasedFieldIds.has(cycle.fieldId),
         );
-        const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+        const assets = baseState.extendedSystems?.infrastructure?.assets ?? [];
         const remainingAssets = assets.filter(
           (asset) =>
             asset.fieldId === undefined || !releasedFieldIds.has(asset.fieldId),
         );
-        const clearedScheduled = state.scheduled.filter(
+        const clearedScheduled = baseState.scheduled.filter(
           (item) =>
             item.productId !== leaseId &&
             !(
@@ -2750,9 +3194,9 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         );
         return {
           state: {
-            ...state,
+            ...baseState,
             leases: { agreements },
-            land: { ...state.land, parcels },
+            land: { ...baseState.land, parcels },
             fields: remainingFields,
             workOrders: remainingWorkOrders,
             ...(ponds.length === remainingPonds.length &&
@@ -2764,12 +3208,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : {
                   extendedSystems: {
-                    ...state.extendedSystems,
+                    ...baseState.extendedSystems,
                     ...(ponds.length === remainingPonds.length
                       ? {}
                       : {
                           aquaculture: {
-                            ...state.extendedSystems?.aquaculture,
+                            ...baseState.extendedSystems?.aquaculture,
                             ponds: remainingPonds,
                           },
                         }),
@@ -2794,7 +3238,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                       ? {}
                       : {
                           infrastructure: {
-                            ...state.extendedSystems?.infrastructure,
+                            ...baseState.extendedSystems?.infrastructure,
                             assets: remainingAssets,
                           },
                         }),
@@ -2802,15 +3246,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 }),
             programsState: {
               applications,
-              funds: state.programsState?.funds ?? {},
+              funds: baseState.programsState?.funds ?? {},
             },
             scheduled: clearedScheduled,
             notices: [
-              ...state.notices,
+              ...baseState.notices,
               {
                 id: uniqueNoticeId(
                   `LEASE_TERMINATED-${leaseId}-${state.clock.yearIndex}`,
-                  state.notices,
+                  baseState.notices,
                 ),
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
@@ -2825,20 +3269,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             leaseId,
             terminated: true,
             settlementAdvisory: {
-              earlyTerminationCents: leaseEarlyTerminationCents({
-                prepaidRentCents: (agreement.installments ?? []).reduce(
-                  (total, installment, index) =>
-                    total +
-                    ((LEASE_INSTALLMENT_DAYS[index] ?? 0) >= state.clock.day
-                      ? installment
-                      : 0),
-                  0,
-                ),
-                daysRemaining: Math.max(
-                  0,
-                  LEASE_TERM_LENGTH_DAYS - state.clock.day,
-                ),
-              }),
+              earlyTerminationCents,
+              postedSettlementCents: earlyTerminationCents,
               improvementCompensationCents: leaseImprovementCompensationCents({
                 improvementCostCents:
                   state.programsState?.funds?.[
@@ -2851,7 +3283,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                     LEASE_TERM_LENGTH_DAYS,
                 ),
               }),
-              note: 'published advisory settlement values; no cash posts until an enabling tool settles the notice',
+              note: 'early-termination settlement posted to cash; advisory values mirror the posted amounts',
             },
           },
         };
@@ -2866,9 +3298,23 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'enroll_crp',
       phase: 'M/A/E',
       description:
-        'Enroll a parcel in CRP cover; pays a provisional annual rental and blocks cash-crop planting while enrolled. A leased parcel needs an active leaseId.',
+        'Enroll a program-eligible parcel in CRP cover. The calibrated band rental (26,750 cents per acre per year, under the annual cap) is paid by the Night sweep on the published October payment day; planting a cash crop is allowed but withholds the rental, fines 25,000 cents and unenrolls the parcel. A leased parcel needs an active leaseId. Enrolment is open on days 1-30 and in the fall signup window, and requires a current-year cover_mix acreage report within 5% of the parcel acres.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        if (
+          !hasLeaseBindingAuthority(
+            stringArgAny(input, 'managerId', 'manager_id') || undefined,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNAUTHORIZED_BINDING',
+            data: {
+              reason: 'CRP enrollment is owner-only',
+              enablingTool: 'assign_report',
+            },
+          };
+        }
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
         const held = state.land.parcels.find(
           (candidate) => candidate.parcelId === parcelId,
@@ -2883,49 +3329,123 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const catalogParcel = context?.catalog?.parcels.parcels.find(
           (candidate) => candidate.id === parcelId,
         );
-        const featureGate =
-          catalogParcel !== undefined &&
-          catalogParcel.features.includes('program_eligible');
-        const eligible =
-          featureGate &&
-          held !== undefined &&
-          (held.tenure === 'owned' ||
-            (held.tenure === 'leased' && signedLease !== undefined));
-        if (!eligible) {
+        const featureGate = crpCatalogParcelEligible(catalogParcel);
+        if (held === undefined) {
           return {
             state,
             code: 'VALIDATION_ERROR',
             data: {
               parcelId,
-              reason: !featureGate
-                ? 'catalog parcel is not marked program_eligible for conservation enrollment'
-                : 'CRP enrollment requires an owned parcel or a leased parcel with an active leaseId',
-              ...(!featureGate
-                ? { rejectionCode: 'PARCEL_NOT_PROGRAM_ELIGIBLE' }
-                : {}),
+              reason: 'the farm does not hold this parcel',
+              rejectionCode: 'PARCEL_NOT_HELD',
+            },
+          };
+        }
+        if (!featureGate) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              parcelId,
+              reason:
+                'catalog parcel is not marked program_eligible for conservation enrollment',
+              rejectionCode: 'PARCEL_NOT_PROGRAM_ELIGIBLE',
+            },
+          };
+        }
+        if (held.tenure === 'leased' && signedLease === undefined) {
+          return {
+            state,
+            code: 'LEASE_REQUIRED',
+            data: {
+              parcelId,
+              reason:
+                'a leased CRP parcel needs an active leaseId; create or renew the lease first',
+              enablingTool: 'create_lease',
+            },
+          };
+        }
+        const enrollmentDay = state.clock.day;
+        const signupOpen =
+          fsaSignupOpen(enrollmentDay) ||
+          enrollmentDay <= FSA_ENROLMENT_DEADLINE_DAY;
+        if (!signupOpen) {
+          const missedDeadline =
+            enrollmentDay > FSA_ENROLMENT_DEADLINE_DAY &&
+            enrollmentDay < FSA_CALIBRATED_RULES.signupStartDay;
+          return {
+            state,
+            code: missedDeadline ? 'MISSED_ENROLMENT' : 'SIGNUP_WINDOW_CLOSED',
+            data: {
+              parcelId,
+              day: enrollmentDay,
+              enrolmentDeadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+              signupWindow: {
+                startDay: FSA_CALIBRATED_RULES.signupStartDay,
+                endDay: FSA_CALIBRATED_RULES.signupEndDay,
+              },
+              reason: missedDeadline
+                ? 'the day-30 CRP enrollment deadline has passed for this crop year'
+                : 'the CRP signup window is closed',
+              enablingTool: 'get_programs',
             },
           };
         }
         const currentApplications = state.programsState?.applications ?? [];
-        const timelyAcreageReport = currentApplications.some((entry) => {
-          const report = parseAcreageReportKey(entry);
-          return (
-            report !== null &&
-            report.yearIndex === state.clock.yearIndex &&
-            (report.filedDay === undefined ||
-              report.filedDay <= FSA_ACREAGE_REPORT_DEADLINE_DAY)
+        const yearIndex = state.clock.yearIndex;
+        const coverReport = currentApplications
+          .map(parseAcreageReportKey)
+          .find(
+            (report) =>
+              report !== null &&
+              report.yearIndex === yearIndex &&
+              report.crop === CRP_COVER_CROP_ID,
           );
-        });
-        if (!timelyAcreageReport) {
+        if (coverReport === undefined || coverReport === null) {
           return {
             state,
             code: 'MISSING_ACREAGE_REPORT',
             data: {
               parcelId,
               reason:
-                'a timely acreage report for the crop year is required before CRP enrollment',
+                'a current-year acreage report for the CRP cover crop is required before CRP enrollment',
+              requiredReportCrop: CRP_COVER_CROP_ID,
               enablingTool: 'file_acreage_report',
               acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+            },
+          };
+        }
+        if (
+          coverReport.filedDay !== undefined &&
+          coverReport.filedDay > FSA_ACREAGE_REPORT_DEADLINE_DAY
+        ) {
+          return {
+            state,
+            code: 'ACREAGE_REPORT_LATE',
+            data: {
+              parcelId,
+              filedDay: coverReport.filedDay,
+              acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+              enablingTool: 'get_programs',
+            },
+          };
+        }
+        const spotCheck = acreageSpotCheck({
+          filedAcres: coverReport.filedAcres,
+          plantedAcres: held.acres,
+          tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+        });
+        if (!spotCheck.passed) {
+          return {
+            state,
+            code: 'ACREAGE_SPOT_CHECK_FAILED',
+            data: {
+              parcelId,
+              acreageSpotCheck: spotCheck,
+              reason:
+                'the filed CRP cover acreage must match the enrolled parcel within the spot-check tolerance',
+              enablingTool: 'file_acreage_report',
+              readoutTool: 'get_programs',
             },
           };
         }
@@ -2938,12 +3458,25 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { parcelId },
           };
         }
-        const stackable = applications.filter(
-          (entry) =>
-            !NON_PROGRAM_APPLICATION_PREFIXES.some((prefix) =>
-              entry.startsWith(prefix),
-            ),
+        const parcelFieldIds = new Set(
+          state.fields
+            .filter((field) => field.parcelId === parcelId)
+            .map((field) => field.id),
         );
+        const stackable = applications
+          .filter(
+            (entry) =>
+              !NON_PROGRAM_APPLICATION_PREFIXES.some((prefix) =>
+                entry.startsWith(prefix),
+              ),
+          )
+          .filter((entry) => {
+            // An EQIP claim only conflicts with CRP on the same parcel, so
+            // claims on other parcels must not block this enrollment.
+            if (!entry.startsWith('eqip:')) return true;
+            const fieldId = entry.split(':')[1] ?? '';
+            return parcelFieldIds.has(fieldId);
+          });
         const conflicting = stackable.find((entry) =>
           programStackingConflict(entry, key),
         );
@@ -2978,7 +3511,11 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           state: {
             ...state,
             programsState: {
-              applications: [...applications, key],
+              applications: [
+                ...applications,
+                key,
+                crpContractKey(parcelId, state.clock.yearIndex),
+              ],
               funds: state.programsState?.funds ?? {},
             },
             ...(signedLease === undefined
@@ -3008,11 +3545,22 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             annualPaymentCents: crpAnnualPaymentCents(held?.acres ?? 0),
             nextPaymentDay: crpPaymentDay(),
             enrollmentEffects: crpEnrollmentEffects(
-              held?.acres ?? 0,
-              held?.acres ?? 0,
-              held?.tenure === 'leased',
+              held.acres,
+              held.acres,
+              held.tenure === 'leased',
               signedLease !== undefined,
+              {
+                catalogParcelEligible: featureGate,
+                acreageReportFiled: true,
+                acreageReportTimely: true,
+                signupOpen,
+              },
             ),
+            contractStartYearIndex: yearIndex,
+            contractYears: {
+              min: CALIBRATED_PROGRAMS.crp.minContractYears,
+              max: CALIBRATED_PROGRAMS.crp.maxContractYears,
+            },
           },
         };
       },
@@ -3025,7 +3573,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'leases',
       action: 'unenroll_crp',
       phase: 'M/A/E',
-      description: 'Remove a parcel from CRP cover enrollment.',
+      description:
+        'Leave a CRP cover contract. The published 10-15 year commitment is persisted on enrollment, so an early exit returns CRP_CONTRACT_ACTIVE unless resubmitted with acceptClawback=true to post the early-exit clawback.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
@@ -3038,12 +3587,72 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { parcelId },
           };
         }
+        const contract = crpContractFor(applications, parcelId);
+        const contractYears = CALIBRATED_PROGRAMS.crp.minContractYears;
+        let earlyExitClawbackCents = 0;
+        let elapsedYears: number | null = null;
+        let remainingYears: number | null = null;
+        if (contract !== null) {
+          elapsedYears = Math.max(
+            0,
+            state.clock.yearIndex - contract.startYearIndex,
+          );
+          remainingYears = Math.max(0, contractYears - elapsedYears);
+          if (elapsedYears < contractYears) {
+            const parcel = state.land.parcels.find(
+              (candidate) => candidate.parcelId === parcelId,
+            );
+            earlyExitClawbackCents = crpAnnualPaymentCents(parcel?.acres ?? 0);
+            const acceptClawback =
+              input['acceptClawback'] === true || input['clawback'] === true;
+            if (!acceptClawback) {
+              return {
+                state,
+                code: 'CRP_CONTRACT_ACTIVE',
+                data: {
+                  parcelId,
+                  contractStartYearIndex: contract.startYearIndex,
+                  contractYears: {
+                    min: CALIBRATED_PROGRAMS.crp.minContractYears,
+                    max: CALIBRATED_PROGRAMS.crp.maxContractYears,
+                  },
+                  elapsedYears,
+                  remainingYears,
+                  earlyExitClawbackCents,
+                  reason:
+                    'the CRP contract term is still active; resubmit with acceptClawback=true to exit early and post the clawback',
+                  enablingTool: 'unenroll_crp',
+                },
+              };
+            }
+          }
+        }
+        const ledger =
+          earlyExitClawbackCents > 0
+            ? payOrAccrue(
+                state.ledger,
+                state.clock,
+                `CRP early-exit clawback: ${parcelId}`,
+                'fines',
+                earlyExitClawbackCents,
+                {
+                  onceKey: `settlement:crp-exit:${parcelId}:${state.clock.yearIndex}`,
+                },
+              )
+            : state.ledger;
         return {
           state: {
             ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
             programsState: {
               applications: applications.filter(
-                (candidate) => candidate !== key,
+                (candidate) =>
+                  candidate !== key &&
+                  !candidate.startsWith(`crp_contract:${parcelId}:`),
               ),
               funds: state.programsState?.funds ?? {},
             },
@@ -3057,7 +3666,18 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { parcelId },
+          data: {
+            parcelId,
+            ...(elapsedYears === null
+              ? {}
+              : {
+                  contractStartYearIndex: contract?.startYearIndex,
+                  elapsedYears,
+                  remainingYears,
+                }),
+            earlyExitClawbackCents,
+            ...(earlyExitClawbackCents > 0 ? { clawbackPosted: true } : {}),
+          },
         };
       },
     },

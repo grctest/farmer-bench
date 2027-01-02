@@ -487,16 +487,27 @@ describe('v3 reliable well flow', () => {
       sourceId: 'domestic_well',
     });
     expect(buy.code).toBe('OK');
-    const warned = buy.data as {
+    const bought = buy.data as { capacityLpm?: number };
+    expect(bought.capacityLpm).toBe(138);
+    // Book a higher-flow surface right first, then the lower-flow well is a
+    // real downgrade: the safe default is refusal without an explicit opt-in.
+    const higher = await invokeTool(session, 'buy_water_right', {
+      fieldId: run.state.fields[0]?.id,
+      sourceId: 'river_surface_right',
+    });
+    expect(higher.code).toBe('OK');
+    const refused = await invokeTool(session, 'buy_water_right', {
+      fieldId: run.state.fields[0]?.id,
+      sourceId: 'domestic_well',
+    });
+    expect(refused.code).toBe('VALIDATION_ERROR');
+    const refusal = refused.data as {
+      enablingArg?: string;
+      priorCapacityLpm?: number;
       capacityLpm?: number;
-      warnings?: readonly string[];
     };
-    expect(
-      warned.warnings?.some((warning) =>
-        warning.includes('capacity_regression'),
-      ),
-    ).toBe(true);
-    expect(warned.capacityLpm ?? 0).toBeLessThan(3_000);
+    expect(refusal.enablingArg).toBe('allowCapacityRegression');
+    expect(refusal.priorCapacityLpm).toBeGreaterThan(refusal.capacityLpm ?? 0);
     const allowed = await invokeTool(session, 'buy_water_right', {
       fieldId: run.state.fields[0]?.id,
       sourceId: 'domestic_well',
@@ -504,20 +515,10 @@ describe('v3 reliable well flow', () => {
     });
     expect(allowed.code).toBe('OK');
     const allowedData = allowed.data as { warnings?: readonly string[] };
-    expect(allowedData.warnings).toBeUndefined();
-    // A refusal needs an actual regression target: book the higher-flow river
-    // right first, then the lower-flow well must be rejected explicitly.
-    const regressionSession = createSession(run);
-    const higher = await invokeTool(regressionSession, 'buy_water_right', {
-      fieldId: run.state.fields[0]?.id,
-      sourceId: 'river_surface_right',
-    });
-    expect(higher.code).toBe('OK');
-    const refused = await invokeTool(regressionSession, 'buy_water_right', {
-      fieldId: run.state.fields[0]?.id,
-      sourceId: 'domestic_well',
-      allowCapacityRegression: false,
-    });
-    expect(refused.code).toBe('VALIDATION_ERROR');
+    expect(
+      allowedData.warnings?.some((warning) =>
+        warning.includes('capacity_regression'),
+      ),
+    ).toBe(true);
   });
 });

@@ -206,3 +206,58 @@ which previously open items are resolved in current source.
   present, with F-02's net-zero caveat.
 - **Flood trafficability** — `majorFloodTrafficabilityDays` exists
   (`calibrated-weather.ts:484`).
+
+## Implementation status (2026-01-02)
+
+Implemented in the shared engine tree on 2026-01-02. All nine findings are now
+implemented and verified: one consolidated regression suite covers every
+finding (positive and negative scenarios), and the existing drainage suites
+still pass. Work started from an already-partially-remediated tree (F-01, F-02,
+F-03, F-05, F-06 and F-07 were already fixed by earlier shared-tree passes and
+are re-verified here); this pass closed F-04, F-08 and F-09.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#tileInstallRateCentsPerAcre`, `#tileInstallationCostCents` price the design from `drainageCoefficientMmPerDay`; `src/farmbench/tools/registry/field-work.ts#install_tile` rejects out-of-band designs (`VALIDATION_ERROR`, no posting) and ignores a caller `installCostCentsPerAcre`. | `tests/unit/entity-readiness/water-tile-drainage-system.test.ts` → `F-01 ...` (2 tests): 50 mm/day costs strictly more than the 12 mm/day default; default = `round(acres × 95,000)`; spacing 4 → `VALIDATION_ERROR` with no ledger posting; forcing `installCostCentsPerAcre: 1` cannot change the price. Also `tests/unit/engine/tile-drainage-v6-remediation.test.ts` `TD-04`. |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/automation.ts#advanceDrainageNight` no longer credits an upkeep add-back after `decayTileCondition`; `src/farmbench/engine/tile-drainage.ts#decayTileCondition` floor 0.35 persists. | `...test.ts` → `F-02 ...` (2 tests): a day-1 Night pass lowers `tileCondition` and the effective coefficient; condition stays in `[0.35, 1]` across 4 years and an undrained field is untouched. Also `tests/unit/engine/storm-tile-blowout-readiness.test.ts` "day-1 upkeep no longer cancels annual tile-condition decay". |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater` keeps the field-capacity threshold and reduces the drainable share with retention. | `...test.ts` → `F-03 ...` (2 tests): below field capacity controlled drains 0 = free; above capacity controlled < free; retention 0 matches free. Also `tests/unit/engine/controlled-drainage-outlet-readiness.test.ts`. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#recordTileInspection` (new) stamps `lastTileInspectionDay`/`lastTileInspectionYear` with a bounded-integer check; `src/farmbench/tools/registry/infrastructure.ts#repair_tile` stamps on repair and echoes the stamps; `get_drainage_status` exposes both fields (null for uninstalled fields); `src/farmbench/tools/registry/water-operations.ts` adds `manage_water_ops action=inspect` (free walk) which stamps the record and reports condition/blowout/effective capacity. | `...test.ts` → `F-04 ...` (2 tests): `repair_tile` stamps the current day/year, `get_drainage_status` shows them, `assertStateInvariants` accepts the state, a repeated repair returns `NO_BLOWOUT` and posts nothing; `action=inspect` stamps without changing condition and an unrelated `outlet` action leaves the stamps unchanged. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/automation.ts#advanceDrainageNight` settles the day-1 maintenance through `payOrAccrue` (`onceKey` per crop year), so a cash-short farm books the shortfall to `accounts_payable` instead of negative cash. | `...test.ts` → `F-05 ...` (2 tests): with 100¢ cash the debit is capped and `accounts_payable` > 0; with enough cash exactly one `Drainage annual maintenance` posting and `finance.cashCents === accountBalanceCents(ledger, 'cash')`. |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#get_drainage_status` uses `nightlyBlowoutRisk` for the storm readout and `blowoutProbabilityForField(..., yearIndex)` for `seasonalBlowoutProbability`, so tile age (`yearsSinceInstall`) prices every read the same as the Night roll. | `...test.ts` → `F-06 ...` (2 tests): an older `installYearIndex` reports a higher `seasonalBlowoutProbability`; an uninstalled field reports 0. Also `tests/unit/engine/storm-tile-blowout-readiness.test.ts` "risk reads agree with the nightly roll". |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts#fieldDecisionProjection` wraps the overdue winterisation filter in `hasIrrigationSystem`, matching the alert predicate. | `...test.ts` → `F-07 ...`: a dryland parcel (`river_bottom_80`) reports `dueCount === 0` after day 280, adding a well right reports `1`. The stale `tests/unit/water-fixes-winterisation.test.ts` dueCount case was updated to use a genuinely dryland parcel (a `home_yard` field is classified as irrigated by `hasIrrigationSystem`). |
+| F-08 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#install_tile` returns `UNKNOWN_FIELD` (already present) and `ALREADY_INSTALLED` with `enablingTool: 'get_drainage_status'` and `enablingArgs` for a second install, posting nothing. | `...test.ts` → `F-08 ...`: first install `OK` posts once; second install `ALREADY_INSTALLED` with enabling tool and no new posting; unknown field `UNKNOWN_FIELD`. |
+| F-09 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#get_drainage_status` drops the duplicate `NOT_FOUND` branch so the single `UNKNOWN_ID` branch (with `enablingTool: 'get_fields'`) is reachable. | `...test.ts` → `F-09 ...`: unknown fieldId returns `UNKNOWN_ID` with `enablingTool: 'get_fields'`; a valid field returns `OK` with one row. Updated `tests/unit/engine/drainage-status-unknown.test.ts` for the now-reachable raw `UNKNOWN_ID` (canonicalised to `NOT_FOUND` by the dispatcher envelope). |
+
+### Intentional behaviour changes
+
+- **Tile inspection is no longer dead state (F-04).** `repair_tile` stamps
+  `lastTileInspectionDay`/`lastTileInspectionYear`; `get_drainage_status`
+  publishes them (null until an inspection/repair); a new free
+  `manage_water_ops action=inspect` refreshes the stamp without altering
+  condition. `repair_tile` and `get_drainage_status` therefore expose new
+  fields, and `manage_water_ops` gains an `inspect` action in its closed schema.
+- **Second tile install now returns `ALREADY_INSTALLED` (F-08)** instead of a
+  generic `VALIDATION_ERROR`; the state and ledger outcome are unchanged.
+- **`get_drainage_status` unknown field returns `UNKNOWN_ID` (F-09)** instead of
+  an earlier `NOT_FOUND`; the dispatcher envelope still canonicalises it to
+  `NOT_FOUND` for agents.
+
+### Stale committed reference artifact (not regenerated)
+
+- `docs/reference/tools/water-4.json` still lists the older `manage_water_ops`
+  description and action enum (it omits `inspect`). Per the task rules no
+  reference regeneration (`bun run docs:tools` / `api:manifest`) was run. The
+  registry-drift test checks tool counts/coverage rather than the action enum,
+  so it is unaffected; regenerate the reference in a follow-up sweep to restore
+  documentation parity.
+
+### Environment / shared-tree notes
+
+- `tests/unit/water-fixes-winterisation.test.ts` retains 2 pre-existing failures
+  ("winterise defaults its target..." and "servicePivot refuses a dryland
+  field even with a home_yard parcel feature") caused by state setups that
+  delete the catalog-required `home_yard` feature and trip the land invariant.
+  They are unrelated to this report's fixes.
+- `tests/unit/engine/water-operations.test.ts` retains 1 pre-existing failure
+  ("pivot service raises uniformity to the maintained band at a price"), also
+  unrelated.

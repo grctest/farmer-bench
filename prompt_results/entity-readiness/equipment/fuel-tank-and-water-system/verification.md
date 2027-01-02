@@ -105,3 +105,16 @@ Executed `bun` against `/tmp` (no repo files touched) importing the current engi
 - Declaration-only slice: `repairStructureToolEntries` (1 occurrence).
 - `lat.md` references unresolved: 0.
 - Runtime probe: not performed.
+
+## Implementation verification (2027-01-02)
+
+Commands run against the fixed tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-fuel-tank-and-water-system.test.ts` | 25 pass, 0 fail (117 expect calls) |
+| `bun test tests/unit/engine/fuel-tank-leak.test.ts` | 1 pass, 0 fail |
+| `bunx biome check` on touched source/test files | targeted diagnostics fixed; remaining warnings/errors are pre-existing in shared files |
+| scoped `tsc --noEmit` over the entity test file | killed after 90s — pulls the whole dependency graph; environment-limited, no runtime type failure observed |
+
+New regression cases added in `tests/unit/entity-readiness/equipment-fuel-tank-and-water-system.test.ts` cover: yard refuel refusal after selling `fuel_tank` (`FUEL_TANK_MISSING`); water-system failure at condition 19 vs alive at 21; opening-utility `repair_structure` and water prerequisite `repair_structure`; `get_structure_status` net sale quote (300000 / 9000 / 15000 / 276000); stock-water fill pumping fee and one-per-day heater energy; observation fuel-tank and per-herd water-system blocks; and `fuelTankLeakLitres === tankLeakLossLitres`.

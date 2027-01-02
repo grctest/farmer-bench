@@ -127,3 +127,32 @@ Counts are occurrences from a fresh `rg` pass in this audit. "exported" means a 
 - No fixed-seed dispatcher probe was run, so no runtime claim is made.
 - `bun test` and the full check chain were not run by instruction.
 - The economic reconciliation in stage 13 is arithmetic on published constants, not a simulation result.
+
+## Implementation verification (2027-01-02)
+
+Re-run against the shared working tree after HARV-01..HARV-08 were implemented.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-potato-harvester-2row.test.ts` | **23 pass, 0 fail** (14 committed PH2-001..014 tests + 9 new HARV-01..08 regression tests) |
+| `bun test tests/unit/engine/workforce.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/stone-bruise-rock-ingestion.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/engine/crop-completion.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts` | 36 pass, 0 fail |
+| `bun test tests/unit/midfixes-contract-capacity-programs.test.ts` | 3 pass, 0 fail |
+| `bunx biome format <touched files>` | clean (applied on the test file; no remaining format errors in this report's changes) |
+
+### New regression coverage in `equipment-potato-harvester-2row.test.ts`
+
+- `HARV-01` — `potato_harvest` hire settles the potato lot at a root rate; `combine_harvest` on a potato field returns `IMPLEMENT_INCOMPATIBLE` with `harvest_field`.
+- `HARV-02` — a full `cwt` clamp queues the lift with `CLAMP_FULL` and mints no lot.
+- `HARV-03` — day-200 and day-300 buys avoid the planting-window refusal.
+- `HARV-04` — used buy stamps condition 58 with a resale basis above 2.5M (no ~2.09M write-down).
+- `HARV-05` — `machineNearServiceRateFactor` is 0.9 within 10 h of service and 1.0 fresh.
+- `HARV-07` — a passed `equipment_training` exam stamps `operatorQualifiedTiers` with `T2`.
+- `HARV-08` — a stone strike on a tractor + lifter binding damages the lifter and leaves the tractor.
+
+### Scope notes
+
+- Shared files are being edited by other entity-readiness workers in parallel; repo-wide suites were not run.
+- Two pre-existing, out-of-scope failures were observed in other workers' in-progress shared changes while running neighbouring suites (a harvest-window gate causing `OUTSIDE_HARVEST_WINDOW` in `contractors-custom-combine-harvest.test.ts`, and the `equipment-beet-defoliator-lifter.test.ts` BEET-05 new-buy basis expectation). They are not caused by this report's changes and were not touched.

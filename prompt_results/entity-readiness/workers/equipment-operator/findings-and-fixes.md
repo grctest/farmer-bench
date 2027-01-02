@@ -21,3 +21,30 @@ Re-derived from current source (commit `412ab859d`) for `prompts/plan-prompt/wor
 
 Only OPE-07 is High (materially misleading attendance rate / economics). OPE-01 is Medium (hidden state change). OPE-04, OPE-08, OPE-09 are Low (testability, invariant coverage, documentation drift). No Critical (no core-loop blocker, state corruption, harness crash or money mint) was found in source.
 
+
+## Implementation status
+
+All five open findings were already fixed in the shared tree (verified at commit
+`c655e1504`; the fixes landed via concurrent worker commits). This pass added a
+targeted regression suite and executed it.
+
+Test file: `tests/unit/entity-readiness/workers-equipment-operator-findings.test.ts`
+
+| Id | Status | Files verified | Test evidence |
+|---|---|---|---|
+| OPE-07 | IMPLEMENTED | `src/farmbench/engine/scheduler/index.ts` (`WORK_ORDER_ATTENDANCE_DAY_SEQ_BASE + absoluteRunDay(...)`) | same-day phase ticks agree (40 seeds); `noShowProb=0` never pauses |
+| OPE-01 | IMPLEMENTED | `src/farmbench/tools/registry/labor.ts` (`hasTimeOff ? { timeOffDays: timeOff } : {}`) | `timeOffDays=14` survives a `shiftHours=10` edit; explicit `0` still clears; `70` → `VALIDATION_ERROR` |
+| OPE-08 | IMPLEMENTED | `src/farmbench/engine/state/invariants-foundation.ts` (`wageBandBoundsForRole` wage-band check) | wage 1000/5000 throw; 1800/3200 pass |
+| OPE-04 | IMPLEMENTED | `src/farmbench/engine/labor-system.ts` (`export function rollInjury`) | direct unit: below hours threshold no-op; fatigue raises / certification lowers injuries; injured worker never re-injured |
+| OPE-09 | IMPLEMENTED | `lat.md/machinery-labor.md`, `src/farmbench/tools/registry/labor.ts` hire description | bare hire skill == market ceiling; declared `2` clamped and echoed in `ignoredArgs.skill` |
+
+Command run (`10 pass, 0 fail`):
+
+```
+bun test tests/unit/entity-readiness/workers-equipment-operator-findings.test.ts
+```
+
+Note: the pre-existing `tests/unit/entity-readiness/workers-equipment-operator.test.ts`
+EO-03 "a present operator progresses" case now fails on an unrelated newer gate
+(`withinSpendAuthority` requires a `spendLimitCents` seam / machine-operator
+certification). Not in this report's findings; left untouched.

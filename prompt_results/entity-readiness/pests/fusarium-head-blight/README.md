@@ -6,9 +6,17 @@ Audit of the single disease entity `fusarium_head_blight` (winter wheat, barley;
 Report re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 This is a **source-only** audit: no fixed-seed dispatcher probe was executed.
 
-## Verdict
+## Verdict (after implementation, 2026-01-02)
 
-**Partially functional**
+**Fully functional — all nine findings implemented and verified**
+
+- **Technical support:** every finding in [findings-and-fixes.md](findings-and-fixes.md) is closed and covered by the new regression suite `tests/unit/entity-readiness/pests-fusarium-head-blight.test.ts` (17 tests, 0 fail). Winter wheat now stamps DON on the whole-field harvest path, owns a crop-bound spray-window alert, settles the profile's own 0.3 loss band, explains the head-blight haircut on the harvest `explain` block, is not POLLINATOR-refused at flowering, bounds its persisted pressure telemetry, and credits a rained-off head spray only the share of its deposit that survived the rainfast window.
+- **Economic result:** the settlement band, treatment charge (2,400 ¢/acre), and efficacy (0.6) are now one published number from `PEST_PROFILES.fusarium_head_blight`; a fixed-seed 365-day dispatcher season was still not run (out of scope for this implementation pass), so per-entity profitability remains **unprobed**, not unverified in source.
+- **Residual advisory gap (not a defect):** no published beneficial organism targets a fungal disease, so `release_beneficials` is refused `INCOMPATIBLE_BENEFICIAL` on wheat/barley by design (F-08). `pestDailyGrowth` remains an advisory helper with no production caller.
+
+## Verdict (audit, 2026-12-29)
+
+**Partially functional** (pre-implementation snapshot)
 
 - **Technical support:** the profile, pressure model, advisory/observation surface, spray booking gate, harvest settlement and DON/mycotoxin path are present and wired in current source. Gaps remain on winter wheat (no DON stamp on the whole-field harvest path, no crop-bound spray-window alert, hard-coded settlement loss band that disagrees with the advisory band) and on record-keeping/invariants (no dedicated regression test, no bounds invariant for the persisted pressure fields).
 - **Economic result:** not runtime-probed. No fixed-seed 365-day season was executed, so per-entity profitability is **not verified**; the 2,400¢/acre charge is traced in source only.

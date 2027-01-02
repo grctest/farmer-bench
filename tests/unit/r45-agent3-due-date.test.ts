@@ -1,13 +1,13 @@
 /** Round 45: year-aware infrastructure due countdowns on the asset watch. */
 import { describe, expect, test } from 'bun:test';
-import { createRun } from '../../src/farmbench/index.ts';
+import type { InfrastructureAssetState } from '../../src/farmbench/engine/infrastructure-assets.ts';
 import {
   infrastructureDaysUntilDue,
   infrastructureOverdueDays,
 } from '../../src/farmbench/engine/infrastructure-service.ts';
 import { projectAssetWatch } from '../../src/farmbench/engine/observe-views.ts';
-import type { InfrastructureAssetState } from '../../src/farmbench/engine/infrastructure-assets.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+import { createRun } from '../../src/farmbench/index.ts';
 
 // @lat: [[unit#Unit test suite#r45-agent3-due-date]]
 const base = await createRun({ seed: 'r45-due-date' });

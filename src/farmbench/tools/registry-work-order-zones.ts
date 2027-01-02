@@ -768,6 +768,12 @@ export function bindRunnableCropWorkOrder(
 
   if (order.operation === 'fertilize' && context?.catalog !== undefined) {
     const rows = context.catalog.equipment.machines;
+    // A lime order names its kitted spreader on the effect; binding prefers
+    // that unit so a non-kitted spreader in the same fleet cannot shadow it.
+    const limeSpreaderId =
+      order.effectData?.kind === 'lime_soil'
+        ? order.effectData.spreaderId
+        : undefined;
     const spreaderCandidates = freeMachines
       .map((machineId) =>
         state.machinery.machines.find(
@@ -787,12 +793,15 @@ export function bindRunnableCropWorkOrder(
         (candidate) =>
           candidate.owned !== undefined &&
           candidate.entry !== undefined &&
-          candidate.entry.capabilities.includes('fertilize'),
+          candidate.entry.capabilities.includes('fertilize') &&
+          (limeSpreaderId === undefined ||
+            candidate.owned.machineId === limeSpreaderId ||
+            candidate.owned.equipmentId === limeSpreaderId),
       );
     if (spreaderCandidates.length === 0) {
       // No durable spreader is owned: queue the order but tell the agent how
       // to make it runnable instead of leaving a bare-tractor dead end.
-      const queued = queueWorkOrder(order, 'phase_capacity');
+      const queued = queueWorkOrder(order, 'no_capable_equipment');
       const workOrders = [...state.workOrders];
       const index = workOrders.findIndex(
         (candidate) => candidate.id === order.id,
@@ -804,7 +813,7 @@ export function bindRunnableCropWorkOrder(
           code: 'QUEUED',
           data: {
             ...queued,
-            queuedReason: 'phase_capacity',
+            queuedReason: 'no_capable_equipment',
             noCapableEquipment: true,
             enablingTool: 'buy_machine',
             enablingArgs: {
@@ -818,6 +827,7 @@ export function bindRunnableCropWorkOrder(
         'buy_machine',
       );
     }
+    let limeActivationFailure: ToolInvocationResult | undefined;
     for (const { owned, entry } of spreaderCandidates) {
       if (owned === undefined || entry === undefined) continue;
       const requiredHp = entry.required_power_hp;
@@ -859,9 +869,43 @@ export function bindRunnableCropWorkOrder(
           if (activated.code === 'OK' || activated.code === 'QUEUED') {
             return view(activated);
           }
+          if (
+            activated.code === 'IMPLEMENT_INCOMPATIBLE' ||
+            activated.code === 'NO_CAPABLE_EQUIPMENT'
+          ) {
+            limeActivationFailure ??= activated;
+          }
         }
       }
     }
+    if (limeActivationFailure !== undefined) {
+      return view(
+        {
+          ...limeActivationFailure,
+          data: {
+            ...asRecord(limeActivationFailure.data),
+            enablingTool: 'configure_machine',
+          },
+        },
+        'configure_machine',
+      );
+    }
+    // A spreader is owned but no spreader/power-unit pairing can run the
+    // order: this is a capability refusal, never a silent capacity wait.
+    return view(
+      {
+        state,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          id: order.id,
+          operation: 'fertilize',
+          reason:
+            'no lime spreader and power-unit pairing can run this order: a kitted lime-capable spreader needs a 75 hp+ power unit',
+          enablingTool: 'configure_machine',
+        },
+      },
+      'configure_machine',
+    );
   }
 
   if (order.operation === 'spray' && context?.catalog !== undefined) {

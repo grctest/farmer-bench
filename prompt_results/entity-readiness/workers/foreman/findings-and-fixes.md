@@ -126,3 +126,29 @@ Evidence class: `source-verified` only. Runtime behaviour was not re-probed. Pri
 **Fix:** add `available: workerAvailable(worker, worker.shiftHours)` and `timeOffDays` to `CrewReadinessObservation`.
 
 **Regressions:** positive — a resting foreman reports `available: false` with `timeOffDays > 0`; negative — a rested, healthy foreman reports `available: true`.
+
+## Implementation status (2026-01-02)
+
+All findings above are implemented and verified against the current tree unless noted.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| FOR-01 | Medium | Implemented and verified | `src/farmbench/engine/delegation.ts` `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` lowered `0.9 → 0.85` (matches `DEFAULT_PERFORMANCE_SCORE`) | `workers-foreman-findings.test.ts` → FOR-01 suite (2 tests: override succeeds at default hand 0.85; low quality blocked) |
+| FOR-02 | Medium | Implemented and verified | `delegation.ts` `FOREMAN_ALLOWED_OPERATIONS`; `observe.ts` `foremanChoreAllowlist`/`foremanAllowedOperations`; `observe-views.ts` publishes both scoped lists; tool descriptions scoped | FOR-02 suite (3 tests: operation list = complement of blocklist; observation publishes scoped lists; foreman can delegate fertilize but not spray) |
+| FOR-03 | Low | Implemented and verified | `src/farmbench/engine/labor-system.ts` `rollInjury` and `runNightDomainPasses` (already exported in the current tree; regression locks it) | FOR-03 suite (direct import/call of `rollInjury`) |
+| FOR-04 | Low | Implemented | `prompts/plan-prompt/workers-02-foreman.md` citations corrected: recovery is `nightFatigueAfterRecovery` in the `createLaborSystem` worker loop, not `runNightDomainPasses` | source-verified (`labor-system.ts:114`, calls at `:1159`/`:1396`) |
+| FOR-05 | Medium | Implemented and verified | `delegation.ts#verifyTask` failed-critical gate split into `MANAGER_NOT_FOREMAN` / `NOT_TASK_MANAGER` / `MANAGER_EXHAUSTED` / `FOREMAN_NOT_AUTHORISED` / `AUTONOMY_POLICY_BLOCKED`; `tools/registry/delegation.ts` attaches `enablingTool` per code | FOR-05 suite (4 tests: wrong manager vs non-supervisor; policy missing; exhausted; low score, each with correct code + hint) |
+| FOR-06 | High | Implemented and verified | `delegation.ts#nightAutoVerify` returns `false` for `status === 'refused'` (the current `advanceDelegationNight` map and `delegationPolicyObservations` already excluded refused tickets; guard closes direct callers) | FOR-06 suite (3 tests: refused stays refused; accepted auto-verifies; no-policy fails closed) |
+| FOR-07 | Medium | Implemented and verified | `src/farmbench/engine/worker-performance.ts#taskReviewScore` now also caps by the reviewer seam's explicit `performanceScore` (missing reviewer record is not penalised) and `delegationQuality` stays reviewer-scoped | FOR-07 suite (2 tests: `warn_worker` on foreman lowers score; `coach_worker` on hand raises score) |
+| FOR-08 | Low | Implemented and verified | `tools/registry/labor.ts#promote_worker` clamps wage to `ROLE_WAGE_BAND['foreman']`, returns `hourlyWageCents`/`requestedWageCents`/`bandClamped`/`wageBandCents` | FOR-08 suite (2 tests: below-band 1500 → 1800; in-band 2200 unchanged) |
+| FOR-09 | Low | Implemented and verified | `delegation.ts#delegateWorkOrder` and `tools/registry/labor.ts#assign_task` `FOREMAN_NOT_AUTHORISED` data now includes `ownerMustDelegate`, `enablingTool` and a next-step message | FOR-09 suite (chore and order both name the owner path; order stays queued) |
+| FOR-10 | Low | Implemented and verified | `tools/registry/labor.ts#choreTargetError` requires a live certification-application `targetId` for `records_filing`; `tests/unit/tools/machinery-labour-configuration.test.ts` seeds an application for the generic chore sweep | FOR-10 suite (2 tests: missing/unknown target rejected with state untouched; valid target increments `recordCount`) |
+| FOR-11 | Low | Implemented and verified | `observe.ts#CrewReadinessObservation` and `observe-views.ts` publish `timeOffDays` and `available` | FOR-11 suite (2 tests: resting foreman `available: false`; rested foreman `available: true`) |
+
+Intentional behaviour changes:
+- `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` is 0.85 (was 0.9), so a clean foreman record can re-open a failed critical ticket held by a default-score hand; the review quality gate still blocks low-quality records.
+- `taskReviewScore` now decreases when the reviewer's own seam has a coached/warned performance score.
+- `records_filing` without a resolvable certification application is now rejected with `VALIDATION_ERROR` `field: 'targetId'` instead of being accepted and filing nothing.
+- `promote_worker` now changes the wage into the foreman (machinery) band, which is required for the role-band state invariant.
+
+No golden/reference artifact was regenerated. `lat.md` required no edit: the scheduler/machinery-labor claims still match the implemented behaviour (span, allowlist, spray/harvest block, fail-closed Night, terminal tasks).

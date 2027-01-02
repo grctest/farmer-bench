@@ -193,7 +193,7 @@ export function appendMixedFieldNotice(
   };
 }
 
-/** Sorts outcome lines so skips head-line (never silently partial). */export function headlineSkips(
+/** Sorts outcome lines so skips head-line (never silently partial). */ export function headlineSkips(
   lines: readonly ZoneOutcomeLine[],
 ): ZoneOutcomeLine[] {
   return [...lines].sort(
@@ -306,6 +306,7 @@ export function planHarvestFanout(
   day: number,
   yearIndex: number,
   croppingAcresField?: CroppingAcresField,
+  zoneTrafficable?: (zone: ZoneWithCrop) => boolean,
 ): readonly ZoneOutcomeLine[] {
   if (croppingAcresField !== undefined) {
     const requestedAcres = targetIds.reduce(
@@ -363,6 +364,16 @@ export function planHarvestFanout(
         ok: false,
         code: 'ZONE_NOT_MATURE',
         detail: `zone ${zoneId} stage ${stand.stage} gdd ${Math.round(stand.gddAccrued)}/${stand.gddTarget}`,
+      };
+    }
+    // Per-zone trafficability: a wet or frozen strip is skipped on its own
+    // soil reading, so a dry neighbour still cuts the same day.
+    if (zoneTrafficable !== undefined && !zoneTrafficable(zone)) {
+      return {
+        zoneId,
+        ok: false,
+        code: 'FIELD_NOT_TRAFFICABLE',
+        detail: `zone ${zoneId} is not trafficable on its own soil; wait for it to dry or use trafficOverride`,
       };
     }
     // A zone inside a pre-harvest interval harvests with a sample-grade

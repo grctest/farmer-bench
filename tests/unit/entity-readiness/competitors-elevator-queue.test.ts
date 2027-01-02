@@ -180,7 +180,7 @@ describe('NO-07 shared elevator queue', () => {
     ).toBe('Willow Creek Apiary');
     expect(rows.map((row) => row.name)).toEqual(
       expect.arrayContaining([
-        'Hansen Family Farm',
+        'Hansen Family Farm (rival)',
         'Orchard Ridge',
         'Prairie Grain Partners',
       ]),

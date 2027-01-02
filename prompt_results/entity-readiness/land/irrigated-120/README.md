@@ -7,21 +7,31 @@ Re-derived from current `src/` on 2026-12-29. No runtime/dispatcher probe and no
 
 ## Verdict
 
-**Partially functional** (source-derived; not runtime-probed).
+**Fully functional** (status after the 2026-01-02 implementation pass; every defect raised by the
+original audit is now implemented and covered by a regression test — see the "Implementation
+status" section of [findings-and-fixes.md](findings-and-fixes.md)).
 
-- **Technical support:** every stage in section 3 resolves to real registry entries, handlers,
-  engine mutations, Night callers and persisted state. The core life-cycle — catalog parcel →
-  acquisition (lease or purchase) → soil → crop/rotation → zones → drainage/water → auction →
-  observation → sale/NAV — is wired in source. Seven source defects remain open
-  (3 High, 2 Medium, 2 Low), plus five carried Low caveats; the most serious are a stale mortgage
-  liability on financed land, the loss of the pivot feature on acquired fields, and the auction
-  window falling outside the 365-day growing horizon.
-- **Economic result:** **not re-probed.** Source-derived arithmetic only: purchase total for
-  `irrigated_120` is 81,600,000¢ + 2% closing = **83,232,000¢**; the engine rent reserve is
-  680,000 × 0.032 × 1.12 = **24,371¢/acre** at commodity cycle 1, with default neighbours clearing at
-  **≈26,423¢/acre** (≈3,170,760¢/yr). The `auction_irrigated_rent` window (days 250–265) opens after
-  the spring planting window, so a 365-day run cannot grow a full-season crop on the auction-acquired
-  parcel. One seed and generic reference profitability cannot establish entity profitability.
+- **Technical support:** all twelve stages resolve to real registry entries, handlers, engine
+  mutations, Night callers and persisted state, and the seven open source defects from the original
+  audit (3 High, 2 Medium, 2 Low) plus the five carried Low caveats are closed:
+  - IR-01/IR-06: every acquisition path (buy, direct lease, negotiated lease, pasture, auction)
+    copies the catalog `parcelFeatures`, setbacks, `microclimate`, seeded `stoneLoad` and opening
+    zones, and `hasIrrigationSystem` accepts the catalog pivot feature, so a freshly acquired
+    `irrigated_120` can be serviced, winterised and burst-checked immediately.
+  - IR-02: `parcel.mortgageBalanceCents` is a live projection of the land-mortgage term loan
+    (synced on interest accrual, repayment, payoff and refinance) and the invariant hub reconciles it.
+  - IR-03: the `auction_irrigated_rent` window (days 40–55) opens before the spring planting window
+    and awards the current crop year, so a 365-day run can bid, plant and harvest.
+  - IR-04: a direct `create_lease` on an auction-listed parcel binds the auction clearing rent
+    instead of undercutting it.
+  - IR-05: sale-lot neighbour bids are priced per acre with a single conversion at the response.
+  - IR-07: the dead `withPlantingHistoryQuality` writer is deleted.
+  - L-01/L-02/L-04/L-06/L-07: verified implemented or advisory-only; rent lots publish one reserve.
+- **Economic result:** unchanged source-derived arithmetic — purchase total for `irrigated_120` is
+  81,600,000¢ + 2% closing = **83,232,000¢**; the engine rent reserve is 680,000 × 0.032 × 1.12 =
+  **24,371¢/acre** at commodity cycle 1, clearing at **≈26,423¢/acre** against the default neighbours
+  (≈3,170,760¢/yr) on both the auction and direct-lease paths. One seed and generic reference
+  profitability still cannot establish entity profitability.
 
 ## Persona / probe parameters
 
@@ -29,6 +39,11 @@ Re-derived from current `src/` on 2026-12-29. No runtime/dispatcher probe and no
 - Ruleset: `standard`; opening scenario: `standard`; horizon: 365 days / 1,460 ticks
 - Evidence classes used: `source-verified`, `committed-artifact` (catalog JSON), `historical` (prior
   audit IDs re-checked against current source). No `runtime-probed` claims.
+
+Post-implementation (2026-01-02): a fixed-seed dispatcher probe now exists as
+`tests/unit/entity-readiness/land-irrigated-120.test.ts` (seed `irrigated-120-audit`), exercising
+acquisition, pivot identity, the mortgage mirror, the rent-auction window, the direct-lease clear,
+sale-lot units and the invariant hub; see [verification.md](verification.md).
 
 ## Report contents
 

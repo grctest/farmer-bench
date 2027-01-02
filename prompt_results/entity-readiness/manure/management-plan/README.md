@@ -4,18 +4,20 @@ Audit of the single manure compliance duty **`manure management plan` (MMP compl
 
 ## Verdict
 
-**Partially functional** — source-only verdict.
+**Fully functional (post-remediation)** — all 18 findings implemented and verified by targeted tests; no live-provider or full-season probe was run.
 
-- **Technical support: partially supported.** Identity, fee quoting, the fee-collection handler, daily generation, nightly storage fill/overflow, haul/export, composting, land return, setbacks/winter gates, observation and mass/NAV settlement are source-wired. Material gaps remain on the entity's own compliance loop:
+> Original source-only audit (2026-12-29) recorded gaps on the MMP compliance loop; all of them are now closed. The original audit evidence is preserved in [findings-and-fixes.md](findings-and-fixes.md) and the stage documents; the status below records what changed.
 
-  - **MMP-01 (High):** a required initial MMP filing has no deadline and no penalty; an unfiled >500 AU operation pays nothing for the whole season.
-  - **MMP-02 (High):** the annual-update deadline and 10 % late penalty cannot become due inside a 365-day year-0 season (`mmpCadenceWindow` starts at `filedAt.yearIndex + 1`).
-  - **MMP-03 (High):** a second cured compost windrow applied to the same field on the same day bypasses the compost amendment charge while still adding nutrients.
-  - **MMP-04 (High, prior caveat still open):** NAV adds already-paid MMP filing fees back as a liability for the 5-year `MMP_RECORD_RETENTION_YEARS` window.
-  - **Medium:** `manage_manure action=dispose` invariant failure (dangling overflow marks / windrow references); `get_mmp_status.facilities` omits registered storage facilities; land application has no spread work order or spreader-capacity gate; on-farm compost is charged the commercial per-acre compost price; stored mass cannot be spread once the herd pool empties; the waste Night sweep is a no-op without a pre-existing `waste` seam; a plan with no filing record silently zeroes its penalty.
-  - **Low:** prompt premise drift (MMP is not in `MANURE_STORAGE_KINDS` / `WASTE_DUTY_REGULATIONS` / `MANURE_PROFILE_BANDS`), inert `manure` active domain, feedlot estimator fallback, registration receipt omission, missing required-argument groups, facility condition decay with no repair path, and two zero-caller duplicate helpers.
+- **Technical support: supported.** Every previously reported gap is closed and covered by a targeted regression test (see the implementation status in [findings-and-fixes.md](findings-and-fixes.md) and the commands in [verification.md](verification.md)):
 
-- **Economic result: not runtime-probed.** Source-derived arithmetic (below and in [stage-09](stage-09-profit-invariants-repeatability.md)) shows the MMP is a compliance cost centre (storage capex, 25,000¢ initial fee, 1,500–50,000¢/yr annual fee, 10 % late penalty, overflow fines) whose only returns are (a) avoided penalties, (b) nutrients credited to soil / NAV, and (c) small manure-sale revenue. One fixed seed cannot establish entity profitability; neither technical support nor a single-seed arithmetic exercise does.
+  - **MMP-01 (High):** an applicable farm that never files its initial MMP now gets an `mmp:initial_filing` requirement row, a dated `MMP_INITIAL_FILING_OVERDUE` notice mapped to `file_report`, and one bounded late penalty after `MMP_INITIAL_FILING_DEADLINE_DAY`.
+  - **MMP-02 (High):** the opening accepts a seeded prior-year `manureManagementPlan`, `assertManureManagementPlanState` allows `yearIndex -1`, and the year-0 annual-update anniversary and 10 % penalty are reachable and enforced.
+  - **MMP-03 (High):** a second cured compost windrow on the same field/day returns `PRECONDITION_FAILED` and leaves the windrow and soil unchanged.
+  - **MMP-04 (High):** paid filing fees are no longer re-carried as a five-year NAV liability; only an unpaid retained filing contributes.
+  - **Medium:** `manage_manure action=dispose` rejects a referenced facility and clears its overflow mark; `get_mmp_status.facilities` lists registered storage; land application requires a spreader and posts a spreading cost; on-farm compost charges a per-kg spreading cost instead of the commercial per-acre price; stored mass spreads after the herd pool empties; the waste seam is seeded and the first published pickup is enforced at Night; a filing-less plan falls back to state-derived AU and still alerts.
+  - **Low:** the audit prompt now cites the correct MMP authority; the `manure` domain is documented and tested as a capability signal; the feedlot estimator uses `beef_feedlot`; registration returns `costCents`; `apply_manure` declares its required-argument groups; worn facilities raise a repair alert; the construction threshold has one authority and the overdue-penalty wrapper has a live caller.
+
+- **Economic result: not runtime-probed.** Source-derived arithmetic (below and in [stage-09](stage-09-profit-invariants-repeatability.md)) shows the MMP is a compliance cost centre (storage capex, 25,000¢ initial fee, 1,500–50,000¢/yr annual fee, 10 % late penalty, overflow fines) whose returns are avoided penalties, nutrients credited to soil / NAV, and small manure-sale revenue. One fixed seed cannot establish profitability.
 
 ## Audit scenario record
 
@@ -31,17 +33,17 @@ Source-derived sizing arithmetic: opening `effectiveAnimalUnits` is **400 AU** (
 
 ## Stage verdicts
 
-| Stage | Result | Evidence |
-|---|---|---|
-| 1. Identity and registration | Partially functional | [stage-01](stage-01-identity-registration.md) |
-| 2. Daily generation and storage | Fully functional (source) | [stage-02](stage-02-daily-generation-storage.md) |
-| 3. Hauling, composting, land return | Partially functional | [stage-03](stage-03-hauling-composting-land-return.md) |
-| 4. Compliance and deadlines | Partially functional | [stage-04](stage-04-compliance-deadlines.md) |
-| 5. Application gates and setbacks | Partially functional | [stage-05](stage-05-application-gates-setbacks.md) |
-| 6. Live path versus advisory | Fully functional (source) | [stage-06](stage-06-live-path-vs-advisory.md) |
-| 7. Observation and alerts | Partially functional | [stage-07](stage-07-observation-alerts.md) |
-| 8. Failure modes and recovery | Partially functional | [stage-08](stage-08-failure-modes-recovery.md) |
-| 9. Profit, invariants, repeatability | Not runtime-verified | [stage-09](stage-09-profit-invariants-repeatability.md) |
+| Stage | Original audit result | Post-remediation status | Document |
+|---|---|---|---|
+| 1. Identity and registration | Gaps found (now closed) | Fully functional | [stage-01](stage-01-identity-registration.md) |
+| 2. Daily generation and storage | Fully functional (source) | Fully functional | [stage-02](stage-02-daily-generation-storage.md) |
+| 3. Hauling, composting, land return | Gaps found (now closed) | Fully functional | [stage-03](stage-03-hauling-composting-land-return.md) |
+| 4. Compliance and deadlines | Gaps found (now closed) | Fully functional | [stage-04](stage-04-compliance-deadlines.md) |
+| 5. Application gates and setbacks | Gaps found (now closed) | Fully functional | [stage-05](stage-05-application-gates-setbacks.md) |
+| 6. Live path versus advisory | Fully functional (source) | Fully functional | [stage-06](stage-06-live-path-vs-advisory.md) |
+| 7. Observation and alerts | Gaps found (now closed) | Fully functional | [stage-07](stage-07-observation-alerts.md) |
+| 8. Failure modes and recovery | Gaps found (now closed) | Fully functional | [stage-08](stage-08-failure-modes-recovery.md) |
+| 9. Profit, invariants, repeatability | Not runtime-verified | Implemented and tested; economics not runtime-probed | [stage-09](stage-09-profit-invariants-repeatability.md) |
 
 ## Deliverables
 
@@ -73,7 +75,7 @@ Source-derived sizing arithmetic: opening `effectiveAnimalUnits` is **400 AU** (
 - **M-03 facility condition decays and NAV prices condition: closed in current source.** `structuresWearNight` (`src/farmbench/engine/finance/structure-wear-night.ts`) applies `MANURE_FACILITY_MONTHLY_WEAR_PCT`; `manureFacilityNavValueCents` (`src/farmbench/engine/scoring-nav-helpers.ts:54`) prices `cost × conditionPct / 100`.
 - **M-05 hardcoded 12/12/24 caps: closed in current source.** `assertManureStorageState` (`src/farmbench/engine/state/invariants-extra.ts`) imports `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS` from `manure-storage.ts`.
 - **M-06 stale table premise: still a prompt premise, not code.** `MANURE_STORAGE_KINDS` is pit/lagoon/stockpile, `WASTE_DUTY_REGULATIONS` is the eleven waste duties, `MANURE_PROFILE_BANDS` is the four nutrient profiles; the MMP is `manure-management.ts`. Recorded as MMP-12.
-- **MMP-04 NAV liability for paid fees: still open in current source.** Recorded as MMP-04; `MMP_RECORD_RETENTION_YEARS` is now shared by handler and invariant.
+- **MMP-04 NAV liability for paid fees: closed in this remediation pass.** `complianceLiabilityNavValueCents` now carries only unpaid retained filings, so a paid initial/annual fee is not re-charged to NAV for five years.
 
 ## Method
 

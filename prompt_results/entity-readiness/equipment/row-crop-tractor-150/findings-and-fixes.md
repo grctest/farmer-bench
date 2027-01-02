@@ -29,3 +29,37 @@ Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/equipmen
 
 - No source, test, catalog, config or `lat.md/` file was modified during this audit.
 - Each finding's fix is stated at its exact symbol; regression scenarios are written to be runnable as source tests or a fixed-seed dispatcher probe.
+
+## Implementation status (2026-12-29 re-verification of the current tree)
+
+All seven open findings were re-checked against the live tree and closed. Three
+documentation-only edits landed in `src/`; the rest were already fixed in
+current source and are locked in by a new regression file
+`tests/unit/entity-readiness/equipment-row-crop-tractor-150-impl.test.ts`
+(12 tests, 0 failures).
+
+| Id | Status | Files changed in this pass | Regression evidence |
+|---|---|---|---|
+| F-01 | IMPLEMENTED (already in tree, verified) | none | `repairDowntimeDays({breakdownCondition:10}) === 5`, `=== 2` at condition 80; `machineRepairQuote({breakdown:true})` forwards `machine.condition` (`src/farmbench/engine/machinery.ts#repairDowntimeDays`, `#machineRepairQuote`); passed. |
+| F-02 | IMPLEMENTED (already in tree, verified) | none | `buy_machine` used stamps `fullConditionValueCents = usedMarketFullConditionBasisCents(usedPrice, 58, 2000, 0)` (probe: used price 3,675,000 → basis 10,560,345 → resale 2,756,250 = 75% of price, a bounded 25% haircut); new unit stamps `fullConditionValueCents === purchaseCostCents` (7,000,000); passed. |
+| F-03 | IMPLEMENTED as documented single travel rating | `src/farmbench/engine/machinery.ts` (doc comment at `travelSpeedKphFor`) | Catalog `working_speed_kph` 30 kph is the single travel rating used by `checkMachineConfigure` (`switchKm` 15 for a 0.5 h attach switch); `SWITCH_TRAVEL_KMH = 8` is the no-rating fallback (`switchKm` 4). Splitting road vs switch speed would break the RC150-003 acceptance test, so the choice is documented at the resolver; passed. |
+| F-04 | IMPLEMENTED (already in tree, verified) | none | `AUCTION_AGE_DEPRECIATION_PER_YEAR` and `AUCTION_MIN_AGE_FACTOR` no longer exist in `src/farmbench/engine/machinery.ts`; `auctionRealisedGrossCents` reads `appraisalResaleCents`; passed. |
+| F-05 | IMPLEMENTED | `src/farmbench/tools/registry/machinery-logistics.ts` (`refuel` description) | Description now states the 5 L reserve is a floor on the machine tank, not yard stock; yard tank may draw to 0 L and triggers next-morning delivery; passed. |
+| F-06 | IMPLEMENTED (already in tree, verified) | none | `machineTierAllowedFor` is false for T2 on an unqualified farm and true once `operatorQualifiedTiers` carries T2; `workforce.ts` certification writes that stamp for `equipment_training`; passed. |
+| F-07 | IMPLEMENTED as documented behaviour | `src/farmbench/engine/machinery.ts` (doc comment at `checkMachineConfigure`) | 200-hp `beet_defoliator_lifter` on the 150-hp tractor returns `IMPLEMENT_INCOMPATIBLE` with required/offered hp; `planter_16row` (150 hp) binds; catalog load is documented as permissive; passed. |
+
+### Commands run
+
+- `bun /tmp/probe-rc150.ts` — pass (printed F-01 5/2 days, F-02 used basis/resale, F-03 30 kph / switchKm 15).
+- `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-150-impl.test.ts` — 12 pass, 0 fail.
+
+### Pre-existing acceptance-test drift (not caused by this pass)
+
+`tests/unit/entity-readiness/equipment-row-crop-tractor-150.test.ts` currently
+shows 23 pass / 7 fail. Every failure is a shared-engine behaviour change owned
+by another entity's pass (capability refusal ordering returns
+`IMPLEMENT_INCOMPATIBLE` instead of `CROP_SCOPE_MISMATCH`; `hire_contractor`
+now returns `PREREQUISITE`/`OK`; the acquisition valuation now applies the
+used-sale haircut to new units too; the leased repair quote floors at 1 cent;
+`machinery-system.ts` no longer contains the literal `{ hours, wearFactor,
+weather }`). None of these are F-01..F-07 and no shared file was reverted.

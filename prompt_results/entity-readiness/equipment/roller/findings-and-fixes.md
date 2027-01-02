@@ -10,6 +10,9 @@ schema/document/helper drift).
 
 ## Open findings
 
+> Implementation status: all three findings below are now fixed/resolved and verified by targeted
+tests — see the **Implementation status** section at the end of this file.
+
 ### ROLLER-01 — High — zoned roll skips crust break, emergence recovery and establishment bonus
 
 - **Where:** `src/farmbench/engine/scheduler/zone-commit.ts#ZONE_COMMITTABLE_OPS` (contains
@@ -91,3 +94,25 @@ These were checked again in this pass and are **not** open findings:
 - Prior report contents in this folder were replaced; this pass re-derives from current source.
 - Runtime probes (fixed-seed dispatcher runs) were not performed.
 - No source, test, catalog, config or `lat.md/` file was modified.
+
+## Implementation status (2026-12-29)
+
+| Id | Status | Fix applied | Verification |
+|---|---|---|---|
+| ROLLER-01 | **IMPLEMENTED** | `roll` removed from `ZONE_COMMITTABLE_OPS` in `src/farmbench/engine/scheduler/zone-commit.ts` (and its dead `'roll'` branch removed from `applyProportionalFieldEffect`); a zoned roll now settles whole-field through `applyFieldOperationCompletion`, restoring crust break, emergence recovery, the ±yield-potential leg and the `ROLL_WINDOW_CLOSED` / `ROLL_PRE_PLANT` notices without double-counting. Comment in `src/farmbench/engine/scheduler/index.ts` updated. | `bun test tests/unit/entity-readiness/equipment-roller.test.ts` — new `ROLLER-01 zoned roll settles the stand agronomically` describe (in-window zoned roll through the scheduler: crust loss down, emerged plants up, yield ×1.025, residue down; late zoned roll: `ROLL_WINDOW_CLOSED` notice, no bonus). Both pass. |
+| ROLLER-R-02 | **IMPLEMENTED (documented alias retained)** | `crustingStandFactor` kept as the explicitly `@deprecated` test-only advisory alias (deleting it would break published `lat.md` + prompt links); live settlement remains `crustingEmergenceLossFraction`. | New `ROLLER-R-02` grep-guard test scans `src/farmbench/engine` and asserts no module other than `timing-curves.ts` references `crustingStandFactor`. Passes. |
+| ROLLER-03 | **IMPLEMENTED** | `src/farmbench/engine/machinery.ts`: added `isMuddyContext` helper (reused by `weatherWearMultiplier` / `terrainFuelUplift`) and gated the `mudWorkHours` increment on it; frozen-ground and traffic-override hours now only move the generic `weatherWearDeltaPct`. | New `ROLLER-03` test: fit warm (water 0.4, 15 °C), frozen (0.4, −3 °C) and forced passes leave `mudWorkHours` at 0; saturated (0.9) increments it by the full hours. Passes. |
+
+Commands run (pass/fail):
+
+- `bun test tests/unit/entity-readiness/equipment-roller.test.ts` — 21 pass, 2 fail (both failures are
+  **pre-existing** committed tests unrelated to these fixes: `establishmentBonusPct` is consumed at
+  planting and reset to `0`, so the field-level assertions `> 0` in `R-04 / R-12` fail identically at
+  `HEAD`; confirmed `git show HEAD:src/farmbench/engine/crop-operations.ts` never wrote the field-level
+  bonus in the roll branch).
+- `bun test tests/unit/engine/work-orders-zones.test.ts` — 28 pass, 0 fail.
+- `bunx biome check` on the four touched files — clean (one pre-existing `noShadow` warning in
+  `zone-commit.ts`).
+- `bun test tests/unit/engine/machinery-labor.test.ts` — environment-limited (fails during module
+  init in `src/farmbench/engine/scheduler/capacity.ts` with a concurrent-worker import cycle;
+  unrelated to these edits).

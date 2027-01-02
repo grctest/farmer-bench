@@ -7,14 +7,17 @@ committed test files cited as `committed-artifact` and prior reports only as `hi
 
 ## Verdict
 
-**Partially functional** — every field-worker loop is wired to a live engine caller in
-current source, and the wage band, ramp, fatigue, injury, payroll and soil-test latency
-paths trace end-to-end. Several defects remain, led by the inverted `soil_test`
-`enablingTool` on the worker rejection path. No fixed-seed dispatcher probe was run, so
-this is a source verdict only and does **not** claim runtime success.
+**Fully functional on the audited field-worker loops** — every field-worker loop is wired
+to a live engine caller in current source, and the wage band, ramp, fatigue, injury,
+payroll and soil-test latency paths trace end-to-end. All six findings from the
+2026-12-30 audit (FW-01..FW-06) are now closed and covered by regression tests in
+`tests/unit/entity-readiness/workers-field-worker.test.ts` (35 tests, run on 2027-01-02,
+all passing). See the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md).
 
-- Technical support: **implemented; defect list non-empty** (see findings FW-01..FW-06).
-- Economic result: **not re-probed**; no economic viability claim made.
+- Technical support: **implemented; defect list empty** (FW-01..FW-06 closed).
+- Economic result: **not re-probed**; no fixed-seed 365-day run was executed here, so no
+  economic viability claim is made.
 
 ## Evidence classes used
 
@@ -34,23 +37,26 @@ check chain or live provider was run.
 | Gate | Result | Notes |
 |---|---|---|
 | Exposed | pass | one `hire_worker`/`manage_workforce`/`assign_task`/`pay_payroll`/`soil_test` entry each; provider-visible; schema covers action args |
-| Reachable | pass with caveats | field band 1500–2600c enforced; a `field` hand needs a specialty for most work-order ops (FW-04); market ask can exceed band (FW-05) |
+| Reachable | pass | field band 1500–2600c enforced; `hire_worker` accepts a `specialty` and the hire response publishes any remaining specialty/certification/PPE gate (FW-04 closed); published market asks are clamped into the shared band envelope (FW-05 closed) |
 | Executed | pass | dispatcher → handler → engine mutation chain lives; scheduler binds `FIELD_WORK_MIN_SKILL` |
 | Effective | pass | crop/soil state, fatigue, ramp capacity, injury and payroll are real state writes |
-| Observable and recoverable | **partial** | readiness publishes role/skill/fatigue/hours/wage/no-show/ramp; ramp days can be 2 too optimistic (FW-02); `soil_test` rejection names the wrong enabling tool (FW-01) |
+| Observable and recoverable | pass | readiness publishes role/skill/fatigue/hours/wage/no-show/ramp; ramp days follow the onboarding phase (FW-02 closed); `soil_test` rejection names the tool that clears the block (FW-01 closed); approved leave survives a shift edit (FW-06 closed); `verify_task` reviews any bound work order (FW-03 closed) |
 | Settled and durable | pass | wages settle once at Night + `pay_payroll`; soil-test result settles on the 1–3 day clock; invariants include worker id uniqueness |
 | Repeatable and economical | **not verified** | no 365-day fixed-seed run |
 
 ## Findings summary
 
-| Id | Severity | Finding |
-|---|---|---|
-| FW-01 | High | `soil_test` OPERATOR_EXHAUSTED `enablingTool` ternary is inverted |
-| FW-02 | Medium | `crewPayRampProjection` passes the day phase, not the onboarding phase, to `onboardingRampDaysRemaining` |
-| FW-03 | Medium | `verify_task` cannot review non-haul field work orders (`UNKNOWN_TASK`) |
-| FW-04 | Medium | `field` hire with no specialty cannot bind specialty-mapped work orders |
-| FW-05 | Medium | `get_hire_market` publishes wage asks above the role band |
-| FW-06 | Low | `set_worker_schedule` zeroes `timeOffDays` when only `shiftHours` is changed |
+| Id | Severity | Finding | Status (2027-01-02) |
+|---|---|---|---|
+| FW-01 | High | `soil_test` OPERATOR_EXHAUSTED `enablingTool` ternary is inverted | Implemented and verified |
+| FW-02 | Medium | `crewPayRampProjection` passes the day phase, not the onboarding phase, to `onboardingRampDaysRemaining` | Implemented and verified (already current at HEAD) |
+| FW-03 | Medium | `verify_task` cannot review non-haul field work orders (`UNKNOWN_TASK`) | Implemented and verified |
+| FW-04 | Medium | `field` hire with no specialty cannot bind specialty-mapped work orders | Implemented and verified |
+| FW-05 | Medium | `get_hire_market` publishes wage asks above the role band | Implemented and verified |
+| FW-06 | Low | `set_worker_schedule` zeroes `timeOffDays` when only `shiftHours` is changed | Implemented and verified (already current at HEAD) |
+
+See [findings-and-fixes.md](findings-and-fixes.md) → "Implementation status (2027-01-02)" for
+the per-finding files, symbols, tests and behaviour changes.
 
 ## Report contents
 

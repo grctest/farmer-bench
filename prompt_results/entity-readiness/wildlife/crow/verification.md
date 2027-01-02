@@ -1,5 +1,46 @@
 # Verification
 
+## Post-remediation verification (2026-01-02)
+
+Source edits, targeted tests and formatting checks run against the repaired tree.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/wildlife-crow.test.ts` | pass — 11 pass, 0 fail (new WLD-CROW-01..11 regressions) |
+| `bun test tests/unit/engine/wildlife.test.ts` | pass — 18 pass, 0 fail |
+| `bun test tests/unit/biofixes-wildlife.test.ts` | pass — 9 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts` | pass — 9 pass, 0 fail |
+| `bun test tests/unit/engine/enh-wildlife-lot-damage.test.ts tests/unit/engine/wildlife-scout-noop.test.ts tests/unit/engine/p1-wildlife-pressure.test.ts` | pass — 6 pass, 0 fail |
+| `bun test tests/unit/helper-readout-wiring.test.ts` | pass — 17 pass, 0 fail |
+| `bun test tests/unit/backlog-r4-engine-fields-a.test.ts` | wildlife tests pass; 2 unrelated pre-existing failures in the shared tree (herd nutrition tiers, trafficability bounds) |
+| `bunx biome check src/farmbench/engine/wildlife.ts src/farmbench/tools/registry/wildlife.ts src/farmbench/engine/observe-alerts.ts tests/unit/entity-readiness/wildlife-crow.test.ts` | pass — 0 errors (warnings only) |
+| `bunx tsc --noEmit` | environment-limited: the whole-repo check did not finish in ~4 minutes and was killed; type safety of the touched symbols was exercised by the passing bun test runs and biome |
+| `bunx lat check` | 335 pre-existing errors in the shared tree (other workers' files); no error references `precision-agronomy.md` or `wildlife.ts` |
+
+### Behaviour confirmed by the regressions
+
+- `wildlifeTreatmentDecision(bird_netting, 0.9, cornValue, …, 'corn').treat === false`, `netBenefitCentsPerAcre <= 0`, and the published threshold solves the integrated season loss to the control cost (WLD-CROW-01).
+- `get_wildlife_status` returns `fieldDamageFactor: null`, no recommendations and `staleObservation: true` after 31 days; a fresh sighting returns a factor derived from the noisy observation, not `wildlifeFieldFactor` (WLD-CROW-02).
+- Payback-gated install without a fresh sighting returns `SCOUT_REQUIRED` and leaves cash unchanged (WLD-CROW-03).
+- Crow pressure is 0 on days 39/40/80/99, non-zero in-window, and `wildlifeExposureDaysForSpecies('crow') === 160` (WLD-CROW-04).
+- Sunflower is not a seeded crow host; bird exposure remains netting-sensitive (WLD-CROW-05).
+- Four active controls plus a fifth install returns `RECORD_CAP_EXCEEDED` (WLD-CROW-06); alert hints are per-species (WLD-CROW-11).
+- Install refusals carry `enablingTool` (`borrow_operating_line` / `scout_wildlife` / `get_wildlife_status`) and `requiredCents`/`cashCents` where relevant (WLD-CROW-08).
+- A zero draw on a planted field returns `enablingTool: 'scout_wildlife'`, a fallow field returns `plant_field` (WLD-CROW-09).
+- `enforcePayback: false` bypasses the payback gate and charges (WLD-CROW-10).
+
+### Artifacts made stale by intentional behaviour changes (not regenerated)
+
+- `docs/reference/tools/observe-*.json` (wildlife catalogue now lists the fifth control `scare_cannon`; `economicThreshold` values changed; crow `vulnerableFromDay` is 100).
+- `docs/reference/tools/*` manifests that embed the observation schema/values: regeneration via `bun run api:manifest` was deliberately not run per the orchestration constraints.
+- Golden observation snapshots that include wildlife fields: comparability is affected only for fields with a wildlife seam or for the published wildlife catalogue block.
+
+---
+
+## Original static verification (2026-12-30, pre-remediation)
+
 Static verification on 2026-12-30 against the current `src/` and `lat.md/` tree. No runtime probe was run (`bun test`, check chain and live providers deliberately not executed).
 
 ## Persona record

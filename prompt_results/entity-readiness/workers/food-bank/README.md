@@ -1,38 +1,47 @@
 # The food bank — FarmBench individual-entity audit
 
 Static audit report for `prompts/plan-prompt/workers-15-food-bank.md`.
-Re-derived from current source on 2026-12-30.
+Re-derived from current source on 2026-12-30; implementation status re-verified
+2027-01-02.
 
 ## Outcome
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Functional.** All 12 findings (2 High, 4 Medium, 6 Low)
+are implemented and verified by targeted runtime tests; nothing is left
+partially implemented or blocked. See `findings-and-fixes.md` "Implementation
+status" and `verification.md` for the command list.
 
-- **Technical support: Partially functional.** The food-bank loop is wired end
-  to end (catalog identity, `donate`, shared safety/traceability gate, replay
-  guard, daily intake cap, Night reset, standing/reputation, NAV
-  neutralisation), but two High defects and four Medium gaps remain.
+- **Technical support: Functional.** The food-bank loop is wired end to end
+  (catalog identity, `donate`, shared safety/traceability/crop-quality gate,
+  replay guard, daily intake cap, Night reset, standing/reputation, NAV
+  neutralisation), and the held-lot dispatcher seam, `product_id` alias,
+  reservation guard, bounded receipts, phase code, disposal refusal,
+  observation alert and clamped standing gain are all enforced.
 - **Economic result: Not established.** No fixed-seed 365-day run was executed;
   source analysis shows no cash/receivable mint and no NAV credit from a
   donation.
-- **Runtime:** not re-probed. Evidence classes are `source-verified` and
-  `committed-artifact`; no `bun test` and no live provider were used.
+- **Runtime:** targeted `bun test` runs on the food-bank acceptance suite and
+  related suites; no live provider.
+
+*(Audit-time verdict 2026-12-30, preserved: **Partially functional** — the two
+High defects and four Medium gaps listed below then remained open.)*
 
 ## Findings summary
 
-| ID | Severity | Summary |
-|---|---|---|
-| FB-H1 | High | `RESIDUE_HOLD_ACTIVE` is unregistered → a held-lot donation is a `HARNESS_ERROR` at the dispatcher |
-| FB-H2 | High | Donation does not re-run the crop-quality refusal (`DON`, severe moisture); `withPersistedRefusalReason` has no caller |
-| FB-M1 | Medium | `donate` ignores the schema-admitted `product_id`/`productId` alias and can fall into the cash branch |
-| FB-M2 | Medium | A lot reserved for a pending haul or crop-share settlement can be donated |
-| FB-M3 | Medium | Donation receipts grow without bound and can trip the 10,000 invariant |
-| FB-M4 | Medium | A caller product label can disagree with the resolved lot |
-| FB-L1 | Low | The donation phase lock reports `INTAKE_CAPACITY_EXCEEDED` |
-| FB-L2 | Low | A quality-refused fruit/flower disposal returns `OK` |
-| FB-L3 | Low | Committed FB-01..FB-09 tests omit the required `actingAs` helper arg |
-| FB-L4 | Low | No alert/opportunity points the agent at `donate` |
-| FB-L5 | Low | Receipt `standingGain` can overstate the clamped delta at 100 |
-| FB-L6 | Low | `pricedStanding` readout disagrees with scoring below standing 50 |
+| ID | Severity | Summary | Status |
+|---|---|---|---|
+| FB-H1 | High | `RESIDUE_HOLD_ACTIVE` is unregistered → a held-lot donation is a `HARNESS_ERROR` at the dispatcher | Implemented and verified |
+| FB-H2 | High | Donation does not re-run the crop-quality refusal (`DON`, severe moisture); `withPersistedRefusalReason` has no caller | Implemented and verified |
+| FB-M1 | Medium | `donate` ignores the schema-admitted `product_id`/`productId` alias and can fall into the cash branch | Implemented and verified |
+| FB-M2 | Medium | A lot reserved for a pending haul or crop-share settlement can be donated | Implemented and verified |
+| FB-M3 | Medium | Donation receipts grow without bound and can trip the 10,000 invariant | Implemented and verified |
+| FB-M4 | Medium | A caller product label can disagree with the resolved lot | Implemented and verified |
+| FB-L1 | Low | The donation phase lock reports `INTAKE_CAPACITY_EXCEEDED` | Implemented and verified |
+| FB-L2 | Low | A quality-refused fruit/flower disposal returns `OK` | Implemented and verified |
+| FB-L3 | Low | Committed FB-01..FB-09 tests omit the required `actingAs` helper arg | Implemented and verified |
+| FB-L4 | Low | No alert/opportunity points the agent at `donate` | Implemented and verified |
+| FB-L5 | Low | Receipt `standingGain` can overstate the clamped delta at 100 | Implemented and verified |
+| FB-L6 | Low | `pricedStanding` readout disagrees with scoring below standing 50 | Implemented and verified |
 
 Verified-correct boundaries: identity and placement, counterparty
 classification, safety-gate composition, replay guard, daily cap/phase window,
@@ -81,5 +90,7 @@ Supporting:
 - Fixed probe design recorded (not executed) in
   [verification.md](verification.md): seed `workers-food-bank`, `standard`
   ruleset, default opening scenario, 365-day horizon.
-- No file under `src/`, `tests/`, catalogs, config or `lat.md/` was modified.
-  `prior/` and `probes/` (absent here) were left untouched.
+- The 2026-12-30 audit itself made no file change. The 2027-01-02
+  implementation pass modified the shared engine/tool/tests/lat.md files
+  listed in `findings-and-fixes.md` "Implementation status". `prior/` and
+  `probes/` (absent here) were left untouched.

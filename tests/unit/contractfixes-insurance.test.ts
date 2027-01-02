@@ -41,6 +41,28 @@ function inYear(state: FarmState, day: number): FarmState {
   };
 }
 
+/** A qualifying natural event is the persisted evidence that dates a loss. */
+function withLossEvent(state: FarmState, day: number): FarmState {
+  return {
+    ...state,
+    events: [
+      ...state.events,
+      {
+        id: `EVT-LOSS-${day}`,
+        eventId: 'drought',
+        name: 'Drought',
+        day,
+        yearIndex: state.clock.yearIndex,
+        phase: state.clock.phase,
+        startTick: state.clock.ticks,
+        expiresAtTick: state.clock.ticks + 400,
+        severity: 'high' as const,
+        affectedSystems: ['fields'],
+      },
+    ],
+  };
+}
+
 function enroll(state: FarmState, acres: number): FarmState {
   const result = invoke('enroll_insurance', state, {
     policyId: 'POL-CF-1',
@@ -68,7 +90,7 @@ function withDocuments(state: FarmState): FarmState {
 
 describe('contractfixes: insurance notices and indemnities', () => {
   test('a repeated crop-loss report is ALREADY_FILED and leaves one notice', async () => {
-    let state = withDocuments(enroll(await base(), 20));
+    let state = withLossEvent(withDocuments(enroll(await base(), 20)), 100);
     state = inYear(state, 100);
     const first = invoke('report_crop_loss', state, {
       policyId: 'POL-CF-1',
@@ -86,7 +108,10 @@ describe('contractfixes: insurance notices and indemnities', () => {
   });
 
   test('a backdated report date is rejected before any claim state is written', async () => {
-    const state = inYear(withDocuments(enroll(await base(), 20)), 200);
+    const state = inYear(
+      withLossEvent(withDocuments(enroll(await base(), 20)), 100),
+      200,
+    );
     const result = invoke('report_crop_loss', state, {
       policyId: 'POL-CF-1',
       lossDay: 100,
@@ -134,7 +159,7 @@ describe('contractfixes: insurance notices and indemnities', () => {
   });
 
   test('a full guarantee is not paid on an unplanted acre', async () => {
-    let state = withDocuments(enroll(await base(), 1));
+    let state = withLossEvent(withDocuments(enroll(await base(), 1)), 100);
     state = inYear(state, 100);
     const reported = invoke('report_crop_loss', state, {
       policyId: 'POL-CF-1',

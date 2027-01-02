@@ -51,6 +51,7 @@ import {
   fieldWeatherProfileForField,
   weatherForField,
 } from '../weather.ts';
+import { wildlifeFieldFactor } from '../wildlife.ts';
 import {
   frostStressFactor,
   hailDamageFactor,
@@ -1346,9 +1347,17 @@ function updateDirtyChunks(input: {
     pestPressure.weeds > 0 ||
     pestPressure.insects > 0 ||
     pestPressure.disease > 0;
-  const fieldPestQuality = hasPestData
-    ? clampQuality(pestQuality(pestPressure))
-    : 1;
+  // The grid pest-quality channel shares the scalar pest-quality truth, so the
+  // seeded wildlife factor is part of the combined quality instead of a
+  // parallel channel that disagrees with `fieldPestQuality` in agronomy.
+  const fieldWildlifeFactor = wildlifeFieldFactor(
+    input.field,
+    input.clock,
+    input.seed,
+  );
+  const fieldPestQuality = clampQuality(
+    (hasPestData ? pestQuality(pestPressure) : 1) * fieldWildlifeFactor,
+  );
   const fieldManagementQuality =
     input.cropId === null
       ? 1

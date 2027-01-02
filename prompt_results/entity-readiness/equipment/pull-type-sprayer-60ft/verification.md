@@ -159,3 +159,40 @@ verification is in the stage documents and `findings-and-fixes.md`.
 - Zero-caller anchors: 0
 - Unexported anchors: 5
 - lat.md references unresolved: 0
+
+---
+
+## Implementation verification (2027-01-02)
+
+Commands run against the fixed tree (targeted only; no whole-repo runs):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts` | **30 pass / 0 fail** (73 expect calls). Includes new `PTS-60-01..09` regressions and updated `SPS-60-*` acceptance tests. |
+| `bun test tests/unit/agent-readiness-v6-sprayer-hygiene-farmer.test.ts` | **15 pass / 0 fail** (shared sprayer-hygiene suite; bare-field fixtures updated for the crop-stand gate). |
+| `bun test tests/unit/entity-readiness/contractors-custom-spraying.test.ts` | **20 pass / 0 fail** (F0 fixtures updated for the crop-stand gate). |
+| `bun test tests/strict-policy-gates.test.ts` | **8 pass / 0 fail** (strict ticket fixture updated for the crop-stand gate). |
+| `bun test tests/unit/entity-readiness/equipment-self-propelled-sprayer.test.ts` | **16 pass / 1 fail** — remaining failure is the unrelated pre-existing `FB-SP-03` `UNKNOWN_ID` for `glyphosate` (not touched by this work). |
+| `bun test tests/unit/entity-readiness/workers-spray-hand.test.ts` | **30 pass / 1 fail** — remaining failure is the unrelated `SH-04` `enablingTool` assertion (not touched by this work). |
+| `bunx biome check tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts` | clean after `--write` |
+| `bunx biome check <all touched files>` | no new biome errors introduced by this work (remaining diagnostics are pre-existing in shared files) |
+
+### Files changed by this implementation
+
+- `src/farmbench/tools/registry-work-orders.ts` — `createSprayWorkOrder`: `NO_CROP` stand gate; catalog `kind` sprayer identity.
+- `src/farmbench/engine/machinery-system.ts` — overlap-only night waste for overdue sprayers, RTK-keyed overlap stamp, sprayer-calibration overdue guard, per-winter lay-up charge, `isSprayerMachine` kind check.
+- `src/farmbench/engine/scheduler/index.ts` — sprayer attachment condition scaling and `sprayerMachineId` attachment resolution.
+- `src/farmbench/engine/crop-operations.ts` — sprayer-machine calibration authority + calibrated no-RTK overlap charge at completion.
+- `src/farmbench/tools/registry/machinery-logistics.ts` — once-per-interval calibration idempotency.
+- `src/farmbench/tools/registry-work-order-activation.ts` — catalog `kind` sprayer resolution.
+- Tests: `tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts`, `tests/unit/agent-readiness-v6-sprayer-hygiene-farmer.test.ts`, `tests/unit/entity-readiness/contractors-custom-spraying.test.ts`, `tests/strict-policy-gates.test.ts`.
+
+### Not established
+
+- No 365-day fixed-seed economic run was executed (compute limits).
+- Golden/reference artifacts were not regenerated; no golden files were touched.
+
+### Final re-verification (2027-01-02)
+
+- `bun test tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts` → **30 pass / 0 fail** (73 expects), re-run after final edits.
+- `bun test tests/unit/agent-readiness-v6-sprayer-hygiene-farmer.test.ts` → **15 pass / 0 fail** (46 expects), pollinator/hygiene coverage for PTS-60-07.

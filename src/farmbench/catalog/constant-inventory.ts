@@ -63,6 +63,12 @@ export const CATALOG_CONSTANT_BINDINGS: readonly CatalogConstantBinding[] = [
     symbol: 'MALTING_PREMIUM_CENTS_PER_BU',
     unit: 'cents/bushel',
   },
+  {
+    constantId: 'NITROGEN_INHIBITOR_CENTS_PER_ACRE',
+    file: 'engine/nutrient-timing.ts',
+    symbol: 'NITROGEN_INHIBITOR_CENTS_PER_ACRE',
+    unit: 'cents/acre',
+  },
   ...CROP_BASE_PRICE_BINDINGS,
 ];
 

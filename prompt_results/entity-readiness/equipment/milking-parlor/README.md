@@ -7,18 +7,28 @@ source on 2026-12-29. Prior report contents were replaced; `prior/` and
 
 ## Verdict
 
-**Partially functional** — source-verified only; no fixed-seed dispatcher probe
-was run (the prompt allows a probe only with explicit operator authorization,
-which was not given).
+**Functional (all 13 findings implemented and verified)** — 2026-12-30 pass.
+The original 2026-12-29 audit findings MP-F01..MP-F15 are all closed: see the
+"Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) and the command/result log in
+[verification.md](verification.md).
 
 - Technical support: the parlor has a live catalog identity, acquisition/lease
   path, parity of the collect gate, wear/service/breakdown/repair/lay-up, milk
-  minting that reaches cow state and the tank, resale/auction and NAV. Several
-  advertised seams are partial or unwired: no work-order-backed milking, no
-  frozen-line / icy-approach gate, no failed-cold-start recovery, cadence not
-  capped, mud wear unreachable, per-cow milk is a flat average, fresh-parlor
-  calibration default bug, liner/vacuum settings without a consumer.
-- Economic result: not re-probed. No seed, ruleset or market claim is made.
+  minting that reaches cow state and the tank, resale/auction and NAV; plus the
+  previously missing seams now enforced — frozen-water-line (`WATER_FROZEN`)
+  and failed-cold-start (`COLD_START_REFUSED`) gates cleared by
+  `manage_dairy action=winterise_parlor`, a hard milking-cadence cap
+  (`MILKING_CADENCE_REACHED`), `milking` refused as a non-executable work
+  order, reachable mud wear (×2.5) from the run-weather approach, per-cow
+  `dailyMilkKg` allocation and components, a fresh-parlor calibration stamp,
+  a liner-hours consumer, a shared calibration consequence used by collect and
+  Night, a shared parlor ready gate and neglect/cold/traffic-aware breakdown
+  odds.
+- Evidence: 49 targeted tests (26 existing MP-01..MP-12 + 23 new MP-F01..MP-F15
+  regressions) pass in `bun test tests/unit/entity-readiness/equipment-milking-parlor*.test.ts`.
+- Economic result: still not re-probed end-to-end. No seed, ruleset or market
+  claim is made.
 
 Fixed target recorded for any later probe (not executed here): seed
 `milking-parlor-audit`, ruleset `realism_v1` (the only ruleset in
@@ -41,17 +51,17 @@ Fixed target recorded for any later probe (not executed here): seed
 | Stage | Verdict |
 |---|---|
 | 1 Identity, catalog, acquisition | Fully functional (source-verified) |
-| 2 Work enabled and compatibility | Partially functional |
-| 3 Best and worst conditions | Partially functional |
-| 4 Settings, hygiene, calibration | Partially functional |
-| 5 Operation, capacity, buffers, scheduling | Partially functional |
-| 6 Wear, service, breakdown | Partially functional |
+| 2 Work enabled and compatibility | Fully functional (MP-F03, MP-F07) |
+| 3 Best and worst conditions | Fully functional (MP-F01, MP-F05, MP-F12) |
+| 4 Settings, hygiene, calibration | Fully functional (MP-F06, MP-F09, MP-F10) |
+| 5 Operation, capacity, buffers, scheduling | Fully functional (MP-F04, MP-F07, MP-F08) |
+| 6 Wear, service, breakdown | Fully functional (MP-F05, MP-F09, MP-F12) |
 | 7 Repair and parts | Fully functional (source-verified) |
-| 8 Winter lay-up and cold start | Partially functional |
-| 9 Interaction with the dairy enterprise | Partially functional |
+| 8 Winter lay-up and cold start | Fully functional (MP-F01, MP-F02) |
+| 9 Interaction with the dairy enterprise | Fully functional (MP-F07, MP-F15, winter gates) |
 | 10 Resale, auction and NAV | Fully functional (source-verified) |
-| 11 Failure modes and recovery | Mostly functional |
-| 12 Profit, invariants, repeatability | Not verifiable (no runtime probe) |
+| 11 Failure modes and recovery | Fully functional (MP-F02, MP-F03) |
+| 12 Profit, invariants, repeatability | Invariants verified by targeted tests; long-horizon economic repeatability not probed |
 
 ## Report contents
 

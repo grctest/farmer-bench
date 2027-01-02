@@ -221,3 +221,52 @@ treat as at-the-money like Night).
 - Prior audit's OP-01 and OP-02 are resolved in the current tree; OP-03 does not reproduce
   (handler catches `RangeError`); OP-04 is F-05; OP-05 (economics) is unevidenced.
 - No source, tests, catalogs, config or `lat.md/` was modified by this audit.
+
+## Implementation status
+
+Implemented and verified on **2026-01-02** against the current working tree. Every finding is now
+enforced in source and covered by a passing regression test; no finding is left partial or blocked.
+(F-01, F-03, F-06 and F-07 were already landed in the tree since the 2026-12-29 audit and were
+re-verified with their existing regression tests.)
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/options.ts`: `openOptionPosition` persists `entryTimeValueCentsPerUnit`; `optionTimeValueCents` decays that base by `sqrt(remaining / listedTerm)`; `quoteOptionPremiumCents` evaluates the same base against `termDays` | `tests/unit/agent-sales-readiness-v2-options-pricing-farmer.test.ts` → `F-02: quote and mark share one time-value base` (entry mark == entry premium, decays to zero at expiry); both pass |
+| F-02 | Low | Implemented and verified | `src/farmbench/engine/options.ts`: new `optionMaintenanceFloorCents(state, position, underlyingPriceCents, maintenancePct)` scales `optionMaintenanceRequiredCents` by `standingPriceFactor(getReputationScore(state, COUNTERPARTY.processor))`; `optionMarginCallCents` accepts `standingScore`. Consumers updated: `market-system.ts` (`optionMarkOf`, `postOptionMarginCalls`, `depositFuturesMargin`), `financial-lifecycle.ts` (`advanceFinancialLifecycles`), `tools/registry/advanced-systems.ts` (`get_options`) | `tests/unit/entity-readiness/finance-option-position.test.ts` → `option-position F-02: standing-aware maintenance floor` (neutral == base; lowered processor score widens floor and `get_options` publishes the same call) — pass |
+| F-03 | Low | Implemented and verified | `src/farmbench/tools/registry/quotes.ts#getOptionContracts` passes `standingScore` from persisted reputation and derives the horizon from `optionContractExpirySeries` (with `termDays: seriesDaysRemaining`) | `tests/unit/agent-sales-readiness-v2-options-pricing-farmer.test.ts` → `pre-trade quote equals the premium open_option charges` — pass |
+| F-04 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#openOptionTool` per-tool schema now declares `quantity: { type: 'integer', minimum: 1 }` and `strikeCentsPerUnit: { type: 'integer', minimum: 1 }` through `schemaWithExtraArgs('open_option', ...)` | `tests/unit/entity-readiness/finance-option-position.test.ts` → `option-position F-04: integer boundary for option arguments` (fractional quantity rejected at `/quantity`, fractional strike at `/strikeCentsPerUnit`, no state change; integer open succeeds) — pass |
+| F-05 | Low | Implemented and verified | Removed `floorPriceCentsPerUnit` from the `open_option` provider schema (`advanced-systems.ts#openOptionTool` extras) and from the audited echoed-key registry (`input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS`); stale schema expectation in `tests/unit/final-finance-schema-deadlines.test.ts` updated to the new `quantity`/`strikeCentsPerUnit` keys. The handler keeps echoing a directly-invoked floor in `ignoredArgs` (direct-invoke test unchanged) | `tests/unit/entity-readiness/finance-option-position.test.ts` → `option-position F-05: dead floor field is not advertised` (schema omits the key; dispatcher rejects it with `unsupportedArgs: ['floorPriceCentsPerUnit']`) — pass; `tests/unit/tools/enh-option-floor.test.ts` — pass |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#openOptionTool` requires `quantity % contract.contract_size === 0` and returns `{ contractSize }` in the `VALIDATION_ERROR` payload | `tests/unit/entity-readiness/finance-option-position.test.ts` → `option-position F-06: contract_size is enforced`; `tests/unit/v6-contract-derivatives-marketer.test.ts` → `F-08 option quantity must be a whole contract_size multiple` — pass |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines` now delegates to the shared `namedDeadlines(state, yearIndex, day)` (which computes `daysUntilYearDay` across year wrap) and filters by `daysUntil` | `tests/unit/entity-readiness/finance-option-position.test.ts` → `option-position F-07: rolled next-year option expiry is visible` — pass |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-advanced-systems.ts#assertOptionsPosition` validates every optional mark field (`markValueCents`, `markPriceCents`, `pnlCents`, `marginFloorCents`, `entryTimeValueCentsPerUnit` as safe integers, non-negative where required) and `markYearIndex`/`markDay` as a valid date via new `optionalInteger` | `tests/unit/entity-readiness/finance-option-position.test.ts` → `option-position F-08: persisted mark invariants` (valid mark passes; `markValueCents: 1.5` and `markDay: 400` throw `TypeError`) — pass |
+| F-09 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#settleOptionTool` response now exposes `lifetimeCashCents` (was the ambiguous `cashCents`), `cashDeltaCents`, `settlementCashDeltaCents`, `marginReleasedCents`, `feeCents`, `realizedCents` | `tests/unit/entity-readiness/finance-option-position.test.ts` → `option-position F-09: settlement delta is unambiguous` (expired long: `settlementCashDeltaCents == 0`, `cashDeltaCents == -feeCents`; ITM long: `settlementCashDeltaCents == intrinsic`) — pass; `tests/unit/engine/negotiation-options-marketing.test.ts` updated to `lifetimeCashCents` — pass |
+| F-10 | Low | Implemented and verified | `src/farmbench/engine/options.ts#optionSettlementUnderlyingCents(state, position)` (`marketPrice(...) || strikeCentsPerUnit`) is now used by both `settleOptionTool` (manual) and `advanceFinancialLifecycles` (Night) | `tests/unit/entity-readiness/finance-option-position.test.ts` → `option-position F-10: missing underlying price settles at the strike` (unpriced long put settles at-the-money in both manual and Night paths, never paying the strike) — pass |
+
+### Additional stale test corrected in the same scope
+
+- `tests/unit/engine/enh-slice-09.test.ts` (`option margin disclosure`) still expected the pre-kind-aware
+  maintenance basis `mark × qty × rate`. It now derives the expectation from
+  `optionMaintenanceRequiredCents` (strike + intrinsic basis), matching the engine contract introduced
+  before this pass.
+
+### Documentation refreshed
+
+- `lat.md/enterprise-economics.md`: documents `optionMaintenanceFloorCents` (standing-aware floor shared
+  by nightly margin, forced liquidation and `get_options`) and `optionSettlementUnderlyingCents`
+  (shared manual/Night settlement price with strike fallback).
+- `lat.md/finance.md`: standing paragraph now names `optionMaintenanceFloorCents` beside
+  `futuresMaintenanceFloorCents`.
+- `lat.md/tests/unit-entity-readiness.md`: added the `finance-option-position` test-spec section for the
+  new regression suite.
+
+### Behavior changes (intentional)
+
+- Option maintenance floors and margin calls are now standing-aware: a processor reputation below 50
+  widens the short-option floor by up to ~10%, and the `get_options` read publishes the same number the
+  Night pass charges. Neutral standing (50) is unchanged.
+- `settle_option` no longer returns `cashCents`; callers read `lifetimeCashCents` (lifetime position
+  cash) and `cashDeltaCents` / `settlementCashDeltaCents` (incremental cash).
+- `open_option` no longer advertises `floorPriceCentsPerUnit` in its provider schema and rejects it at
+  the boundary; `quantity` and `strikeCentsPerUnit` are declared integers.
+- With a missing crop price, manual option settlement now falls back to the strike (at-the-money), the
+  same as Night auto-settlement, instead of pricing a long put at zero underlying.

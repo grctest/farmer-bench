@@ -146,7 +146,7 @@ export function assertManureManagementPlanState(
       (plan.initialFiledAt === null ||
         typeof plan.initialFiledAt !== 'object' ||
         !Number.isSafeInteger(plan.initialFiledAt.yearIndex) ||
-        plan.initialFiledAt.yearIndex < 0 ||
+        plan.initialFiledAt.yearIndex < -1 ||
         plan.initialFiledAt.yearIndex > currentClock.yearIndex ||
         !Number.isSafeInteger(plan.initialFiledAt.day) ||
         plan.initialFiledAt.day < 1 ||
@@ -158,13 +158,13 @@ export function assertManureManagementPlanState(
         !plan.initialFeePaid)) ||
     (plan.lastAnnualFeePaidYearIndex !== undefined &&
       (!Number.isSafeInteger(plan.lastAnnualFeePaidYearIndex) ||
-        plan.lastAnnualFeePaidYearIndex < 0 ||
+        plan.lastAnnualFeePaidYearIndex < -1 ||
         plan.lastAnnualFeePaidYearIndex > currentClock.yearIndex ||
         plan.initialFiledAt === undefined))
   ) {
     throw new TypeError('manure management plan state is invalid');
   }
-  if (plan.initialFiledAt !== undefined) {
+  if (plan.initialFiledAt !== undefined && plan.initialFiledAt.yearIndex >= 0) {
     const filedAt = clockAtTick(plan.initialFiledAt.ticks);
     if (
       filedAt.yearIndex !== plan.initialFiledAt.yearIndex ||
@@ -200,7 +200,7 @@ export function assertManureManagementPlanState(
       filing.filedAt === null ||
       typeof filing.filedAt !== 'object' ||
       !Number.isSafeInteger(filing.filedAt.yearIndex) ||
-      filing.filedAt.yearIndex < 0 ||
+      filing.filedAt.yearIndex < -1 ||
       !Number.isSafeInteger(filing.filedAt.ticks) ||
       filing.filedAt.ticks < 0 ||
       filing.filedAt.ticks > currentClock.ticks ||
@@ -225,22 +225,24 @@ export function assertManureManagementPlanState(
       throw new TypeError('manure management plan filing is invalid');
     }
 
-    const filedAt = clockAtTick(filing.filedAt.ticks);
-    if (
-      filedAt.yearIndex !== filing.filedAt.yearIndex ||
-      filedAt.day !== filing.filedAt.day ||
-      filedAt.phase !== filing.filedAt.phase
-    ) {
-      throw new TypeError(
-        `manure management plan filing ${filing.id} has an inconsistent date`,
-      );
+    if (filing.filedAt.yearIndex >= 0) {
+      const filedAt = clockAtTick(filing.filedAt.ticks);
+      if (
+        filedAt.yearIndex !== filing.filedAt.yearIndex ||
+        filedAt.day !== filing.filedAt.day ||
+        filedAt.phase !== filing.filedAt.phase
+      ) {
+        throw new TypeError(
+          `manure management plan filing ${filing.id} has an inconsistent date`,
+        );
+      }
     }
     filingIds.add(filing.id);
     const coveredYears = new Set<number>();
     for (const yearIndex of filing.coveredCropYearIndices) {
       if (
         !Number.isSafeInteger(yearIndex) ||
-        yearIndex < 0 ||
+        yearIndex < -1 ||
         yearIndex > currentClock.yearIndex ||
         yearIndex > filing.filedAt.yearIndex ||
         coveredYears.has(yearIndex)

@@ -382,7 +382,26 @@ describe('night exposure recovery', () => {
       withWorker(hired, 'W-NIGHT', { fatigue: 60 }),
       { workerId: 'W-NIGHT', specialty: 'stockperson', noShowProb: 0 },
     );
-    const assigned = invoke('assign_task', prepared, {
+    const lit: FarmState = {
+      ...prepared,
+      extendedSystems: {
+        ...prepared.extendedSystems,
+        security: {
+          controls: [
+            {
+              id: 'SEC-yard-lighting',
+              siteId: 'yard',
+              controlId: 'lighting',
+              installedYearIndex: prepared.clock.yearIndex,
+              installedDay: prepared.clock.day,
+              conditionPct: 100,
+            },
+          ],
+          alarms: [],
+        },
+      },
+    };
+    const assigned = invoke('assign_task', lit, {
       kind: 'night_check',
       workerId: 'W-NIGHT',
       hours: 2,

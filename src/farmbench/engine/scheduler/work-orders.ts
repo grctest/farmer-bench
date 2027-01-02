@@ -117,7 +117,7 @@ export const NON_EXECUTABLE_WORK_ORDER_OPERATIONS: Readonly<
 > = {
   store_grain: 'manage_storage',
   draw_grain: 'manage_storage',
-  milking: 'manage_herd_work',
+  milking: 'manage_livestock action=collect',
   herd_work: 'manage_herd_work',
 };
 
@@ -197,8 +197,25 @@ export type WorkOrderEffectData =
       readonly varietyId?: string;
       readonly varietyYieldFactor?: number;
       readonly varietyGddTarget?: number;
+      /**
+       * Variety trait tuple resolved from the run's loaded variety catalog at
+       * booking. Owner: planting work order; Sync: crop-completion.resolveVarietyTraits.
+       */
+      readonly varietyTraits?: {
+        readonly coldTolerance: number;
+        readonly droughtTolerance: number;
+        readonly diseaseResistance: number;
+        readonly yieldPotentialFactor: number;
+      };
       /** Foundation seams (02/09): lot identity, plate/meter, down-force, tender, physics. */
       readonly seedLotId?: string;
+      /**
+       * Establishment factor of the booked seed lot (germination, vigor,
+       * purity, storage, age, farm-saved, contamination), captured before the
+       * planting draw removes the lot from inventory. Owner: planting work
+       * order; Sync: crop-completion.seedLotEstablishmentFactor.
+       */
+      readonly seedLotFactor?: number;
       /**
        * Snapshot of the planted seed lot taken at booking. Purpose: the seed
        * lot is consumed by planting, so identity-preservation gates need the
@@ -255,6 +272,11 @@ export type WorkOrderEffectData =
       readonly growthStageAtApplication?: GrowthStageAtApplication;
       readonly spreaderId?: string;
       readonly incorporationPlanned?: boolean;
+      /**
+       * Metered spreader uniformity (0.4..1) captured at booking; scales the
+       * delivered rate so a worn spreader cannot settle the full plan.
+       */
+      readonly spreaderUniformityFactor?: number;
       /** Nitrogen timing inputs retained for completion settlement. */
       readonly nitrogenForm?: 'anhydrous' | 'urea' | 'uan' | 'manure';
       readonly nitrogenRetentionFactor?: number;
@@ -322,6 +344,15 @@ export type WorkOrderEffectData =
       /** Calibration-driven efficacy haircut stamped at completion. */
       readonly overapplyPct?: number;
       readonly overlapPct?: number;
+      /**
+       * Application efficacy 0..1 stamped at completion (`sprayCoverageEfficacy`).
+       * Purpose: settlement and the disease-pressure model read the deposited
+       * dose, so a weather-washed pass carries less control than a dry one.
+       * Owner: crop-operations completion; Sync: absent on legacy orders means
+       * a full pass.
+       */
+      readonly efficacyFactor?: number;
+      readonly washoffFactor?: number;
       readonly trafficOverride?: boolean;
       /**
        * Phenological stage tag for the application (e.g. flowering / Feekes
@@ -380,6 +411,14 @@ export type WorkOrderEffectData =
       readonly truckLoads?: number;
       /** Foundation seam (09/10): CDL exemption distance. */
       readonly cdlExemptMiles?: number;
+      /**
+       * Elevator queue wait quoted when the haul was booked (hours), and the
+       * idle cost that wait prices. Purpose: the queue wait is a real time and
+       * money cost — the booking charges it once at completion and keeps the
+       * amount with the order so settlement cannot charge it twice.
+       */
+      readonly queueWaitHours?: number;
+      readonly queueIdleCents?: number;
       readonly trafficOverride?: boolean;
     }
   | {
@@ -465,6 +504,14 @@ export type WorkOrderEffectData =
       readonly attachmentKind?: string;
       /** Loader construct sub-task priced against the bound attachment. */
       readonly subTask?: 'grade' | 'dig' | 'lift' | 'carry';
+      /**
+       * Loader attachment the job was booked against. Purpose: the binding
+       * suitability/overload gate reads the attachment the caller scoped the
+       * job to, never a fleet-wide capability. Owner: work-order domain;
+       * stamped from `start_work_order` args by the construct path. Sync:
+       * matches a catalog equipment id.
+       */
+      readonly attachmentId?: string;
       readonly trafficOverride?: boolean;
     }
   | {
@@ -562,6 +609,8 @@ export interface WorkOrderState {
   readonly acres: number;
   readonly enterpriseId?: string;
   readonly domain?: WorkOrderDomain;
+  /** Conservation practice this order evidences (e.g. EQIP `cover_crop`). */
+  readonly practice?: string;
   /** REALISM (work-order coverage): single-zone scope; absent in `standard`. */
   readonly zoneId?: string;
   /** REALISM (work-order coverage): single-zone acres; absent in `standard`. */
@@ -667,6 +716,7 @@ export interface CreateWorkOrderInput {
   readonly plan: OperationPlan;
   readonly enterpriseId?: string;
   readonly domain?: WorkOrderDomain;
+  readonly practice?: string;
   readonly priority?: number;
   readonly dueDay?: number | null;
   readonly dueYearIndex?: number | null;
@@ -773,6 +823,9 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     acres: input.acres,
     enterpriseId: input.enterpriseId ?? input.domain ?? 'crop',
     domain: input.domain ?? 'crop',
+    ...(input.practice === undefined || input.practice === ''
+      ? {}
+      : { practice: input.practice }),
     ...(zones === undefined ? {} : { zones }),
     ...(resolvedZoneId === undefined ? {} : { zoneId: resolvedZoneId }),
     ...(resolvedZoneAcres === undefined

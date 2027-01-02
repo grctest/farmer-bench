@@ -5,7 +5,8 @@ import {
   DAYS_PER_CROP_YEAR,
   runDayFromCalendarDate,
 } from '../core/calendar.ts';
-import { marketCrop } from './markets.ts';
+import { createMarketState, marketCrop, marketPrice } from './markets.ts';
+import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import type { FarmState, OptionsPositionState } from './state/types.ts';
 
 declare module './state/advanced-systems-state.ts' {
@@ -534,6 +535,27 @@ export function optionExpired(
   );
 }
 
+/**
+ * Engine underlying close shared by the manual `settle_option` path and the
+ * Night auto-settlement. A missing market price falls back to the strike, so
+ * the option settles at-the-money in both paths instead of one paying the
+ * full strike and the other nothing.
+ */
+export function optionSettlementUnderlyingCents(
+  state: FarmState,
+  position: Pick<
+    OptionsPositionState,
+    'underlyingCropId' | 'strikeCentsPerUnit'
+  >,
+): number {
+  return (
+    marketPrice(
+      state.market ?? createMarketState(),
+      position.underlyingCropId,
+    ) || position.strikeCentsPerUnit
+  );
+}
+
 /** Structured option settlement cash flow exchanged between options callers. */
 export interface OptionSettlementCashFlow {
   /** Cash posted against the marketing result at settlement. */
@@ -615,15 +637,47 @@ export function optionMaintenanceRequiredCents(input: {
   );
 }
 
+/**
+ * Standing-aware maintenance floor for a short option position. The published
+ * rate is the baseline; a poor broker standing widens the floor, mirroring
+ * `futuresMaintenanceFloorCents`. One authority shared by the nightly margin
+ * pass, forced liquidation and the `get_options` read, so the published call
+ * equals the charged call. Neutral (50) is exactly the baseline floor.
+ */
+export function optionMaintenanceFloorCents(
+  state: FarmState,
+  position: Pick<
+    OptionsPositionState,
+    'kind' | 'side' | 'quantity' | 'strikeCentsPerUnit'
+  >,
+  underlyingPriceCents: number,
+  maintenancePct = optionMaintenanceMarginPct(),
+): number {
+  const base = optionMaintenanceRequiredCents({
+    position,
+    underlyingPriceCents,
+    maintenancePct,
+  });
+  if (base === 0) return 0;
+  const score = getReputationScore(state, COUNTERPARTY.processor);
+  return Math.round(base * standingPriceFactor(score));
+}
+
 /** Recomputes the maintenance-margin shortfall on a short option position. */
 export function optionMarginCallCents(input: {
   readonly position: OptionsPositionState;
   readonly underlyingPriceCents: number;
   readonly maintenancePct: number;
+  /** Counterparty reputation score; lower standing widens the required floor. */
+  readonly standingScore?: number;
 }): number {
   const { position } = input;
   if (position.side !== 'short' || position.status !== 'open') return 0;
-  const required = optionMaintenanceRequiredCents(input);
+  const base = optionMaintenanceRequiredCents(input);
+  const required =
+    base === 0
+      ? 0
+      : Math.round(base * standingPriceFactor(input.standingScore));
   return Math.max(0, required - (position.marginCents ?? 0));
 }
 

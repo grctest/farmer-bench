@@ -20,3 +20,5 @@
 ## Stage verdict
 
 **Fully functional for the dry pass (source-verified); repeatable economics are partial (F2).** One engine authority charges fuel and fee once and writes a bounded moisture reduction; the already-paid credit is not consumed at every outlet. Not runtime-probed.
+
+**Post-implementation status:** F2 is closed and verified — the prepaid `dryingFeePaidCents` credit is applied at the co-op/neighbour outlets through `wetLotSettlementAdjustment` and consumed pro rata by `consumeInventoryQuantity`. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

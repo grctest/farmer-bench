@@ -235,3 +235,28 @@ listed at the end.
 Each finding is source-derived; run the corresponding fixed-seed dispatcher
 probe before treating any positive scenario as observed behaviour.
 
+
+## Implementation status (2027-01-02)
+
+Every finding below is now enforced in current source and covered by a
+regression test in
+`tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts` (the
+`finding FC-*` describe blocks, plus the updated `FC-03` resale block).
+
+| ID | Severity | Status | Files / symbols changed | Regression evidence |
+|---|---|---|---|---|
+| FC-01 | Medium | Implemented and verified | Already wired in current HEAD: `createMachinerySystem` in `src/farmbench/engine/machinery-system.ts` resolves the working implement and passes it as the 5th `regimeFuelUplift` argument; `regimeFuelUplift` reads `implement.calibrationDays` first. Regression test added: `finding FC-01 ... an overdue cultivator_depth stamp raises the tank draw by the shared 3 percent`. | Overdue/fresh tank-draw ratio is within 1.025–1.035 (≈3 %). |
+| FC-02 | Medium | Implemented and verified | Already wired in current HEAD: `src/farmbench/engine/machinery.ts#usedMarketFullConditionBasisCents` + `src/farmbench/tools/registry/machinery.ts` `fullConditionBasisCents` (ageYears 0). Regression test added: `finding FC-02 ... the used cultivator does not take a same-day >50 % write-down`. | `buy_machine {used:true}` stamps condition 58, basis = `usedMarketFullConditionBasisCents(630000,58,2000,0)`, resale 472,500 from `realisticResaleValueCents`, ≥ 50 % of 630,000. |
+| FC-03 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery.ts`: new `publishedWorkingSpeedKph` (shared `DEFAULT_IMPLEMENT_WORK_SPEED_KPH` fallback) used by the `equipmentCatalog` projection; `publishedAcresPerHour` already derived via `areaRateAcHFor`. Regression test added: `finding FC-03 ... workingSpeedKph and acresPerHour match the capacity plan`. | `get_machinery_status` reports `workingSpeedKph: 6`, `acresPerHour ≈ areaRateAcHFor(4.6, 6)` (≈5.46 ac/h), equal to `createOperationWorkOrder`'s `areaRateAcH`. |
+| FC-04 | Low | Implemented and verified | `src/farmbench/engine/equipment-acquisition.ts`: `buyMachine` now enforces duplicate acquisition (`duplicateEquipmentAcquisition`, added by a concurrent worker) and a catalog-driven tier gate (`catalogEquipmentTierFor` + `machineTierAllowedFor`). Tools keep their `DUPLICATE_EQUIPMENT` / `TIER_NOT_QUALIFIED` codes. Regression test added: `finding FC-04 ... a second cultivator and an unqualified T2 purchase are refused`. | `buyMachine` throws `duplicate equipment` for a second cultivator (list length unchanged) and `tier not qualified` for an unqualified T2 (`planter_16row`) purchase. |
+| FC-05 | Low | Implemented and verified | Already fixed in current HEAD: the dead `AUCTION_HOURS_SCALE`, `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR` constants are gone and `appraisalResaleCents` uses the single exported `APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT = 0.05` in `src/farmbench/engine/transaction-friction.ts`. Regression test added: `finding FC-05 ... legacy 4 %/yr constants are gone and the single appraisal rate is live`. | Source guard confirms no legacy constants and the 5 %/yr authority is exported. |
+| FC-06 | Low | Implemented and verified | `tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`: `FC-03 the catalog resale anchor is the engine basis` now asserts `catalogResaleAnchorCents === 600_000` and `resaleValueCents === 450_000` (the 25 % haircut appraisal). | Test passes against current source arithmetic (1,000,000 × 60 % × 75 %). |
+| FC-07 | Low | Implemented and verified | `src/farmbench/catalog/data/equipment.json`: cultivator row publishes `implement_weight_kg: 2400`. `src/farmbench/engine/crop-operations.ts#machinePhysicsForOrder` resolves the catalog floor from the attachment's equipment id (or bound machine's equipment row). Regression test added: `finding FC-07 ... a till order with no configure weight uses the catalog 2400 kg floor`. | No-configure till order yields `implementWeightKg: 2400`; 0 kg configure is floored at 2400; 4000 kg configure wins. |
+
+### Notes
+
+- The pre-existing failures in the same test file
+  (`FC-04 lease return is persisted...` and `FC-06 no phantom fuel tank...`)
+  belong to concurrent entity audits outside this report's findings and were
+  left untouched.
+- No golden/reference artifacts were regenerated.

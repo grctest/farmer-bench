@@ -202,3 +202,50 @@ The prompt's current-implementation note said `LW-01..LW-12` were still open in 
 audit, led by LW-01 (Night standing-duty rounds bypass care-task cost and domain settlement).
 That lead item is re-confirmed here as this report's **LW-01**. The remaining prior ids were
 not carried forward verbatim; this list is re-derived from today's source.
+
+## Implementation status
+
+Implemented and verified in the current tree (2027-01-02). Regression coverage lives in
+`tests/unit/entity-readiness/workers-livestock-worker.test.ts` (15 tests, all passing).
+
+| Id | Severity | Status | Files / symbols changed | Test evidence |
+|---|---|---|---|---|
+| LW-01 | High | Implemented and verified | `src/farmbench/engine/workforce.ts#advanceStandingDuties`: checks `CARE_TASK_SPECS[task].costCents` against `next.finance.cashCents`, emits `DUTY_UNAVAILABLE` with `borrow_operating_line` and a `no_show` completion when unaffordable, otherwise posts the balanced `pay()` entry on `CARE_EXPENSE_ACCOUNTS[task]` | `LW-01 night standing duty cost and cash gate` (2 tests: one `veterinary`/`cash` 5,000c posting; cash-starved skip leaves ledger, cash, `lastVet` and `lastDone` untouched) |
+| LW-02 | High | Implemented and verified | `src/farmbench/engine/workforce.ts` adds `CERT_REQUIRED_FOR_CARE_TASK` (`vaccinate`/`vet` → `vet_assistant`, `dispose` → `livestock_safety`) and `PPE_REQUIRED_FOR_CARE_TASK` (`vaccinate`/`vet`/`dispose` → `gloves`); `careTaskBlocker` returns `CERT_REQUIRED` (`manage_workforce`) then `PPE_REQUIRED` (`buy_ppe`); `src/farmbench/engine/labour-compliance.ts#ppeItemStocked` | `LW-02 certification and PPE gate on care tasks` (3 tests: cert then PPE refusal and acceptance; `dispose` cert; Night pass refuses an uncertified direct roster seam) |
+| LW-03 | Medium | Implemented and verified | Guard was already present in `src/farmbench/engine/workforce.ts#runDutyRound` (`NOT_DUE` on a live completion in the duty window, `workerWithinDailyShiftCap` → `OPERATOR_EXHAUSTED`); no new engine change needed, regression test added | `LW-03 manual duty round idempotency` (repeat `run_round` returns `NOT_DUE`, no second ledger entry, one completion) |
+| LW-04 | Medium | Implemented and verified | `src/farmbench/engine/workforce.ts` publishes `STANDING_DUTY_TASKS` (11) and `isStandingDutyTask`; `setStandingDuty` validates against it; `src/farmbench/tools/registry/workforce.ts` roster branch returns `VALIDATION_ERROR` with `allowedTasks` | `LW-04 roster task vocabulary is the documented 11` (2 tests: `pond` refused with the 11-task list; all 11 roster and `clean` completes) |
+| LW-05 | Medium | Implemented and verified | `src/farmbench/engine/work-windows.ts` now owns `nightLightsForState` (re-exported from `scheduler/capacity.ts`) and `workWindowGateForOrder(state, 'night_work')` returns `NIGHT_LIGHTS_REQUIRED` (`install_security_control`) without a working lighting control, else falls through to the outdoor smoke/lightning gate; `src/farmbench/tools/registry/labor.ts#laborToolEntries` `assign_task` refuses `night_check`/`lambing_watch` when the gate is not `OK` | `LW-05 night chores require installed lighting` (2 tests: dark refusal with state unchanged; lit success writes `nightWorkExposure`; smoke closes a lit window) |
+| LW-06 | Medium | Implemented and verified | `src/farmbench/engine/care.ts#feedReserveDeficitKg`; `src/farmbench/engine/workforce.ts#guardedDutyCareTask` refuses a lot smaller than the day deficit before `recordCareTask`; `src/farmbench/tools/registry/animal-care.ts` `husbandry_task` feed branch checks the chosen lot covers the deficit before `payCost` | `LW-06 partial ration lot cannot satisfy the feed prerequisite` (3 tests: partial refused with `PREREQUISITE`/`order_input` and no `lastFed`; sufficient lot credits `feedReserveKg`; `husbandry_task` refuses partial before charging) |
+| LW-07 | Low | Implemented and verified | Clamp already present in `src/farmbench/engine/labour-management.ts#hireMarketCandidate` via `HIRE_MARKET_WAGE_ENVELOPE`; no new engine change needed, regression test added | `LW-07 hire-market asks stay inside the livestock band` (2 tests: every published ask in `[1600, 2800]` hires `OK`; explicit 2801 refused `WAGE_OUT_OF_BAND`) |
+
+### Intentional behavior changes
+
+- Night `night_check`/`lambing_watch` chores now need installed, working lighting (and remain
+  refused in smoke/lightning), instead of booking exposure on an unlit farm.
+- Roster (`manage_workforce action=roster` and `setStandingDuty`) is closed to the 11 published
+  standing-duty tasks; `husbandry_task` still accepts the full `CARE_TASKS` list.
+- `vaccinate`/`vet` require `vet_assistant` and gloves stock; `dispose` requires
+  `livestock_safety` and gloves stock; refusal happens before any cash or herd change.
+- A feed duty/`husbandry_task` now requires the chosen ration lot to cover the day's feed
+  deficit; a partial lot returns `PREREQUISITE` (`order_input`) instead of stamping `lastFed`.
+
+### Stale tests updated for the new contract
+
+- `tests/unit/engine/workforce.test.ts` — `vaccinate` fixture now carries `vet_assistant` and
+  gloves stock.
+- `tests/unit/workerfixes-fatigue-specialty.test.ts` — `vaccinate` booking now asserts
+  `CERT_REQUIRED` then succeeds with cert + gloves; night-chore tests install lighting.
+- `tests/unit/engine/enh-slice-11.test.ts`, `tests/unit/tools/delegation-supervision.test.ts`,
+  `tests/unit/engine/livestock-husbandry-reproduction.test.ts`,
+  `tests/unit/engine/labour-verification-apiary.test.ts`,
+  `tests/unit/entity-readiness/workers-stockperson.test.ts` — night-chore fixtures install a
+  working `lighting` control.
+
+### Out-of-scope failures observed while running adjacent suites
+
+While running neighbouring test files in the shared dirty tree, unrelated failures appeared in
+areas this report does not touch (e.g. `verifyTask` review-authority codes in
+`workerfixes-hire-delegation.test.ts`, CDL/roadside and pay-bonus assertions in
+`delegation-supervision.test.ts`, honey-moisture and `SP-03`/`SP-04`/`SP-07` assertions in
+`workers-stockperson.test.ts` and `labour-verification-apiary.test.ts`). They were not caused
+by the livestock-worker changes above and were left untouched.

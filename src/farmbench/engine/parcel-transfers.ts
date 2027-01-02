@@ -162,21 +162,18 @@ export function parcelSaleNetCashCents(quoteCents: number): number {
 }
 
 /**
- * Buyout quote for the one `starting_lease` parcel: the lowest published
- * per-acre sale price in the catalog (the engine quote adds closing costs); a
- * parcel with no sale listings anywhere cannot be bought out.
+ * Buyout quote for the one `starting_lease` parcel: its own published
+ * `buyout_price_cents_per_acre` in the catalog (the engine quote adds closing
+ * costs). A parcel with no local buyout basis is not for sale — another
+ * parcel's listing price is never a substitute.
  */
-export function startingLeaseBuyoutPricePerAcreCents(
-  parcels: readonly {
-    readonly purchase_price_cents_per_acre: number | null;
-  }[],
-): number | null {
-  const prices = parcels.flatMap((parcel) =>
-    parcel.purchase_price_cents_per_acre === null
-      ? []
-      : [parcel.purchase_price_cents_per_acre],
-  );
-  return prices.length === 0 ? null : Math.min(...prices);
+export function startingLeaseBuyoutPricePerAcreCents(parcel: {
+  readonly buyout_price_cents_per_acre?: number | null;
+}): number | null {
+  const quote = parcel.buyout_price_cents_per_acre;
+  if (quote === null || quote === undefined) return null;
+  if (!Number.isSafeInteger(quote) || quote <= 0) return null;
+  return quote;
 }
 
 /**

@@ -1,5 +1,7 @@
 # Stage index — weed seedbank
 
+> Post-implementation note: all findings WD-01..WD-08 are now implemented and verified; see "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md) and the updated verdict in [README.md](README.md). The stage evidence below is the original audit record.
+
 Overall verdict: **Partially functional**. Runtime not re-probed (no fixed-seed public-dispatcher run was authorized); all non-historical claims below are **source-verified** unless marked otherwise.
 
 | # | Stage | Gate verdict | Key evidence | Open findings |

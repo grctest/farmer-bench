@@ -137,3 +137,37 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - Zero-production-caller anchors: 1 (`pestDailyGrowth` — documented advisory gap)
 - Runtime-probed claims: 0
 - Findings: 9 (0 Critical, 0 High, 5 Medium, 4 Low)
+
+---
+
+## Implementation verification (2026-01-02)
+
+Commands run in `/workspace/farmer-bench` for this implementation pass, with their observed results on the shared (dirty) working tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/pests-fusarium-head-blight.test.ts` | **17 pass, 0 fail** (new regression suite: F-02, F-03, F-04, F-05, F-06, F-07, F-08, F-09 and the wheat DON/explain parity) |
+| `bun test tests/unit/engine/crop-protection-harvest-mistakes.test.ts` | **24 pass, 0 fail** (disease-timing economics, bee hazard, header/implement, combine) |
+| `bun test tests/unit/engine/postharvest-don-sample-grade.test.ts` | **6 pass, 0 fail** (includes `F-05: whole-field winter wheat stamps the field DON floor`) |
+| `bun test tests/unit/engine/enh-wave-a-explain-pest-labels.test.ts tests/unit/r106-agent2-projections.test.ts` | **10 pass, 0 fail** (harvest `explain` limiters + barley/wheat `donRiskPct`) |
+| `bun test tests/unit/engine/lender-cooperative-label-constraints.test.ts` | **11 pass, 0 fail** (label constraints incl. `pollinatorAllowed`) |
+| `bun test tests/unit/runner/protection-harvest-dispatcher.test.ts` | 7 pass, **5 fail** — every failure is the shared-tree clock invariant (`state clock tick/day/phase dimensions disagree`) from a concurrent clock change; the fusarium `disease timing and bee hazard` case passes |
+| `bun test tests/unit/engine/zoned-harvest-parity.test.ts` | 7 pass, **3 fail** — `dry_bean` sclerotinia band and bloom bee-hazard assertions; the failures are in the shared tree from concurrent sclerotinia work, not in the touched fusarium paths (the zone path's fusarium branch changed identically to the whole-field branch) |
+| `bunx biome check <7 touched engine files>` | no diagnostics introduced by the fusarium edits; pre-existing shared-tree diagnostics remain (empty `import {}` lines in `crop-completion-harvest.ts` from HEAD, `noShadow` warnings in `crop-operations.ts` / `observe-views.ts`, a format drift in `crop-zone-commit.ts` produced by a concurrent worker) |
+| `bunx tsc --noEmit -p tsconfig.fusarium-check.json` (temporary scoped config over the 8 touched files) | **environment-limited**: timed out at 240 s and again at 600 s on the shared tree (exit 124), no diagnostics printed. The changes are exercised at runtime by the bun tests above. The temporary config file was removed. |
+| `lat check` / `lat check code-refs` | shared-tree baseline reports 333 pre-existing diagnostics. A transient `pests-fusarium-head-blight` section added to `lat.md/tests/unit-entity-readiness.md` for the new test file was reverted (the lat tool did not index the untracked test file, reporting "requires a code mention"); the test file now anchors to the existing `unit-engine#Engine unit tests#disease-timing economics and bee hazard` section, so this pass adds no new `lat` diagnostics. `lat.md/` is otherwise unchanged. |
+
+### Files changed in this pass
+
+- `src/farmbench/engine/crop-quality.ts` — `fusariumTimingAdjustment` (profile-derived loss band + `headSprayRetention`), `PEST_PROFILES` import.
+- `src/farmbench/engine/crop-completion-harvest.ts` — `fungicideHeadSprayRetention` helper; `applyHarvestCompletion` passes the head-spray retention into `fusariumTimingAdjustment`; import sorting.
+- `src/farmbench/engine/crop-zone-commit.ts` — zoned wheat/barley harvest passes the head-spray retention; imports `fungicideHeadSprayRetention`.
+- `src/farmbench/engine/observe-views.ts` — `harvestExplainView` adds the `fusarium-head-blight` limiter and publishes wheat `donRiskPct`.
+- `src/farmbench/engine/application-constraints.ts` — `pollinatorAllowed` is crop-scoped via `BLOOM_CROPS`; imports `pollination-crops.ts`.
+- `src/farmbench/engine/crop-operations.ts` — `bloomWithoutNotice` requires a bee-attractive bloom crop.
+- `src/farmbench/engine/state/invariants.ts` — `assertCropStands` bounds `infectionPressure` (0–1) and `leafWetnessHours` (0–24).
+- `tests/unit/entity-readiness/pests-fusarium-head-blight.test.ts` — new 17-test regression suite.
+
+### No regeneration
+
+No golden or reference artifact was regenerated (`bun run golden:update`, `bun run reference:year` and `bun run api:manifest` were not run). The pass adds one export (`fungicideHeadSprayRetention` in `crop-completion-harvest.ts`), so `api-manifest.json` / `docs/reference/tools/*` may need a regeneration downstream (not run here by instruction). No symbol was removed or renamed; no golden/summary hash is affected (the fusarium settlement values change, so any golden covering a wheat/barley head-blight harvest will be stale and is documented as such rather than regenerated).

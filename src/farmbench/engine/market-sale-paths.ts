@@ -20,6 +20,7 @@ import {
   refusedLotDisposal,
 } from './food-safety.ts';
 import {
+  gradeDiscountRateForCrop,
   DEFAULT_GRADE_DISCOUNT as NEUTRAL_DEFAULT_GRADE_DISCOUNT,
   GRADE_DISCOUNTS as NEUTRAL_GRADE_DISCOUNTS,
 } from './grade-discounts.ts';
@@ -114,6 +115,32 @@ export function withPersistedRefusalReason<
   return { ...lot, refusalReason: refusal.reason };
 }
 
+/**
+ * Writes a state-derived sale refusal back onto the refused lot. Purpose: a
+ * strict-contract NO_CONTRACT refusal must leave durable evidence so the
+ * disposal path (`dispose_refused_lot`) recognises the lot; value and quantity
+ * are untouched and no cash moves. Owner: sale settlement; Sync: every outlet
+ * that returns a `settledLotPriceCents` refusal calls this with its own state.
+ */
+export function withSaleRefusalPersisted<State extends FarmState>(
+  state: State,
+  lotId: string | undefined,
+  refusal: SaleRefusal | null | undefined,
+): State {
+  if (lotId === undefined || refusal === null || refusal === undefined) {
+    return state;
+  }
+  if (refusal.code !== NO_CONTRACT_CODE) return state;
+  let changed = false;
+  const inventory = state.inventory.map((lot) => {
+    if (lot.id !== lotId) return lot;
+    const next = withPersistedRefusalReason(lot, refusal);
+    if (next !== lot) changed = true;
+    return next;
+  });
+  return changed ? { ...state, inventory } : state;
+}
+
 function noContractRefusal(cropId: string, lotId?: string): SaleRefusal {
   return {
     code: NO_CONTRACT_CODE,
@@ -129,10 +156,13 @@ export function contractSaleRefusal(input: {
     readonly cropId: string;
     readonly status: string;
   }>;
+  /** Direct buyer verdict when the caller already resolved contract state. */
+  readonly hasSignedBuyer?: boolean;
   readonly cropId: string;
   readonly lotId?: string;
 }): SaleRefusal | null {
-  const hasSignedBuyer = hasOpenBuyerContract(input.contracts, input.cropId);
+  const hasSignedBuyer =
+    input.hasSignedBuyer ?? hasOpenBuyerContract(input.contracts, input.cropId);
   return contractSaleMode(input.cropId, hasSignedBuyer) === 'no_contract'
     ? noContractRefusal(input.cropId, input.lotId)
     : null;
@@ -446,8 +476,8 @@ export const GRADE_DISCOUNTS: Readonly<Record<string, number>> =
 export const DEFAULT_GRADE_DISCOUNT = NEUTRAL_DEFAULT_GRADE_DISCOUNT;
 
 /** Returns the grade haircut rate, defaulting safely for unknown grades. */
-function gradeDiscountRate(grade: string): number {
-  return GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
+function gradeDiscountRate(grade: string, cropId?: string): number {
+  return gradeDiscountRateForCrop(cropId, grade);
 }
 
 /**
@@ -460,8 +490,9 @@ export function gradeDiscountFromPriceCents(
   grade: string,
   priceCentsPerUnit: number,
   quantity: number,
+  cropId?: string,
 ): number {
-  const adjusted = qualityAdjustedPriceCents(priceCentsPerUnit, grade);
+  const adjusted = qualityAdjustedPriceCents(priceCentsPerUnit, grade, cropId);
   return Math.max(
     0,
     Math.round(priceCentsPerUnit * quantity) - Math.round(adjusted * quantity),
@@ -476,10 +507,11 @@ export const gradeDiscountCents = gradeDiscountFromPriceCents;
 export function qualityAdjustedPriceCents(
   priceCentsPerUnit: number,
   grade: string,
+  cropId?: string,
 ): number {
   return Math.max(
     0,
-    Math.round(priceCentsPerUnit * (1 - gradeDiscountRate(grade))),
+    Math.round(priceCentsPerUnit * (1 - gradeDiscountRate(grade, cropId))),
   );
 }
 
@@ -873,6 +905,7 @@ export function settledLotPriceCents(
   const gradeAdjustedMarketPriceCents = qualityAdjustedPriceCents(
     marketPrice,
     grade,
+    input.cropId,
   );
   const saleRefusal =
     input.saleRefusal ??
@@ -880,12 +913,11 @@ export function settledLotPriceCents(
       ? saleRefusalFor(cropDecision)
       : null) ??
     persistedRefusal ??
-    (contractSaleMode(
-      input.cropId ?? '',
-      input.hasStateSignedBuyer === true,
-    ) === 'no_contract'
-      ? noContractRefusal(input.cropId ?? '', input.lotId)
-      : null);
+    contractSaleRefusal({
+      cropId: input.cropId ?? '',
+      hasSignedBuyer: input.hasStateSignedBuyer === true,
+      ...(input.lotId === undefined ? {} : { lotId: input.lotId }),
+    });
   const refusalReason =
     saleRefusal?.reason ??
     (cropDecision !== null && cropDecision.zeroPayable === false

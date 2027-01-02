@@ -99,3 +99,66 @@ re-derived from the current `src/` tree.
 - Zero-caller anchors: 0
 - Unexported anchors: 0
 - lat.md references unresolved: 0
+
+---
+
+# Post-implementation verification (2027-01-01)
+
+Runtime verification of the fixes through targeted tests (no full suite, no
+golden/reference regeneration).
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/programs-eco-carbon-cover.test.ts` | **23 pass, 0 fail** — new EC-01..EC-13 regression suite |
+| `bun test tests/ecosystem-evidence.test.ts` | **9 pass, 0 fail** (dispatcher flow updated to supply the third-party PASS outcome) |
+| `bun test tests/unit/engine/ecosystem-settlement-once.test.ts tests/unit/engine/enh-eco-clawback.test.ts tests/unit/engine/ecosystem-sales-readiness.test.ts` | **17 pass, 0 fail** |
+| `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts tests/unit/engine/crp-carbon-double-dip.test.ts tests/unit/engine/enh-slice-15b.test.ts` | **31 pass, 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts tests/unit/engine/w9-environmental-externalities.test.ts` | **47 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/programs-eco-biodiversity.test.ts tests/unit/engine/ecosystem-sales-readiness.test.ts tests/unit/engine/ecosystem-settlement-once.test.ts tests/unit/agent-readiness-v2-crossfile.test.ts` | all ecosystem tests pass; 2 unrelated failures remain in the shared crossfile file (`sheep F6/N1 herd-work > trim`, `sheep F8 grazing rotation wiring > rotate_pasture`, both outside this entity) |
+| `bun test tests/unit/agent-readiness-v2-crossfile.test.ts -t "ecosystem verification binds"` | **1 pass, 0 fail** |
+| `bun test tests/unit/engine/p0-energy-ecosystem-integrity.test.ts -t "ecosystem"` | **3 pass, 0 fail** (in-season expiry/auto-settle, season tool reachable, clawback standing) |
+| `bunx biome check <9 touched files>` | **0 errors, 15 pre-existing warnings** |
+| `bunx tsc --noEmit -p tsconfig.eco-carbon-tmp.json` (scoped tsconfig over the touched files) | environment-limited: no diagnostics emitted, did not finish within 600 s and was stopped |
+
+Unrelated pre-existing failures observed while running neighbouring files (not
+caused by this change set, not fixed here): `tests/unit/fail-closed-evidence.test.ts`
+(appeal / receiving-inspection cases), `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`
+(energy-meter / power-export cases), `tests/unit/engine/enh-slice-15.test.ts`
+(proof-of-loss document case), and the two sheep cases in
+`tests/unit/agent-readiness-v2-crossfile.test.ts`.
+
+## What the new regression suite exercises
+
+- EC-01: a completed `plant` work order verifies without an operator filing; a
+  field with no completed practice rejects (`invalid_evidence` /
+  `no_filed_practice:cover_crop`).
+- EC-02: `ecosystemSettlementOnceKey` is `ecosystem:F-001:<year>` for two
+  distinct records; the state invariant rejects two live claims on one
+  field-year.
+- EC-03: verified-unsettled cancel = 0 clawback and no `fines` posting;
+  verified-settled cancel = 2× quote; the pending projection agrees.
+- EC-04: caller `measurementUncertaintyPct` ignored and echoed; model
+  uncertainty floor gives 12.6 credits (not 14); a cropId contradicting the
+  field stand is refused with `crop_stand_mismatch`.
+- EC-05: season contract ends year 0 day 365; catalog contract keeps
+  `contract_years` × `addYears`.
+- EC-06: year 0 and year 1 settle under distinct once keys; a same-year re-settle
+  returns `ALREADY_SETTLED`.
+- EC-07/08: observation `sales.ecosystem` slice survives with a quote and a
+  status-aware `enablingTool`; the catalog publishes the season option.
+- EC-09/11: annual enrollment of an unpractised field is refused before the fee
+  posts and names `plant_field`.
+- EC-10: every `ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR` kind has a catalog row.
+- EC-12: `field_id` / `logged_actions` aliases verify the record.
+- EC-13: settlement pays the verification quote; the NAV fallback ignores a
+  record with a ledger settlement once key.
+
+## Golden / reference impact
+
+No golden or reference artifact was regenerated. Behavioural changes make
+prior snapshots from the old paths stale: settlement now pays the verification
+quote, later contract years settle under distinct field-year keys, season
+contracts expire on day 365, and the invariant rejects overlapping field-year
+claims. Regenerate those artifacts with the normal pipeline before comparing.

@@ -155,6 +155,10 @@ function workerAccrued(state: FarmState): number {
 const DAY_WAGE_CENTS = Math.round(
   parlorMilkingHours(HERD_HEAD, 2) * WAGE_CENTS_PER_HOUR,
 );
+// Three sessions in one day need the 3x cadence under the cadence cap.
+const TRIPLE_DAY_WAGE_CENTS = Math.round(
+  parlorMilkingHours(HERD_HEAD, 3) * WAGE_CENTS_PER_HOUR,
+);
 
 describe('parlor hours share one session authority', () => {
   test('a session is the day divided by the cadence and keeps one rate', () => {
@@ -177,7 +181,7 @@ describe('parlor hours share one session authority', () => {
 
 describe('milking day wage is paid once per herd-day', () => {
   test('owner-first does not consume the hired milker day wage', () => {
-    const opening = qualifiedState();
+    const opening = qualifiedState(3);
     const owner = collect(opening, 'W-owner');
     expect(owner.code).toBe('OK');
     expect(wageOf(owner)).toBe(0);
@@ -185,7 +189,7 @@ describe('milking day wage is paid once per herd-day', () => {
 
     const first = collect(replenishMilk(owner.state), WORKER_ID);
     expect(first.code).toBe('OK');
-    expect(wageOf(first)).toBe(DAY_WAGE_CENTS);
+    expect(wageOf(first)).toBe(TRIPLE_DAY_WAGE_CENTS);
     expect(herdOf(first.state)?.milkingWagePaidOrdinal).toBe(
       dayOrdinal(opening.clock.yearIndex, opening.clock.day),
     );
@@ -194,7 +198,7 @@ describe('milking day wage is paid once per herd-day', () => {
     expect(second.code).toBe('OK');
     expect(wageOf(second)).toBe(0);
     expect(workerAccrued(second.state) - workerAccrued(opening)).toBe(
-      DAY_WAGE_CENTS,
+      TRIPLE_DAY_WAGE_CENTS,
     );
   });
 
@@ -215,10 +219,10 @@ describe('milking day wage is paid once per herd-day', () => {
   });
 
   test('worker-first pays the day wage once and owner sessions add none', () => {
-    const opening = qualifiedState();
+    const opening = qualifiedState(3);
     const first = collect(opening, WORKER_ID);
     expect(first.code).toBe('OK');
-    expect(wageOf(first)).toBe(DAY_WAGE_CENTS);
+    expect(wageOf(first)).toBe(TRIPLE_DAY_WAGE_CENTS);
 
     const owner = collect(replenishMilk(first.state), 'W-owner');
     expect(owner.code).toBe('OK');
@@ -228,7 +232,7 @@ describe('milking day wage is paid once per herd-day', () => {
     expect(second.code).toBe('OK');
     expect(wageOf(second)).toBe(0);
     expect(workerAccrued(second.state) - workerAccrued(opening)).toBe(
-      DAY_WAGE_CENTS,
+      TRIPLE_DAY_WAGE_CENTS,
     );
   });
 

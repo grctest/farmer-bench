@@ -29,7 +29,10 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { stoneQualityFactor } from '../../../src/farmbench/engine/soil-grading.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { shatterLossFactor } from '../../../src/farmbench/engine/timing-curves.ts';
+import {
+  shatterLossFactor,
+  standingShatterPct,
+} from '../../../src/farmbench/engine/timing-curves.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
 // @lat: [[unit-engine#Engine unit tests#zoned-harvest-parity]]
@@ -314,8 +317,9 @@ describe('zoned harvest parity: sclerotinia', () => {
     });
     expect(unsprayed.diseasePressure).toBeCloseTo(0.6, 10);
     // Pressure 0.6 is above the 0.55 timing band: a missed protectant window
-    // applies the 0.6 sample value factor on top of the 0.85 severity factor.
-    expect(unsprayed.diseaseFactor).toBeCloseTo(0.6, 10);
+    // downgrades the grade to sample, but the value loss stays inside the
+    // profile's 25% cap: 1 - 0.6 * 0.25 = 0.85.
+    expect(unsprayed.diseaseFactor).toBeCloseTo(0.85, 10);
     expect(unsprayed.diseaseGrade).toBe('sample');
     const protectedRow = sclerotiniaHarvestSettlement({
       cropId: 'dry_bean',
@@ -413,8 +417,9 @@ describe('zoned harvest parity: shatter', () => {
     expect(settlement.valueFactor).toBe(1);
   });
 
-  test('soybean follows the calibrated shatter curve and stays whole at >= 11%', () => {
+  test('soybean combines the calibrated moisture curve with standing shatter', () => {
     const biologicalYieldPerAcre = 70;
+    const standingFactor = 1 - standingShatterPct(20) / 100;
     const belowThreshold = harvestShatterFactor({
       cropId: 'soybean',
       harvestMoisturePct: 9,
@@ -430,7 +435,7 @@ describe('zoned harvest parity: shatter', () => {
             0.5,
             soybeanShatterBushelsPerAcre(9) / biologicalYieldPerAcre,
           ),
-      ),
+      ) * standingFactor,
       10,
     );
     expect(belowThreshold).toBeLessThan(1);
@@ -439,7 +444,7 @@ describe('zoned harvest parity: shatter', () => {
         harvestShatterFactor({
           cropId: 'soybean',
           harvestMoisturePct: moisturePct,
-          daysDelayed: 20,
+          daysDelayed: 0,
           biologicalYieldPerAcre,
           isProduceHarvest: false,
         }),

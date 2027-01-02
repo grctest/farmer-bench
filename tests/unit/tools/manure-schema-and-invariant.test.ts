@@ -191,6 +191,28 @@ describe('manage_manure provider schema', () => {
     };
     const fieldId = session.run.state.fields[0]?.id;
     if (fieldId === undefined) throw new Error('missing field');
+    // Compost spreading is gated on an owned fertilize-capable spreader.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          machines: [
+            ...session.run.state.machinery.machines,
+            {
+              machineId: 'SPREADER-COMPOST',
+              equipmentId: 'lime_capable_spreader',
+              condition: 100,
+              engineHours: 0,
+              lastServiceEngineHours: 0,
+              fullConditionValueCents: 2_400_000,
+              resaleValueCents: 2_400_000,
+            } as never,
+          ],
+        },
+      },
+    };
 
     const applied = await invokeTool(session, 'manage_manure', {
       action: 'apply',

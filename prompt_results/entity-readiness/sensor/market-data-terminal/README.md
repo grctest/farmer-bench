@@ -4,9 +4,10 @@ Audit of `prompts/plan-prompt/sensor-05-market-data-terminal.md` for the install
 
 ## Verdict
 
-**Partially functional** — source-verified for the core loop; runtime behaviour was not re-probed.
+**Fully functional (after implementation)** — all findings F1–F7 from this audit are implemented in the current tree and verified by the regression suite `tests/unit/entity-readiness/sensor-market-data-terminal.test.ts` (6 tests, 44 expectations, all passing). See the Implementation status section of [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
-- Technical support: the live five-stage loop exists in source for the `price` advice path (catalog → purchase → farm-wide install → `marketSensorMultiplier` → lag-delivered price signal → `sell_spot` price effect → cash/ledger/NAV/expiry). Partial gaps were found in market-topic coverage (basis/HTA/options/supply_shock reads get no noise reduction), bundled-catalog parity, and several latent helper/reporting edges. No Critical (core-loop blocker, state corruption, harness crash, money mint) or High defect was found on the live path.
+- Original audit (source-only, 2026-12-29): **Partially functional** — source-verified for the core loop; runtime behaviour was not re-probed.
+- Technical support: the live five-stage loop exists in source for the `price` advice path (catalog → purchase → farm-wide install → `marketSensorMultiplier` → lag-delivered price signal → `sell_spot` price effect → cash/ledger/NAV/expiry). The gaps found in the audit — market-topic coverage (basis/HTA/supply_shock), bundled-catalog parity, farm-wide helper coercion, residual mapping, unbounded sensor bookkeeping, response echo, and expired-record counts — are all fixed and regression-tested. No Critical (core-loop blocker, state corruption, harness crash, money mint) or High defect was found on the live path.
 - Economic result: not measured. Source arithmetic only: 12,000c purchase for 0.5 owner-hours, 12,000c NAV residual at par (6,000c forced liquidation), and a maximum per-sale decision delta of `ADVICE_SALE_PRICE_CAP_BPS` = 100 bps (1%). Break-even requires ≈1,200,000c of signal-led sale value at the full cap (e.g. 2,400 bu corn at 500c/bu); profitability is not established without a fixed-seed probe.
 
 ## Fixed probe parameters (recorded; NOT executed)
@@ -50,9 +51,9 @@ Source-derived arithmetic can prove impossibility (none found here); it cannot p
 
 | Stage | Status | Evidence class | Note |
 |---|---|---|---|
-| 1 Catalog identity and acquisition | functional (with catalog-parity caveat) | source-verified | one `buy_sensor`/`get_sensors` entry each; unknown id rejected; caller price ignored, not honoured |
-| 2 Farm-wide install | functional (latent helper edge) | source-verified | `fieldScope` coerces farm-wide to `null`; duplicate refused non-destructively |
-| 3 Noise reduction authority | partial | source-verified | tightens `price` topic only; `basis`/`hta`/`options`/`supply_shock` are not reduced |
-| 4 Decision reach | functional for price-led spot sales | source-verified | fresh delivered price signal moves `sell_spot` within 100 bps; `advice_sale` opportunity + observation expose the feed |
-| 5 Settlement and recurrence | functional (latent helper mapping) | source-verified | one cash debit; NAV residual via catalog lifetime; persists across the year boundary; never a price authority |
+| 1 Catalog identity and acquisition | functional | source-verified + regression-tested (F1, F5) | one `buy_sensor`/`get_sensors` entry each; unknown id rejected; caller price ignored; bundled `sensors.json` now matches `SENSOR_CATALOG` row for row |
+| 2 Farm-wide install | functional | source-verified + regression-tested (F2) | `fieldScope` coerces farm-wide to `null`; `createInstalledSensor` coerces too; duplicate refused non-destructively |
+| 3 Noise reduction authority | functional | source-verified + regression-tested (F6) | tightens every price-grounded market topic (`price`, `basis`, `hta`, `supply_shock`); no `options` topic exists in `ADVICE_TOPICS` |
+| 4 Decision reach | functional | source-verified + regression-tested (F6) | fresh delivered price signal moves `sell_spot` within 100 bps; contract rails now benefit from the terminal; `advice_sale` opportunity + observation expose the feed |
+| 5 Settlement and recurrence | functional | source-verified + regression-tested (F3, F4, F7) | one cash debit; NAV residual via catalog lifetime; persists across the year boundary; expired records pruned nightly; never a price authority |
 

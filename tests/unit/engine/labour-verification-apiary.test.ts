@@ -36,7 +36,27 @@ const SEED = 'chunk-f-labour-bees';
 
 /** Base state. */
 function baseState(): FarmState {
-  return buildStartingState(catalog);
+  const base = buildStartingState(catalog);
+  // Night stock chores require installed working lights.
+  return {
+    ...base,
+    extendedSystems: {
+      ...base.extendedSystems,
+      security: {
+        controls: [
+          {
+            id: 'SEC-yard-lighting',
+            siteId: 'yard',
+            controlId: 'lighting',
+            installedYearIndex: base.clock.yearIndex,
+            installedDay: base.clock.day,
+            conditionPct: 100,
+          },
+        ],
+        alarms: [],
+      },
+    },
+  };
 }
 
 /** Invoke labor. */
@@ -328,11 +348,31 @@ describe('task kinds bind real work', () => {
   });
 
   test('unsupervised night stock work fails closed without an escalation number', () => {
-    const state = withSpecialty(
+    const specialized = withSpecialty(
       hireSteady(baseState(), 'W-T3', 0.5),
       'W-T3',
       'stockperson',
     );
+    // Night stock work needs installed working lights to be bound.
+    const state: FarmState = {
+      ...specialized,
+      extendedSystems: {
+        ...specialized.extendedSystems,
+        security: {
+          controls: [
+            {
+              id: 'SEC-yard-lighting',
+              siteId: 'yard',
+              controlId: 'lighting',
+              installedYearIndex: specialized.clock.yearIndex,
+              installedDay: specialized.clock.day,
+              conditionPct: 100,
+            },
+          ],
+          alarms: [],
+        },
+      },
+    };
     const refused = invokeLabor(state, 'assign_task', {
       kind: 'night_check',
       workerId: 'W-T3',

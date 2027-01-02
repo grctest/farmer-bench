@@ -259,3 +259,46 @@ not disclose.
 - **Low (F4–F10):** readout, observation, boundary and schema drift; none independently
   mints or blocks the core chain.
 
+---
+
+## Implementation status
+
+Implemented and verified against the current tree on 2027-01-02. Prior remediation in
+the shared tree had already landed several of these (unique asset sequence, setback
+gates, enabling-tool hints, validation, due-day and opportunity gate); every finding
+below is confirmed enforced by source and a regression test.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 — retire+rebuild double settlement / duplicate digestate lot id | High | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts` `settleBiogasRevenue` (farm-year ledger once-key guard + duplicate digestate-lot-id reject); prior `nextDiversifiedAssetOrdinal` / `digesterSequence` retained; `state/invariants.ts#assertUniqueIds` (existing) rejects duplicate inventory ids | `tests/unit/entity-readiness/seams-manure-digester-power-nutrient.test.ts` → "F1: retire + rebuild in one crop year cannot settle twice" (second settlement returns `ALREADY_SETTLED`, no new lot, cash unchanged) and "F1: the state invariant rejects duplicate inventory lot ids" |
+| F2 — digestate N only / field-size kg/ha | High | Implemented and verified | `diversified-enterprises.ts`: added `DIGESTATE_PHOSPHORUS_KG_PER_KG`, `DIGESTATE_POTASSIUM_KG_PER_KG`; `applyDigestate` now applies N/P/K through `applyNutrients` and publishes `phosphorusKgHa`/`potassiumKgHa`. Per-hectare rate already derived from applied mass in current source | `seams-manure-digester-power-nutrient.test.ts` → "F2: digestate credits N, P and K at a field-size-independent rate" (same kg/ha on 40 ac and 200 ac fields; soil P/K rise matches data) |
+| F3 — shared manure setback/winter gates | High | Implemented and verified | `applyDigestate` runs `manureSetbackCheck` / `isWithinProvisionalWinterManureBan` / `manureVarianceActive`, records violations, halves efficacy (already in tree) | `tests/unit/biogas-entity-readiness-fixes.test.ts` (F-BG-02 ×3) — pass |
+| F4 — gross vs net settlement readout | Low | Implemented and verified | `settleBiogasRevenue` publishes `grossRevenueCents`, `digestateCashCostCents`, `netCashCents`; tool spreads them without overwriting the cash leg (already had `netCashCents`; added `digestateCashCostCents`) | `seams-manure-digester-power-nutrient.test.ts` → "F4: settlement publishes net cash equals the real cash move" |
+| F5 — enabling tool / digestate observation / alert | Low | Implemented and verified | `tools/registry/diversification.ts#digesterStatus` resolves no digester → `build_digester` when gate met; installed + lot → `apply_digestate`; observation slice + alert (already in tree) | `biogas-entity-readiness-fixes.test.ts` F-BG-03/F-BG-04 — pass |
+| F6 — hardcoded lien enabling tool on retirement | Low | Implemented and verified | `retireDiversifiedEnterprise` derives `enablingTool` from `lienSaleGuard(applications, id)` for the first blocked collateral (was hardcoded `pay_off_lien`). Doc claim about `power_export` guard matches current code | `seams-manure-digester-power-nutrient.test.ts` → "F6: retirement lien refusal uses the shared guard enabling tool" (`pay_off_lien` before payoff, `release_lien` after) |
+| F7 — no cash guard on settlement | Low | Implemented and verified | `settleBiogasRevenue` refuses with `INSUFFICIENT_FUNDS` before any posting when `finance.cashCents < digestateValueCents + digestateHandlingCostCents` (`enablingTool: borrow_operating_line`) | `seams-manure-digester-power-nutrient.test.ts` → "F7: settlement refuses and posts nothing when cash is short" (tool code `INSUFFICIENT_CASH`) |
+| F8 — horizon-ambiguous NAV delta | Low | Implemented and verified | `digesterNavDeltaCents` documented as immediate build delta; added `digesterOneSeasonNavDeltaCents(head)`; `buildDigester` and `digesterStatus` publish both | `seams-manure-digester-power-nutrient.test.ts` → "F8: one-season NAV delta matches the real build->settle->apply move" (equals `computeNav(after) − computeNav(before)`) |
+| F9 — boundary validation gaps | Low | Implemented and verified | `tools/registry.ts#REQUIRED_TOOL_ARGS` includes `apply_digestate: [['fieldId','field_id']]`; `settle_biogas_revenue` schema + `ignoredArgs` echo (already in tree) | `biogas-entity-readiness-fixes.test.ts` F-BG-06 ×2 — pass |
+| F10 — due-day / opportunity drift | Low | Implemented and verified | `settlementDueDay = ENERGY_SETTLEMENT_DAYS` enforced with `NOT_DUE`; `profit-opportunities.ts` digester predicate uses `totalHerdHead >= DIGESTER_MIN_HEAD` and reports `headShortfall` (already in tree) | `biogas-entity-readiness-fixes.test.ts` F-BG-05; `biogas-sales-readiness.test.ts` F5 — pass |
+
+### Intentional behaviour changes
+
+- A digester retired and rebuilt in the same crop year can no longer collect a second
+  biogas contract payment; the farm-level year check returns `ALREADY_SETTLED`.
+- Settlement now fails closed with `INSUFFICIENT_FUNDS` (tool `INSUFFICIENT_CASH`) when
+  pre-settlement cash cannot cover the digestate production basis plus handling cost.
+- `apply_digestate` credits phosphorus and potassium alongside nitrogen, and the
+  published `digesterStatus` distinguishes `immediateNavDeltaCents` from
+  `oneSeasonNavDeltaCents`.
+
+### Shared-tree blockers observed (not introduced by this seam)
+
+While running the narrowest related suites, three pre-existing failures from unrelated
+concurrent work were observed and left untouched:
+`tests/unit/engine/enh-energy-lifecycle.test.ts` and
+`tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` assert
+`NO_POWER_EXPORT` but current power-export code returns `ALREADY_SETTLED`;
+`tests/unit/tools/registry-inventory.test.ts` reports two extra registered tools beyond
+its canonical union. These are outside the digester seam and are not caused by the
+changes above.
+

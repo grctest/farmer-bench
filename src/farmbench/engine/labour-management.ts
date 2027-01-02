@@ -144,6 +144,52 @@ export const ROLE_WAGE_BAND: Readonly<Record<WorkerRole, string>> = {
   foreman: 'machinery',
 };
 
+/**
+ * Published wage-band bounds (cents per hour), mirrored from
+ * `catalog/data/labour/labour.json`. The state invariant cannot read the
+ * async catalog, so this table keeps the band the hire handler enforces
+ * visible to `assertLabourWorkers` too. Keep in sync with the catalogue.
+ */
+export const WAGE_BAND_BOUNDS: Readonly<
+  Record<string, { readonly minCents: number; readonly maxCents: number }>
+> = {
+  machinery: { minCents: 1800, maxCents: 3200 },
+  field: { minCents: 1500, maxCents: 2600 },
+  livestock: { minCents: 1600, maxCents: 2800 },
+  logistics: { minCents: 1700, maxCents: 3000 },
+};
+
+/**
+ * Resolves the published wage bounds for a stored worker role string. Returns
+ * `undefined` for unknown roles, so the state invariant stays fail-open for
+ * legacy or custom role labels it cannot band.
+ */
+export function wageBandBoundsForRole(
+  role: string,
+): { readonly minCents: number; readonly maxCents: number } | undefined {
+  const key = (ROLE_WAGE_BAND as Readonly<Record<string, string>>)[role];
+  if (key === undefined) return undefined;
+  return WAGE_BAND_BOUNDS[key];
+}
+
+/**
+ * Wage envelope shared by every published role band: the intersection of the
+ * per-role [min, max] bounds. A seeded hire-market candidate is role-agnostic,
+ * so its published ask must be admissible for any role the caller hires it
+ * into; clamping here keeps `get_hire_market`'s `wageAskCents` hirable
+ * verbatim instead of tripping `WAGE_OUT_OF_BAND` when the caller copies it.
+ */
+export const HIRE_MARKET_WAGE_ENVELOPE: {
+  readonly minCents: number;
+  readonly maxCents: number;
+} = (() => {
+  const bands = Object.values(WAGE_BAND_BOUNDS);
+  return {
+    minCents: Math.max(...bands.map((band) => band.minCents)),
+    maxCents: Math.min(...bands.map((band) => band.maxCents)),
+  };
+})();
+
 declare module './state/advanced-systems-state.ts' {
   interface RunConfigState {
     readonly allowExternalLabor?: boolean;
@@ -645,11 +691,42 @@ export const WORKERS_COMP_WAGE_REPLACEMENT_SHARE = 2 / 3;
 /** Comp-claim severity priced by the injury hook. */
 export type WorkersCompSeverity = 'minor' | 'major';
 
+/** Roles a seeded hire-market candidate can be advertised for. */
+export const HIRE_MARKET_ROLES: readonly WorkerRole[] = [
+  'operator',
+  'field',
+  'livestock',
+  'logistics',
+];
+
+/**
+ * Production specialty a candidate already qualifies for, gated by the
+ * published skill floors (mirrors `WORKER_SPECIALTIES` without importing the
+ * workforce module, which imports this one indirectly through invariants).
+ */
+export function hireMarketCandidateSpecialty(
+  role: WorkerRole,
+  skill: number,
+): string | null {
+  if (role === 'operator' && skill >= 0.6) return 'machine_operator';
+  if (role === 'livestock' && skill >= 0.5) return 'stockperson';
+  return null;
+}
+
 /** One seeded hire-market candidate (worse hands linger in crunch windows). */
 export interface HireMarketCandidate {
   readonly skill: number;
   readonly reliabilityScore: number;
+  /** The candidate's published ask, already inside its own role band. */
   readonly wageAskCents: number;
+  /** The pre-clamp market ask before the role band was applied. */
+  readonly wageAskRawCents: number;
+  /** Role the candidate is advertised for; `hire_worker` defaults to it. */
+  readonly role: WorkerRole;
+  /** Production specialty the candidate already qualifies for, if any. */
+  readonly specialty: string | null;
+  /** Wage band the ask is clamped into (mirrors `WAGE_BAND_BOUNDS[band]`). */
+  readonly wageBand: { readonly minCents: number; readonly maxCents: number };
 }
 
 /** Returns true when the season phase is a hiring crunch window. */
@@ -805,14 +882,45 @@ export function hireMarketCandidate(
     ) / 1000;
   const clampedReliability = Math.max(0.6, Math.min(0.98, reliabilityScore));
   const baseWage = Math.round(1500 + clampedSkill * 600);
+  const rawWageAskCents = hireMarketWageAskCents(
+    baseWage,
+    seasonPhase,
+    clampedReliability,
+  );
+  // Each candidate is advertised for one role, so its ask is clamped into that
+  // role's own band; `hire_worker` defaults to the same role and hires at the
+  // published number instead of silently re-clamping a role-agnostic ask.
+  const roleDraw = uniform(
+    seed,
+    'labor.market',
+    weekIndex,
+    coordinate,
+    slot * 3 + 2,
+  );
+  const role =
+    HIRE_MARKET_ROLES[
+      Math.min(
+        HIRE_MARKET_ROLES.length - 1,
+        Math.floor(roleDraw * HIRE_MARKET_ROLES.length),
+      )
+    ] ?? 'field';
+  const wageBand =
+    WAGE_BAND_BOUNDS[ROLE_WAGE_BAND[role]] ?? HIRE_MARKET_WAGE_ENVELOPE;
+  // Publish an ask the caller can hire at verbatim under any role: the
+  // candidate's own band is reported alongside, and the shared envelope keeps
+  // the ask admissible for every role `hire_worker` accepts.
+  const wageAskCents = Math.min(
+    HIRE_MARKET_WAGE_ENVELOPE.maxCents,
+    Math.max(HIRE_MARKET_WAGE_ENVELOPE.minCents, rawWageAskCents),
+  );
   return {
     skill: clampedSkill,
     reliabilityScore: clampedReliability,
-    wageAskCents: hireMarketWageAskCents(
-      baseWage,
-      seasonPhase,
-      clampedReliability,
-    ),
+    wageAskCents,
+    wageAskRawCents: rawWageAskCents,
+    role,
+    specialty: hireMarketCandidateSpecialty(role, clampedSkill),
+    wageBand,
   };
 }
 

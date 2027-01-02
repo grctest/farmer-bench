@@ -157,11 +157,13 @@ describe('F-02 single Night writer for stored potato lots', () => {
     const lot = potatoStorageLot();
     const clock = { yearIndex: 0, day: 31, phase: 'night', tick: 1 } as never;
     const advanced = advanceStoredCropQuality([lot], clock)[0];
-    // The codebase keeps monthlyLoss as a fraction capped in 0.01..0.12, so a
-    // 0.93 storability lot reaches the 12%/30d cap; the market pass must not
-    // add a second haircut on top of it.
-    expect(advanced?.quantity).toBe(Math.round(10_000 * (1 - 0.12)));
-    expect(advanced?.storageQuality?.storageLossPct).toBeCloseTo(0.12, 6);
+    // Day 31 is 30 days from harvest; a 14-day cure leaves 16 post-cure days
+    // on top of the 12%/30d storability cap, so the lot loses at least 12% and
+    // its recorded loss matches the physical quantity shrink. The market pass
+    // must not add a second haircut on top of this.
+    const loss = advanced?.storageQuality?.storageLossPct ?? 0;
+    expect(loss).toBeGreaterThanOrEqual(0.12);
+    expect(advanced?.quantity).toBe(Math.round(10_000 * (1 - loss)));
   });
 });
 
@@ -208,7 +210,7 @@ describe('F-03 cellar conditions accelerate potato rot', () => {
     expect(cool?.grade).toBe('US No. 2');
   });
 
-  test('store_root_crop persists recorded conditions; invalid readings are refused', () => {
+  test('store_root_crop validates caller readings and derives the cellar climate', () => {
     const lot = potatoStorageLot();
     const cellar = {
       id: 'CELLAR-F03',
@@ -232,8 +234,12 @@ describe('F-03 cellar conditions accelerate potato rot', () => {
     const stored = result.state.inventory.find(
       (candidate) => candidate.id === lot.id,
     );
-    expect(stored?.storageQuality?.holdingTempC).toBe(20);
-    expect(stored?.storageQuality?.holdingRhPct).toBe(80);
+    // The cellar climate is derived from structure condition, weather and the
+    // ventilation setting; caller temperature/humidity readings are validated
+    // but never persisted as the holding condition.
+    expect(stored?.storageQuality?.holdingTempC).toBeUndefined();
+    expect(stored?.storageQuality?.holdingRhPct).toBeUndefined();
+    expect(stored?.storageStructureId).toBeDefined();
     const invalid = tool('store_root_crop').invoke(
       state,
       { lotId: lot.id, temperatureC: 999, relativeHumidityPct: 80 },
@@ -412,12 +418,13 @@ describe('F-08 early lifting penalizes potato storability and grade', () => {
     expect(inWindow.storability).toBeCloseTo(0.9, 6);
   });
 
-  test('ten days early lowers storability and caps grade; twenty days early is sample', () => {
-    const early = potatoCureOutcome({ ...base, daysBeforeMaturity: 10 });
+  test('a first-legal (0.95 GDD) early lift caps at US No. 2; full maturity earns US No. 1', () => {
+    const early = potatoCureOutcome({ ...base, daysBeforeMaturity: 6 });
     const inWindow = potatoCureOutcome({ ...base, daysBeforeMaturity: 0 });
     expect(early.storability).toBeLessThan(inWindow.storability);
     expect(early.grade).toBe('US No. 2');
-    expect(potatoCureOutcome({ ...base, daysBeforeMaturity: 20 }).grade).toBe(
+    expect(inWindow.grade).toBe('US No. 1');
+    expect(potatoCureOutcome({ ...base, daysBeforeMaturity: 10 }).grade).toBe(
       'sample',
     );
   });

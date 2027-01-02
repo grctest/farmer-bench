@@ -13,6 +13,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../../helpers/manure-spreader.ts';
 
 // @lat: [[unit-engine#Engine unit tests#manure setbacks and incorporation timing]]
 describe('manure setbacks and incorporation timing', () => {
@@ -65,7 +66,7 @@ describe('manure setbacks and incorporation timing', () => {
     if (field === undefined) throw new Error('missing field');
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         clock: { ...run.state.clock, day: 100, phase: 'morning' as const },
         livestock: run.state.livestock.map((candidate) =>
@@ -74,7 +75,7 @@ describe('manure setbacks and incorporation timing', () => {
             : candidate,
         ),
         fields: [{ ...field, distanceToWaterM: 5 }],
-      },
+      }),
     });
     const applied = await invokeTool(session, 'apply_manure', {
       herd_id: herd.id,
@@ -112,7 +113,7 @@ describe('manure setbacks and incorporation timing', () => {
     if (field === undefined) throw new Error('missing field');
     const session = createSession({
       ...run,
-      state: {
+      state: withManureSpreader({
         ...run.state,
         clock: { ...run.state.clock, day: 100, phase: 'morning' as const },
         livestock: run.state.livestock.map((candidate) =>
@@ -121,7 +122,7 @@ describe('manure setbacks and incorporation timing', () => {
             : candidate,
         ),
         fields: [{ ...field, distanceToWaterM: 5 }],
-      },
+      }),
     });
     for (
       let applicationIndex = 0;

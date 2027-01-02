@@ -49,6 +49,7 @@ import {
   insuranceForceMajeureEventIds,
   insuranceForceMajeurePolicyText,
   insuranceGuaranteeCentsPerAcre,
+  missingCropClaimDocuments,
   PREVENTED_PLANTING_EVENT_IDS,
   PREVENTED_PLANTING_KIND,
   policyDeadlineDay,
@@ -644,7 +645,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'report_loss',
       phase: 'M/A/E',
       description:
-        'Report a covered crop loss within 72 hours with claim documents. A reported loss starts a provisional 7-day adjuster hold; year-end indemnity requires a timely, documented, cleared claim.',
+        'Report a covered crop loss within 72 hours with claim documents. The loss day is derived from persisted evidence (a harvest record or qualifying natural event; NO_LOSS_RECORD otherwise) and a reported loss starts a provisional 7-day adjuster hold; year-end indemnity requires a timely, documented, cleared claim.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
@@ -740,32 +741,34 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             ? policy.claimLossDay
             : undefined;
         // A harvest record or qualifying natural event is day-bearing
-        // evidence of when the loss became real: the caller cannot push the
-        // notice clock later than it, and with no state evidence the loss day
-        // must be stated rather than defaulting to today.
+        // evidence of when the loss became real. A caller-supplied loss day can
+        // never date the loss on its own: otherwise an early filing would
+        // satisfy the 72-hour notice with no loss on record (CI-11).
         const recordedLossDay = recordedCropLossDay(
           state,
           policy.cropId ?? 'corn',
           yearIndex,
         );
-        const lossDay = noticedLossDay ?? recordedLossDay ?? callerLossDay;
-        if (
-          (noticedLossDay !== undefined || recordedLossDay !== undefined) &&
-          lossDay !== callerLossDay
-        ) {
-          ignoredArgs.push('lossDay');
-        }
+        const lossDay = noticedLossDay ?? recordedLossDay;
         if (lossDay === undefined) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
+            code: 'NO_LOSS_RECORD',
             data: {
               policyId,
               reason:
-                'provide lossDay: no harvest record or qualifying event dates the loss',
-              ignoredArgs,
+                'no harvest record or qualifying natural event dates the loss',
+              enablingTool: 'harvest_field',
+              enablingTools: ['harvest_field', 'get_events'],
+              ignoredArgs:
+                callerLossDay === undefined
+                  ? ignoredArgs
+                  : [...ignoredArgs, 'lossDay'],
             },
           };
+        }
+        if (callerLossDay !== undefined && callerLossDay !== lossDay) {
+          ignoredArgs.push('lossDay');
         }
         const callerReportedDay = Math.round(
           numberArg(input, 'reportedDay', currentDay),
@@ -858,6 +861,12 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           policy.cropId ?? 'corn',
         );
         if (!documentsComplete) {
+          const missing = missingCropClaimDocuments(
+            state,
+            yearIndex,
+            policy.cropId ?? 'corn',
+          );
+          const missingAcreageReport = missing.includes('acreage_report');
           return {
             state,
             code: 'MISSING_DOCUMENT',
@@ -865,7 +874,13 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               policyId,
               reason:
                 'a filed acreage report and proof-of-loss document are required',
-              enablingTool: 'close_program_documents',
+              missing,
+              enablingTool: missingAcreageReport
+                ? 'file_acreage_report'
+                : 'close_program_documents',
+              enablingTools: missingAcreageReport
+                ? ['file_acreage_report', 'close_program_documents']
+                : ['close_program_documents'],
               acceptedFormat: 'proof_of_loss:<crop>',
               ignoredArgs,
             },

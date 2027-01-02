@@ -4,6 +4,7 @@
  * prices, terms and access.
  */
 import type { SimClock } from './clock.ts';
+import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import type {
   CounterpartyReputationState,
   FarmState,
@@ -38,24 +39,13 @@ export const COUNTERPARTY = {
   /** Ranked co-op buyer id; the delivery standing authority for co-op sales. */
   coopContract: 'coop_contract',
   inputSupplier: 'input_supplier',
+  /** Lender standing key: the credit counterparty defaults hit. */
+  lender: 'lender',
 } as const;
 
 /** Named reputation counterparty variant used across reputation. */
 export type ReputationCounterparty =
   (typeof COUNTERPARTY)[keyof typeof COUNTERPARTY];
-
-/**
- * Per-day regulator violation marks, keyed by kind and absolute run day, so the
- * second writer of one missed obligation cannot apply a second hit.
- */
-interface ViolationHitMark {
-  readonly day: number;
-  readonly hit: number;
-}
-
-type ReputationWithViolationMarks = ReputationState & {
-  readonly violationMarks?: Readonly<Record<string, ViolationHitMark>>;
-};
 
 /** Absolute run day used by the one-hit-per-violation seam. */
 function reputationAbsoluteDay(clock: SimClock): number {
@@ -67,12 +57,11 @@ export const DEFAULT_REPUTATION_SCORE = 50;
 
 /**
  * Reputation key used for lender defaults.
- * Purpose: credit defaults need a stable reader/writer key that is created on
- * first write, so an untouched farm keeps its seeded reputation graph and its
- * golden state snapshot. Owner: reputation domain. Sync: readers must use this
- * exact key; it is deliberately not pre-seeded by createReputationState.
+ * Purpose: credit defaults need a stable reader/writer key; it is part of the
+ * published `COUNTERPARTY` map so a fresh reputation graph pre-seeds it like
+ * every other shipped counterparty.
  */
-export const LENDER_REPUTATION_KEY = 'lender';
+export const LENDER_REPUTATION_KEY = COUNTERPARTY.lender;
 
 /**
  * Reputation key used for the ecosystem credit registry. Purpose: a
@@ -81,6 +70,18 @@ export const LENDER_REPUTATION_KEY = 'lender';
  * Written through `adjustReputation` so a first write seeds neutral (50).
  */
 export const ECOSYSTEM_REGISTRY_REPUTATION_KEY = 'ecosystem_registry';
+
+/**
+ * Reputation key used for the crop-insurance insurer counterparty.
+ * Purpose: a fraud finding is a remembered standing consequence, so the
+ * insurer's score drops and its default count increments; the contractor-side
+ * adjuster service stays standing-neutral. The key is created on first write
+ * (never pre-seeded) so the seeded reputation graph and the golden state
+ * snapshot stay untouched. Owner: reputation domain. Sync: the fraud branch
+ * of `insuranceSettlementNight` writes it through the bounded
+ * `recordDefaultReputation` path and `get_insurance_status` reads it.
+ */
+export const CROP_INSURER_REPUTATION_KEY = 'crop_insurer';
 
 /** Records an ecosystem-registry standing change through the bounded graph. */
 export function recordEcosystemRegistryStanding(
@@ -214,6 +215,20 @@ export function landlordReputationKey(
   return lease?.landlordId ?? COUNTERPARTY.landlord;
 }
 
+/**
+ * Every distinct lessor key an active lease prices. Purpose: NAV sums one
+ * standing bucket per active lessor so a second lessor's standing is never
+ * invisible behind the first active lease. Owner: reputation domain.
+ */
+export function landlordReputationKeys(state: FarmState): readonly string[] {
+  const keys = new Set<string>();
+  for (const agreement of state.leases?.agreements ?? []) {
+    if (agreement.terminated === true) continue;
+    keys.add(agreement.landlordId ?? COUNTERPARTY.landlord);
+  }
+  return keys.size === 0 ? [COUNTERPARTY.landlord] : [...keys];
+}
+
 /** State-backed score and the price/terms multipliers it earns a counterparty. */
 export function counterpartyReputationMultipliers(
   state: FarmState,
@@ -267,10 +282,14 @@ export function adjustReputation(
   if (!Number.isFinite(delta)) {
     throw new RangeError('reputation delta must be finite');
   }
-  if (counterpartyId === COUNTERPARTY.regulator && delta < 0) {
-    const marks =
-      (state.reputation as ReputationWithViolationMarks | undefined)
-        ?.violationMarks ?? {};
+  // Writes resolve the abstract `landlord` key to the same named lessor key
+  // that reads use, so an adjustment can never land on a row no reader sees.
+  const resolvedId =
+    counterpartyId === COUNTERPARTY.landlord
+      ? landlordReputationKey(state)
+      : counterpartyId;
+  if (resolvedId === COUNTERPARTY.regulator && delta < 0) {
+    const marks = state.reputation?.violationMarks ?? {};
     const day = reputationAbsoluteDay(clock);
     const violationPrefix = 'violation: ';
     const bareReason = reason.startsWith(violationPrefix)
@@ -283,16 +302,16 @@ export function adjustReputation(
     );
     if (alreadyCharged) return state;
   }
-  const current = getCounterpartyReputation(state, counterpartyId);
+  const current = getCounterpartyReputation(state, resolvedId);
   const nextScore = clampScore(current.score + Math.round(delta));
   const regulatorViolation =
-    counterpartyId === COUNTERPARTY.regulator &&
+    resolvedId === COUNTERPARTY.regulator &&
     delta < 0 &&
     reason.startsWith('violation:');
   const violationDelta = regulatorViolation ? 1 : 0;
   const existingEvents = current.events ?? [];
   const eventId = reputationEventId(
-    counterpartyId,
+    resolvedId,
     existingEvents,
     clock,
     eventKey,
@@ -322,9 +341,10 @@ export function adjustReputation(
   return {
     ...state,
     reputation: {
+      ...state.reputation,
       counterparties: {
         ...(state.reputation?.counterparties ?? {}),
-        [counterpartyId]: next,
+        [resolvedId]: next,
       },
     },
   };
@@ -392,14 +412,10 @@ export function recordDefaultReputation(
   state: FarmState,
   counterpartyId: string,
   lostCents: number,
+  reason = 'forward contract defaulted',
 ): FarmState {
   const hit = lostCents > 100_000 ? 30 : 25;
-  const charged = adjustReputation(
-    state,
-    counterpartyId,
-    -hit,
-    'forward contract defaulted',
-  );
+  const charged = adjustReputation(state, counterpartyId, -hit, reason);
   const record = charged.reputation?.counterparties[counterpartyId];
   if (record === undefined) return charged;
   return {
@@ -431,15 +447,63 @@ export function recordViolationReputation(
     `violation: ${violationKind}`,
     clock,
   );
-  const reputation = charged.reputation as ReputationWithViolationMarks;
-  const marked: ReputationWithViolationMarks = {
+  const reputation = charged.reputation;
+  if (reputation === undefined) return charged;
+  const marked: ReputationState = {
     ...reputation,
     violationMarks: {
       ...(reputation.violationMarks ?? {}),
       [violationKind]: { day: reputationAbsoluteDay(clock), hit },
     },
   };
-  return { ...charged, reputation: marked as ReputationState };
+  return { ...charged, reputation: marked };
+}
+
+/**
+ * Bounded positive regulator standing for a fully clean crop year. Purpose:
+ * without a positive writer the regulator record is a one-way ratchet, so a
+ * season with no violation recovers standing once. Owner: reputation domain.
+ * Sync: keyed by a year-scoped `regulator_clean_year:<year>` marker so a
+ * replay of the same year cannot credit twice.
+ */
+export const REGULATOR_CLEAN_YEAR_CREDIT = 2;
+
+/** Year-scoped marker key guarding the clean-year regulator credit. */
+export function regulatorCleanYearKey(yearIndex: number): string {
+  return `regulator_clean_year:${yearIndex}`;
+}
+
+/**
+ * Credits the published clean-year regulator standing once per crop year when
+ * that year recorded no compliance violation. A year with any violation (late
+ * filing, missed obligation, caught inspection, audit finding) is not clean and
+ * earns nothing.
+ */
+export function recordRegulatorCleanYearCredit(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  const marker = regulatorCleanYearKey(clock.yearIndex);
+  if (applications.includes(marker)) return state;
+  const yearViolations = (
+    state.extendedSystems?.compliance?.violations ?? []
+  ).filter((violation) => violation.yearIndex === clock.yearIndex);
+  if (yearViolations.length > 0) return state;
+  const credited = adjustReputation(
+    state,
+    COUNTERPARTY.regulator,
+    REGULATOR_CLEAN_YEAR_CREDIT,
+    'clean compliance year',
+    clock,
+  );
+  return {
+    ...credited,
+    programsState: {
+      applications: [...applications, marker],
+      funds: credited.programsState?.funds ?? {},
+    },
+  };
 }
 
 /**
@@ -518,7 +582,9 @@ export function getInputSupplierReputationScore(
 ): number {
   const key = inputSupplierReputationKey(supplierId);
   if (state.reputation?.counterparties[key] === undefined) {
-    return getReputationScore(state, COUNTERPARTY.inputSupplier);
+    // A fresh supplier starts neutral; it must never inherit another
+    // supplier's activity through the legacy shared record.
+    return DEFAULT_REPUTATION_SCORE;
   }
   return getReputationScore(state, key);
 }
@@ -528,8 +594,8 @@ export function getInputSupplierReputationScore(
  * cancelled purchase writes the same key the availability and price readers
  * use, so a supplier cannot be credited without a real order. Owner:
  * reputation domain. Sync: per-supplier activity writes only the resolved
- * key; readers fall back to the legacy shared key only when no per-supplier
- * record exists.
+ * key; readers fall back to the neutral default when no per-supplier record
+ * exists, so one supplier never inherits another's activity.
  */
 export function recordInputSupplierStanding(
   state: FarmState,
@@ -541,25 +607,101 @@ export function recordInputSupplierStanding(
   return adjustReputation(state, key, delta, reason, state.clock);
 }
 
-/** Records a serious welfare finding against the farm's buyer/processor. */
+/**
+ * Head count in one welfare delivery that earns the full band-based gain.
+ * Purpose: a ten-head delivery earns the whole band gain while a one-head
+ * ticket accrues a tenth, so splitting a load cannot farm the trust band.
+ */
+export const WELFARE_REPUTATION_HEAD_BASIS = 10;
+
+/** Maximum welfare-reputation points one processor can gain per day. */
+export const MAX_WELFARE_REPUTATION_GAIN_PER_DAY = 3;
+
+/**
+ * Records a welfare delivery outcome against the farm's buyer/processor.
+ * Positive: the gain is volume-scaled (per head) and capped once per day so
+ * splitting deliveries cannot farm the trust band. Negative: a below-standard
+ * delivery docks once per day, so a retry cannot double-charge.
+ */
 export function recordWelfareReputation(
   state: FarmState,
   herdId: string,
   welfareScore: number,
+  headCount: number = WELFARE_REPUTATION_HEAD_BASIS,
+  processorId?: string,
 ): FarmState {
-  if (welfareScore >= 50) {
-    const gain = Math.min(3, 1 + Math.floor((welfareScore - 50) / 20));
+  const head =
+    Number.isFinite(headCount) && headCount > 0 ? Math.round(headCount) : 0;
+  if (head <= 0) return state;
+  const clock = state.clock;
+  const key = processorReputationKey(processorId);
+  if (welfareScore < 50) {
+    const record = getCounterpartyReputation(state, key);
+    const alreadyDocked = (record.events ?? []).some(
+      (event) =>
+        event.yearIndex === clock.yearIndex &&
+        event.day === clock.day &&
+        event.reason.startsWith('welfare below standard'),
+    );
+    if (alreadyDocked) return state;
     return recordProcessorStanding(
       state,
-      gain,
-      `welfare standard met: ${herdId}`,
+      -Math.max(1, Math.round((50 - welfareScore) / 10)),
+      `welfare below standard: ${herdId}`,
+      processorId,
     );
   }
-  return recordProcessorStanding(
-    state,
-    -Math.max(1, Math.round((50 - welfareScore) / 10)),
-    `welfare below standard: ${herdId}`,
+  const band = Math.min(3, 1 + Math.floor((welfareScore - 50) / 20));
+  const record = getCounterpartyReputation(state, key);
+  const priorUnits = record.welfareGainUnits ?? 0;
+  const nextUnits = priorUnits + head * band;
+  const earnedPoints =
+    Math.floor(nextUnits / WELFARE_REPUTATION_HEAD_BASIS) -
+    Math.floor(priorUnits / WELFARE_REPUTATION_HEAD_BASIS);
+  const sameDay =
+    record.lastWelfareGainYearIndex === clock.yearIndex &&
+    record.lastWelfareGainDay === clock.day;
+  const priorGain = sameDay ? (record.lastWelfareGainPoints ?? 0) : 0;
+  const gain = Math.max(
+    0,
+    Math.min(earnedPoints, MAX_WELFARE_REPUTATION_GAIN_PER_DAY - priorGain),
   );
+  const adjusted =
+    gain > 0
+      ? recordProcessorStanding(
+          state,
+          gain,
+          `welfare standard met: ${herdId}`,
+          processorId,
+        )
+      : state;
+  const nextRecord =
+    adjusted.reputation?.counterparties[key] ??
+    getCounterpartyReputation(adjusted, key);
+  return {
+    ...adjusted,
+    reputation: {
+      counterparties: {
+        ...(adjusted.reputation?.counterparties ?? {}),
+        [key]: {
+          ...nextRecord,
+          welfareGainUnits: nextUnits,
+          lastWelfareGainYearIndex: clock.yearIndex,
+          lastWelfareGainDay: clock.day,
+          lastWelfareGainPoints: priorGain + gain,
+        },
+      },
+    },
+  };
+}
+
+/**
+ * The reputation key used to mirror a neighbour's standing in the graph.
+ * Purpose: one authority for the key format so the community writer and the
+ * reputation graph can never drift apart. Owner: reputation engine.
+ */
+export function neighbourReputationKey(neighbourId: string): string {
+  return `neighbour:${neighbourId}`;
 }
 
 /** Records a neighbour complaint; neighbours remember and price accordingly. */
@@ -572,7 +714,7 @@ export function recordCommunityReputation(
 ): FarmState {
   return adjustReputation(
     state,
-    `neighbour:${neighbourId}`,
+    neighbourReputationKey(neighbourId),
     delta,
     reason,
     clock,
@@ -591,25 +733,51 @@ export function reputationReport(state: FarmState): readonly {
   readonly lastUpdateDay: number;
 }[] {
   const counterparties = state.reputation?.counterparties ?? {};
-  return Object.keys(counterparties)
-    .sort()
-    .map((id) => {
-      const record = counterparties[id];
-      if (record === undefined) {
-        throw new TypeError(`missing reputation record for ${id}`);
-      }
-      return {
-        id,
-        score: record.score,
-        band: reputationBand(record.score),
-        defaults: record.defaults,
-        violations: record.violations,
-        lastReason: record.lastReason,
-        lastUpdateYearIndex: record.lastUpdateYearIndex,
-        lastUpdateDay: record.lastUpdateDay,
-      };
-    });
+  // Read the landlord standing through the same named-lessor resolution as
+  // every other reader: the pre-seeded abstract `landlord` row is a legacy
+  // placeholder and must not appear as a second, stale landlord score.
+  const activeLandlordKey = landlordReputationKey(state);
+  const rawIds = Object.keys(counterparties)
+    .filter(
+      (id) =>
+        id !== COUNTERPARTY.landlord ||
+        activeLandlordKey === COUNTERPARTY.landlord,
+    )
+    .sort();
+  const reportIds =
+    activeLandlordKey !== COUNTERPARTY.landlord &&
+    !rawIds.includes(activeLandlordKey)
+      ? [...rawIds, activeLandlordKey].sort()
+      : rawIds;
+  return reportIds.map((id) => {
+    const record =
+      counterparties[id] ?? getCounterpartyReputation(state, activeLandlordKey);
+    if (record === undefined) {
+      throw new TypeError(`missing reputation record for ${id}`);
+    }
+    return {
+      id,
+      score: record.score,
+      band: reputationBand(record.score),
+      defaults: record.defaults,
+      violations: record.violations,
+      lastReason: record.lastReason,
+      lastUpdateYearIndex: record.lastUpdateYearIndex,
+      lastUpdateDay: record.lastUpdateDay,
+    };
+  });
 }
+
+/**
+ * Honest next-step status for an open violation that can only clear through the
+ * Night inspection lottery: it is not a registered tool, so an agent following
+ * it does not chase a read-only or no-op call.
+ */
+export const REGULATOR_AWAITING_INSPECTION_STATUS =
+  'awaiting_night_inspection';
+
+/** Next read-only compliance read published when the regulator has no open item. */
+export const REGULATOR_COMPLIANCE_READ_TOOL = 'get_nmp_status';
 
 export function regulatorStandingView(state: FarmState): {
   readonly id: string;
@@ -618,6 +786,8 @@ export function regulatorStandingView(state: FarmState): {
   readonly filings: number;
   readonly openViolations: number;
   readonly nextEnablingTool: string;
+  readonly readOnlyHint: boolean;
+  readonly cleanYearCredit: number;
 } {
   const record = getCounterpartyReputation(state, COUNTERPARTY.regulator);
   const compliance = state.extendedSystems?.compliance;
@@ -626,6 +796,9 @@ export function regulatorStandingView(state: FarmState): {
     (violation) => violation.inspected !== true,
   );
   const openViolations = uninspected.length;
+  const readReference = validateRegisteredToolReference(
+    REGULATOR_COMPLIANCE_READ_TOOL,
+  );
   return {
     id: COUNTERPARTY.regulator,
     score: record.score,
@@ -633,9 +806,18 @@ export function regulatorStandingView(state: FarmState): {
     filings: compliance?.filings ?? 0,
     openViolations,
     // An open violation clears through the nightly inspection and its notice,
-    // not a filing (`file_report` cannot inspect a violation). With no open
-    // violation the next compliance read is the nitrogen-plan status.
-    nextEnablingTool: openViolations > 0 ? 'get_notices' : 'get_nmp_status',
+    // not a tool call (`file_report` cannot inspect one, and `get_notices` is
+    // read-only), so publish an honest non-tool status. With no open violation
+    // the next read is the nitrogen-plan status, validated against the live
+    // registry so a future rename fails closed.
+    nextEnablingTool:
+      openViolations > 0
+        ? REGULATOR_AWAITING_INSPECTION_STATUS
+        : readReference.ok
+          ? readReference.tool
+          : REGULATOR_AWAITING_INSPECTION_STATUS,
+    readOnlyHint: openViolations === 0,
+    cleanYearCredit: REGULATOR_CLEAN_YEAR_CREDIT,
   };
 }
 

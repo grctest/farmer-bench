@@ -39,3 +39,7 @@ filing for the same event is refused.
 notice-laundering issue. The defining 45-day lag is still truncated at year end, which
 is the main remaining stage defect (FD-02, Medium).
 
+
+## Post-remediation status
+
+FD-02 and FD-08 are implemented and verified; see findings-and-fixes.md implementation status.

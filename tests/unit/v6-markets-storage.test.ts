@@ -392,9 +392,14 @@ describe('state-derived inputs and equipment', () => {
     const base = await createRun({ seed: 'v6-r11-tax-basis' });
     const machine = base.state.machinery.machines[0];
     if (machine === undefined) return;
-    const next = buyMachine(base.state, machine, 100_000, {
-      cashAlreadyPosted: true,
-    });
+    const next = buyMachine(
+      base.state,
+      { ...machine, machineId: 'M-TAX-BASIS', equipmentId: 'subsoiler' },
+      100_000,
+      {
+        cashAlreadyPosted: true,
+      },
+    );
     expect(
       Object.keys(next.programsState?.funds ?? {}).some((key) =>
         key.includes('basis'),

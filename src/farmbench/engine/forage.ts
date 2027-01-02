@@ -688,6 +688,52 @@ export function forageCutBlockReason(
 export const FORAGE_CUT_WEATHER_DAYS = 4;
 
 /**
+ * Projected baled mass (kg) for an upcoming mow: the same 0.85 recovery and
+ * acres-to-hectares yield basis `baleForage` settles, read from the standing
+ * stand. Purpose: storage capacity gates the mow order before a windrow is
+ * ever created. Owner: engine/forage.
+ */
+export function forageProjectedMowBaleKg(
+  state: FarmState,
+  fieldId: string,
+  cropId: ForageCropId,
+  acres: number,
+): number {
+  if (!Number.isFinite(acres) || acres <= 0) return 0;
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) return 0;
+  const profile = FORAGE_CROPS[cropId];
+  const cutYieldKgHa =
+    field.cropStand === undefined
+      ? Math.min(profile.yieldKgHa, Math.max(0, field.forageKgHa ?? 0))
+      : profile.yieldKgHa * forageStandYieldFraction(field.cropStand);
+  if (!Number.isFinite(cutYieldKgHa) || cutYieldKgHa <= 0) return 0;
+  return Math.floor(acresToHectares(acres) * cutYieldKgHa * 0.85);
+}
+
+/**
+ * Projected baled mass (kg) for an existing curing windrow on a rake order.
+ * Purpose: the rake schedule reads the same storage gate as mowing.
+ * Owner: engine/forage.
+ */
+export function forageProjectedWindrowBaleKg(
+  windrow: Pick<ForageFieldRecord, 'cropId' | 'cutAcres' | 'cutYieldKgHa'>,
+): number {
+  const cutAcres = windrow.cutAcres ?? 0;
+  const cutYieldKgHa =
+    windrow.cutYieldKgHa ?? FORAGE_CROPS[windrow.cropId].yieldKgHa;
+  if (
+    !Number.isFinite(cutAcres) ||
+    cutAcres <= 0 ||
+    !Number.isFinite(cutYieldKgHa) ||
+    cutYieldKgHa <= 0
+  ) {
+    return 0;
+  }
+  return Math.floor(acresToHectares(cutAcres) * cutYieldKgHa * 0.85);
+}
+
+/**
  * Weather-derived cut moisture inside the published cut band. Purpose: a cut
  * reads the last days of rain, heat and humidity instead of one day's RH, so
  * the advertised cut band is reachable and rain before the cut rewets it.

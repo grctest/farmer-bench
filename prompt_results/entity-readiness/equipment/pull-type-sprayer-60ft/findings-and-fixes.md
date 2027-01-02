@@ -333,3 +333,42 @@ Add to `tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts`:
 - second calibration within 180 days is idempotent/refused (PTS-60-08);
 - two winters produce two lay-up charges (PTS-60-09).
 
+
+---
+
+# Implementation status (2027-01-02)
+
+All findings implemented and verified against the current tree. Regression
+tests live in `tests/unit/entity-readiness/equipment-pull-type-sprayer-60ft.test.ts`
+(`PTS-60-*` describes) alongside the updated `SPS-60-*` acceptance tests.
+
+| Finding | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| PTS-60-01 | High | Implemented and verified | `src/farmbench/tools/registry-work-order-activation.ts` (`resolveMachineBinding` + sprayer resolution), `createSprayWorkOrder` sprayer resolution by catalog `kind` | `PTS-60-01 a bare tractor cannot run a spray order > activation refuses a spray order with no sprayer bound` → `SPRAYER_REQUIRED`, order stays queued |
+| PTS-60-02 | High | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (stand gate before labels/inventory) | `PTS-60-02 spray needs a standing crop` → `NO_CROP`, no work order, no inventory change; stand present passes the gate |
+| PTS-60-03 | Medium | Implemented and verified | `createSprayWorkOrder` shortfall path returns `INVENTORY_SHORT` + `reason: INSUFFICIENT_INVENTORY`, `missingL`, `workOrderStatus: rejected`, `enablingTool: order_input`; nothing persisted | `SPS-60-06 short chemical inventory queues with a refill step` (updated to current contract); no chemical/cash movement |
+| PTS-60-04 | Medium | Implemented and verified | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (overlap-only cash waste), `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` (applied litres consumed once, sprayer machine calibration authority) | `PTS-60-04 over-application is charged once` → night debit = `hours × areaRate × rate × 0.075 × unit`, strictly below the old double (0.225) charge |
+| PTS-60-05 | Medium | Implemented and verified | `applyCalibrationConsequences` (overlap from `guidance_rtk_kit`, independent of calibration), `applySprayWorkOrderCore` overlap charge at completion | `PTS-60-05 overlap waste follows guidance, not calibration` → no-RTK 86.00 vs RTK 80.00 crop-protection debit at completion; calibrated night pass posts no waste |
+| PTS-60-06 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` (`conditionScalingAttachment` includes `spray`; `attachmentId` resolves `effectData.sprayerMachineId`) | `PTS-60-06 the sprayer condition scales its work rate` → condition-90 order advances more than condition-60 |
+| PTS-60-07 | Medium | Implemented and verified | Existing tree: `src/farmbench/engine/bees.ts#coloniesForagingField` (hive proximity), `src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators` (apiary validation), `work-order-label-checks.ts` (`POLLINATOR` cut; strict-blocking, standard priced violation), `crop-operations.ts` (10% efficacy haircut avoidance) | `SH-01`/`SH-03` hygiene tests; `POLLINATOR` strict-policy tests; notice binding at spray booking (`bindPollinatorNoticeToOrder`). Notification is intentionally free (regulatory cost is the priced violation/haircut) |
+| PTS-60-08 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` once-per-interval guard (`ALREADY_CALIBRATED` inside `CALIBRATION_INTERVAL_DAYS[kind]`, zero worker hours) | `PTS-60-08 calibration is idempotent inside its interval` → second same-day calibration refused with no state change |
+| PTS-60-09 | Low | Implemented and verified | `src/farmbench/engine/machinery-system.ts` (`applyAutomaticMachineLayUp` only skips a lay-up paid for the current year; `coveredMachineSheds` occupancy keyed to the current lay-up year) | `PTS-60-09 each winter pays its own lay-up charge` → year-1 winter re-charges (`layUpYearIndex: 1`, new ledger posting) |
+| PTS-60-10 | Low | Implemented and verified | Current tree already removed the dead constants; `auctionRealisedGrossCents` uses the single `appraisalResaleCents` authority with symmetric `AUCTION_MARKET_NOISE_PCT` ±10%; `machineryAuctionQuoteFor` ceiling is `navMarkCents × 1.10` and discloses `cappedByAuthority` | Source verified; the prompt's 4%/0.4-floor wording is superseded by the F49-02 valuation authority |
+| PTS-60-11 | Low | Implemented and verified | Catalog `kind === 'sprayer'` in `createSprayWorkOrder`, `registry-work-order-activation.ts` sprayer resolution, `machinery-system.ts#isSprayerMachine` (lay-up seam); id substring remains only as a no-catalog fallback | Source verified + all PTS tests |
+| PTS-60-12 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#SPRAY_FIELD_INPUT_SCHEMA` already admits `attachmentId`/`attachment_id`/`attachId` | Source verified (closed schema includes the keys) |
+| PTS-60-13 | Low | Implemented and verified | Acceptance test updated to the persisted 25%-haircut NAV: sprayer 600,000¢ (anchor 800,000¢), tractor 337,500¢, planter 750,000¢; `fullConditionValueCents` 1,333,333¢ | `SPS-60-05 starting resale uses the catalog anchor` (updated) |
+| PTS-60-14 | Low | Implemented and verified | Intentional one-per-catalog-entry contract in `duplicateEquipmentAcquisition`; documented and exercised | Source verified; resale must precede a repeat purchase |
+
+## Intentional behaviour changes
+
+- `spray_field` now needs a standing crop (`NO_CROP` otherwise); tests that
+  booked was on bare fields were updated to supply a crop stand + scouting
+  (sprayer-hygiene, contractors-custom-spraying, strict-policy-gates).
+- A calibrated sprayer with no `guidance_rtk_kit` now pays the 7.5% overlap
+  waste once at completion (previously neither calibrated nor RTK-keyed).
+- An uncalibrated/overdue sprayer's night waste is now overlap-only; the 15%
+  over-application is consumed once from inventory at completion.
+- A second winter re-charges the 8,500¢ lay-up; a machine laid up in a prior
+  year no longer occupies a shed slot for the new year until re-laid.
+- Calibration inside the published interval returns `ALREADY_CALIBRATED`
+  (previously only same-day).

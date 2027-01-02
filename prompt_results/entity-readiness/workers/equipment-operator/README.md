@@ -2,7 +2,7 @@
 
 **Scope:** the `operator` ("Equipment operator") worker and role string `operator`, the default hireable role. This audit covers hiring, wage band resolution (`machinery` 1800–3200¢/h), skill 0.3–2.0, shift ≤12 h / 1.5× cap, fatigue/exhaustion, reliability/no-show, workers compensation, the spray/WPS cert gate, haul skill + CDL/exemption gate, `machine_operator` specialty, and their wiring into scheduler, Night, ledger, observation and invariants.
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Functional (source-verified + targeted regression tests).** All five findings are fixed in the tree and covered by `tests/unit/entity-readiness/workers-equipment-operator-findings.test.ts` (10 pass).
 
 - **Technical support: present but defective.** All twelve operational stages have a real public tool, handler, engine mutation and Night/scheduler caller in current source. Defects remain (per-tick no-show roll; non-patch `set_worker_schedule`), plus two low-severity observability/invariant gaps.
 - **Economic viability: not established.** No fixed-seed 365-day season was executed (a public-dispatcher probe was not authorised), so operator profitability is **not** claimed. Source arithmetic only shows the machinery band, 1.5× overtime, payroll penalty and 6% workers-comp premium are wired.
@@ -44,7 +44,7 @@
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Open findings: **OPE-01** (Medium), **OPE-04** (Low), **OPE-07** (High), **OPE-08** (Low), **OPE-09** (Low). Resolved/verified: OPE-02 (corrected wage range), OPE-03 (documented hire surge), OPE-05 (citation drift — not re-run), OPE-06 (1.5× cap is intentional overtime).
+See [findings-and-fixes.md](findings-and-fixes.md). Open findings: **none.** Implemented + regression-tested: **OPE-01**, **OPE-04**, **OPE-07**, **OPE-08**, **OPE-09** (see the "Implementation status" section; `bun test tests/unit/entity-readiness/workers-equipment-operator-findings.test.ts` → 10 pass). Earlier resolved/verified: OPE-02 (corrected wage range), OPE-03 (documented hire surge), OPE-05 (citation drift — not re-run), OPE-06 (1.5× cap is intentional overtime).
 
 ## Verification record
 

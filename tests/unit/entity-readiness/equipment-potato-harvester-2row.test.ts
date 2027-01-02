@@ -6,6 +6,7 @@ import { potatoFieldCureForecast } from '../../../src/farmbench/engine/crop-qual
 import {
   breakdownHazard,
   coldStartFailureRisk,
+  machineNearServiceRateFactor,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { fuelCapacityFor } from '../../../src/farmbench/engine/machinery-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
@@ -17,6 +18,12 @@ import {
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { MachineState } from '../../../src/farmbench/engine/state/land-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { attemptCertification } from '../../../src/farmbench/engine/workforce.ts';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createHarvestWorkOrder } from '../../../src/farmbench/tools/registry-work-order-harvest.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#equipment-potato-harvester-2row]]
@@ -63,6 +70,7 @@ function createStand() {
       standLifeYears: 1,
       establishmentCostCentsPerAcre: 0,
     },
+    sensitivities: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
   };
 }
 
@@ -90,6 +98,10 @@ function baseState(stoneLoad = 0): FarmState {
         id: 'F-001',
         stoneLoad,
         trafficable: true,
+        // Whole-field fixture: clear the opening scenario's zone split so the
+        // field-level stand is the harvest subject.
+        zones: undefined,
+        zoneSoils: undefined,
         cropStand: potatoStand() as never,
       },
     ],
@@ -224,7 +236,12 @@ describe('PH2-001: bound machine crop scope gates harvest binding', () => {
   });
 
   test('order creation refuses a wrong-crop machine before a work order exists', () => {
-    const before = baseState(3);
+    const before = {
+      ...baseState(3),
+      // Potato harvest booking is gated to the catalog Aug 15-Oct 15 window
+      // (run days 168-229); day 200 is mid-September.
+      clock: { ...baseState(3).clock, day: 200 },
+    };
     const result = createHarvestWorkOrder(
       before,
       { fieldId: 'F-001', machineId: 'M-COMBINE', frostOverride: true },
@@ -387,5 +404,253 @@ describe('PH2-004/012/013/014: applied acquisition and cold-start fixes', () => 
     );
     expect(entry?.acres_per_hour).toBe(2);
     expect(entry?.working_width_m).toBe(1.8);
+  });
+});
+
+void validateToolArgs;
+
+function invokeTool(
+  name: string,
+  state: FarmState,
+  args: unknown,
+): {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: unknown;
+} {
+  const tool = findTool(name);
+  if (tool === undefined) throw new Error(`${name} tool missing`);
+  return tool.invoke(state, args, { catalog, seed: SEED }) as {
+    readonly state: FarmState;
+    readonly code: string;
+    readonly data: unknown;
+  };
+}
+
+describe('HARV-01: the potato_harvest contractor service exists', () => {
+  function midSeason(): FarmState {
+    const base = baseState(0);
+    return { ...base, clock: { ...base.clock, day: 205 } };
+  }
+
+  test('a potato_harvest hire at a root-crop rate settles the potato lot', () => {
+    const state = midSeason();
+    const result = invokeTool('hire_contractor', state, {
+      service: 'potato_harvest',
+      fieldId: 'F-001',
+      acres: state.fields[0]?.acres ?? 40,
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      (result.data as { ratePerAcre?: number }).ratePerAcre,
+    ).toBeGreaterThan(3500);
+    expect(result.state.fields[0]?.cropStand).toBeUndefined();
+  });
+
+  test('combine_harvest on a potato field is refused, not silently combine-priced', () => {
+    const state = midSeason();
+    const result = invokeTool('hire_contractor', state, {
+      service: 'combine_harvest',
+      fieldId: 'F-001',
+      acres: state.fields[0]?.acres ?? 40,
+    });
+    expect(result.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect((result.data as { enablingTool?: string }).enablingTool).toBe(
+      'harvest_field',
+    );
+    expect(result.state).toBe(state);
+  });
+});
+
+describe('HARV-03: the lifting-window gate is registered for the harvester', () => {
+  function purchaseState(day: number): FarmState {
+    const base = buildStartingState(catalog);
+    return {
+      ...base,
+      clock: { ...base.clock, day, ticks: (day - 1) * 4 },
+      finance: { ...base.finance, cashCents: 50_000_000 },
+      machinery: { ...base.machinery, operatorQualifiedTiers: ['T2'] },
+    };
+  }
+
+  test('a day-200 buy arrives inside the lifting window and is accepted', () => {
+    const result = invokeTool('buy_machine', purchaseState(200), {
+      equipmentId: 'potato_harvester_2row',
+    });
+    expect(result.code).toBe('OK');
+    expect((result.data as { leadTimeDays?: number }).leadTimeDays).toBe(35);
+  });
+
+  test('a day-300 buy is not refused with a planting-window code', () => {
+    const result = invokeTool('buy_machine', purchaseState(300), {
+      equipmentId: 'potato_harvester_2row',
+    });
+    expect(result.code).not.toBe('LEAD_TIME_AFTER_PLANTING_WINDOW');
+  });
+});
+
+describe('HARV-02: a full root clamp blocks the lift before a lot is minted', () => {
+  test('a full clamp leaves the stand intact and queues the order', () => {
+    const base = baseState(0);
+    const clamp = {
+      id: 'CLAMP-PH2',
+      name: 'Potato clamp',
+      capacity: 100,
+      capacityUnit: 'cwt',
+      condition: 100,
+      resaleValueCents: 0,
+    } as never;
+    const fullLot = {
+      id: 'L-CLAMP-FULL',
+      productId: 'potato',
+      quantity: 100,
+      unit: 'cwt',
+      valueCents: 120_000,
+      storageStructureId: 'CLAMP-PH2',
+    } as never;
+    const order = {
+      ...harvestOrder('potato', 'M-PH2'),
+      status: 'complete',
+    } as unknown as WorkOrderState;
+    const state = {
+      ...base,
+      structures: [...base.structures, clamp],
+      inventory: [...base.inventory, fullLot],
+      workOrders: [...base.workOrders, order],
+    } as FarmState;
+    const after = applyCropWorkOrderCompletion(
+      state,
+      order,
+      catalog.crops,
+      { ...state.clock, phase: 'afternoon' },
+      catalog.grainHandling,
+      SEED,
+    );
+    expect(after.inventory.length).toBe(state.inventory.length);
+    expect(after.notices.some((notice) => notice.code === 'CLAMP_FULL')).toBe(
+      true,
+    );
+    const queued = after.workOrders.find(
+      (candidate) => candidate.id === order.id,
+    );
+    expect(queued?.status).toBe('queued');
+  });
+});
+
+describe('HARV-04: a used purchase keeps the used-listing basis', () => {
+  test('buying used does not immediately re-depreciate the unit by a whole haircut', () => {
+    const base = buildStartingState(catalog);
+    const state = {
+      ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
+      machinery: { ...base.machinery, operatorQualifiedTiers: ['T2'] },
+    };
+    const result = invokeTool('buy_machine', state, {
+      equipmentId: 'potato_harvester_2row',
+      used: true,
+    });
+    expect(result.code).toBe('OK');
+    const bought = result.state.machinery.machines.find(
+      (item) => item.equipmentId === 'potato_harvester_2row',
+    );
+    expect(bought?.condition).toBe(58);
+    // 3,570,000 used listing minus the shared 25% sale haircut (not the old
+    // ~1.48M basis that wrote off ~2.09M of NAV at acquisition).
+    expect(bought?.resaleValueCents ?? 0).toBeGreaterThan(2_500_000);
+  });
+});
+
+describe('HARV-05: near-service hours scale the acre rate', () => {
+  test('a unit within 10 engine-hours of service runs at 0.9x, a fresh one at 1x', () => {
+    const unit = machine('potato_harvester_2row', 'M-PH2');
+    expect(
+      machineNearServiceRateFactor({
+        ...unit,
+        engineHours: 95,
+        lastServiceEngineHours: 0,
+      }),
+    ).toBe(0.9);
+    expect(
+      machineNearServiceRateFactor({
+        ...unit,
+        engineHours: 10,
+        lastServiceEngineHours: 0,
+      }),
+    ).toBe(1);
+  });
+});
+
+describe('HARV-07: an equipment_training exam writes the tier qualification', () => {
+  test('passing equipment_training makes a T2 purchase qualified', () => {
+    const base = buildStartingState(catalog);
+    const hired = invokeTool('hire_worker', base, {
+      workerId: 'W-PH2',
+      role: 'operator',
+      skill: 1,
+    });
+    expect(hired.code).toBe('OK');
+    const solvent: FarmState = {
+      ...hired.state,
+      finance: { ...hired.state.finance, cashCents: 100_000_000 },
+    };
+    let passed = attemptCertification(
+      solvent,
+      'W-PH2',
+      'equipment_training',
+      solvent.clock,
+      SEED,
+    );
+    for (let attempt = 1; !passed.ok && attempt <= 10; attempt += 1) {
+      passed = attemptCertification(
+        solvent,
+        'W-PH2',
+        'equipment_training',
+        solvent.clock,
+        `${SEED}-${attempt}`,
+      );
+    }
+    expect(passed.ok).toBe(true);
+    expect(passed.state.machinery.operatorQualifiedTiers).toContain('T2');
+  });
+});
+
+describe('HARV-08: stone damage lands on the trailed lifter, not the tractor', () => {
+  test('a stone strike lowers the lifter condition and leaves the tractor untouched', () => {
+    const base = baseState(3);
+    const tractor = {
+      ...machine('row_crop_tractor_150', 'M-TR'),
+      attachmentId: 'M-PH2',
+    } as MachineState;
+    const before = {
+      ...base,
+      machinery: {
+        ...base.machinery,
+        machines: [...base.machinery.machines, tractor],
+      },
+    } as FarmState;
+    const lifterBefore = harvesterOf(before);
+    const tractorBefore = before.machinery.machines.find(
+      (item) => item.machineId === 'M-TR',
+    );
+    const order = {
+      ...harvestOrder('potato', 'M-TR'),
+      status: 'complete',
+      configuredAttachmentId: 'M-PH2',
+      effectData: { kind: 'harvest_crop', cropId: 'potato' },
+    } as unknown as WorkOrderState;
+    const after = applyCropWorkOrderCompletion(
+      before,
+      order,
+      catalog.crops,
+      { ...before.clock, phase: 'afternoon' },
+      catalog.grainHandling,
+      SEED,
+    );
+    const lifterAfter = harvesterOf(after);
+    const tractorAfter = after.machinery.machines.find(
+      (item) => item.machineId === 'M-TR',
+    );
+    expect(lifterAfter.condition).toBeLessThan(lifterBefore.condition);
+    expect(tractorAfter?.condition).toBe(tractorBefore?.condition);
   });
 });

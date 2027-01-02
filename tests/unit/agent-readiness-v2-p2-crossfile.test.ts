@@ -561,7 +561,7 @@ describe('lease formulas and CRP eligibility', () => {
       leaseId: 'LEASE-CRP',
       acres: 10,
       annualRentCentsPerAcre: 1000,
-      parcelId: 'leased_parcel',
+      parcelId: 'crp_ready_strip_35',
     });
     const state: FarmState = {
       ...run,
@@ -570,7 +570,7 @@ describe('lease formulas and CRP eligibility', () => {
         parcels: [
           ...run.land.parcels,
           {
-            parcelId: 'leased_parcel',
+            parcelId: 'crp_ready_strip_35',
             acres: 10,
             soilClass: 'B',
             tenure: 'leased' as const,
@@ -579,10 +579,14 @@ describe('lease formulas and CRP eligibility', () => {
         ],
       },
       leases: { agreements: [lease] },
+      programsState: {
+        applications: ['acreage_report:0:cover_mix:10:1'],
+        funds: {},
+      },
     };
     expect(
       tool('enroll_crp', state, {
-        parcelId: 'leased_parcel',
+        parcelId: 'crp_ready_strip_35',
         leaseId: 'LEASE-CRP',
       }).code,
     ).toBe('OK');

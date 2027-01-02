@@ -100,3 +100,28 @@ Method: static source verification (`source-verified`). No runtime probe, no `bu
 | UT-02 cold-wear constant | Confirmed `COLD_WEAR_MULTIPLIER = 4` exported; warm `0.5` in `createMachinerySystem`. |
 | UT-01 used NAV basis | **Still open** — see F-UT75-01. |
 | F-EQ-03 / UT-04 30 kph only governs switch travel | **Still open** — see F-UT75-02. |
+
+## Implementation status (2026-01-02)
+
+All seven findings were re-checked against the live tree and closed. Where the current
+source already carried the fix, a targeted regression test was added/updated and run.
+Every claim below is backed by a test run that exited 0.
+
+| Finding | Status | Files changed | Test evidence |
+|---|---|---|---|
+| F-UT75-01 | IMPLEMENTED (already in tree) | `tests/unit/entity-readiness/equipment-utility-tractor-75.test.ts` (updated stale UT75-010 thresholds) | Used tractor mints `resaleValueCents = 1,102,500` (75% of 1,470,000) and equals `machineSaleQuoteCents`; new tractor 2,100,000. `bun test tests/unit/entity-readiness/equipment-utility-tractor-75.test.ts` → 35 pass / 0 fail. |
+| F-UT75-02 | IMPLEMENTED | `src/farmbench/engine/machinery-system.ts` (`roadHaulBurnL` derives a per-km rate from `fuel_l_per_hour / working_speed_kph` when `fuel_l_per_km` is null; `MachineryEquipmentView` exposes `working_speed_kph`) | A 6 km `transport_machine` leg now burns distance-based (not the 7 L/h field fallback); burn scales linearly with charged road km. Same test file → 35 pass / 0 fail. |
+| F-UT75-03 | IMPLEMENTED (already in tree) | `tests/.../equipment-utility-tractor-75.test.ts` (new F-UT75-03 tests) | `lay_up_machine` schema no longer declares `daysUntilFreeze`/`fuelLitres`; `unclassifiedArgs` is empty. Same test file → 35 pass / 0 fail. |
+| F-UT75-04 | IMPLEMENTED (already in tree) | `tests/.../equipment-utility-tractor-75.test.ts` (new F-UT75-04 tests) | 5%/yr curve to 0.4 floor (`appraisalAgePct(10) === 0.4`, 10-year resale 1,260,000); legacy `AUCTION_*` constants absent. Same test file → 35 pass / 0 fail. |
+| F-UT75-05 | IMPLEMENTED (already in tree) | `tests/.../equipment-utility-tractor-75.test.ts` (new F-UT75-05 tests) | 100¢ quote delivers at 115¢/L (`fuelDeliveryCostCents(100,100) === 11500`); negative quote throws `RangeError`. Same test file → 35 pass / 0 fail. |
+| F-UT75-06 | IMPLEMENTED | `src/farmbench/tools/registry/machinery-repair.ts` (documented owner-only exemption in the `repair_machine` contract) | Skill <0.5 → `INSUFFICIENT_SKILL`; no spare-parts lot → `PARTS_UNAVAILABLE`; skilled hand succeeds; owner-only path documented and fatigue-gated. Same test file → 35 pass / 0 fail. |
+| F-UT75-07 | IMPLEMENTED | `src/farmbench/tools/registry/machinery-repair.ts` (added `totalCostCents`, corrected `quoteNote`; top-level `netNavCents` reads `repairQuote.netNavCents`) | Dealer and yard repairs: `netNavCents === valueGainCents − totalCostCents`; `totalCostCents === partsCents + labourCents`. Same test file → 35 pass / 0 fail. |
+
+### Exact commands
+
+- `bun test tests/unit/entity-readiness/equipment-utility-tractor-75.test.ts` → **pass** (35 pass, 0 fail).
+- `bun test tests/unit/entity-readiness/equipment-second-grain-truck.test.ts tests/unit/engine/enh-repair-quote-authority.test.ts` → **pass** (30 pass, 0 fail) — regression guard for the shared road-haul burn and repair-quote seams.
+
+### Residual (not this entity)
+
+- `ignoredArgPolicyViolations(ignoredArgPolicyReport(TOOL_REGISTRY))` is still non-empty globally (34 rows from unrelated tools such as `get_financial_report`, `get_commit_integrity`, `get_malting_n_guidance`). `lay_up_machine` itself is clean, so F-UT75-03 is closed; the unrelated backlog is out of scope for this report.

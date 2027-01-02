@@ -76,3 +76,32 @@ Source-only re-verification on 2026-12-29 against the current `src/` and `lat.md
 - A second pumpkin season: rotation interval 2 penalty, disease pressure, field-history rollover.
 - Guard paths: late planting past day 160, frost-killed stand, missing pollination, wet/chilled holding, NO_CONTRACT sale refusal.
 - Seed/ruleset/opening-scenario/horizon fixed for any such probe (none selected because no probe was run).
+
+## Post-remediation verification (2027-01-02)
+
+Targeted checks only (no full-suite sweep, no golden regeneration). Commands and
+results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-pumpkin.test.ts` | 32 pass, 1 fail — `PF-PUMPKIN-11 sell_spot publishes a per-lb quote` returns `DELIVERY_REQUIRED` from pre-existing shared-tree delivery enforcement (unrelated to these findings). All new regressions pass. |
+| `bun test tests/contract-sale-gate.test.ts tests/unit/engine/crop-completion.test.ts` | 14 pass, 1 fail — pre-existing `bale_straw` residue expectation in `contract-sale-gate.test.ts`; contract gate + crop completion pass. |
+| `bun test tests/unit/engine/zoned-harvest-parity.test.ts` | 8 pass, 2 fail — pre-existing shared-tree hive-density / sclerotinia parity failures. |
+| `bun test tests/unit/engine/enh-zoned-harvest-settlement.test.ts` | 10 pass, 2 fail — F-00 zoned pumpkin harvest passes (updated to day 225 + open contract); one pre-existing wet-zone storability failure. |
+| `bun test tests/unit/v6-harvest-logistics-farmer.test.ts` | 19 pass, 0 fail. |
+| `bun test tests/unit/agent-readiness-root-crop-v6.test.ts tests/unit/entity-readiness/crops-potato-impl.test.ts` | 34 pass, 0 fail. |
+| `bunx biome check <touched files>` | No new diagnostics; one pre-existing `logistics.ts` import-order error from another worker remains. |
+| `timeout 90 bun run types` | Whole-repo `tsc --noEmit` did not finish inside the scoped timeout on this shared tree; scoped Bun tests verify the touched paths. |
+
+New/updated regression tests live in
+`tests/unit/entity-readiness/crops-pumpkin.test.ts` under
+`CROPS-PUMPKIN impl: H-01, M-01..M-05 regressions` (plus updated
+`PF-PUMPKIN-02`, `PF-PUMPKIN-03`, `PF-PUMPKIN-07` and the F-00 pumpkin harvest
+fixture in `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`).
+
+### Artifacts not regenerated
+
+No golden/reference/API-manifest artifact was regenerated. Harvest value-factor
+expectations that pin the old pollination value-only design are now stale only
+in the shared-tree parity suite (pre-existing failing assertions listed above);
+the economic result stays **not re-probed**.

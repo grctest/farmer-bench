@@ -33,9 +33,11 @@ import {
   optionMaintenanceMarginPct,
   optionMarginCallCents,
   optionSettlementCashFlowCents,
+  optionSettlementUnderlyingCents,
   settleOptionPosition,
 } from './options.ts';
 import { crpConservationConflict } from './programs.ts';
+import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -92,11 +94,10 @@ export function advanceFinancialLifecycles(
   const nextPositions = positions.map((position) => {
     if (position.status !== 'open') return position;
     if (!optionExpired(position, clock.yearIndex, clock.day)) return position;
-    const underlyingPriceCents =
-      marketPrice(
-        next.market ?? createMarketState(),
-        position.underlyingCropId,
-      ) || position.strikeCentsPerUnit;
+    const underlyingPriceCents = optionSettlementUnderlyingCents(
+      next,
+      position,
+    );
     const settlement = settleOptionPosition({
       position,
       underlyingPriceCents,
@@ -184,6 +185,7 @@ export function advanceFinancialLifecycles(
       position,
       underlyingPriceCents: mark,
       maintenancePct,
+      standingScore: getReputationScore(next, COUNTERPARTY.processor),
     });
     if (callCents <= 0) continue;
     ledger = postLedgerEntry(

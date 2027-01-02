@@ -391,7 +391,7 @@ describe('LW-03 threshold alert offers the biological alternative', () => {
         field.id === FIELD
           ? {
               ...field,
-              cropStand: stand('potato'),
+              cropStand: stand('canola', 'grain_fill'),
               scoutingHistory: [
                 {
                   id: 'SCOUT-LATE-BLIGHT',

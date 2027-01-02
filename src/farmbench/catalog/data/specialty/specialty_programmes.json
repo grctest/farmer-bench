@@ -168,6 +168,9 @@
     {
       "programmeId": "ip_sorghum",
       "name": "Identity-preserved / co-op sorghum programme",
+      "allowedCropIds": [
+        "sorghum"
+      ],
       "documents": [
         "approved_seed_sku",
         "isolation_record",
@@ -196,6 +199,9 @@
     {
       "programmeId": "sunflower_oil",
       "name": "Identity-preserved high-oil sunflower programme",
+      "allowedCropIds": [
+        "sunflower"
+      ],
       "documents": [
         "approved_seed_sku",
         "isolation_record",

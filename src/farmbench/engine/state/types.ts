@@ -37,6 +37,7 @@ export { AUTOMATION_RULE_KINDS } from './advanced-systems-state.ts';
 
 import type {
   FoodBankIntakeState,
+  NeighbourNotificationState,
   NeighbourState,
   ReputationState,
 } from './community-state.ts';
@@ -93,13 +94,17 @@ export type {
   DonationRecord,
   FoodBankIntakeState,
   NeighbourKind,
+  NeighbourNotificationState,
   NeighbourState,
   ReputationEvent,
   ReputationState,
+  ViolationHitMark,
 } from './community-state.ts';
 export {
   FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
   FOOD_BANK_INTAKE_PHASES,
+  FOOD_BANK_RECEIPT_WINDOW,
+  NEIGHBOUR_NOTIFICATION_WINDOW_DAYS,
 } from './community-state.ts';
 export type {
   CertificationApplicationState,
@@ -120,6 +125,7 @@ export type {
   PerennialBlockState,
   PerennialYieldRecord,
   ScoutingObservationState,
+  TillageHistoryEntry,
   WildlifeControlRecord,
   WildlifeFieldState,
   WildlifeObservationRecord,
@@ -219,6 +225,13 @@ export interface ExtendedSystemsState {
   readonly wellbeing?: OwnerWellbeingState & {
     /** Owner hours accumulated today before the Night advance. */
     readonly workedHoursToday?: number;
+    /**
+     * Owner hours a capital build could not fit inside today's 24-hour cap.
+     * Purpose: deferred work is a real debt, not a silent gift; the next Night
+     * charge works it off exactly once. Owner: wellbeing; Sync: written by the
+     * build tools, cleared by `advanceOwnerWellbeingTick`.
+     */
+    readonly deferredOwnerHours?: number;
   };
   readonly waste?: {
     readonly lastCollectionDay?: number;
@@ -278,6 +291,19 @@ export interface ExtendedSystemsState {
   readonly equipmentAcquisition?: { readonly machines: number };
   /** Open and closed equipment loans shared with neighbours. */
   readonly communityEquipmentLoans?: readonly CommunityEquipmentLoan[];
+  /** Pre-spray advance notices recorded for neighbours. */
+  readonly neighbourNotifications?: readonly NeighbourNotificationState[];
+  /**
+   * Daily neighbour input supply drawn through `trade_with_neighbour` buys.
+   * Purpose: bounds the local input market to a neighbour-acreage-derived
+   * ceiling so repeated calls cannot act as an unlimited supplier.
+   */
+  readonly neighbourSupply?: {
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly usedByNeighbour: Readonly<Record<string, number>>;
+    readonly soldByNeighbour?: Readonly<Record<string, number>>;
+  };
   /** Food-bank donation receipts, daily intake and standing NAV neutralizer. */
   readonly foodBank?: FoodBankIntakeState;
   readonly labourManagement?: {
@@ -329,6 +355,22 @@ export interface ExtendedSystemsState {
     readonly stockByCategory?: Readonly<Record<string, number>>;
     /** Monotonic attempt counter so a strike/day key never poisons retries. */
     readonly orderSequence?: number;
+    /** Replay records for `order_input` idempotency keys. */
+    readonly idempotencyKeys?: Readonly<
+      Record<
+        string,
+        {
+          readonly id?: string;
+          readonly orderId: string;
+          readonly productId: string;
+          readonly quantity: number;
+          readonly costCents: number;
+          readonly depositCents: number;
+          readonly dueYearIndex: number;
+          readonly dueDay: number;
+        }
+      >
+    >;
   };
   readonly elevatorGrading?: { readonly tickets: number };
   readonly transactionFriction?: { readonly enabled: boolean };
@@ -473,6 +515,26 @@ export interface ElevatorSettlementRecord {
 }
 
 /**
+ * One completed receiving delivery: the bushels that actually arrived at a
+ * receiving key on a crop-year day. Purpose: a haul consumes its delivery
+ * booking row, so without this record the day's band would look empty again
+ * and a second same-day booking could exceed the published capacity.
+ * Owner: engine/state/types.ts; written by `applyHaulWorkOrder`.
+ */
+export interface ReceivingDeliveryRecord {
+  readonly dest: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly bushels: number;
+  /** Haul work-order whose receipt minted this row (replay key). */
+  readonly workOrderId: string;
+  /** Elevator queue wait quoted for the haul (hours), when any. */
+  readonly queueWaitHours?: number;
+  /** Idle cost already posted at haul completion, in integer cents. */
+  readonly queueIdleCents?: number;
+}
+
+/**
  * One derived harvest summary per field/crop-year, retained across the year boundary:
  * a persisted, bounded record without price or cash authority. Idempotent on
  * `fieldId:cropId:yearIndex`, keeping the most recent four crop years.
@@ -530,6 +592,12 @@ export interface ExtendedFarmSystems {
   readonly elevator?: {
     readonly tickets: number;
     readonly settlements?: readonly ElevatorSettlementRecord[];
+    /**
+     * Bushels received per destination for the current crop-year day. Absent
+     * until a haul completes; bounded to the day it was written so the record
+     * cannot grow without limit.
+     */
+    readonly receivingDeliveries?: readonly ReceivingDeliveryRecord[];
   };
   readonly drying?: { readonly bins: number };
   /** Optional persisted dryer fixed asset; absent openers use the provisional profile. */
@@ -653,6 +721,16 @@ export interface DryerAssetState {
   readonly overCeiling?: boolean;
   readonly fuelGallonsAvailable?: number;
   readonly fullResaleValueCents?: number;
+  /** Per cent condition lost to accumulated running hours and storm exposure. */
+  readonly stormDamagePct?: number;
+  readonly lastStormDamageDay?: number;
+  readonly lastStormDamageEventId?: string;
+  readonly cause?: string;
+  /** Deterministic event key of the battery breakdown that took this dryer out of service. */
+  readonly breakdownEventId?: string;
+  /** Flood protection stamped by `protect_assets_from_flood`. */
+  readonly floodProtectedThroughDay?: number;
+  readonly floodProtectedYearIndex?: number;
 }
 
 // @lat: [[architecture#Architecture#Run lifecycle#Run creation and phase ticking]]

@@ -160,3 +160,66 @@ model provider were run.
 - `lat.md` references unresolved: 0.
 - Runtime probes run: 0.
 - Findings recorded: 16 (2 High, 6 Medium, 8 Low).
+
+---
+
+## Implementation verification (2026-01-01)
+
+Runtime checks re-run against the fixed tree for all 16 findings.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/field-entrance-entity-readiness.test.ts` | 20 pass, 0 fail (46 expect calls) |
+| `bun test tests/unit/r45-agent3-due-date.test.ts tests/unit/ditch-entity-readiness.test.ts` | 25 pass, 0 fail (55 expect calls) |
+| `bun test tests/unit/backlog-r7-work-orders.test.ts` | 2 pass, 0 fail (15 expect calls) |
+| `bunx biome check src/farmbench/engine/scheduler/index.ts src/farmbench/tools/registry-work-orders.ts tests/unit/field-entrance-entity-readiness.test.ts` | 0 errors, 5 pre-existing warnings |
+| `bunx lat check` | new `field-entrance-entity-readiness` section clean; 328 pre-existing repo errors unchanged |
+
+### Runtime evidence per finding
+
+| Finding | Evidence test |
+|---|---|
+| FE-01 | `FE-01 the annual overdue clock advances at the next cycle` (2 tests) |
+| FE-02 | `FE-02 a failed entrance no longer blocks its own construct order` |
+| FE-03 | `FE-03 construct completion mutates the entrance and announces it` |
+| FE-04 | `FE-04 the entrance wears toward its day-180 inspection risk` (2 tests) |
+| FE-05 / FE-06 | `FE-05/FE-06 the entrance service factor is persisted, consumed and positive` (2 tests) |
+| FE-07 | `FE-07 a blocked-field booking is refused with a repair hint` (3 tests) |
+| FE-08 | `FE-08 re-inspecting a failed entrance stays a defect path` |
+| FE-09 / FE-14 | `FE-09/FE-14 the status row and observation agree on the deadline` (2 tests) |
+| FE-10 | `FE-10 the inspection draw is year-scoped` |
+| FE-11 | `FE-11 dispose clears the persisted field derate` |
+| FE-12 | `FE-12 construct repair clears the same-year failure notice stamp` |
+| FE-13 | `FE-13 storm damage notice quotes the asset write-down` |
+| FE-15 | `FE-15 same-day registrations get distinct default ids` |
+| FE-16 | `FE-16 flood exposure never exceeds the published cap` |
+
+### Files modified for this report
+
+- `src/farmbench/engine/scheduler/index.ts` — queued-dispatch block notice for a
+  failed access asset.
+- `src/farmbench/tools/registry-work-orders.ts` — `createOperationWorkOrder`
+  rejects a blocked-field booking with the gate code and enabling tool.
+- `tests/unit/field-entrance-entity-readiness.test.ts` — new 20-test regression
+  suite.
+- `lat.md/tests/unit-entity-readiness.md` — new `field-entrance-entity-readiness`
+  test spec entry.
+
+Shared engine files also carry fixes for FE-01..FE-06 and FE-08..FE-16 landed in
+this working tree (see `findings-and-fixes.md` "Implementation status").
+
+### Not run / limitations
+
+- No full test suite, whole-repo type check, build, or golden/reference
+  regeneration was run (parallel-worker compute limits). Behaviour changes to
+  the due-day clock and monthly wear can make golden/reference artifacts stale;
+  they were intentionally not regenerated here.
+
+### Environment note on `lat check`
+
+`lat check` scans only git-tracked source files, so the untracked
+`tests/unit/field-entrance-entity-readiness.test.ts` triggers one
+`requires a code mention` diagnostic on the new lat section until the test file
+is tracked (same environment limitation as the ditch audit).

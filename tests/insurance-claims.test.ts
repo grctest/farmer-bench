@@ -62,6 +62,28 @@ function withDocuments(state: FarmState): FarmState {
   };
 }
 
+/** A qualifying natural event is the persisted evidence that dates a loss. */
+function withLossEvent(state: FarmState, day: number): FarmState {
+  return {
+    ...state,
+    events: [
+      ...state.events,
+      {
+        id: `EVT-LOSS-${day}`,
+        eventId: 'drought',
+        name: 'Drought',
+        day,
+        yearIndex: 0,
+        phase: 'morning',
+        startTick: 0,
+        expiresAtTick: 400,
+        severity: 'high' as const,
+        affectedSystems: ['fields'],
+      },
+    ],
+  };
+}
+
 function withDenial(
   state: FarmState,
   input: {
@@ -111,7 +133,7 @@ async function enrolledPolicy(policyId: string): Promise<FarmState> {
 
 describe('CLAIM_LATE is the published late-claim code', () => {
   test('a late report returns the same code on the notice and tool result', async () => {
-    const state = await enrolledPolicy('POL-T11-LATE');
+    const state = withLossEvent(await enrolledPolicy('POL-T11-LATE'), 100);
     const result = invoke('report_crop_loss', atDay(state, 200), {
       policyId: 'POL-T11-LATE',
       lossDay: 100,

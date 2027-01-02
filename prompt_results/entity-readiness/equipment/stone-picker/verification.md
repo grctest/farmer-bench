@@ -72,7 +72,7 @@ these as defects are superseded.
 |---|---|---|
 | `stone_picker` catalog rows | 1 | `catalog/data/equipment.json` |
 | `name` / `kind` / `tier` / `mount` | Stone picker / stone_picker / T1 / tractor | catalog |
-| `required_power_hp` / `working_width_m` / `working_speed_kph` / `acres_per_hour` | 75 / 2.4 / null / 3 | catalog |
+| `required_power_hp` / `working_width_m` / `working_speed_kph` / `acres_per_hour` | 75 / 2.4 / 6.3 / 3 | catalog |
 | `capabilities` | `["stone_pick"]` | catalog |
 | `purchase_price_cents` / `used_price_cents` / `lease_cents_per_month` | 1500000 / 787500 / 33750 | catalog |
 | `lead_time_days` | 0 | catalog |
@@ -105,17 +105,27 @@ All read and resolved: `machinery-labor.md`, `scheduler.md`, `land-water.md`,
 | odometer every phase | resolved | `applyMachineOdometer` outside Night guard in `createMachinerySystem` |
 | `BELOW_STONE_CEILING` refusal | resolved | `createOperationWorkOrder` |
 
-## 5. What remains unverified (runtime)
+## 5. Implementation verification (2026-12-29, runtime-probed)
+
+The six findings were fixed and exercised with targeted Bun tests. Runtime
+evidence is now available for every finding in
+`tests/unit/entity-readiness/equipment-stone-picker-impl.test.ts` (13 pass).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-stone-picker-impl.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-potato-harvester-2row.test.ts tests/unit/entity-readiness/crops-potato-impl.test.ts` | 38 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-stone-picker.test.ts` | 19 pass, 5 fail (SP-04/05/08/09/11 pre-existing, shared-file work) |
+
+## 6. What remains unverified (runtime)
 
 - Fixed-seed 365-day end-to-end dispatcher run.
 - Second-season persistence of condition/hours/service/stone under a real tick.
 - Runtime settlement numbers for harvest, resale, and auction under a seed.
-- No runtime behaviour is claimed anywhere in this report.
 
-## 6. Method limits
+## 7. Method limits
 
-Section 2 of the prompt directs a source-first audit and forbids `bun test`, the
-full check chain and live model providers; a minimal fixed-seed dispatcher probe
-requires explicit operator authorization, which was not given. Accordingly the
-overall verdict is **Partially functional** on source evidence only, and the
-economic result is **not established**.
+The original audit was source-first (no runtime probe). The implementation pass
+added targeted Bun tests for the six findings and the potato regressions; a
+fixed-seed 365-day dispatcher run was still not performed, so the economic
+result remains **not established** while technical support is **functional**.

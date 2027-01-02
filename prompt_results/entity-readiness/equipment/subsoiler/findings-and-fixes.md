@@ -85,3 +85,35 @@ plus a validation-boundary probe of the closed tool schemas (no dispatcher run).
 - The engine-side deep-till seam (`planDeepTillEffect`, `deepTillFuelUpliftPct`,
   `applyFieldOperationCompletion` deep block) is live; only its public-schema
   admission is broken (SUB-01).
+
+## Implementation status (2027-01-02)
+
+Re-verified against the current working tree on 2027-01-02. Four findings
+(SUB-01, SUB-03, SUB-04, SUB-07) were already fixed in the current tree by
+concurrent work and were re-verified with new targeted tests; the remaining
+three (SUB-02, SUB-05, SUB-06) were fixed in this pass. No guard, threshold or
+test was weakened.
+
+| Id | Status | Change | Verification |
+|---|---|---|---|
+| SUB-01 | IMPLEMENTED (already fixed in tree) | `tools/registry/scheduler.ts#start_work_order` now carries the deep keys and snake_case aliases in `schemaWithExtraArgs`; `tools/registry-work-orders.ts#planDeepTillEffect` validates `MACHINE_PHYSICS_BOUNDS` (5–60 cm, 15–120 cm) and stamps `deep_till` | new test: `start_work_order` passes `validateToolArgs` for `deepDepthCm: 45, shankSpacingCm: 30`, stamps `deep_till`, rejects `deepDepthCm: 200` at schema; a plain till leaves `deepCompaction` undefined |
+| SUB-02 | IMPLEMENTED | `engine/crop-operations.ts`: `deepRelief = deepReach * spacingFactor * conditionFactor` (the resolved implement condition now scales subsoil relief exactly as it scales surface `compactionRetention`) | new test: 45 cm / 30 cm pass at condition 50 leaves strictly more `deepCompaction` than at condition 100 (0.4333 vs 0.36) |
+| SUB-03 | IMPLEMENTED (already fixed in tree) | `engine/machinery-system.ts` tick site resolves `workingMachineId(...)` and passes the implement into `regimeFuelUplift`, matching `workOrderFuelBurnL` | new test: overdue `cultivator_depth` stamp on the subsoiler draws the 150 hp tractor tank lower (75.28 L vs 76 L) |
+| SUB-04 | IMPLEMENTED (already fixed in tree) | `recommendationId` is part of the closed `buy_machine` schema via `DEALER_HANDLER_ARG_KEYS` / `handlerExtraArgKeysFor`; the handler resolves, validates expiry/match and refuses unknown ids | new test: schema validates `recommendationId`; handler returns `UNKNOWN_ID` for an unknown id |
+| SUB-05 | IMPLEMENTED | Added `DEEP_TILL_REACH_BAND` + `deepCompactionLayerView` (`engine/state/foundation-seams.ts`, `engine/soil-grading.ts`) and published it as `deepCompactionLayer` in `get_soil_report` (`tools/registry/observe.ts`), `get_field_status` (`tools/registry/observability.ts`) and the observation field projection (`engine/observe-views.ts`). The current `applyFieldOperationCompletion` already stops seeding deep compaction from surface (`?? 0`). | new test: absent layer reports `{status:'no-deep-compaction-layer', deepCompaction:null, reachBandCm:{min:25,fullAt:45}}`; a `deepCompaction` field reports `status:'present'` |
+| SUB-06 | IMPLEMENTED | `tools/registry-work-orders.ts`: `deepTillDepthRateFactor` derates the capacity plan for `deep_till` (0.8 %/cm above 30 cm, floored at 0.7), and `planOperationCapacity` now receives `deepTillEffect` so the derate applies to the deep pass | new test: 45 cm deep-till plans 2.609 ac/h vs 2.965 ac/h at 30 cm, while the 3 m catalog width still caps a caller's 60 m width |
+| SUB-07 | IMPLEMENTED (already fixed in tree) | `AUCTION_AGE_DEPRECIATION_PER_YEAR` / `AUCTION_MIN_AGE_FACTOR` dead constants removed; the shared `appraisalAgePct` uses 5 %/yr capped at 0.4; `buy_machine` stamps `acquisitionYearIndex/Day` on every purchase and the machinery tick re-marks resale | new test: purchase stamps the acquisition date; a 2-year-old subsoiler quotes lower (607,500c vs 675,000c); an unstamped machine still prices > 0 |
+
+Commands run (all against the current tree):
+
+- `bun test tests/unit/entity-readiness/equipment-subsoiler.test.ts` → **27 pass, 0 fail**
+- Runtime probes (temporary scripts under `/tmp`): schema validation boundary,
+  deep-till public invoke, condition-relief comparison, machinery tick tank draw,
+  soil-report layer readout, depth capacity derate, acquisition/auction quote.
+- Related suites observed while validating (pre-existing failures from
+  concurrent edits outside this entity, not caused by these changes):
+  `bun test tests/unit/engine/enh-slice-28.test.ts tests/unit/engine/enh-slice-28b.test.ts`
+  → 24 pass / 3 fail (scoring/soil-basis overlays);
+  `bun test tests/unit/entity-readiness/equipment-chisel-plow-12ft.test.ts tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`
+  → 74 pass / 3 fail (lease sweep + refuel `TANK_FULL`). Both were already
+  failing from concurrent changes before this pass.

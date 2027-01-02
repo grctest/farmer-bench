@@ -110,3 +110,56 @@ Date: 2026-12-30. Tree: current `src/` + `lat.md/` (no edits made to either).
 - No runtime check that `manage_workforce action=specialty` then
   `manage_livestock collect` returns `OK` in today's dispatcher.
 - No economic viability claim (see [07-repeatable-economical.md](07-repeatable-economical.md)).
+
+## Implementation verification (2026-01-02)
+
+Exact commands run and results (targeted only; no whole-repo type check, no
+golden regeneration, no 365-day run):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-milker.test.ts` | 23 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/workers-milker-implementation.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/engine/enh-parlor-sessions.test.ts` | 6 pass / 0 fail |
+| `bun test tests/unit/engine/milking-wage-per-day.test.ts` | 7 pass / 0 fail |
+| `bun test tests/unit/engine/milking-wage-sessions.test.ts` | 3 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-milking-parlor.test.ts` | 26 pass / 0 fail |
+| `bun test tests/unit/engine/workforce.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/engine/worker-performance.test.ts` | 12 pass / 0 fail |
+| `bun test tests/dairy-observation.test.ts` | 7 pass / 0 fail |
+| `bun test tests/unit/engine/invariants-wave10-livestock.test.ts` | 10 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-11.test.ts` | 11 pass / 0 fail |
+| `bun test tests/unit/engine/work-order-lifecycle-farmer.test.ts` | 10 pass / 0 fail (stale `milking` enablingTool expectation updated to `manage_livestock action=collect`) |
+| `lat check code-refs -- lat.md` | no errors in `lat.md/machinery-labor.md`; 278 pre-existing errors in `lat.md/tests/**` (unrelated) |
+
+Not run / environment-limited:
+- No 365-day fixed-seed run (environment-limited, per instructions).
+- `bun run types` (whole-repo type check) not run; touched paths were exercised
+  through the targeted Bun test suites above.
+
+Pre-existing unrelated failures observed while spot-checking:
+- `tests/unit/engine/dairy-consequences.test.ts` M4 fails with `STRUCTURE_FAILED`
+  in value-added cheese processing (not touched by this work).
+- `tests/unit/tools/registry-inventory.test.ts` canonical tool union differs by
+  two other entity tools (not touched by this work).
+- `tests/owner-labour.test.ts` EB-054 night exposure fatigue debit fails (not
+  touched by this work).
+
+### MILK-09 blocked evidence
+
+Attempting the report's fix — writing `parlorSessionCows: sessionCows +
+requestedCows` in `collectLivestock` — produced these failures:
+
+- `bun test tests/unit/engine/enh-parlor-sessions.test.ts` → 1 fail:
+  `NEW-01 parlor session release > an 18-cow herd is milked across three rounds
+  of six in one day` — Expected `parlorSessionCows` 0, Received 6.
+- `bun test tests/unit/engine/milking-wage-per-day.test.ts` → 4 fail with
+  `PARLOR_BUSY` on the second same-day session of a 4-cow herd in a 6-stall
+  parlour.
+
+The committed session-release contract (NEW-01) intentionally frees the stalls
+after each round so herds larger than the stall count can be milked. The
+cumulative counter would cap every herd at `stalls` cows per day. The change was
+reverted; `parlorSessionCows` stays 0 after a successful round while the
+`PARLOR_BUSY` refusal remains reachable from a persisted full session (covered
+by the NEW-01 negative test).

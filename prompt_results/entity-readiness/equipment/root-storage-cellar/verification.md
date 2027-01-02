@@ -78,4 +78,35 @@ Source-first re-verification on 2026-12-29 against the current `src/` and `lat.m
 
 - Anchors checked: 26; all files/symbols present; 1 internal (`STRUCTURES`).
 - Unexported/zero-caller surprises: none material for the root path.
-- Runtime behaviour: **not probed** — all behavioural claims are `source-verified`.
+- Runtime behaviour: **runtime-probed** for the implementation fixes below (targeted bun tests), not for an end-to-end fixed-seed run.
+
+## Implementation verification (2027-01-02)
+
+All 12 findings were re-verified against the current tree and fixed where open.
+
+| Finding | Evidence | Result |
+|---|---|---|
+| RC-01 | `deriveRootCellarClimate` / `derivedRootCellarClimateForLot` exported; Night path and observation read the derived climate | pass |
+| RC-02 | `potatoCureBand()` + curing branch of `rootCellarConditionMultiplier` | pass |
+| RC-03 | `store_root_crop` `STRUCTURE_FAILED`; observation `failed` status + `STORAGE_STRUCTURE_FAILED` alert | pass |
+| RC-04 | `rootHoldingWindowStatus` max-bound comparison | pass |
+| RC-05 | `store_root_crop` restamps `storedDay` at cellaring | pass |
+| RC-06 | `repair_structure` condition-basis path without construct work order | pass |
+| RC-07 | `costBasisCents` / `fullResaleValueCents` stamped; fresh sale gain 0 | pass |
+| RC-08 | root loading labour charge + owner hours, idempotent | pass |
+| RC-09 | `protect_clamp` unstored-lot refusal | pass |
+| RC-10 | integer-safe tonne → cwt | pass |
+| RC-11 | sub-zero night frost exposure without frost event (existing test) | pass |
+| RC-12 | direct-sale quote authority documented | source-only |
+
+Commands run:
+
+- `bun test tests/unit/entity-readiness/equipment-root-storage-cellar-impl.test.ts` — 13 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/equipment-root-storage-cellar.test.ts` — 21 pass, 0 fail.
+- `bun test tests/unit/runner/root-storage-tools.test.ts` — 2 pass, 0 fail.
+- `bun test tests/unit/engine/root-cellar-frost.test.ts` — 5 pass, 0 fail.
+- `bun test tests/unit/engine/enh-slice-05.test.ts -t protect_clamp` — 1 pass, 0 fail.
+- `bun test tests/unit/engine/enh-slice-05b.test.ts` — 15 pass, 3 failures in unrelated pre-existing aeration cases.
+
+Not probed / environment-limited: no full fixed-seed run, full test suite, whole-repo `tsc` or `lat check` (per task speed rules).
+

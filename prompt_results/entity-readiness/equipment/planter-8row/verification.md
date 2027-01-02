@@ -110,3 +110,40 @@ The stub files that existed in this folder before this pass (dated 2026-12-28)
 only checked anchor existence. They were treated as historical/committed
 artifacts and were replaced; `prior/` and `probes/` did not exist and were not
 created.
+
+## Implementation verification (2027-01-02)
+
+The findings were implemented and re-verified with targeted Bun tests (no full
+suite, build, or whole-repo typecheck was run):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-planter-8row.test.ts` | 28 pass / 0 fail |
+| `bun test tests/unit/equipfixes-settlement.test.ts` | 3 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` | 6 pass / 0 fail |
+
+Runtime-probed behaviours (in the planter-8row test file):
+
+- Zoned plant commit: overdue-planter population 0.88 vs 1.0, lower seed quality;
+  precision meter 1.03× and no-till coulter 1.06× yield potential; compaction
+  written on the zoned pass.
+- Night fuel draw with the bound planter: overdue vs calibrated tank draw ratio
+  ≈ 1.08 (8% draft uplift).
+- Lease acquisition: leased planter calibrated on delivery and owner hours
+  charged (0.25 h).
+- Opening fleet: planter carries a day-1 calibration stamp; `get_machinery_status`
+  reports no `planter` overdue on day 1 and overdue after 365 days.
+- Duplicate acquisition refusal now includes `enablingArgs.machineId`.
+- Scheduler planting rate: condition-50 planter completes ~84% of the pass that a
+  condition-90 planter finishes.
+- `zoneStandPlanterParity`: true on matching settings, false on population
+  drift.
+- `calibrate_equipment`: second same-day call returns `ALREADY_CALIBRATED` with
+  zero worker hours.
+- Underpowered-implement verdict returns `enablingTool: 'configure_machine'`.
+
+Related suites exercised for regressions (outside this entity's scope): the
+utility-tractor-75 and row-crop-tractor-150 suites still contain pre-existing
+resale/condition assertion failures unrelated to this entity's changes.
+

@@ -142,3 +142,59 @@ Re-derived from current source on 2026-12-29. Evidence class for every item is `
 - **Problem:** no fixed-seed 365-day dispatcher run or second-season transition was executed, so runtime success and profitability are unproven.
 - **Fix:** run an authorized fixed-seed public-dispatcher probe (record seed/ruleset/opening/horizon) and check terminal state invariants.
 - **Regression:** the probe must fail if any HP-01..HP-08 guard regresses.
+
+## Implementation status (post-fix, 2027-01-01)
+
+All code-level findings below were re-checked against the current source and are
+either implemented with a regression test or verified as already enforced by the
+current engine. Golden hash artifacts were not regenerated (see HP-01/HP-18).
+
+| ID | Severity | Status | Files/symbols | Evidence |
+|---|---|---|---|---|
+| HP-01 | High | Implemented and verified | `catalog/parcels.ts` (`buyout_price_cents_per_acre`); `catalog/data/parcels.json` (`home_place_40` = 220,000¢/ac); `engine/parcel-transfers.ts#startingLeaseBuyoutPricePerAcreCents`; `tools/registry/leases.ts#buy_land`; `engine/observe-views.ts#buyoutRoutes` | `tests/unit/entity-readiness/land-home-place-40.test.ts` HP-01 tests (parcel-local quote = 8,800,000 price / 8,976,000 total; missing local quote → `NOT_FOR_SALE`) |
+| HP-02 | High | Implemented and verified (already enforced in current tree) | `engine/lease-engine.ts#renewLeasesOnNoticeDay`, `#applyPendingLeaseRenewals` (resolve `parcelId ?? leaseId`; no parcel-less skip) | HP-02 tests: day-185 missed notice gives 113,400 pending rent + `LEASE_RENEWAL` notice + `noticeYearIndex 1`; timely notice sets `renewalRefusedYearIndex 0` and no renewal |
+| HP-03 | High | Implemented and verified (already enforced in current tree) | `tools/registry/leases.ts#terminate_lease`; `tools/registry/land-auctions.ts#bid_on_land_auction` | HP-03 test: active lease → `ALREADY_HELD`; terminate → parcel released; day-250 rent auction wins, creates parcel, field and lease |
+| HP-04 | High | Implemented and verified (already enforced in current tree) | `tools/registry/leases.ts` (`create_lease`, `buy_land`, `settle_negotiated_lease`); `tools/registry/land-auctions.ts#fieldForParcel`; `engine/scenario.ts` opening field | HP-04 test: sell then re-lease `home_place_40`; field carries `home_yard` + `hopper` |
+| HP-05 | Medium | Implemented and verified (already enforced in current tree) | `engine/observe-alerts.ts#namedDeadlines` (`lease:<id>:notice`/`lease:<id>:renewal`), `engine/observe-views.ts` deadlines | HP-05 test: day 182 deadline `lease:home_place_40:notice` with `enablingTool: give_lease_notice`; clears after filing |
+| HP-06 | Medium | Implemented and verified (already enforced in current tree) | `tools/registry/leases.ts#get_lease_status` (`annualRentCentsPerAcre`, `catalogAnnualRentCentsPerAcre`, `rentDiscountFactor`); `engine/scenario.ts#STARTING_LEASE_ANNUAL_RENT_FACTOR` (published 0.12) | HP-06 test: 108,000 annual = 2,700/ac, catalog 22,500/ac, discount factor 0.12 |
+| HP-07 | Medium | Implemented and verified | `tools/registry/observability.ts` get_field_status `parcelFeatureDetails` (home_yard/shed/hopper → structure id + tool) | HP-07/HP-17 test: hopper → `repair_structure` / `grain_bin_hopper`; shed → `repair_structure` / `machine_shed`; plain parcel exposes no details |
+| HP-08 | Medium | Implemented and verified (already enforced in current tree) | `engine/lender.ts#syncLandMortgageBalances`; called from `engine/finance.ts`, `engine/scoring.ts` | Source-verified; existing regression `tests/unit/entity-readiness/land-dads-place-240.test.ts` DP-01 |
+| HP-09 | Low | Implemented and verified (already enforced in current tree) | `tools/registry.ts#REQUIRED_TOOL_ARGS` (`sell_land: [['parcelId','parcel_id']]`) | HP-09 test: empty → `VALIDATION_ERROR`; unknown id → `UNKNOWN_PARCEL` |
+| HP-10 | Low | Implemented and verified | `tools/registry/land-auctions.ts` get_land_auctions rent lot now publishes the gate reserve as `rentCentsPerAcre` | HP-10 test: every rent lot's `rentCentsPerAcre === reserveCentsPerAcre` |
+| HP-11 | Low | Closed by documentation check | `lat.md/scoring.md` already describes soil-quality NAV as field soil N/P/K + compaction + stone, not yard features | No source change required; no false claim in lat.md |
+| HP-12 | Low | Closed by documentation check | trafficability reasons remain `frozen`/`saturated`/`trafficable`; crusting is stand `crustLossPct`; lat.md makes no opposite claim | No source change required |
+| HP-13 | Low | Closed by documentation check | `lat.md/land-water.md` documents `withPlantingHistoryQuality` as advisory/production-uncalled and `plantingRotationQuality` as the live establishment factor | No source change required |
+| HP-14 | Low | Closed by documentation check | `lat.md/land-water.md` / `engine/scenario.ts` state zones are unconditional; no false claim in docs | No source change required |
+| HP-15 | Low | Closed by documentation check | Agronomy is the sole writer of drained water (`agronomy-field-weather.ts`); `drainageNightEffects` `drainedMm` is advisory; docs describe the agronomy writer | No source change required |
+| HP-16 | Low | Implemented and verified (already enforced in current tree) | `engine/automation.ts#advanceDrainageNight` no longer adds `TILE_CONDITION_DECAY_PER_YEAR` back; day-1 maintenance charge does not cancel wear | Source-verified; `lat.md/land-water.md` documents the persisted decay |
+| HP-17 | Low | Implemented and verified (same change as HP-07) | `tools/registry/observability.ts` feature-driven enabling tool + structure id per parcel feature | HP-07/HP-17 test |
+| HP-18 | Medium | Blocked (environment-limited) | verification process | 30-day `end_phase wake_in_days=30` fixed-seed probe killed at 120 s; 365-day probe killed at 240 s; 1-day (4-tick) fixed-seed probe passed with invariants (`seed home-place-audit-01`, clock 0/2/morning, navCents 22,060,614) |
+
+### Intentional behavior change (HP-01)
+
+- The opening `home_place_40` buyout quote is now a parcel-local catalog basis
+  (`buyout_price_cents_per_acre: 220000`) instead of another parcel's minimum
+  (180,000): price 8,800,000, closing 176,000, total 8,976,000. `quoteSource`
+  changes from `catalog_minimum_published_price` to
+  `catalog_parcel_buyout_quote`. A catalog with no local buyout basis returns
+  `NOT_FOR_SALE` rather than falling back to another parcel's minimum.
+- The catalog JSON edited (`parcels.json`) changes the catalog content hash; the
+  committed `tests/golden/canary-hashes.ts` `NOOP_GOLDEN_CATALOG_HASH` is now
+  stale and was not regenerated (golden regeneration was out of scope). The
+  opening state also carries pre-existing shared-tree changes from parallel
+  workers, so golden comparability is already shifted; no reference-year
+  artifact was regenerated.
+
+### Environment-limited beware / shared-tree noise
+
+- `bun run types` did not finish within 240 s and was killed (shared-tree
+  noise + full-repo type graph); scoped `bunx biome check` on touched files is
+  clean apart from one pre-existing `observability.ts` format line and
+  pre-existing unused-import warnings outside the touched region.
+- `tests/unit/land-fixes-auctions-observation.test.ts` currently fails its two
+  synthetic-field tests with `INVARIANT_VIOLATION: field F-901/F-902 gridRef is
+  invalid` caused by another worker's strict gridRef invariant (the test copies
+  F-001's `gridRef` onto a new field id) — unrelated to this report's changes.
+- `tests/unit/agent-sales-readiness-v2-structure-land-sale-farmer.test.ts`
+  fails one structures-ledger assertion due to another worker's opening
+  structures capitalisation change; unrelated to this report's changes.

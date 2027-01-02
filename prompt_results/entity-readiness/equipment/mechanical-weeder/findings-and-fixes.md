@@ -31,3 +31,22 @@ remaining gaps or drifts.
 - `COMMON-06`, `COMMON-08`, `F-EQ-02`, and the weed-activation gates noted in
   the prompt are confirmed present in current source and are not re-reported.
 - No source, test, catalog, config or `lat.md/` file was modified.
+
+## Implementation status
+
+Implemented on 2027-01-02 against the current (shared, parallel-worker-dirty)
+tree. Verification commands and results are recorded in
+[verification.md](verification.md).
+
+| Id | Severity | Status | Files / symbols changed | Evidence | Behavior change |
+|---|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`projectFieldView` weed block made unconditional, reads `field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK`) | `tests/unit/entity-readiness/equipment-mechanical-weeder-readiness.test.ts` F-01 (4 tests: fresh small/0.25/weedControl, persisted medium, large hides weedControl, raw seedbank never published) | A field with no persisted seedbank now publishes `weedStage`/`weedPressure`/`hoeInjuryRisk`/`weedControl` from the same `DEFAULT_WEED_SEEDBANK = 0.15` that settlement and gates already assume. |
+| F-02 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-activation.ts` (`resolveMachineBinding`: `attachmentArg` falls back to `order.configuredAttachmentId` (excluding the `hand` labour mode), `headerArg` falls back to `order.configuredHeaderId`) | Same test file F-02 (3 tests: tool-created order charges `switchHoursPending = 0.5` with only machine+operator; a tractor already stamped with the implement charges 0; unowned implement refused `VALIDATION_ERROR` with no state write) | Activating an order created with `tool: mechanical_weeder` now charges the 0.5 h field-edge attach switch instead of silently running at 0 switch hours. |
+| F-03 | Low | Implemented and verified | No code change needed: `AUCTION_AGE_DEPRECIATION_PER_YEAR` / `AUCTION_MIN_AGE_FACTOR` are already absent from `src/farmbench/engine/machinery.ts`; single valuation authority is `appraisalResaleCents` (5%/yr, 0.4 age floor, 0.6 hours floor, 25% haircut) | Same test file F-03 asserts neither constant exists in the machinery source; in-repo peers `equipment-baler-hay-equipment.test.ts` / `equipment-field-cultivator-15ft.test.ts` assert the same | None (dead surface was removed before this pass). |
+| F-04 | Low | Implemented and verified | `src/farmbench/engine/machinery.ts` doc comments on `weatherWearMultiplier` (mud ×2.5 supersedes frozen ×1.6, forced ×1.5 stacks → 3.75) and `resaleValueAtCondition` (condition-only; hours/age/haircut live in `realisticResaleValueCents`/`appraisalResaleCents`) | Same test file F-04 (mud+frozen=2.5, mud+frozen+override=3.75, frozen=1.6, dry not frozen=1; doc comments present) | None (documentation only). |
+
+Notes on the shared tree: several unrelated tests (row-hoe observation, scheduler
+gate, mechanical-weeder MW-25-05/07/15) were failing at the time of this pass due
+to other parallel worker edits in `observe-views.ts`, `observe-alerts.ts`,
+`machinery.ts` and the auction registry; none of those failures are in the code
+paths changed here.

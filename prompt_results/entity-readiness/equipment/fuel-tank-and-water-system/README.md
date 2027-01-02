@@ -4,9 +4,15 @@ Source-first audit of `prompts/plan-prompt/equipment-37-fuel-tank-and-water-syst
 
 ## Verdict
 
-**Partially functional** — the two utilities are distinct persisted structures, and the diesel quote ladder, 5 L reserve, next-morning delivery, freeze fraction, heated troughs, storm/flood damage, condition-priced sale, NAV and invariants all have live source paths. Several gates are materially degraded: the yard tank is not gated by the persisted `fuel_tank` (a sold tank can still schedule a delivery and then crash the tick invariant), the water system only fails at condition 0 instead of the shared 20-point failure threshold and its condition does not derate supply, the published `repair_structure` path is blocked for the opening utilities until a loader construct order exists, stock-water fill is free, and the observation freeze readout is stale/persisted rather than weather-derived.
+**Implemented and verified (2027-01-02)** — every finding the original audit raised is now enforced in the shared engine and covered by the entity regression suite (25 tests). The `fuel_tank` structure now gates yard refuel and delivery capacity, `water_system` fails at the shared 20-point threshold and derates supply, opening utilities are repairable through `repair_structure`, `get_structure_status` publishes the net sale quote, stock-water fill carries a published pumping fee and heaters post nightly energy, observations publish the live tank/water status, the water prerequisite names `repair_structure`, the leak notice matches the persisted settlement, and the leak litrel authority is unified. See "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md) for per-finding file and test evidence.
 
-- Technical support: implemented and wired on the main loop, with the gaps above. Evidence is **source-verified** plus a limited in-process source evaluation; no fixed-seed dispatcher probe was executed.
+The original audit record below is retained verbatim for history.
+
+### Original audit verdict (2026-12-29, pre-implementation)
+
+**Partially functional** — the two utilities are distinct persisted structures, and the diesel quote ladder, 5 L reserve, next-morning delivery, freeze fraction, heated troughs, storm/flood damage, condition-priced sale, NAV and invariants all have live source paths. Several gates were materially degraded: the yard tank was not gated by the persisted `fuel_tank` (a sold tank could still schedule a delivery and then crash the tick invariant), the water system only failed at condition 0 instead of the shared 20-point failure threshold and its condition did not derate supply, the published `repair_structure` path was blocked for the opening utilities until a loader construct order exists, stock-water fill was free, and the observation freeze readout was stale/persisted rather than weather-derived.
+
+- Technical support: implemented and wired on the main loop, with the gaps above. Evidence was **source-verified** plus a limited in-process source evaluation; no fixed-seed dispatcher probe was executed.
 - Economic result: **not re-probed**. No 365-day fixed-seed year was simulated. Source-derived arithmetic only (see [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)).
 
 ## Evidence classes used

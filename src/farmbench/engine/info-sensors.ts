@@ -1,5 +1,6 @@
 /** Defines purchasable observation hardware and its published fidelity benefit. */
 
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   addInfoDays,
   type InfoDate,
@@ -43,7 +44,7 @@ export const SENSOR_CATALOG: readonly SensorDefinition[] = [
     lifetimeDays: 1_825,
     noiseMultiplier: 0.72,
     description:
-      'Field rainfall and canopy-wetness observations with a modest noise reduction.',
+      'Field rainfall and canopy-wetness observations that sharpen moisture, pest, weed and stand scouting and the field moisture reading behind irrigation advice.',
   },
   {
     id: 'soil_moisture_probe',
@@ -67,7 +68,7 @@ export const SENSOR_CATALOG: readonly SensorDefinition[] = [
     lifetimeDays: 3_650,
     noiseMultiplier: 0.6,
     description:
-      'Per-pass yield and stand observations; makes strip-trial results more precise.',
+      'Per-pass yield observation with a tighter published error band, plus narrower strip-trial confidence bands and tighter pest, weed, stand and moisture scouting.',
   },
   {
     id: 'farm_weather_station',
@@ -98,6 +99,63 @@ export const SENSOR_CATALOG: readonly SensorDefinition[] = [
 const SENSOR_BY_ID: ReadonlyMap<string, SensorDefinition> = new Map(
   SENSOR_CATALOG.map((sensor) => [sensor.id, sensor]),
 );
+
+/**
+ * One authority for which catalog sensor kinds improve each scouting focus.
+ * Purpose: scouting visits, irrigation advice and the published `get_sensors`
+ * readout must agree on whether a field sensor covers moisture; an inline list
+ * in any one caller silently dropped the rain gauge from a moisture visit.
+ * Owner: engine/info-sensors.ts. Sync: `sensorKindsForFocus` and the
+ * moisture-sensor test in `engine/sensor-irrigation.ts` read this map.
+ */
+export const SENSOR_FOCUS_KINDS: Readonly<
+  Record<ScoutingFocus, readonly SensorKind[]>
+> = {
+  pest: ['field_sensor'],
+  weed: ['field_sensor'],
+  stand: ['field_sensor'],
+  nutrient: ['soil_probe'],
+  moisture: ['weather_station', 'soil_probe', 'field_sensor'],
+};
+
+/**
+ * One authority mapping a catalog sensor id to the public `SensorState.kind`
+ * that mirrors it. Purpose: `toSensorState` and `sensorResidualCents` must not
+ * invent kind strings that are absent from the sensing seam invariant, and the
+ * rain gauge's mirrored `soil_moisture` role must be an explicit row rather
+ * than a coincidental kind value.
+ */
+export const SENSOR_STATE_KIND_BY_CATALOG_ID: Readonly<
+  Record<string, SensorState['kind']>
+> = {
+  rain_gauge: 'soil_moisture',
+  soil_moisture_probe: 'soil_probe',
+  yield_monitor: 'yield_monitor',
+  farm_weather_station: 'weather_station',
+  market_terminal: 'imagery',
+};
+
+/** Maps a catalog sensor record to the mirrored public `SensorState.kind`. */
+export function sensorStateKindForCatalog(sensor: {
+  readonly sensorId: string;
+  readonly kind: string;
+}): SensorState['kind'] {
+  const mapped = SENSOR_STATE_KIND_BY_CATALOG_ID[sensor.sensorId];
+  if (mapped !== undefined) return mapped;
+  if (sensor.kind === 'weather_station') return 'weather_station';
+  if (sensor.kind === 'soil_probe') return 'soil_probe';
+  if (sensor.kind === 'market_terminal') return 'imagery';
+  return 'yield_monitor';
+}
+
+/** Whether a catalog sensor id covers the moisture reading. */
+export function catalogSensorCoversMoisture(
+  sensorId: string,
+): boolean | undefined {
+  const definition = SENSOR_BY_ID.get(sensorId);
+  if (definition === undefined) return undefined;
+  return SENSOR_FOCUS_KINDS.moisture.includes(definition.kind);
+}
 
 export function publishedSensorNoiseMultiplier(
   sensorId: string,
@@ -156,12 +214,15 @@ export function createInstalledSensor(input: {
   if (!sensorAppliesToField(sensor, input.fieldId, input.farm)) {
     throw new RangeError(`${sensor.id} requires a valid field assignment`);
   }
+  // A farm-wide device has no field scope; storing a caller's field id here
+  // would make the install look field-bound and refuse its own replacement.
+  const fieldId = sensor.coverageAcres === null ? null : input.fieldId;
   const expires = addInfoDays(input.installedAt, sensor.lifetimeDays);
   return {
     id: input.id,
     sensorId: sensor.id,
     kind: sensor.kind,
-    fieldId: input.fieldId,
+    fieldId,
     installedAt: input.installedAt,
     expiresYearIndex: expires.yearIndex,
     expiresDay: expires.day,
@@ -238,12 +299,83 @@ export function duplicateActiveSensor(
   );
 }
 
+/** Clamps a bounded index to the unit interval. */
+function clampUnit(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+/**
+ * Share of a field one sensor's published coverage reaches, 0..1.
+ * Purpose: `coverageAcres` is published on every catalog row, so a 60-acre
+ * probe cannot deliver its full noise cut across a 200-acre field. Farm-wide
+ * devices (`coverageAcres === null`) and callers that do not know the field
+ * size keep the full share. Owner: engine/info-sensors.ts.
+ */
+export function sensorCoverageShare(
+  coverageAcres: number | null | undefined,
+  fieldAcres: number | undefined,
+  farmWide: boolean,
+): number {
+  if (farmWide) return 1;
+  if (
+    coverageAcres === null ||
+    coverageAcres === undefined ||
+    !Number.isFinite(coverageAcres) ||
+    coverageAcres <= 0
+  ) {
+    return 1;
+  }
+  if (
+    fieldAcres === undefined ||
+    !Number.isFinite(fieldAcres) ||
+    fieldAcres <= 0
+  ) {
+    return 1;
+  }
+  return Math.max(0, Math.min(1, coverageAcres / fieldAcres));
+}
+
+/** Noise multiplier one sensor's service tells the band, scaled by coverage. */
+export function coverageScaledNoise(
+  serviceNoise: number,
+  coverageShare: number,
+): number {
+  const noise = clampUnit(serviceNoise);
+  const share = clampUnit(coverageShare);
+  return 1 - (1 - noise) * share;
+}
+
+/**
+ * Combines a catalog noise multiplier with the live service state of the same
+ * unit. Purpose: the installed record carries only the fresh catalog baseline,
+ * while drift and accuracy are accrued nightly in the sensing mirror; without
+ * this the weather band never widens for the drift notice the agent is billed
+ * to clear. Owner: engine/info-sensors.ts. Sync: the irrigation advice curve
+ * in engine/sensor-irrigation.ts reads the same helper.
+ */
+export function sensorServiceNoiseMultiplier(
+  baselineNoise: number,
+  service: { readonly drift?: number; readonly accuracy?: number } | undefined,
+): number {
+  const baseline = clampUnit(baselineNoise);
+  if (service === undefined) return baseline;
+  const drift = clampUnit(service.drift ?? 0);
+  const accuracy = clampUnit(service.accuracy ?? 1 - baseline);
+  const accuracyFactor =
+    baseline <= 0 ? 1 : Math.max(0.15, Math.min(1, (1 - accuracy) / baseline));
+  // Drift only widens the band: the catalog multiplier is the fresh baseline,
+  // never a floor that a paid recalibration could return to forever.
+  return Math.max(0.15, Math.min(1, baseline * (1 + drift) * accuracyFactor));
+}
+
 /** Returns the combined noise multiplier from sensors of the supplied kinds. */
 export function sensorNoiseMultiplier(
   sensors: readonly InstalledSensor[] | undefined,
   kinds: readonly SensorKind[],
   fieldId: string | null,
   current: InfoDate,
+  serviceSensors?: readonly SensorState[],
+  fieldAcres?: number,
 ): number {
   let multiplier = 1;
   const seen = new Set<string>();
@@ -253,7 +385,16 @@ export function sensorNoiseMultiplier(
     const key = `${sensor.sensorId}:${sensor.fieldId ?? '*'}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    multiplier *= sensor.noiseMultiplier;
+    const service = serviceSensors?.find((entry) => entry.id === sensor.id);
+    const share = sensorCoverageShare(
+      sensor.coverageAcres,
+      fieldAcres,
+      sensor.fieldId === null,
+    );
+    multiplier *= coverageScaledNoise(
+      sensorServiceNoiseMultiplier(sensor.noiseMultiplier, service),
+      share,
+    );
   }
   return Math.max(0.15, Math.min(1, multiplier));
 }
@@ -262,14 +403,7 @@ export function sensorNoiseMultiplier(
 export function sensorKindsForFocus(
   focus: ScoutingFocus,
 ): readonly SensorKind[] {
-  if (focus === 'nutrient') return ['soil_probe'];
-  if (focus === 'moisture') {
-    return ['weather_station', 'soil_probe', 'field_sensor'];
-  }
-  if (focus === 'pest' || focus === 'weed' || focus === 'stand') {
-    return ['field_sensor'];
-  }
-  return [];
+  return SENSOR_FOCUS_KINDS[focus] ?? [];
 }
 
 /** Returns the observation-noise multiplier for a scouting focus. */
@@ -278,12 +412,16 @@ export function scoutingSensorMultiplier(
   focus: ScoutingFocus,
   fieldId: string,
   current: InfoDate,
+  serviceSensors?: readonly SensorState[],
+  fieldAcres?: number,
 ): number {
   return sensorNoiseMultiplier(
     sensors,
     sensorKindsForFocus(focus),
     fieldId,
     current,
+    serviceSensors,
+    fieldAcres,
   );
 }
 
@@ -291,16 +429,30 @@ export function scoutingSensorMultiplier(
 export function weatherSensorMultiplier(
   sensors: readonly InstalledSensor[] | undefined,
   current: InfoDate,
+  serviceSensors?: readonly SensorState[],
 ): number {
-  return sensorNoiseMultiplier(sensors, ['weather_station'], null, current);
+  return sensorNoiseMultiplier(
+    sensors,
+    ['weather_station'],
+    null,
+    current,
+    serviceSensors,
+  );
 }
 
 /** Returns the price-observation noise multiplier from market hardware. */
 export function marketSensorMultiplier(
   sensors: readonly InstalledSensor[] | undefined,
   current: InfoDate,
+  serviceSensors?: readonly SensorState[],
 ): number {
-  return sensorNoiseMultiplier(sensors, ['market_terminal'], null, current);
+  return sensorNoiseMultiplier(
+    sensors,
+    ['market_terminal'],
+    null,
+    current,
+    serviceSensors,
+  );
 }
 
 /**
@@ -319,32 +471,120 @@ export function sensorSettlementEffect(
 /**
  * Residual value of a public sensor kind, derived from the same catalog that
  * `buy_sensor` debits. Valuation must price an installed sensor at or below its
- * purchase cost so buying one cannot mint net asset value.
+ * purchase cost so buying one cannot mint net asset value. A caller that names
+ * an unknown catalog id gets 0 rather than a sibling device's price.
  */
 export function sensorResidualCents(kind: string, sensorId?: string): number {
   if (sensorId !== undefined) {
     const matched = SENSOR_CATALOG.find((entry) => entry.id === sensorId);
-    if (matched !== undefined) return matched.costCents;
+    return matched === undefined ? 0 : matched.costCents;
   }
-  if (kind === 'field_sensor' || kind === 'yield_monitor') {
-    const byKind = SENSOR_CATALOG.filter((entry) => entry.kind === kind);
-    if (byKind.length > 0) {
-      return byKind.reduce(
-        (total, entry) => Math.min(total, entry.costCents),
-        Number.POSITIVE_INFINITY,
-      );
-    }
+  // A catalog kind (e.g. `field_sensor`) prices at the cheapest device of that
+  // kind so a fallback can never exceed the purchase cost.
+  const byKind = SENSOR_CATALOG.filter((entry) => entry.kind === kind);
+  if (byKind.length > 0) {
+    return byKind.reduce(
+      (total, entry) => Math.min(total, entry.costCents),
+      Number.POSITIVE_INFINITY,
+    );
   }
-  const catalogId: Record<string, string> = {
-    soil_moisture: 'soil_moisture_probe',
-    soil_probe: 'soil_moisture_probe',
-    weather_station: 'farm_weather_station',
-    market_terminal: 'market_terminal',
-    imagery: 'market_terminal',
-    yield_monitor: 'yield_monitor',
-    field_sensor: 'rain_gauge',
+  // Mirror kinds resolve through the same mapping `toSensorState` uses, so the
+  // fallback cannot drift onto a kind absent from the sensing seam invariant.
+  const catalogId = Object.entries(SENSOR_STATE_KIND_BY_CATALOG_ID).find(
+    ([, stateKind]) => stateKind === kind,
+  )?.[0];
+  if (catalogId === undefined) return 0;
+  return sensorDefinition(catalogId).costCents;
+}
+
+/**
+ * Base half-width of the per-pass field yield observation, in percent of the
+ * projected yield. Purpose: the yield monitor's advertised capability is a
+ * tighter yield view, so the observation band must be a published multiple of
+ * the installed field-sensor noise multiplier rather than a fixed number.
+ * Owner: engine/info-sensors.ts. Sync: `observeFieldYieldPerAcre` is the one
+ * yield-observation authority; calls read `sensorNoiseMultiplier` over
+ * `['field_sensor']` with the field's acres so coverage applies.
+ */
+export const YIELD_OBSERVATION_BASE_ERROR_PCT = 10;
+
+/**
+ * One noisy per-pass yield reading for a field. The value is a uniform draw
+ * inside the published band around the engine's projected yield, never the
+ * engine truth itself, so a yield monitor narrows the band without leaking the
+ * canonical settlement yield.
+ */
+export interface FieldYieldObservation {
+  readonly fieldId: string;
+  readonly yieldPerAcre: number;
+  readonly errorBandPerAcre: number;
+  readonly errorBandPct: number;
+  readonly noiseMultiplier: number;
+  readonly sensorIds: readonly string[];
+  readonly basis: 'projected-harvest-yield';
+  readonly settlementInput: false;
+  readonly enablingTool: 'buy_sensor';
+}
+
+/** Rounds a non-negative yield figure to two decimals. */
+function roundYield(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Builds the per-pass yield observation for one field. Purpose: publish a noisy
+ * reading of the projected harvest yield whose band is narrowed by active
+ * field sensors (the yield monitor among them), so the monitor's advertised
+ * yield benefit is a real observation instead of stripped-trial-only noise.
+ * Owner: engine/info-sensors.ts. Sync: `get_field_harvest_outlook` publishes
+ * this block; the canonical yield is passed in, never re-derived here.
+ */
+export function observeFieldYieldPerAcre(input: {
+  readonly fieldId: string;
+  readonly canonicalYieldPerAcre: number;
+  readonly sensors: readonly InstalledSensor[] | undefined;
+  readonly current: InfoDate;
+  readonly seed: string;
+  readonly serviceSensors?: readonly SensorState[];
+  readonly fieldAcres?: number;
+}): FieldYieldObservation {
+  const canonical = Number.isFinite(input.canonicalYieldPerAcre)
+    ? Math.max(0, input.canonicalYieldPerAcre)
+    : 0;
+  const noiseMultiplier = sensorNoiseMultiplier(
+    input.sensors,
+    ['field_sensor'],
+    input.fieldId,
+    input.current,
+    input.serviceSensors,
+    input.fieldAcres,
+  );
+  const sensorIds = activeSensors(input.sensors, input.current)
+    .filter(
+      (sensor) =>
+        sensor.kind === 'field_sensor' &&
+        (sensor.fieldId === null || sensor.fieldId === input.fieldId),
+    )
+    .map((sensor) => sensor.sensorId);
+  const bandPct = YIELD_OBSERVATION_BASE_ERROR_PCT * noiseMultiplier;
+  const band = canonical * (bandPct / 100);
+  const phase = rngPhaseCoordinate(
+    input.current.yearIndex,
+    'observe',
+    'yield-observation',
+    input.fieldId,
+  );
+  const draw = uniform(input.seed, 'advice', input.current.day, phase, 0);
+  const observed = Math.max(0, canonical + (draw * 2 - 1) * band);
+  return {
+    fieldId: input.fieldId,
+    yieldPerAcre: roundYield(observed),
+    errorBandPerAcre: roundYield(band),
+    errorBandPct: Math.round(bandPct * 10) / 10,
+    noiseMultiplier: Math.round(noiseMultiplier * 1000) / 1000,
+    sensorIds,
+    basis: 'projected-harvest-yield',
+    settlementInput: false,
+    enablingTool: 'buy_sensor',
   };
-  const id = catalogId[kind];
-  if (id === undefined) return 0;
-  return sensorDefinition(id).costCents;
 }

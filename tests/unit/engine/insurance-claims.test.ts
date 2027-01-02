@@ -487,9 +487,10 @@ describe('insurance settlement authority', () => {
       acres: 5,
       documents: [...DISASTER_AID_DOCUMENT_IDS],
     });
+    expect(amended).toBe(first);
     const filing = aidFilingFor(amended, 'drought', run.state.clock.yearIndex);
     expect(filing?.filedDay).toBe(40);
-    expect(filing?.acres).toBe(5);
+    expect(filing?.acres).toBe(10);
   });
 
   test('the recovery cap is keyed by event and year, not caller field ids', async () => {

@@ -276,7 +276,9 @@ describe('infrastructure failure recovery', () => {
   });
 
   test('pasture rejection names the registered repair tool', () => {
-    const state = withFailedAsset();
+    // Pasture access is gated by the access assets (fence/gate), not by a
+    // pump, so this exercises a failed gate.
+    const state = withFailedAsset('gate');
     const result = validatePastureAssignment(state, FIELD, 1);
     expect(result.ok).toBe(false);
     expect(result.code).toBe('PASTURE_ASSET_FAILED');

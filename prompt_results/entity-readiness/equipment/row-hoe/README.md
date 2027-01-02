@@ -20,19 +20,21 @@ claim below is `source-verified` (static code reading) unless marked
 
 ## Overall verdict
 
-**Partially functional** — source-verified only.
+**Functional — implementation verified by targeted tests.**
 
 - Technical support: the end-to-end loop exists in current source from catalog
   entry → cash/lease acquisition → 75 hp tractor + 6.1 m hoe binding → `weed`
   work order → weather/trafficability gates → fuel reserve → wear/service/
   breakdown → repair → lay-up/cold exposure → seedbank/injury settlement →
-  resale/auction/NAV/invariants. Source-only defects remain (see
-  [findings-and-fixes.md](findings-and-fixes.md)): the `weed` operation is absent
-  from `SPECIALTY_FOR_OPERATION` (F-01), the 0.5 h attach switch is not charged
-  when the implement is supplied only through the work order's `tool` argument
-  (F-02), row-width/depth are not exposed as hoe settings (F-03), and the
-  advertised 4 %/yr auction age curve is a dead legacy constant whose age is
-  never derived for a row hoe (F-04).
+  resale/auction/NAV/invariants. All five source-only findings from the
+  2026-12-29 pass are now implemented and verified by
+  `tests/unit/entity-readiness/equipment-row-hoe-fixes.test.ts` (11 pass / 0 fail):
+  F-01 (`weed` → `machine_operator` specialty + PPE gate), F-02 (0.5 h attach
+  switch charged from the order's `configuredAttachmentId`), F-03
+  (`rowSpacingM`/`workingDepthM` settings + width/field/depth gates), F-04
+  (acquisition date stamped on every purchase/lease, age drives auction), F-05
+  (weed decision band always disclosed). See
+  [findings-and-fixes.md](findings-and-fixes.md) "Implementation status".
 - Economic result: **not re-probed**. No fixed-seed 365-day run was executed, so
   row-hoe profitability is not claimed. Generic reference profitability does not
   establish this entity.
@@ -46,7 +48,8 @@ claim below is `source-verified` (static code reading) unless marked
 | Source symbols resolved | 42 anchors checked, 0 missing |
 | `lat.md` references | 12 referenced files present; 0 unresolved |
 | Runtime probe | not performed (no operator authorization) |
-| `bun test` / full check chain | not run (per audit instructions) |
+| Targeted tests (implementation pass) | `bun test tests/unit/entity-readiness/equipment-row-hoe-fixes.test.ts` → 11 pass / 0 fail |
+| Related regressions (implementation pass) | `workers-machine-operator-specialty.test.ts` 40 pass / 0 fail; `weeds-weed-seedbank.test.ts` 12 pass / 0 fail |
 
 ## Post-remediation notes re-verified as resolved
 

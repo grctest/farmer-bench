@@ -182,14 +182,14 @@
   },
   {
     "name": "deposit_futures_margin",
-    "description": "Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline.",
+    "description": "Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline. Pass depositId to make the transfer idempotent: a retry with the same depositId posts nothing and returns the current margin.",
     "domain": "markets",
     "action": "deposit_futures_margin",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "deposit_futures_marginInput",
-      "description": "Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline.",
+      "description": "Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline. Pass depositId to make the transfer idempotent: a retry with the same depositId posts nothing and returns the current margin.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -205,6 +205,17 @@
         },
         "callPct": {
           "type": "number"
+        },
+        "deposit_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "once_key": {
+          "type": "string",
+          "maxLength": 65536
         },
         "openBreaches": {
           "type": "string",
@@ -490,6 +501,14 @@
           "type": "number"
         },
         "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "processorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "processor_id": {
           "type": "string",
           "maxLength": 65536
         },
@@ -876,6 +895,18 @@
         "qty": {
           "type": "number",
           "minimum": 0
+        },
+        "variety": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "varietyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "variety_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",

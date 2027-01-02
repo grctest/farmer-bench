@@ -107,6 +107,18 @@ export interface InventoryLotState {
   lastWetHoursPriced?: number;
   wetHoldingHours?: number;
   wetHoldingLimitHours?: number;
+  /**
+   * Pre-drying wet-holding snapshot. Purpose: drying removes the live wet
+   * clock (a dry lot must stop paying wet-bin spoilage), but the mycotoxin
+   * risk accumulated before drying must still cap the sale grade (GD-07).
+   * Owner: drying; Sync: written once by `dryGrainLot`, read by
+   * `ownMycotoxinRiskIndexForCoStorage`.
+   */
+  dryingRiskSnapshot?: {
+    readonly moisturePct: number;
+    readonly grainTemperatureC: number;
+    readonly wetHoldingHours: number;
+  };
   moisturePct?: number | null;
   testWeight?: number | null;
   /**
@@ -303,6 +315,13 @@ export interface InventoryLotState {
    * `L-<order id>`, so one lookup reaches every descendant after a partial unload.
    */
   readonly grainTankRemainderOf?: string;
+  /**
+   * Truck machine currently carrying this lot after an `unload_grain` to a
+   * truck. Purpose: a truck load is neither a bin nor a combine-tank onboard
+   * lot, so this stamp keeps it out of the onboard set while a `haul_grain`
+   * order can still pick the lot up by id. Owner: machinery logistics.
+   */
+  readonly truckLoadMachineId?: string;
 }
 
 /** Crop-specific handling and storage state for an inventory lot. */
@@ -311,6 +330,20 @@ export interface InventoryStorageQualityState {
   readonly cropId?: string;
   /** Curing/holding days completed before storage. */
   readonly curingDays?: number;
+  /**
+   * Days of the post-harvest cure completed (0..curingDays). Purpose: the
+   * 13-16 C wound-healing cure is a clock, not a static harvest stamp, so the
+   * Night pass advances it and the storage readouts disclose the phase.
+   * Owner: crop quality; Sync: written by `advanceStoredCropQuality`.
+   */
+  readonly cureElapsedDays?: number;
+  /**
+   * Absolute day ordinal (`yearIndex * 365 + day`) the cure completes.
+   * Purpose: lets the storage view say when curing finishes without
+   * recomputing the calendar from storedDay. Owner: crop quality; Sync:
+   * written with `cureElapsedDays`.
+   */
+  readonly curedAtOrdinal?: number;
   /** Storability index 0..1 (potato/root crops); higher holds longer. */
   readonly storability?: number;
   /** Cumulative storage loss share 0..1. */
@@ -343,6 +376,14 @@ export interface InventoryStorageQualityState {
   /** First day the lot entered storage. */
   readonly storedYearIndex?: number;
   readonly storedDay?: number;
+  /**
+   * Calendar day the lot was lifted. Purpose: the decay/holding clock starts
+   * at cellaring, not harvest, so field-to-store lag stays visible without
+   * charging the storage window. Absent on legacy lots. Owner: storage; Sync:
+   * stamped by `store_root_crop` when it restamps `storedYearIndex`.
+   */
+  readonly harvestYearIndex?: number;
+  readonly harvestDay?: number;
   /**
    * Grade the lot carried when it entered storage. Purpose: lets drying recover
    * at most one age-lost ladder step without upgrading a harvest-grade lot that
@@ -404,4 +445,12 @@ export interface InventoryStorageQualityState {
    * `flowerQuality` and bounded to a non-negative safe integer.
    */
   readonly lastFlowerDecayOrdinal?: number;
+  /**
+   * Ordinal of the last Night sugar/tare clamp-decay pass. Purpose: sugar and
+   * tare decay are applied only incrementally, so a repeated Night tick cannot
+   * compound the full elapsed-day decrement onto already-decayed values.
+   * Owner: crop quality; Sync: written by `advanceStoredCropQuality` and
+   * bounded to a non-negative safe integer.
+   */
+  readonly lastSugarDecayOrdinal?: number;
 }

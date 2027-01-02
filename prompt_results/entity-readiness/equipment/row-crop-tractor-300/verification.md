@@ -36,8 +36,8 @@ Command basis: `rg -c "<symbol>" src/farmbench --glob '*.ts'` plus direct export
 | `src/farmbench/engine/calibration.ts#overlapWastePct` | yes | yes | yes | 3 |
 | `src/farmbench/engine/calibration.ts#unevenEmergencePenaltyPct` | yes | yes | yes | 7 |
 | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes | 7 |
-| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes | no (module-private, live internal caller) | 2 |
-| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | no (module-private, live internal caller) | 2 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes | yes | 2 |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | yes | 2 |
 | `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` | yes | yes | yes | 19 |
 | `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | yes | 9 |
 | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | yes | yes | yes | 3 |
@@ -51,8 +51,8 @@ Command basis: `rg -c "<symbol>" src/farmbench --glob '*.ts'` plus direct export
 | `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 3 |
 | `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 7 |
 | `src/farmbench/engine/machinery.ts#travelSpeedKphFor` | yes | yes | yes | 5 |
-| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | no (module-private, live internal caller) | 2 |
-| `src/farmbench/engine/machinery-system.ts#applyDeliveryNotices` | yes | yes | no (module-private, live internal caller) | 2 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | yes | 2 |
+| `src/farmbench/engine/machinery-system.ts#applyDeliveryNotices` | yes | yes | yes | 2 |
 
 ## Summary
 
@@ -114,9 +114,10 @@ Command basis: `rg -c "<symbol>" src/farmbench --glob '*.ts'` plus direct export
 
 ## Runtime verification
 
-- Fixed-seed dispatcher probe: **not performed** (no operator authorisation).
-- Claimed runtime behaviour is therefore marked `source-verified` or `committed-artifact` only; no `runtime-probed` claims are made.
-- Committed regression suite inspected: `tests/unit/entity-readiness/equipment-row-crop-tractor-300.test.ts` (427 lines, covers F01-F12 of a prior round). It was read, not executed.
+- Fixed-seed dispatcher probe: **not performed** (out of scope for this pass).
+- Targeted entity implementation suite: **executed and passing** — `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-300-impl.test.ts` (11 pass, 0 fail). It covers F-01 breakdown downtime (5/2 days), F-02 removed auction constants, F-03 exported machinery-system helpers, F-04 pre-purchase catalogue disclosure, F-05 used-purchase NAV basis, F-06 catalog travel speed, F-07 hard horsepower gate, F-08 cold-exposure cap and F-09 T3 qualification gate.
+- Prior-round regression suite: `bun test tests/unit/entity-readiness/equipment-row-crop-tractor-300.test.ts` — 19 pass, 2 pre-existing failures (F01 lease test passes a negative `yearIndex` when lease expiry is year 0; F10 source-string assertion expects a one-line `applyMachineWear` call reformatted by another worker). Neither is a root-cause defect in the tractor.
+- New assertion symbols added to scope: `usedMarketFullConditionBasisCents`, `repairDowntimeDays.breakdownCondition`, `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` (value 120).
 
 ## Method
 

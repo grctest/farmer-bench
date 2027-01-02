@@ -6,6 +6,7 @@ import { INSPECTION_FINE_CENTS } from '../compliance.ts';
 import { EMERGENCY_MICRO_LOAN_PREFIX } from '../credit.ts';
 import { accountBalanceCents, payOrAccrue } from '../ledger.ts';
 import { forceMajeureRecordExpired } from '../marketing-contracts.ts';
+import { fsaDocumentClosureReady } from '../programs.ts';
 import { recordViolationReputation } from '../reputation.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
@@ -36,6 +37,9 @@ export function inspectionLotteryNight(
     }
     const inspected = pendingViolations.map((entry) => {
       if (entry.inspected) return entry;
+      // A CRP cover breach is already priced at the CRP rental sweep (25,000
+      // cent fine or lease clawback), so the lottery must not charge it twice.
+      if (entry.kind === 'crp_planting') return entry;
       const repeat = priorCounts.get(entry.kind) ?? 0;
       const adjustedProbability = Math.min(
         1,
@@ -138,23 +142,43 @@ export function statusNoticesNight(
       ],
     };
   }
-  const pendingApplications = (next.programsState?.applications ?? []).filter(
-    (entry) =>
-      /^(arc_plc|crp|eqip|disaster|cost_share):/.test(entry) &&
-      !entry.startsWith('program_docs_closed:'),
-  );
-  if (pendingApplications.length > 0) {
+  const applications = next.programsState?.applications ?? [];
+  const pendingApplications = applications.filter((entry) => {
+    // CRP is a live parcel-scoped enrolment (paid at Night), not a pending
+    // application, so it must not keep emitting a review notice. EQIP claims
+    // (`eqip:<field>:<practice>:<year>`) and preapprovals are likewise
+    // persisted records that settle through grantReceiptsNight, not pending.
+    if (entry.startsWith('arc_plc:')) {
+      const [, electionKind, crop] = entry.split(':');
+      if (
+        (electionKind !== 'ARC' && electionKind !== 'PLC') ||
+        crop === undefined ||
+        crop.length === 0
+      ) {
+        return false;
+      }
+      // An election is pending only while the current year's documents are
+      // still open: once close_program_documents records the closure marker
+      // the election is no longer "pending review".
+      return !fsaDocumentClosureReady(applications, crop, clock.yearIndex);
+    }
+    return /^(disaster|cost_share):/.test(entry);
+  });
+  for (const application of pendingApplications) {
+    const id = `NOTICE-PROGRAM-${application}-${clock.yearIndex}`;
+    if (next.notices.some((notice) => notice.id === id)) continue;
     next = {
       ...next,
       notices: [
         ...next.notices,
         {
-          id: `NOTICE-PROGRAM-${clock.yearIndex}-${clock.day}`,
+          id,
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'PROGRAM_APPLICATION_PENDING',
-          message: `Program applications are pending review: ${pendingApplications.join(', ')}`,
+          message: `Program application pending review: ${application}`,
+          enablingTool: 'get_programs',
         },
       ],
     };

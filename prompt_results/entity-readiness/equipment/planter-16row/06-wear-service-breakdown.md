@@ -46,3 +46,7 @@ repair quote, pausing the order.
 Wear, cold/mud/frozen multipliers, the 100-hour service interval, the
 breakdown hazard formula and grounding are all live and correct; the omission of
 the planter's own condition from the rate is a real live gap.
+
+## Implementation update (2026-12-30)
+
+All findings tied to this stage are implemented and verified; see the "Implementation status" table in findings-and-fixes.md.

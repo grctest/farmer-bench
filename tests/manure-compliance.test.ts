@@ -165,7 +165,7 @@ describe('manure labour: cure cost posting', () => {
       COMPOST_TURN_LABOUR_HOURS * 3 + COMPOST_CURE_LABOUR_HOURS,
     );
     const expected = Math.round(
-      (finished?.labourHours ?? 0) * COMPOST_LABOUR_CENTS_PER_HOUR,
+      COMPOST_CURE_LABOUR_HOURS * COMPOST_LABOUR_CENTS_PER_HOUR,
     );
     expect(accountBalanceCents(cured.ledger, 'labor')).toBe(expected);
     expect(accountBalanceCents(cured.ledger, 'cash')).toBe(

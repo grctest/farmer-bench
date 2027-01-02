@@ -33,3 +33,31 @@ Each fix should add a positive and a negative scenario in the existing unit suit
 
 - Prior report contents were replaced; this run re-derives findings from the current tree only.
 - No runtime probe (fixed-seed dispatcher season) was executed; no economics verdict is claimed beyond source arithmetic.
+
+## Implementation status (2026-01-02)
+
+All findings re-checked against the current tree before editing; some earlier
+items (F-04/F-05/F-06 and the profile-selection half of F-01) were already
+corrected by shared-code changes and are confirmed by new regression tests.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Medium | **Implemented and verified** | `src/farmbench/engine/pests.ts#pestObservationAlerts`: alert `data` now carries `profileId`, `pressure`, `economicThreshold`, `actionThreshold`, `susceptibleStages`, `stage`, `cropId` and the message quotes the numeric economic threshold, action threshold and stage window. Profile selection already iterates guild-matched profiles and no longer picks the crop's first profile. | `tests/unit/entity-readiness/pests-waterhemp.test.ts` — "a weed scouting read raises the waterhemp alert, not the insect profile" (asserts `waterhemp` id, `spray_field`, `data.economicThreshold`, `data.actionThreshold`, `data.susceptibleStages`, message text and no `corn_rootworm` alert). |
+| F-02 | Medium | **Implemented and verified (documented insect/disease-only)** | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` doc states every target is an insect or disease and no weed profile has a biological-control remedy. `pestObservationAlerts` only offers `release_beneficials` when a compatible beneficial target exists, so no waterhemp release is implied. | `tests/unit/entity-readiness/pests-waterhemp.test.ts` — `beneficialSuppression(field,'waterhemp',clock)` and `cropRelevantBeneficialSuppression(field,['waterhemp'],clock)` are exactly 1. |
+| F-03 | Medium | **Implemented and verified** | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`: booking-time `weedToolDecision` gate refuses `HOE_NON_ROW_CROP` / `WEED_TOO_LARGE_FOR_MECHANICAL` before any order is queued (state unchanged; `enablingTool: spray_field`). `src/farmbench/tools/registry/field-work.ts#scout_field`: `weedLadder` rows now publish `allowed`, `code`, `efficacy`, `detail` plus `weedLadderStage`. | `tests/unit/entity-readiness/pests-waterhemp.test.ts` — hoe on broadcast `winter_wheat` → `HOE_NON_ROW_CROP` with `result.state === input`; large seedbank → `WEED_TOO_LARGE_FOR_MECHANICAL`; valid hoe on medium corn still books; completion still rejects a pass invalidated by later growth. |
+| F-04 | Medium | **Implemented and verified (already present, confirmed)** | `src/farmbench/engine/agronomy.ts` stamps `cropQuality.settledPestPressure`; `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` reads the settled profile's own pressure (`settledPestPressure`) for non-disease guilds instead of gating on `diseasePressure > 0`. | `tests/unit/entity-readiness/pests-waterhemp.test.ts` — dry waterhemp stand (`infectionPressure: 0`, `settledPestProfileId: 'waterhemp'`, `settledPestPressure: 0.8`) books `pestEconomics.profileId === 'waterhemp'` and `valueFactor < 1`; clean stand books no pest economics. |
+| F-05 | Low | **Implemented and verified (already present, confirmed)** | `pestDailyGrowth` is now called from `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice` (`advisoryDailyGrowth`); not dead code. | `tests/unit/entity-readiness/pests-waterhemp.test.ts` — `pestEpidemiologyAdvice(...).advisoryDailyGrowth > 0` and `advisoryOnly === true`. |
+| F-06 | Low | **Implemented and verified (already present, confirmed)** | `src/farmbench/engine/observe-views.ts` yield-limiter advisory loop now iterates `PEST_PROFILES` filtered by crop (so `waterhemp` appears on corn/corn_early/soybean). | `tests/unit/entity-readiness/pests-waterhemp.test.ts` — corn at 250 GDD publishes `waterhemp-degree-day-band` with `advisoryOnly: true`; a crop without the profile publishes none. |
+| F-07 | Low | **Confirmed documented gap (advisory-only by design)** | No settlement change; degree-day band remains advisory. | `tests/unit/entity-readiness/pests-waterhemp.test.ts` — `pestDegreeDayShare(waterhemp, 0) === 0`, `(waterhemp, 250) === 1`; `pestSettlementEconomics` prices `waterhemp` from the settled profile. |
+
+### Intentional behaviour changes
+
+- Booking a mechanical weed order with a hoe on a non-row crop now fails closed
+  at `start_work_order` (`HOE_NON_ROW_CROP`) instead of being accepted and
+  damaging the stand at completion.
+- Booking steel over a large seedbank fails closed at booking
+  (`WEED_TOO_LARGE_FOR_MECHANICAL`).
+- `scout_field.weedLadder` rows carry eligibility fields (`allowed`, `code`,
+  `efficacy`, `detail`) and `weedLadderStage`.
+- Pest threshold alerts now disclose numeric economic/action thresholds and the
+  susceptible stage window in `data` and the message.

@@ -2,7 +2,16 @@
 
 Audit of `prompts/plan-prompt/land-01-home-place-40.md`, re-derived from current source on 2026-12-29.
 
-## Verdict
+## Verdict (post-implementation, 2027-01-01)
+
+**Fully functional for the `home_place_40` parcel loop** (source-verified plus targeted fixed-seed regression tests; full 365-day run remains environment-limited).
+
+- All four High findings (HP-01, HP-02, HP-03, HP-04) are implemented and verified: the buyout is parcel-local, the day-185 notice mechanic applies to the starting lease, lease termination releases the parcel for the day-250 rent auction, and re-acquired fields keep the home-yard water/hopper features.
+- All Medium and Low code findings are implemented and verified (HP-05..HP-10, HP-16, HP-17); HP-11..HP-15 are closed as documentation checks (the current `lat.md` has no false claim on those points).
+- HP-18 is **Blocked (environment-limited)**: a 30-day fixed-seed sleep probe was killed at 120 s and the 365-day probe at 240 s; a fixed-seed 1-day (4-tick) public-dispatcher probe passed with invariants on seed `home-place-audit-01`. Exact commands and results are in `verification.md` and `findings-and-fixes.md`.
+- Golden/reference artifacts were not regenerated; the HP-01 catalog edit makes `tests/golden/canary-hashes.ts` `NOOP_GOLDEN_CATALOG_HASH` stale (documented, not regenerated).
+
+## Original audit verdict (pre-implementation, kept as evidence)
 
 **Partially functional** — source-derived; runtime not re-probed.
 

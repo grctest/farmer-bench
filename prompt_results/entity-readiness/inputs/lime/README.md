@@ -5,6 +5,27 @@ current tree on 2026-12-29 against `prompts/plan-prompt/input-03-lime.md`.
 
 ## Verdict
 
+**Functional — all 11 audit findings implemented and verified** (2026-01-01).
+The original 2026-12-29 source-only verdict ("partially functional") is
+superseded by the fixes recorded in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-01).
+
+- Technical support: the full loop is wired and now correct at every seam —
+  catalog identity, purchase (`order_input`, `product_id` alias accepted),
+  booking (`apply_lime`), settlement (pH response never acidifies, surface pass
+  + tillage reaches the neutral target), observation (surface-default expected
+  pH with the incorporated step disclosed, spreader prerequisite disclosed),
+  and refusal semantics (no reserving residue, enabling tools named).
+- Economics: the recommendation is capped at the 2 t/ac pH saturation rate and
+  over-application warns that the extra tonnage buys nothing, so the advisory no
+  longer over-buys 2.4–6.2× the rate the response curve needs.
+- Runtime evidence: `tests/unit/entity-readiness/inputs-lime.test.ts` exercises
+  L-01..L-11 end to end (20 test cases, all passing), alongside the existing
+  lime suites. A 365-day fixed-seed sweep was not run (out of scope for this
+  pass); no finding is blocked.
+
+## Verdict (audit pass, 2026-12-29) — superseded
+
 **Partially functional** — source-only audit.
 
 - Technical support: catalog identity, purchase, application handling, observation
@@ -29,6 +50,10 @@ current tree on 2026-12-29 against `prompts/plan-prompt/input-03-lime.md`.
   `CHANGELOG.md`. `plans/` and `deferred/` were not used as status evidence.
 
 ## Evidence summary
+
+> Audit-pass (2026-12-29) evidence, kept verbatim. Current post-fix status for
+> every row is in
+> [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-01).
 
 | Check | Result |
 |---|---|

@@ -133,3 +133,35 @@ made.
   source-derived and cannot prove a dispatcher path succeeds.
 - The schema-validation probe used the shipped registry module only; it did
   not mutate farm state.
+
+## Implementation verification (2027-01-02)
+
+Re-probed the findings against the current working tree after the
+implementation pass. The validation-boundary results below supersede the
+2026-12-29 boundary probes.
+
+| Probe | Result |
+|---|---|
+| `validateToolArgs(start_work_order, { operation:'till', fieldId, deepDepthCm:45, shankSpacingCm:30 })` | `ok:true`; `invoke` returns `OK` and the order carries `effectData.kind === 'deep_till'`, `workingDepthCm:45`, `shankSpacingCm:30` |
+| `validateToolArgs(start_work_order, { operation:'till', fieldId, deepDepthCm:200 })` | `ok:false` (schema maximum 60) |
+| `validateToolArgs(buy_machine, { equipmentId:'subsoiler', recommendationId:'advice:missing' })` | `ok:true`; handler returns `UNKNOWN_ID` (no cash minted) |
+| Deep relief at 45 cm / 30 cm, implement condition 100 vs 50 | `deepCompaction` 0.36 vs 0.4333 (worn unit leaves strictly more) |
+| Machinery tick with overdue `cultivator_depth` stamp vs fresh stamp | tractor tank 75.28 L vs 76 L (overdue draws more) |
+| `get_soil_report` on an undug field | `deepCompactionLayer: { status:'no-deep-compaction-layer', deepCompaction:null, reachBandCm:{min:25,fullAt:45} }` |
+| `get_soil_report` with `deepCompaction:0.5` | `deepCompactionLayer: { status:'present', deepCompaction:0.5, ... }` |
+| Deep-till capacity 30 cm vs 45 cm (3 m subsoiler) | `areaRateAcH` 2.965 vs 2.609 (deeper pass plans slower) |
+| `buy_machine` subsoiler then `machineSaleQuoteCents` at +2 years | acquisition date stamped `(yearIndex, day)`; quote 675,000c → 607,500c; unstamped unit still prices > 0 |
+
+Targeted test command:
+
+- `bun test tests/unit/entity-readiness/equipment-subsoiler.test.ts` — **27
+  pass, 0 fail** (19 original acceptance tests plus 8 new entity-readiness
+  regressions covering SUB-01..SUB-07).
+
+Related suites run for regression awareness (pre-existing failures from
+concurrent edits outside this entity, not introduced by this pass):
+
+- `bun test tests/unit/engine/enh-slice-28.test.ts tests/unit/engine/enh-slice-28b.test.ts`
+  — 24 pass, 3 fail (scoring book-overlay + soil-quality basis).
+- `bun test tests/unit/entity-readiness/equipment-chisel-plow-12ft.test.ts tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`
+  — 74 pass, 3 fail (lease sweep + refuel `TANK_FULL`).

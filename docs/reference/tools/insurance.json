@@ -33,8 +33,7 @@
           "maxLength": 65536
         },
         "aph": {
-          "type": "string",
-          "maxLength": 65536
+          "type": "number"
         },
         "appealDay": {
           "type": "number"
@@ -354,14 +353,14 @@
   },
   {
     "name": "report_crop_loss",
-    "description": "Report a covered crop loss within 72 hours with claim documents. A reported loss starts a provisional 7-day adjuster hold; year-end indemnity requires a timely, documented, cleared claim.",
+    "description": "Report a covered crop loss within 72 hours with claim documents. The loss day is derived from persisted evidence (a harvest record or qualifying natural event; NO_LOSS_RECORD otherwise) and a reported loss starts a provisional 7-day adjuster hold; year-end indemnity requires a timely, documented, cleared claim.",
     "domain": "insurance",
     "action": "report_loss",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "report_crop_lossInput",
-      "description": "Report a covered crop loss within 72 hours with claim documents. A reported loss starts a provisional 7-day adjuster hold; year-end indemnity requires a timely, documented, cleared claim.",
+      "description": "Report a covered crop loss within 72 hours with claim documents. The loss day is derived from persisted evidence (a harvest record or qualifying natural event; NO_LOSS_RECORD otherwise) and a reported loss starts a provisional 7-day adjuster hold; year-end indemnity requires a timely, documented, cleared claim.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -494,6 +493,25 @@
         },
         "endDay": {
           "type": "number"
+        },
+        "event": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "evidence": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "evidenceComplete": {
+          "type": "boolean"
+        },
+        "evidenceType": {
+          "type": "string",
+          "maxLength": 65536
         },
         "exchangeRatePerHour": {
           "type": "number"
@@ -652,6 +670,9 @@
         },
         "wage_cents_per_hour": {
           "type": "number"
+        },
+        "weatherRecord": {
+          "type": "boolean"
         },
         "windowDays": {
           "type": "number"

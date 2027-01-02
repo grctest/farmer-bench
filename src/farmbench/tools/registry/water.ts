@@ -9,6 +9,12 @@ import {
   waterSourceReliableFlowLpm,
 } from '../../catalog/water.ts';
 import { errorMessage } from '../../core/errors.ts';
+import {
+  infrastructureDaysUntilDue,
+  infrastructureKindFactor,
+  infrastructureOverdueDays,
+  STRUCTURE_FAILED_CONDITION_PCT,
+} from '../../engine/infrastructure-service.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { isManureWaterClass } from '../../engine/manure-application.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -28,6 +34,8 @@ import {
   irrigationWindowAdvice,
   LITRES_PER_ACRE_MM,
   LITRES_PER_ML,
+  normalisedWaterForYear,
+  parcelSupportsIrrigation,
   remainingMlForRight,
   resolveDroughtOutlets,
   type WaterSourceLike,
@@ -132,7 +140,14 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const rights = state.water?.rights ?? [];
+        // Read the year-normalised copy so a stale `usedMl` from last season
+        // is reported as zero after a year rollover without writing state.
+        const yearWater = normalisedWaterForYear(
+          state.water,
+          state.clock.yearIndex,
+          state.clock.day,
+        );
+        const rights = yearWater.rights ?? [];
         const severity = droughtSeverityForState(state);
         // Resolve the same lazily created field well that `irrigate_field`
         // uses so orientation reports projected capacity and prices the
@@ -229,11 +244,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
               {},
               typeof context?.seed === 'string' ? context.seed : undefined,
             ),
-            water: state.water ?? {
-              rights: [],
-              wells: [],
-              irrigationEvents: [],
-            },
+            water: yearWater,
             ...(context?.catalog === undefined
               ? {}
               : {
@@ -257,10 +268,56 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                 }),
             rights: rights.map((right) => ({
               rightId: right.id,
+              acres: right.acres,
+              annualLimitMl: right.annualLimitMl,
+              usedMl: right.usedMl,
+              expired:
+                right.expiresYearIndex !== undefined &&
+                right.expiresYearIndex <= state.clock.yearIndex,
+              ...(right.expiresYearIndex === undefined
+                ? {}
+                : { expiresYearIndex: right.expiresYearIndex }),
               remainingLitres: Math.round(
-                remainingMlForRight(right) * LITRES_PER_ML,
+                remainingMlForRight(right, severity) * LITRES_PER_ML,
               ),
             })),
+            // The pump/well infrastructure assets that gate yard stock water
+            // and field irrigation: an asset-watch row points a healthy pump
+            // here, so the same condition, due day and failed state must be
+            // reachable from this tool (not only get_infrastructure_status).
+            infrastructure: (
+              state.extendedSystems?.infrastructure?.assets ?? []
+            )
+              .filter((asset) => asset.kind === 'pump' || asset.kind === 'well')
+              .map((asset) => {
+                const serviceFactor = infrastructureKindFactor(
+                  state,
+                  asset.kind,
+                  asset.fieldId,
+                );
+                const failed =
+                  asset.failed === true ||
+                  asset.conditionPct <= STRUCTURE_FAILED_CONDITION_PCT ||
+                  serviceFactor <= 0;
+                return {
+                  id: asset.id,
+                  kind: asset.kind,
+                  fieldId: asset.fieldId ?? null,
+                  conditionPct: asset.conditionPct,
+                  dueDay: asset.dueDay,
+                  overdueDays: infrastructureOverdueDays(state, asset),
+                  daysUntilDue: infrastructureDaysUntilDue(state, asset),
+                  serviceFactor,
+                  failed,
+                  enablingTool: failed
+                    ? 'repair_infrastructure_asset'
+                    : infrastructureOverdueDays(state, asset) > 0
+                      ? 'inspect_infrastructure_asset'
+                      : asset.conditionPct < 100
+                        ? 'repair_infrastructure_asset'
+                        : null,
+                };
+              }),
             fields: state.fields.map((field) => {
               const resolved = resolvedFieldWater.get(field.id);
               const fieldWells = resolved === undefined ? [] : [resolved.well];
@@ -278,6 +335,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                     field.acres,
                     severity,
                     fieldRight?.sourceType ?? 'well',
+                    fieldRight?.sourceId,
                   ),
                 0,
               );
@@ -382,6 +440,26 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Acquire a whole-field catalog water right/allocation. sourceId, fieldId and optional years; posts the purchase cost.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          sourceId: { type: 'string' },
+          source_id: { type: 'string' },
+          source: { type: 'string' },
+          years: {
+            type: 'integer',
+            minimum: 1,
+            maximum: MAX_WATER_RIGHT_YEARS,
+          },
+          allowCapacityRegression: { type: 'boolean' },
+          allow_capacity_regression: { type: 'boolean' },
+          energyCostCentsPerKwh: { type: 'number' },
+          energy_cost_cents_per_kwh: { type: 'number' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -405,24 +483,42 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
         if (source === undefined) {
           return { state, code: 'UNKNOWN_SOURCE', data: { sourceId } };
         }
-        const acres = numberArg(input, 'acres', field.acres);
-        if (!Number.isFinite(acres) || acres <= 0 || acres > field.acres) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'acres', fieldAcres: field.acres, acres },
-          };
+        // Water rights are whole-field: the provider schema no longer
+        // advertises `acres`, and a direct handler call may only echo the
+        // field's own acreage (a partial request is refused, never ignored).
+        if (input['acres'] !== undefined) {
+          const requested = numberArg(input, 'acres', Number.NaN);
+          if (!Number.isFinite(requested) || requested !== field.acres) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'acres',
+                fieldAcres: field.acres,
+                acres: requested,
+                reason:
+                  'water rights are whole-field; omit acres or match the field acreage',
+              },
+            };
+          }
         }
-        if (input['acres'] !== undefined && acres !== field.acres) {
+        const parcelFeatures =
+          context?.catalog?.parcels.parcels.find(
+            (parcel) => parcel.id === field.parcelId,
+          )?.features ?? field.parcelFeatures;
+        if (
+          parcelFeatures !== undefined &&
+          !parcelSupportsIrrigation(parcelFeatures)
+        ) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
+            code: 'NO_IRRIGATION_SYSTEM',
             data: {
-              field: 'acres',
-              fieldAcres: field.acres,
-              acres,
+              fieldId,
+              parcelId: field.parcelId,
+              features: [...parcelFeatures],
               reason:
-                'water rights are whole-field; omit acres or match the field acreage',
+                'this parcel has no irrigation system (irrigation_pivot or home_yard); the parcel feature is immutable, so buy a right on a serviced parcel',
             },
           };
         }
@@ -505,8 +601,16 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
         }
         const capacityLpm = Math.round(reliableFlowLpm);
         const priorCapacityLpm = parityWellCapacityLpm(state, fieldId, context);
-        const capacityRegression = capacityLpm < priorCapacityLpm;
-        if (capacityRegression && input['allowCapacityRegression'] === false) {
+        const existingWellCapacityLpm = (state.water?.wells ?? []).find(
+          (well) => well.id === `WELL-${fieldId}`,
+        )?.capacityLpm;
+        // Only a recorded well can be downgraded; a first purchase on a field
+        // with no well never regresses. Opting in requires an explicit
+        // `allowCapacityRegression: true` — the safe default is refusal.
+        const capacityRegression =
+          existingWellCapacityLpm !== undefined &&
+          capacityLpm < existingWellCapacityLpm;
+        if (capacityRegression && input['allowCapacityRegression'] !== true) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -514,7 +618,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
               fieldId,
               sourceId,
               reason:
-                'well capacity would regress; buy a higher-flow source or omit allowCapacityRegression:false',
+                'well capacity would regress; buy a higher-flow source or pass allowCapacityRegression: true to accept the downgrade',
               priorCapacityLpm,
               capacityLpm,
               enablingArg: 'allowCapacityRegression',
@@ -566,6 +670,8 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             wellId: acquired.well.id,
             years,
             costCents,
+            acres: acquired.right.acres,
+            expiresYearIndex: acquired.right.expiresYearIndex ?? null,
             annualLimitMl: acquired.right.annualLimitMl,
             capacityLpm: acquired.well.capacityLpm,
             parityBasisLpm: priorCapacityLpm,
@@ -574,24 +680,14 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             availabilityFactor,
             droughtAdjustedCapacityLpm: deliverableCapacityLpm,
             energyCostCentsPerKwh: source.energy_cost_cents_per_kwh,
-            ...(input['acres'] === undefined ? {} : { requestedAcres: acres }),
             ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
-            ...(capacityRegression && input['allowCapacityRegression'] !== true
+            ...(capacityRegression
               ? {
                   warnings: [
-                    `capacity_regression:${priorCapacityLpm}->${capacityLpm} LPM; pass allowCapacityRegression to accept`,
+                    `capacity_regression:${priorCapacityLpm}->${capacityLpm} LPM accepted via allowCapacityRegression`,
                   ],
                 }
-              : input['allowCapacityRegression'] !== true &&
-                  !capacityRegression &&
-                  capacityLpm < DEFAULT_WELL_FLOW_LPM &&
-                  priorCapacityLpm !== DEFAULT_WELL_FLOW_LPM
-                ? {
-                    warnings: [
-                      `capacity_regression:provisional-default-${DEFAULT_WELL_FLOW_LPM}->${capacityLpm} LPM; catalog parity baseline is ${priorCapacityLpm} LPM`,
-                    ],
-                  }
-                : {}),
+              : {}),
           },
         };
       },
@@ -737,6 +833,20 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             return { state, code: 'VALIDATION_ERROR', data: { fieldId, key } };
           }
         }
+        // A caller may narrow the recorded distances (bounded by
+        // `withFieldSetbacks`); omitted distances fall back to the parcel
+        // catalog so a home-yard well can be moved inside its exclusion band.
+        const callerDistances = {
+          ...(typeof input['distanceToWaterM'] === 'number'
+            ? { distanceToWaterM: input['distanceToWaterM'] }
+            : {}),
+          ...(typeof input['distanceToWellM'] === 'number'
+            ? { distanceToWellM: input['distanceToWellM'] }
+            : {}),
+          ...(typeof input['distanceToHouseM'] === 'number'
+            ? { distanceToHouseM: input['distanceToHouseM'] }
+            : {}),
+        };
         const requestedWaterClass = input['waterClass'] ?? input['water_class'];
         const waterClass = isManureWaterClass(requestedWaterClass)
           ? requestedWaterClass
@@ -780,11 +890,14 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             : { permanentVegetatedBufferFt: bufferFt }),
         };
         const distances = {
-          distanceToWaterM: catalog.distanceToWaterM,
-          distanceToWellM: catalog.distanceToWellM,
-          distanceToHouseM: catalog.distanceToHouseM,
+          distanceToWaterM:
+            callerDistances.distanceToWaterM ?? catalog.distanceToWaterM,
+          distanceToWellM:
+            callerDistances.distanceToWellM ?? catalog.distanceToWellM,
+          distanceToHouseM:
+            callerDistances.distanceToHouseM ?? catalog.distanceToHouseM,
         };
-        const ignoredOverrides = keys.filter((key) => input[key] !== undefined);
+        const callerSupplied = keys.filter((key) => input[key] !== undefined);
         try {
           const updated = {
             ...withFieldSetbacks(field, distances),
@@ -802,10 +915,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
               fieldId,
               ...distances,
               ...classification,
-              source: 'parcel_catalog',
-              ...(ignoredOverrides.length === 0
-                ? {}
-                : { ignoredArgs: ignoredOverrides }),
+              source: callerSupplied.length > 0 ? 'caller' : 'parcel_catalog',
             },
           };
         } catch (error) {

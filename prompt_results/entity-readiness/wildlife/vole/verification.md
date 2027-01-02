@@ -50,3 +50,32 @@ Every anchor named by the prompt and this report was read and resolved against t
 - `bun test`, the full check chain and a live provider were NOT run, per prompt.
 - No runtime claim is made anywhere in this report; "fully functional" gates in the stage documents are evaluated on source traces and marked accordingly.
 - Existing tests that touch this entity (not executed here): `tests/unit/engine/wildlife.test.ts`, `tests/unit/engine/p1-wildlife-pressure.test.ts`, `tests/unit/engine/wildlife-scout-noop.test.ts`, `tests/unit/biofixes-wildlife.test.ts`, `tests/unit/backlog-r6-named-owners.test.ts` (vole threshold coverage).
+
+## Implementation verification (2026-01-02)
+
+Re-verified after implementing all eight findings. Commands were run from `/workspace/farmer-bench` with narrow scoped targets only.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/wildlife-vole.test.ts` | 8 pass, 0 fail (63 expect calls); covers VOLE-01..VOLE-08 |
+| `bun test tests/unit/engine/wildlife.test.ts tests/unit/engine/wildlife-scout-noop.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/wildlife-crow.test.ts tests/unit/entity-readiness/wildlife-deer.test.ts tests/unit/entity-readiness/wildlife-goose.test.ts` | 26 pass, 0 fail |
+| `bun test tests/unit/biofixes-wildlife.test.ts tests/unit/crossfixes-observation.test.ts` | 15 pass, 2 fail — both failures are in untouched postharvest/crossfix assertions unrelated to wildlife (shared-tree noise) |
+| `bunx biome check src/farmbench/engine/wildlife.ts src/farmbench/tools/registry/wildlife.ts tests/unit/entity-readiness/wildlife-vole.test.ts` | `--write` applied to the two files with formatting drift; re-check clean for the touched region |
+| `bunx lat check` | 335 pre-existing repo-wide errors; no error names `precision-agronomy` or `wildlife-vole`, so the documented addition is clean |
+
+### Probe evidence
+
+- A fixed-seed source probe (`bun run /tmp/vole_probe.ts`, seed `farmbench-vole-audit-2026`, corn planted day 1, 130-day season) measured the realised harvest-value difference between an uncontrolled and a `rodent_control` field at **87.98¢/acre** against `wildlifeTreatmentDecision(...).preventableLossCentsPerAcre` of **90¢/acre** (≈2.3% apart). The guard reports `treat: false`, `economicThreshold: 12.536`, `netBenefitCentsPerAcre: -1,310`.
+- The same probe shows `wildlifeSeasonLossShare('vole', 1, 'corn') = 0.001789` (0.18%) and `wildlifeProtectedSeasonShare(...efficacy 0.62...) = 0.001111` (0.11%), confirming the old 18% season-share assumption is no longer priced.
+
+### Artifacts and comparability
+
+- No golden/reference artifacts or API manifests were regenerated; no golden hashes were recomputed.
+- The new regression file is additive; no existing test was weakened or deleted.
+
+### Final test list touched
+
+- Added `tests/unit/entity-readiness/wildlife-vole.test.ts`.
+- Edited shared source: `src/farmbench/engine/wildlife.ts`, `src/farmbench/tools/registry/wildlife.ts`, `src/farmbench/engine/spatial/grid-tick.ts` (pre-existing worker change for VOLE-03), `src/farmbench/engine/observe-alerts.ts` (pre-existing worker change for VOLE-02), `src/farmbench/tools/registry.ts` (pre-existing worker change for VOLE-07).
+- Edited documentation: `lat.md/precision-agronomy.md` (season-loss authority and grid/scalar channel agreement).

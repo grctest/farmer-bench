@@ -3,6 +3,7 @@ import labourCatalog from '../catalog/data/labour/labour.json' with {
   type: 'json',
 };
 import { absoluteRunDay } from '../core/calendar.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import {
   FLOWER_STEMS_PER_BUNCH,
   type FlowerCropId,
@@ -12,7 +13,9 @@ import {
   onboardingHoursFactorForWorker,
   onboardingPhaseForDay,
 } from './labour-ramp.ts';
+import { HEAT_STRESS_TEMP_C, heatInjuryFactor } from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
+import { weatherForStateRead } from './weather.ts';
 
 export const FLOWER_CUT_SPECIALTY = {
   id: 'flower_cutter',
@@ -39,11 +42,19 @@ export const FLOWER_CUT_CREW_SIZE: Readonly<Record<string, number>> = {
 
 export const FLOWER_CUT_STEM_CUT_RATE = 2500;
 
+/**
+ * Crew-hours booked for one flower cut. Purpose: the acreage rate
+ * (`FLOWER_CUT_HOURS_PER_ACRE`) is the single per-cut hour authority shared by
+ * settlement, value haircut and the Night labour pass; the published stem rate
+ * is only a fallback for a crop with no acreage rate (FC-F5).
+ */
 export function flowerCutBookedHours(
   cropId: FlowerCropId,
   acres: number,
   bunchesPerAcre: number,
 ): number {
+  const acreHours = flowerCutHoursForAcres(cropId, acres);
+  if (acreHours > 0) return acreHours;
   const stems =
     Math.max(0, acres) *
     Math.max(0, bunchesPerAcre) *
@@ -67,6 +78,17 @@ export interface FlowerCutLabourPosting {
   readonly bunches?: number;
   /** Labour cost per bunch in cents (payCents / bunches). */
   readonly costPerBunchCents?: number;
+  /**
+   * Heat exposure recorded at the synchronous cut. Purpose: a cut worked
+   * above the published heat-stress threshold discloses its bounded heat
+   * multiplier on the posting instead of waiting for a lucky Night injury
+   * roll. Owner: engine/labor.ts. Sync: factor matches `heatInjuryFactor`.
+   */
+  readonly heatExposure?: {
+    readonly tMaxC: number;
+    readonly relativeHumidityPct?: number;
+    readonly factor: number;
+  };
 }
 
 export interface FlowerCutLabourState {
@@ -123,7 +145,7 @@ export interface WorkerState {
   readonly resignedYearIndex?: number;
   /** Approved days off; the worker is unavailable and recovers fatigue. */
   readonly timeOffDays?: number;
-  /** Worker housing provided by the farm; absence lowers morale. Provisional. */
+  /** Advisory worker housing flag; no housing cost or morale modifier exists. */
   readonly housing?: 'provided' | 'none';
   /**
    * Last manual review outcome, stamped only by `verifyTask` so wage
@@ -149,6 +171,13 @@ export interface WorkerState {
   readonly nightWorkExposure?: number;
   /** Recovery nights still owed after the most recent night assignment. */
   readonly nightWorkRecoveryDays?: number;
+  /**
+   * Read-only mirror of the worker seam's production specialty, stamped by
+   * `setWorkerSpecialty`. Purpose: a worker record alone stays legible without
+   * reading `workerSeams`; the seam stays the authoritative gate input and a
+   * stale mirror never opens a gate.
+   */
+  readonly specialty?: string;
 }
 
 /** Structured labour state exchanged between labor callers. */
@@ -179,6 +208,12 @@ export interface WorkerDayInput {
   readonly paidHours?: number;
   readonly overtimeAllowed: boolean;
   readonly overtimeMultiplier: number;
+  /**
+   * Explicit fatigue increment for one settle that cannot be derived from
+   * worked hours alone (for example a parlor round that does not cross the
+   * 8-hour threshold). Defaults to `fatigueGainForHours(hoursWorked)`.
+   */
+  readonly fatigueGain?: number;
 }
 
 /**
@@ -210,7 +245,8 @@ export function updateWorkerDay(
     overtimeHours * worker.hourlyWageCents * input.overtimeMultiplier;
   const fatigue = Math.min(
     100,
-    worker.fatigue + fatigueGainForHours(input.hoursWorked),
+    worker.fatigue +
+      (input.fatigueGain ?? fatigueGainForHours(input.hoursWorked)),
   );
   return {
     ...worker,
@@ -318,6 +354,36 @@ function flowerCutContractorCrewCovers(
   );
 }
 
+/**
+ * Bounded heat exposure for today's cut. Purpose: a synchronous flower cut in
+ * dangerous heat records the published `heatInjuryFactor` on its posting so a
+ * hot cut is observable and carries a real exposure consequence even before
+ * the Night injury roll. Owner: engine/labor.ts. Sync: reads the same
+ * state-derived weather and `HEAT_STRESS_TEMP_C` the Night pass uses.
+ */
+function flowerCutHeatExposure(
+  state: FarmState,
+): FlowerCutLabourPosting['heatExposure'] | undefined {
+  const weather = weatherForStateRead({
+    seed: state.runConfig?.weatherSeed ?? 'farmbench',
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    events: state.events,
+    tick: state.clock.ticks,
+  });
+  if (weather === undefined || weather.tMaxC <= HEAT_STRESS_TEMP_C) {
+    return undefined;
+  }
+  return {
+    tMaxC: weather.tMaxC,
+    ...(weather.relativeHumidityPct === undefined
+      ? {}
+      : { relativeHumidityPct: weather.relativeHumidityPct }),
+    factor: heatInjuryFactor(weather.tMaxC, weather.relativeHumidityPct),
+  };
+}
+
 // @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
 export function postFlowerCutLabour(
   state: FarmState,
@@ -345,6 +411,20 @@ export function postFlowerCutLabour(
   );
   const existing = flowerCutLabourPosting(state, key);
   if (existing !== undefined) return { state, posting: existing };
+  const heatExposure = flowerCutHeatExposure(state);
+  const heatNotices =
+    heatExposure === undefined
+      ? []
+      : [
+          {
+            id: uniqueNoticeId(`NOTICE-HEAT_EXPOSURE-${key}`, state.notices),
+            day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+            phase: state.clock.phase,
+            code: 'HEAT_EXPOSURE',
+            message: `flower cut worked at ${heatExposure.tMaxC}°C (heat factor ${heatExposure.factor.toFixed(2)}); heat stress exposure`,
+          },
+        ];
   if (input.workerId === 'W-owner') {
     if (!flowerCutPPEStocked(state)) {
       return {
@@ -386,10 +466,14 @@ export function postFlowerCutLabour(
       ...(bunchCount === undefined
         ? {}
         : { bunches: bunchCount, costPerBunchCents: 0 }),
+      ...(heatExposure === undefined ? {} : { heatExposure }),
     };
     return {
       state: {
         ...workingState,
+        ...(heatNotices.length === 0
+          ? {}
+          : { notices: [...workingState.notices, ...heatNotices] }),
         extendedSystems: {
           ...workingState.extendedSystems,
           flowerCutLabour: {
@@ -412,6 +496,17 @@ export function postFlowerCutLabour(
       reason: 'an employed worker is required for a flower cut',
       code: 'WORKER_NOT_EMPLOYED',
       enablingTool: 'hire_worker',
+    };
+  }
+  // The cutter must be available to work the cut: an injured, ill, time-off or
+  // exhausted hand cannot be charged the cut even when named directly.
+  if (!workerAvailable(worker, 0)) {
+    return {
+      state,
+      reason:
+        'the flower cutter is unavailable (injury, illness, time off or fatigue)',
+      code: 'OPERATOR_EXHAUSTED',
+      enablingTool: 'manage_workforce',
     };
   }
   if (worker.skill < FLOWER_CUT_SPECIALTY.minSkill) {
@@ -521,6 +616,12 @@ export function postFlowerCutLabour(
       todayHours,
       day,
     );
+    workingState = recordCutHoursSettled(
+      workingState,
+      member.id,
+      todayHours,
+      day,
+    );
     updatedWorkers.set(member.id, updated);
     payCents += updated.payAccruedCents - member.payAccruedCents;
     if (member.id === worker.id) primaryHours = perWorkerHours;
@@ -545,10 +646,14 @@ export function postFlowerCutLabour(
           bunches: bunchCount,
           costPerBunchCents: Math.round(payCents / bunchCount),
         }),
+    ...(heatExposure === undefined ? {} : { heatExposure }),
   };
   return {
     state: {
       ...workingState,
+      ...(heatNotices.length === 0
+        ? {}
+        : { notices: [...workingState.notices, ...heatNotices] }),
       labour: {
         ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
         workers: state.labour?.workers.map(
@@ -615,6 +720,22 @@ export function settleWorkerPay(
   failedCriticalPayCents?: number,
   stagedFailedPayCents?: number,
 ): WorkerPaySettlement {
+  // The owner is unpriced: even a hand-crafted `W-owner` row can never release
+  // a wage. The guard lives here so no caller can bypass it.
+  if (worker.id === 'W-owner') {
+    const {
+      reviewState: _ownerReview,
+      failedCriticalPayCents: _ownerFailed,
+      ...ownerRest
+    } = worker;
+    void _ownerReview;
+    void _ownerFailed;
+    return {
+      worker: { ...ownerRest, payAccruedCents: 0, lastSettledPayCents: 0 },
+      amountCents: 0,
+      withheldCents: 0,
+    };
+  }
   const accrued = worker.payAccruedCents;
   // Only the explicit task-derived amount can withhold. A worker review label
   // is a quality signal (`taskReviewScore`/`reviewState`), not a wage hold:
@@ -820,6 +941,20 @@ export function operatorHoursWorkedOnDay(
   operatorId: string,
   absoluteDay: number,
 ): number {
+  // The owner has no WorkerState seam: the owner day is the wellbeing counter,
+  // which is cleared by the Night wellbeing advance. Reading it here keeps the
+  // shared daily-cap reader and the scheduler on the same number.
+  if (operatorId === 'W-owner') {
+    if (
+      absoluteDay !== absoluteRunDay(state.clock.yearIndex, state.clock.day)
+    ) {
+      return 0;
+    }
+    const ownerHours = state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+    return Number.isFinite(ownerHours)
+      ? Math.max(0, Math.min(MAX_DAILY_WORKED_HOURS, ownerHours))
+      : 0;
+  }
   const seam = state.workerSeams?.find(
     (entry) => entry.workerId === operatorId,
   );
@@ -875,6 +1010,9 @@ export function recordOperatorHoursWorked(
   hours: number,
   absoluteDay: number,
 ): FarmState {
+  // The owner's day is `wellbeing.workedHoursToday`, written once by the
+  // labour Night pass; writing the seam as well would double-count it. The
+  // shared reader above still reflects it for every cap gate.
   if (!Number.isFinite(hours) || hours <= 0 || operatorId === 'W-owner') {
     return state;
   }
@@ -910,13 +1048,107 @@ export function resetOperatorDailyHoursNight(
   const seams = state.workerSeams;
   if (seams === undefined) return state;
   const workerSeams = seams.map((entry) =>
-    entry.hoursWorkedToday === undefined
+    entry.hoursWorkedToday === undefined &&
+    entry.cutHoursSettledToday === undefined &&
+    entry.milkingHoursToday === undefined
       ? entry
-      : { ...entry, hoursWorkedToday: 0, hoursWorkedTodayDay: absoluteDay },
+      : {
+          ...entry,
+          hoursWorkedToday: 0,
+          hoursWorkedTodayDay: absoluteDay,
+          cutHoursSettledToday: 0,
+          cutHoursSettledDay: absoluteDay,
+          milkingHoursToday: 0,
+          milkingHoursDay: absoluteDay,
+        },
   );
   return workerSeams.every((entry, index) => entry === seams[index])
     ? state
     : { ...state, workerSeams };
+}
+
+/**
+ * Accumulates parlor milking hours for one worker on the stamped absolute day.
+ * Purpose: the Night injury roll must see that the day included animal
+ * handling even when the total booked hours stay under the field-work floor.
+ * Owner: engine/labor.ts; Sync: cleared by the Night pass with the day seam.
+ */
+export function recordMilkingHoursWorked(
+  state: FarmState,
+  operatorId: string,
+  hours: number,
+  absoluteDay: number,
+): FarmState {
+  if (!Number.isFinite(hours) || hours <= 0 || operatorId === 'W-owner') {
+    return state;
+  }
+  const seams = state.workerSeams ?? [];
+  const existing = seams.find((entry) => entry.workerId === operatorId);
+  const before =
+    existing?.milkingHoursDay === absoluteDay
+      ? (existing.milkingHoursToday ?? 0)
+      : 0;
+  const after = Math.min(MAX_DAILY_WORKED_HOURS, before + hours);
+  const workerSeams =
+    existing === undefined
+      ? [
+          ...seams,
+          {
+            workerId: operatorId,
+            milkingHoursToday: after,
+            milkingHoursDay: absoluteDay,
+          },
+        ]
+      : seams.map((entry) =>
+          entry.workerId === operatorId
+            ? {
+                ...entry,
+                milkingHoursToday: after,
+                milkingHoursDay: absoluteDay,
+              }
+            : entry,
+        );
+  return { ...state, workerSeams };
+}
+
+/**
+ * Marks flower-cut hours that the synchronous per-cut posting already paid and
+ * fatigued, so the Night labor cycle does not charge the same hours a second
+ * time. Owner: engine/labor.ts; Sync: cleared with the daily-hours seam.
+ */
+function recordCutHoursSettled(
+  state: FarmState,
+  workerId: string,
+  hours: number,
+  absoluteDay: number,
+): FarmState {
+  if (!Number.isFinite(hours) || hours <= 0) return state;
+  const seams = state.workerSeams ?? [];
+  const existing = seams.find((entry) => entry.workerId === workerId);
+  const prior =
+    existing?.cutHoursSettledDay === absoluteDay
+      ? (existing.cutHoursSettledToday ?? 0)
+      : 0;
+  const after = Math.min(MAX_DAILY_WORKED_HOURS, prior + hours);
+  const workerSeams = seams.some((entry) => entry.workerId === workerId)
+    ? seams.map((entry) =>
+        entry.workerId === workerId
+          ? {
+              ...entry,
+              cutHoursSettledToday: after,
+              cutHoursSettledDay: absoluteDay,
+            }
+          : entry,
+      )
+    : [
+        ...seams,
+        {
+          workerId,
+          cutHoursSettledToday: after,
+          cutHoursSettledDay: absoluteDay,
+        },
+      ];
+  return { ...state, workerSeams };
 }
 
 /** Structured owner work outcome exchanged between labor callers. */

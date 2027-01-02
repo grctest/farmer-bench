@@ -6,18 +6,25 @@ Re-derived from the current tree on **2026-12-29**.
 
 ## Overall verdict
 
-**Partially functional** — source-only; no fixed-seed dispatcher probe was run.
+**Implemented and verified** (updated 2027-01-02) — all ten findings are enforced in source and covered
+by passing targeted tests (including dispatcher probes). See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the per-finding record and
+[verification.md](verification.md) for the exact commands run.
 
 - **Technical support:** the instrument is exposed exactly once (`open_option`, `settle_option`,
   `get_options`, `get_option_contracts`), reachable from the default opening state, and the whole
   loop (`open_option` → `openOptionPosition` → nightly `markOptionsToMarket` / margin calls →
-  expiry `advanceFinancialLifecycles` → ledger + NAV) is wired in the current source. One **High**
-  mark-to-market defect (F-01) makes the reported mark, P&L and NAV wrong at entry; the rest of the
-  loop is consistent and caller-proof.
-- **Economic result:** not runtime-probed. Source-derived settlement for a position is
-  `−premium − openFee + intrinsic − settleFee` (long) and the mirror (short). No source-only evidence
-  establishes that an autonomous 365-day agent makes money with the instrument (OP-05 remains
-  unevidenced).
+  expiry `advanceFinancialLifecycles` → ledger + NAV) is wired in the current source. The former
+  **High** mark-to-market defect (F-01) is fixed — a position marks at its entry premium and decays
+  the stored time-value base — and the rest of the loop is consistent and caller-proof.
+- **Economic result:** settlement for a position is `−premium − openFee + intrinsic − settleFee`
+  (long) and the mirror (short), with the settlement price, standing-aware margin and expiry series
+  shared between the manual and Night paths. No autonomous 365-day agent run has been executed to
+  evidence profitability (OP-05 stays an unproved runtime claim, not a defect).
+
+> **Audit snapshot (2026-12-29, superseded):** that pass was source-only and reported
+> "Partially functional" because no fixed-seed dispatcher probe was run. The implementation status
+> section records the fixes and the verification commands that close every finding.
 
 ## Method and evidence classes
 
@@ -27,11 +34,13 @@ Re-derived from the current tree on **2026-12-29**.
 - **Declared persona scenario (not executed):** ruleset `realism_v1` (the only ruleset —
   `lat.md/architecture.md`), `createRun` opening state at year 0 day 1, 365-day horizon
   (`DAYS_PER_CROP_YEAR`), seed `option-position-audit-1`.
-- **Not run:** `bun test`, the full check chain, a live model provider, and any public-dispatcher
-  probe. A fixed-seed dispatcher probe is optional only with explicit operator authorization, so
-  runtime behaviour is marked *not re-probed* throughout.
+- **Not run:** `bun test` (whole suite), the full check chain, a live model provider, and a live
+  model dispatcher probe were not run in the 2026-12-29 audit. **Post-audit update (2027-01-02):**
+  the findings were implemented and verified with targeted `bun test` runs including in-process
+  dispatcher probes; see [verification.md](verification.md). A fixed-seed live-provider run remains
+  optional and operator-authorised.
 - Source-derived arithmetic is used only to establish inconsistencies (for example the entry mark in
-  F-01); it is not used to claim that a dispatcher call succeeds.
+  F-01); it is not used to claim that a model-driven dispatcher call succeeds.
 
 ## Report contents
 
@@ -50,18 +59,18 @@ Re-derived from the current tree on **2026-12-29**.
 
 ## Findings at a glance
 
-| Id | Severity | Summary |
-|---|---|---|
-| F-01 | High | Option time value / mark-to-market scales the full stored premium by volatility, so the entry mark is ~20% of a long's premium (P&L `−80%`) and deep-ITM longs mark above cost (NAV gain at entry). |
-| F-02 | Low | Option maintenance margin and margin calls ignore persisted standing; the standing-aware `futuresMaintenanceFloorCents` is not shared with the option seam. |
-| F-03 | Low | `get_option_contracts` quotes the catalog floor at neutral standing and a fixed 30-day remaining time, so its quote can differ from the premium `open_option` charges. |
-| F-04 | Low | `quantity` and `strikeCentsPerUnit` are untyped numbers in the provider schema; a fractional quantity is rejected only inside the handler (`VALIDATION_ERROR`). |
-| F-05 | Low | `floorPriceCentsPerUnit` is admitted and echoed on `open_option` but dead on the position (OP-04). |
-| F-06 | Low | `contract_size` (5,000 bu) is advertised but never enforced; `quantity` is per underlying unit. |
-| F-07 | Low | `get_upcoming_obligations` drops option expiries whose `expiresYearIndex` is not the current year. |
-| F-08 | Low | `assertOptionsPosition` does not validate the persisted mark fields. |
-| F-09 | Low | `settle_option` returns `cashCents` as lifetime position cash (includes the premium paid at open), not the settlement delta. |
-| F-10 | Low | Manual `settle_option` uses the raw market price while the Night auto-settle falls back to the strike when the price is missing, so a put with an absent price settles differently. |
+| Id | Severity | Summary | Status (2027-01-02) |
+|---|---|---|---|
+| F-01 | High | Option time value / mark-to-market scales the full stored premium by volatility, so the entry mark is ~20% of a long's premium (P&L `−80%`) and deep-ITM longs mark above cost (NAV gain at entry). | Implemented and verified |
+| F-02 | Low | Option maintenance margin and margin calls ignore persisted standing; the standing-aware `futuresMaintenanceFloorCents` is not shared with the option seam. | Implemented and verified |
+| F-03 | Low | `get_option_contracts` quotes the catalog floor at neutral standing and a fixed 30-day remaining time, so its quote can differ from the premium `open_option` charges. | Implemented and verified |
+| F-04 | Low | `quantity` and `strikeCentsPerUnit` are untyped numbers in the provider schema; a fractional quantity is rejected only inside the handler (`VALIDATION_ERROR`). | Implemented and verified |
+| F-05 | Low | `floorPriceCentsPerUnit` is admitted and echoed on `open_option` but dead on the position (OP-04). | Implemented and verified |
+| F-06 | Low | `contract_size` (5,000 bu) is advertised but never enforced; `quantity` is per underlying unit. | Implemented and verified |
+| F-07 | Low | `get_upcoming_obligations` drops option expiries whose `expiresYearIndex` is not the current year. | Implemented and verified |
+| F-08 | Low | `assertOptionsPosition` does not validate the persisted mark fields. | Implemented and verified |
+| F-09 | Low | `settle_option` returns `cashCents` as lifetime position cash (includes the premium paid at open), not the settlement delta. | Implemented and verified (`lifetimeCashCents` + `cashDeltaCents`/`settlementCashDeltaCents`) |
+| F-10 | Low | Manual `settle_option` uses the raw market price while the Night auto-settle falls back to the strike when the price is missing, so a put with an absent price settles differently. | Implemented and verified |
 
 ## Prior-audit caveats re-checked against today's source
 

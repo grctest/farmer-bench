@@ -1,9 +1,16 @@
 /** Catalog- and state-derived quotes for the input-market read tool. */
 
+import { seedCostCentsPerAcre } from '../../catalog/economics.ts';
 import type {
   InputProduct,
   InputSupplierPolicy,
 } from '../../catalog/products.ts';
+import type { CropCatalog, VarietyCatalog } from '../../catalog/schemas.ts';
+import {
+  applyPremiumMultiplier,
+  varietyOrderAvailability,
+  varietyOrderDemandIndex,
+} from '../../catalog/varieties.ts';
 import { uniform } from '../../core/rng.ts';
 import {
   ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
@@ -24,8 +31,12 @@ import {
   supplierQuotedUnitPriceCents,
 } from '../../engine/input-market.ts';
 import {
+  COUNTERPARTY,
   getInputSupplierReputationScore,
+  inputSupplierReputationKey,
+  reputationBand,
   reputationServiceFeeMultiplier,
+  reputationTermsMultiplier,
 } from '../../engine/reputation.ts';
 import type {
   FarmState,
@@ -39,6 +50,7 @@ import {
   supplyShockRationingPct,
   supplyShockSubstitutes,
 } from '../../engine/supply-shocks.ts';
+import { VARIETIES } from '../../engine/varieties.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Input market quote derivation#Product quote]]
 function scheduledInputEta(
@@ -253,7 +265,17 @@ export function inputMarketQuote(
             finalUnitPriceCents + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
         }
       : {}),
+    supplierStandingKey:
+      supplier === undefined
+        ? COUNTERPARTY.inputSupplier
+        : inputSupplierReputationKey(supplier.id),
+    supplierStandingScore: supplierScore,
+    supplierStandingBand: reputationBand(supplierScore),
     supplierStandingPriceMultiplier,
+    supplierStandingTermsMultiplier: reputationTermsMultiplier(supplierScore),
+    // The quote prices the order; `order_input` is the tool that settles it
+    // and earns (or loses) standing.
+    nextEnablingTool: 'order_input',
     availabilityFactor,
     priceShockApplied,
     strikeExpected,
@@ -285,5 +307,97 @@ export function inputMarketQuote(
         supplyShockAffectsProduct(record, shockCategory, product.id),
       )
       .map((record) => record.shockId),
+  };
+}
+
+/**
+ * Variety-filtered seed quote: the same premium and availability discount
+ * `order_input` charges, published before the order so a variety's seed cost
+ * can be compared without committing. Returns undefined for an unknown variety.
+ */
+export function varietySeedQuote(input: {
+  readonly state: FarmState;
+  readonly varietyId: string;
+  readonly quotes: readonly ReturnType<typeof inputMarketQuote>[];
+  readonly products: readonly InputProduct[];
+  readonly crops?: CropCatalog;
+  readonly varieties?: VarietyCatalog;
+}): Record<string, unknown> | undefined {
+  const catalogVariety = input.varieties?.varieties.find(
+    (candidate) => candidate.id === input.varietyId,
+  );
+  const engineVariety = VARIETIES.find(
+    (candidate) => candidate.id === input.varietyId,
+  );
+  if (catalogVariety === undefined && engineVariety === undefined) {
+    return undefined;
+  }
+  const cropId = catalogVariety?.crop_id ?? engineVariety?.cropId ?? '';
+  const baseProduct = input.products.find(
+    (candidate) => candidate.id === `seed-${cropId}`,
+  );
+  const quote =
+    baseProduct === undefined
+      ? undefined
+      : input.quotes.find(
+          (candidate) => candidate.productId === baseProduct.id,
+        );
+  if (baseProduct === undefined || quote === undefined) return undefined;
+  const seedStock =
+    input.state.extendedSystems?.inputMarket?.stockByCategory?.seed ??
+    input.state.extendedSystems?.inputMarket?.stock;
+  const availability = varietyOrderAvailability({
+    varietyId: input.varietyId,
+    orderDay: input.state.clock.day,
+    yearIndex: input.state.clock.yearIndex,
+    demandIndex: varietyOrderDemandIndex(
+      input.varietyId,
+      input.state.clock.yearIndex,
+    ),
+    ...(typeof seedStock === 'number' && Number.isFinite(seedStock)
+      ? { availableUnits: seedStock }
+      : {}),
+  });
+  const premiumPct =
+    catalogVariety !== undefined
+      ? catalogVariety.seed_cost_premium_pct
+      : ((engineVariety?.seedCostCentsPerAcre ?? 10_000) / 10_000 - 1) * 100;
+  const effectivePremiumPct = premiumPct - availability.discountPct;
+  const floorPriced =
+    baseProduct.base_price.unit === 'seeds' &&
+    baseProduct.base_price.amount_cents <= 1;
+  const crop = input.crops?.crops.find((candidate) => candidate.id === cropId);
+  const seedRate = crop?.planting.seed_rates.find(
+    (candidate) => candidate.unit.split('/')[0] === 'seeds',
+  );
+  const perAcreBase =
+    floorPriced && crop !== undefined
+      ? seedCostCentsPerAcre(crop, input.products)
+      : null;
+  const perAcreCents =
+    perAcreBase === null
+      ? null
+      : applyPremiumMultiplier(perAcreBase, effectivePremiumPct);
+  return {
+    varietyId: input.varietyId,
+    productId: `${baseProduct.id}::${input.varietyId}`,
+    cropId,
+    available: availability.available,
+    seedCostPremiumPct: premiumPct,
+    availabilityDiscountPct: availability.discountPct,
+    effectivePremiumPct,
+    // Prefer the per-acre basis the order will actually charge for SKUs on the
+    // one-cent-per-seed floor.
+    unitPriceCents:
+      perAcreCents ??
+      applyPremiumMultiplier(quote.unitPriceCents, effectivePremiumPct),
+    ...(perAcreCents !== null && seedRate !== undefined
+      ? {
+          priceBasis: 'acre',
+          priceBasisCentsPerAcre: perAcreCents,
+          priceBasisSeedsPerAcre: seedRate.quantity,
+        }
+      : {}),
+    ...(availability.note === undefined ? {} : { note: availability.note }),
   };
 }

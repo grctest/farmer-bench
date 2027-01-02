@@ -23,6 +23,29 @@ function seamState(): FarmState {
   const base = buildStartingState(catalog);
   return {
     ...base,
+    fields: base.fields.map((field, index) =>
+      index === 0
+        ? {
+            ...field,
+            energyUse: {
+              technology: 'solar' as const,
+              installedYearIndex: 0,
+              installedDay: 1,
+            },
+          }
+        : field,
+    ),
+    structures: [
+      ...base.structures,
+      {
+        id: 'EN-1',
+        name: 'solar energy installation',
+        capacity: 10,
+        capacityUnit: 'acres',
+        condition: 100,
+        resaleValueCents: 60_000,
+      },
+    ],
     clock: { ...base.clock, yearIndex: 0, day: 100, ticks: 396 },
     extendedSystems: {
       ...base.extendedSystems,
@@ -231,11 +254,13 @@ describe('final-cross diversified and subscription invariants', () => {
 });
 
 describe('final-cross NAV buckets', () => {
-  test('manure facility value is carried and compliance liability respects retention', () => {
+  test('manure facility value is carried and a paid retained filing is not a liability', () => {
     const state = seamState();
     const nav = computeDetailedNav(state);
     expect(nav.manureFacilityNavCents).toBe(9_600);
-    expect(nav.complianceLiabilityNavCents).toBe(50_000);
+    // Paid filing fees are already out of cash; the retention window must not
+    // re-carried them as an outstanding liability.
+    expect(nav.complianceLiabilityNavCents).toBe(0);
     expect(reconcileNavBreakdown(nav).balanced).toBe(true);
     const expired = computeDetailedNav({
       ...state,

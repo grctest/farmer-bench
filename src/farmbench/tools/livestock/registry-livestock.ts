@@ -21,7 +21,6 @@ import {
   calibratedPeakYieldKg,
   herdCullProductId,
 } from '../../engine/calibrated-livestock.ts';
-import { calibrationDue } from '../../engine/calibration.ts';
 import {
   careTaskClaimedThisTick,
   recordCareTask,
@@ -32,6 +31,7 @@ import {
   bulkTankOccupancyLitres,
   bulkTankServiceable,
   consumeDairyIncidentTick,
+  dailyMilkKg,
   dairyReplacementValuation,
   deriveMilkComponents,
   dumpedMilkLossCents,
@@ -58,12 +58,15 @@ import {
   runHoofTrimSession,
 } from '../../engine/herd-work.ts';
 import {
+  fatigueGainForHours,
+  recordMilkingHoursWorked,
   recordOperatorHoursWorked,
   updateWorkerDay,
   type WorkerState,
   workerAvailable,
   workerWithinDailyShiftCap,
 } from '../../engine/labor.ts';
+import { stockOperatorQualified } from '../../engine/routine-husbandry.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   DEFAULT_CULL_WEIGHT_KG,
@@ -133,9 +136,9 @@ import {
   layerFeedIndex,
   persistedRationOutputMultiplier,
   rationChangedFromPersisted,
-  tmrTopDressActive,
   sizeWater,
   sortingWastePct,
+  tmrTopDressActive,
 } from '../../engine/livestock-ration.ts';
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import {
@@ -175,17 +178,31 @@ import {
   breakdownHazard,
   COLD_WEAR_MULTIPLIER,
   dayOrdinal,
+  freezingForState,
   GROUNDED_CONDITION,
   type MachineWeatherContext,
+  machineBreakdownProbability,
   machineDelivered,
   machineLaidUpForYear,
+  machineryNeglectUpliftWithLedger,
   milkingSessionHours,
+  PARLOR_FATIGUE_PER_HOUR,
   parlorLeaseExpired,
   parlorMilkingHours,
   readyTickAfterDays,
   rollBreakdown,
+  trafficRiskUplift,
+  weatherWearMultiplier,
 } from '../../engine/machinery.ts';
 import { manureProfileIdForSpecies } from '../../engine/manure-application.ts';
+import {
+  applyParlorCalibrationConsequence,
+  checkParlorMilking,
+  PARLOR_LINER_HOURS_LIMIT,
+  PARLOR_YARD_SATURATION_MM,
+  parlorCalibrationOverdue,
+  parlorLinerWear,
+} from '../../engine/milking-parlor.ts';
 import { withdrawalCauseView } from '../../engine/observe-views.ts';
 import {
   powerAvailable,
@@ -208,18 +225,23 @@ import {
 } from '../../engine/state/foundation-seams.ts';
 import type { MachineState } from '../../engine/state/land-state.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { TASK_OVERTIME_MULTIPLIER } from '../../engine/task-assignments.ts';
+import { upkeepDebtByCategory } from '../../engine/upkeep.ts';
 import {
   LB_PER_KG,
   rawInputProductId,
 } from '../../engine/value-added-processing.ts';
 import {
+  STOCK_WATER_PUMPING_CENTS_PER_L,
   stockWaterHeated,
   waterSystemStatus,
 } from '../../engine/water-operations.ts';
-import { dailyWeather } from '../../engine/weather.ts';
+import { dailyWeather, weatherForRunDay } from '../../engine/weather.ts';
+import { recordMilkingSession } from '../../engine/worker-performance.ts';
 import {
   WORKER_SPECIALTIES,
   workerSkillFactor,
+  workerSpecialtyFor,
 } from '../../engine/workforce.ts';
 import {
   asRecord,
@@ -319,6 +341,18 @@ const DIRECT_LIVESTOCK_CHORE_ACTIONS = new Set([
   'pen_cleaning',
 ]);
 
+/**
+ * Direct livestock actions that touch animal health and therefore need the
+ * stockperson specialty when a hired hand is named.
+ */
+const STOCK_OPERATOR_TOOL_ACTIONS: ReadonlySet<string> = new Set([
+  'treat',
+  'drench',
+  'footbath',
+  'fec_test',
+  'call_vet',
+]);
+
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 // @lat: [[tool-plumbing#Tool plumbing#Livestock action tables]]
 /** Applies the requested changes to livestock and reports the resulting state. */
@@ -382,7 +416,8 @@ export function manageLivestock(
       data: { ...herd, cohorts, individuals, scope },
     };
   }
-  if (action === 'processor_queue') return manageProcessorQueue(state, args);
+  if (action === 'processor_queue')
+    return manageProcessorQueue(state, args, context);
   if (action === 'trim') {
     const session = [...herdWorkFor(state).sessions]
       .reverse()
@@ -425,6 +460,23 @@ export function manageLivestock(
   const canonicalArgs = isSheepAlias
     ? { ...input, action: canonicalAction }
     : args;
+  // Health-sensitive stock work is gated on the stockperson specialty whenever
+  // a hired hand is named; an omitted operator stays the owner path.
+  if (STOCK_OPERATOR_TOOL_ACTIONS.has(canonicalAction)) {
+    const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
+    if (operatorId.length > 0 && !stockOperatorQualified(state, operatorId)) {
+      return {
+        state,
+        code: 'OPERATOR_NOT_QUALIFIED',
+        data: {
+          action,
+          operatorId,
+          requiredSpecialty: 'stockperson',
+          enablingTool: 'manage_workforce',
+        },
+      };
+    }
+  }
   const chargeDirectChore = (
     result: ToolInvocationResult,
   ): ToolInvocationResult => {
@@ -1405,10 +1457,16 @@ function collectLivestock(
   let milkingHours = 0;
   let milkingWageHours = 0;
   let milkingWeather: MachineWeatherContext | undefined;
-  let parlorCalibrationOverdue = false;
+  let parlorCalibrationLapsed = false;
+  let parlorLinerHoursBeforeCollect = 0;
+  let parlorLinerPenaltyShare = 0;
+  let parlorLinerSccUplift = 0;
+  let parlorCalibrationMultiplier = 1;
   let boundMilker: string | null = null;
+  let milkingOperatorId: string | null = null;
   let workerSeamsAfterMilking = state.workerSeams;
   let milkedCowIds: readonly string[] | undefined;
+  let milkRequestedCows: number | undefined;
   const milkingOrdinal = dayOrdinal(state.clock.yearIndex, state.clock.day);
   if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
     const requested = input['animalIds'];
@@ -1429,6 +1487,13 @@ function collectLivestock(
       )
       .map((cow) => cow.id);
     milkedCowIds = explicitIds ?? (cleanIds.length > 0 ? cleanIds : undefined);
+    // The parlor session only draws the selected cows' share of the herd
+    // bucket; an unselected herd milks every head (head count itself is the
+    // session size).
+    milkRequestedCows =
+      milkedCowIds === undefined
+        ? Math.max(1, Math.floor(herd.head ?? 1))
+        : Math.max(1, milkedCowIds.length);
     const parlor = state.machinery.machines.find(
       (m) =>
         m.equipmentId === 'milking_parlor' &&
@@ -1492,14 +1557,12 @@ function collectLivestock(
         };
       }
       const requestedCows =
-        milkedCowIds === undefined
-          ? Math.max(1, Math.floor(herd.head ?? 1))
-          : Math.max(1, milkedCowIds.length);
+        milkRequestedCows ?? Math.max(1, Math.floor(herd.head ?? 1));
       // One collect is one milking session: charge one session's hours for
-      // the herd, not every milking scheduled for the day. The day wage is
-      // settled once per herd-day from the persisted paid marker, so an
-      // owner-first session does not consume the hired milker's pay while a
-      // later session never charges the whole-day hours again.
+      // the herd, while the day wage is settled once per herd-day from the
+      // persisted paid marker, so an owner-first session does not consume the
+      // hired milker's pay while a later session never charges the whole-day
+      // hours again.
       milkingHours = milkingSessionHours(herd.head);
       const scheduledMilkings = herd.milkingsPerDay ?? 2;
       milkingWageHours =
@@ -1540,15 +1603,11 @@ function collectLivestock(
       const workers = state.labour?.workers ?? [];
       const employedWorkers = workers.filter((worker) => worker.employed);
       const specialtyIds = employedWorkers
-        .filter((worker) => {
-          const seam = state.workerSeams?.find(
-            (entry) => entry.workerId === worker.id,
-          );
-          return (
-            seam?.specialty === 'milker' &&
-            worker.skill >= WORKER_SPECIALTIES.milker.minSkill
-          );
-        })
+        .filter(
+          (worker) =>
+            workerSpecialtyFor(state, worker.id) === 'milker' &&
+            worker.skill >= WORKER_SPECIALTIES.milker.minSkill,
+        )
         .map((worker) => worker.id);
       const readyIds = specialtyIds.filter((id) => {
         const worker = workers.find((candidate) => candidate.id === id);
@@ -1615,6 +1674,13 @@ function collectLivestock(
         chosenWorkerId === null || chosenWorkerId === 'W-owner'
           ? null
           : chosenWorkerId;
+      // The owner milked when no hired specialist is bound: publish the owner
+      // operator id so settlement uses the owner's fatigue factor and the day
+      // hours budget, instead of a flat 1.0 quality factor.
+      milkingOperatorId =
+        chosenWorkerId === 'W-owner' || chosenWorkerId === null
+          ? 'W-owner'
+          : boundMilker;
       if (
         parlor.outOfService === true ||
         machineLaidUpForYear(parlor, state.clock.yearIndex) ||
@@ -1633,28 +1699,88 @@ function collectLivestock(
         };
       }
       let tMinC = 10;
+      let precipMm = 0;
+      const collectSeed =
+        typeof context?.seed === 'string' ? context.seed : 'farmbench';
       try {
-        tMinC = dailyWeather(
-          typeof context?.seed === 'string' ? context.seed : 'farmbench',
-          state.clock.day,
-        ).tMinC;
+        const dayWeather = weatherForRunDay({
+          seed: collectSeed,
+          climate: state.climate,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          events: state.events,
+          tick: state.clock.ticks,
+        });
+        tMinC = dayWeather.tMinC;
+        precipMm = dayWeather.precipMm;
       } catch {
         tMinC = 10;
+        precipMm = 0;
       }
-      parlorCalibrationOverdue = calibrationDue(
-        'milking_parlor',
-        parlor.calibrationDays?.['milking_parlor'] ?? 0,
+      const freezing = freezingForState(state, collectSeed).freezing;
+      parlorCalibrationLapsed = parlorCalibrationOverdue(
+        parlor,
         dayOrdinal(state.clock.yearIndex, state.clock.day),
+      );
+      // Winter and cadence readiness gates: a frozen water line, a summer-diesel
+      // cold start on a freezing day, and an over-cadence round are refused
+      // before any milk is drawn so a retry never doubles the lot.
+      const sessionsToday =
+        herd.lastMilkingOrdinal === milkingOrdinal
+          ? (herd.milkingsToday ?? 0)
+          : 0;
+      const readiness = checkParlorMilking({
+        machineId: parlor.machineId,
+        freezing,
+        winterised:
+          parlor.winterisedYearIndex === state.clock.yearIndex &&
+          parlor.winterisedDay !== undefined,
+        winterDiesel: parlor.winterDiesel === true,
+        sessionsToday,
+        milkingsPerDay: scheduledMilkings,
+      });
+      if (readiness !== undefined) {
+        const { code, data } = readiness;
+        if (code === 'COLD_START_REFUSED') {
+          const stalled = {
+            ...parlor,
+            coldStartFailedYearIndex: state.clock.yearIndex,
+            coldStartFailedDay: state.clock.day,
+          };
+          return {
+            state: {
+              ...state,
+              machinery: {
+                machines: state.machinery.machines.map((machine) =>
+                  machine.machineId === stalled.machineId ? stalled : machine,
+                ),
+              },
+            },
+            code,
+            data: { herdId, ...data },
+          };
+        }
+        return { state, code, data: { herdId, ...data } };
+      }
+      // The parlor yard is a bare concrete approach: a wet day saturates it so
+      // the published mud multiplier (×2.5) is reachable, while a dry day keeps
+      // the 1× baseline. `precipMm` is the run-weather reading, never a caller value.
+      const yardWaterFraction = Math.max(
+        0,
+        Math.min(1, precipMm / PARLOR_YARD_SATURATION_MM),
       );
       milkingWeather = {
         temperatureC: tMinC,
-        freezing: tMinC < 0,
+        freezing,
         trafficOverride: input['force'] === true,
+        ...(yardWaterFraction > 0 ? { waterFraction: yardWaterFraction } : {}),
       };
+      parlorLinerHoursBeforeCollect = parlor.linerHours ?? 0;
       parlorMachine = {
         ...parlor,
         // One collect is one milking round; the session releases after the
-        // round so a large herd can return later the same day.
+        // round so a large herd can return later the same day (NEW-01). The
+        // PARLOR_BUSY gate stays armed for a persisted, unfinished session.
         parlorSessionCows: 0,
         parlorSessionYearIndex: state.clock.yearIndex,
         parlorSessionDay: state.clock.day,
@@ -1716,6 +1842,18 @@ function collectLivestock(
   }
   const draw = resolveProductUnitDraw(herd, productId);
   let stockUnits = draw.stockUnits;
+  if (
+    productId === 'milk' &&
+    herd.speciesId === 'dairy_cow' &&
+    milkRequestedCows !== undefined
+  ) {
+    // A session of N cows draws only N/head of the accrued herd bucket; a
+    // small animalIds subset can never drain the other cows' milk.
+    const head = Math.max(1, Math.floor(herd.head ?? 1));
+    if (milkRequestedCows < head) {
+      stockUnits = Math.round((stockUnits * milkRequestedCows) / head);
+    }
+  }
   if (productId === 'eggs') {
     stockUnits = collectableFloorEggUnits(herd, stockUnits);
   }
@@ -1886,7 +2024,15 @@ function collectLivestock(
         return { state, code: gate.code, data: { herdId, ...gate } };
       }
     }
-    sccApplied = (herd.scc ?? 100) + (parlorCalibrationOverdue ? 120 : 0);
+    const linerWear = parlorLinerWear(parlorLinerHoursBeforeCollect);
+    const calibrationConsequence = applyParlorCalibrationConsequence({
+      overdue: parlorCalibrationLapsed,
+      scc: herd.scc ?? 100,
+    });
+    parlorLinerPenaltyShare = linerWear.penaltyShare;
+    parlorLinerSccUplift = linerWear.sccUplift;
+    parlorCalibrationMultiplier = calibrationConsequence.multiplier;
+    sccApplied = calibrationConsequence.scc + linerWear.sccUplift;
     // Unified milking gate: one milkAndBlock call owns the block reasons
     // (WITHDRAWAL / SCC / TEMPERATURE at identical thresholds), so collect
     // and sell agree. Only the persisted bulk tank state gates the lot; a
@@ -1975,8 +2121,14 @@ function collectLivestock(
           );
         }
       }
+      const blockedState = recordMilkingSession(
+        { ...state, ledger, livestock },
+        boundMilker ?? '',
+        0,
+        true,
+      );
       return {
-        state: { ...state, ledger, livestock },
+        state: blockedState,
         code:
           block.blockReason === 'WITHDRAWAL'
             ? 'WITHDRAWAL_BLOCKED'
@@ -2033,13 +2185,17 @@ function collectLivestock(
       ...components,
       scc: sccApplied,
       antibioticScreenPositive: herd.antibioticScreenPositive === true,
-      skillFactor: workerSkillFactor(state, boundMilker, 'milking'),
+      skillFactor: workerSkillFactor(state, milkingOperatorId, 'milking'),
     });
-    if (parlorCalibrationOverdue && !milkPricing.rejected) {
+    const parlorMultiplier =
+      calibrationConsequence.multiplier * (1 - linerWear.penaltyShare);
+    if (parlorMultiplier < 1 && !milkPricing.rejected) {
+      const bounded =
+        Math.round(Math.max(0, parlorMultiplier) * 10_000) / 10_000;
       milkPricing = {
         ...milkPricing,
-        componentMultiplier: milkPricing.componentMultiplier * 0.9,
-        netMultiplier: milkPricing.netMultiplier * 0.9,
+        componentMultiplier: milkPricing.componentMultiplier * bounded,
+        netMultiplier: milkPricing.netMultiplier * bounded,
       };
     }
     // Persisted dairy spill/fire damage docks the minted milk lot once, using
@@ -2056,7 +2212,7 @@ function collectLivestock(
     }
     if (milkPricing.rejected) {
       return {
-        state,
+        state: recordMilkingSession(state, boundMilker ?? '', 0, true),
         code: 'ANTIBIOTIC_SCREEN_POSITIVE',
         data: {
           herdId,
@@ -2127,7 +2283,7 @@ function collectLivestock(
         [
           { accountId: 'losses', direction: 'debit', amountCents: lossCents },
           {
-            accountId: 'livestock_sales',
+            accountId: 'owner_equity',
             direction: 'credit',
             amountCents: lossCents,
           },
@@ -2143,22 +2299,33 @@ function collectLivestock(
       (worker) => worker.id === boundMilker,
     );
     if (milker !== undefined) {
-      milkingWageCents = Math.max(
-        0,
-        Math.round(milkingWageHours * milker.hourlyWageCents),
-      );
       milkingDayWageSettled = milkingWageHours > 0;
+      const accruedBefore = milker.payAccruedCents;
       const worked = updateWorkerDay(milker, {
         hoursWorked: milkingHours,
         paidHours: milkingWageHours,
-        overtimeAllowed: false,
-        overtimeMultiplier: 1,
+        overtimeAllowed: true,
+        overtimeMultiplier: TASK_OVERTIME_MULTIPLIER,
+        fatigueGain:
+          fatigueGainForHours(milkingHours) +
+          PARLOR_FATIGUE_PER_HOUR * milkingHours,
       });
-      workerSeamsAfterMilking = recordOperatorHoursWorked(
+      milkingWageCents = Math.max(0, worked.payAccruedCents - accruedBefore);
+      const milkingAbsoluteDay = absoluteRunDay(
+        state.clock.yearIndex,
+        state.clock.day,
+      );
+      const hoursRecorded = recordOperatorHoursWorked(
         state,
         milker.id,
         milkingHours,
-        absoluteRunDay(state.clock.yearIndex, state.clock.day),
+        milkingAbsoluteDay,
+      );
+      workerSeamsAfterMilking = recordMilkingHoursWorked(
+        hoursRecorded,
+        milker.id,
+        milkingHours,
+        milkingAbsoluteDay,
       ).workerSeams;
       workersAfterMilking = (state.labour?.workers ?? []).map((worker) =>
         worker.id === milker.id ? worked : worker,
@@ -2173,7 +2340,28 @@ function collectLivestock(
         milkingWeather?.freezing === true ? COLD_WEAR_MULTIPLIER : 0.5,
       ...(milkingWeather === undefined ? {} : { weather: milkingWeather }),
     });
-    const hazard = breakdownHazard(wornParlor, milkingHours);
+    // Same breakdown authority as the machinery Night pass: overdue-service
+    // neglect debt and wet/forced approach traffic risk are layered onto the
+    // base hazard instead of a bare `breakdownHazard`. Cold start is a hard
+    // gate (COLD_START_REFUSED) above, so it is not re-rolled here.
+    const inRegime =
+      wornParlor.fuelTankL !== undefined ||
+      wornParlor.calibrationDays !== undefined;
+    const ledgerDebtPoints =
+      (state.upkeep?.items ?? []).length === 0
+        ? 0
+        : upkeepDebtByCategory(state.upkeep?.items ?? []).machinery;
+    const hazard = machineBreakdownProbability(
+      breakdownHazard(wornParlor, milkingHours),
+      {
+        inRegime,
+        neglectUplift: inRegime
+          ? machineryNeglectUpliftWithLedger(wornParlor, ledgerDebtPoints)
+          : 0,
+        coldRisk: 0,
+        trafficRiskUplift: trafficRiskUplift(milkingWeather),
+      },
+    );
     const broke = rollBreakdown(
       typeof context?.seed === 'string' ? context.seed : 'farmbench',
       state.clock.day,
@@ -2229,29 +2417,81 @@ function collectLivestock(
     herd.individuals !== undefined
   ) {
     const ids = new Set(milkedCowIds ?? []);
-    const perCowLb = (stockUnits * 4) / Math.max(1, ids.size);
     const current = livestock[index];
     if (current !== undefined) {
+      // Per-cow milk comes from each cow's own lactation curve and SCC, not a
+      // flat average of the herd bucket: a mid-lactation cow yields more than a
+      // late-lactation cow, and a high-SCC cow grades lower. Weights are
+      // normalized so the cows milked in this round sum to the drawn lot.
+      const selected = herd.individuals.filter((cow) => ids.has(cow.id));
+      const weights = selected.map((cow) =>
+        Math.max(
+          0,
+          dailyMilkKg(
+            {
+              id: cow.id,
+              daysInMilk: cow.lactationDay ?? herd.lactationDay ?? 0,
+              peakYieldKg: calibratedPeakYieldKg(),
+              somaticCellCount: cow.scc ?? herd.scc ?? 100,
+              mastitisCases: 0,
+            },
+            herd.milkingsPerDay ?? 2,
+          ),
+        ),
+      );
+      const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+      const perCowLb = new Map<string, number>();
+      selected.forEach((cow, position) => {
+        const share =
+          weightTotal > 0
+            ? (weights[position] ?? 0) / weightTotal
+            : 1 / Math.max(1, selected.length);
+        perCowLb.set(cow.id, stockUnits * share);
+      });
+      const parlorPricingMultiplier =
+        Math.round(
+          Math.max(
+            0,
+            parlorCalibrationMultiplier * (1 - parlorLinerPenaltyShare),
+          ) * 10_000,
+        ) / 10_000;
       livestock[index] = {
         ...current,
-        individuals: herd.individuals.map((cow) =>
-          ids.has(cow.id)
-            ? {
-                ...cow,
-                milkLbDay: Math.round(perCowLb * 100) / 100,
-                ...(sccApplied === undefined ? {} : { scc: sccApplied }),
-                ...(milkPricing === undefined
-                  ? {}
-                  : {
-                      milkFatPct: milkPricing.fatPct,
-                      milkProteinPct: milkPricing.proteinPct,
-                    }),
-                saleBlocked: false,
-                lastMilkedYearIndex: state.clock.yearIndex,
-                lastMilkedDay: state.clock.day,
-              }
-            : cow,
-        ),
+        individuals: herd.individuals.map((cow) => {
+          if (!ids.has(cow.id)) return cow;
+          const cowScc = cow.scc ?? herd.scc ?? 100;
+          const cowComponents = deriveMilkComponents({
+            daysInMilk: cow.lactationDay ?? herd.lactationDay ?? 0,
+            scc: cowScc + parlorLinerSccUplift,
+            mastitisCases: herd.mastitis ?? 0,
+          });
+          const priced = milkComponentPricing({
+            fatPct: cowComponents.fatPct,
+            proteinPct: cowComponents.proteinPct,
+            scc: cowScc + parlorLinerSccUplift,
+            skillFactor: workerSkillFactor(state, milkingOperatorId, 'milking'),
+          });
+          return {
+            ...cow,
+            milkLbDay: Math.round((perCowLb.get(cow.id) ?? 0) * 100) / 100,
+            ...(sccApplied === undefined ? {} : { scc: sccApplied }),
+            ...(milkPricing === undefined
+              ? {}
+              : {
+                  milkFatPct:
+                    Math.round(priced.fatPct * parlorPricingMultiplier * 100) /
+                    100,
+                  milkProteinPct:
+                    Math.round(
+                      priced.proteinPct * parlorPricingMultiplier * 100,
+                    ) / 100,
+                }),
+            saleBlocked: !checkAnimalSaleAllowed(cow, state.clock.ticks)
+              .allowed,
+            lastMilkedYearIndex: state.clock.yearIndex,
+            lastMilkedDay: state.clock.day,
+          };
+        }),
       };
     }
   }
@@ -2276,6 +2516,24 @@ function collectLivestock(
         }).grade;
   const collectedState: FarmState = {
     ...state,
+    ...(milkingOperatorId === 'W-owner' && milkingHours > 0
+      ? {
+          extendedSystems: {
+            ...(state.extendedSystems ?? {}),
+            wellbeing: {
+              ...(state.extendedSystems?.wellbeing ?? {
+                fatigue: 0,
+                sleepDebt: 0,
+                stress: 0,
+                consecutiveWorkDays: 0,
+              }),
+              workedHoursToday:
+                (state.extendedSystems?.wellbeing?.workedHoursToday ?? 0) +
+                milkingHours,
+            },
+          },
+        }
+      : {}),
     machinery: {
       machines: state.machinery.machines.map((machine) => {
         if (
@@ -2293,7 +2551,7 @@ function collectLivestock(
         return machine;
       }),
     },
-    notices: parlorCalibrationOverdue
+    notices: parlorCalibrationLapsed
       ? [
           ...state.notices,
           {
@@ -2422,8 +2680,22 @@ function collectLivestock(
     productId === 'milk' && herd.speciesId === 'dairy_cow'
       ? recordCareTask(collectedState, herdId, 'milking', state.clock)
       : collectedState;
+  // A pure milker never creates a chore ticket, so the settled grade is
+  // folded into the worker seam here to make performance and coaching real.
+  const milkingQuality =
+    settledMilkGrade === 'premium'
+      ? 1
+      : settledMilkGrade === 'standard'
+        ? 0.85
+        : 0.6;
+  const scoredState =
+    productId === 'milk' &&
+    herd.speciesId === 'dairy_cow' &&
+    boundMilker !== null
+      ? recordMilkingSession(milkedState, boundMilker, milkingQuality)
+      : milkedState;
   return {
-    state: milkedState,
+    state: scoredState,
     code: 'OK',
     data: {
       lotId,
@@ -2472,6 +2744,23 @@ function collectLivestock(
             dumpedUnits: Math.max(0, stockUnits - saleableMilkUnits),
           }
         : {}),
+      ...(milkingWeather === undefined
+        ? {}
+        : {
+            approachWeatherWearMultiplier:
+              weatherWearMultiplier(milkingWeather),
+            ...(milkingWeather.waterFraction === undefined
+              ? {}
+              : { approachWaterFraction: milkingWeather.waterFraction }),
+          }),
+      ...(parlorMachine === undefined
+        ? {}
+        : {
+            linerHoursThreshold: PARLOR_LINER_HOURS_LIMIT,
+            ...(wornParlor?.linerHours === undefined
+              ? {}
+              : { linerHours: wornParlor.linerHours }),
+          }),
     },
   };
 }
@@ -2524,7 +2813,9 @@ function waterLivestock(
       (status.failedPumpAssetIds.length > 0 ||
         status.failedWellAssetIds.length > 0);
     const structureFailed =
-      waterSystem !== undefined && waterSystem.condition <= 0;
+      waterSystem !== undefined &&
+      status !== null &&
+      status.structureServiceFactor <= 0;
     const constructBound =
       waterSystem !== undefined &&
       state.workOrders.some(
@@ -2536,10 +2827,11 @@ function waterLivestock(
           order.id === waterSystem.lastConstructWorkOrderId,
       );
     // Name the reachable remedy for the persisted failure leg: a broken pump or
-    // well is an infrastructure asset; a broken structure is restored by the
-    // bundled water repair (repair_structure only behind a bound construct).
+    // well is an infrastructure asset; a failed water_system structure is
+    // repaired by repair_structure (manage_livestock waterAction=repair also
+    // restores it directly).
     const enablingTool = structureFailed
-      ? 'manage_livestock'
+      ? 'repair_structure'
       : assetFailure
         ? 'repair_infrastructure_asset'
         : waterSystem === undefined
@@ -2551,13 +2843,21 @@ function waterLivestock(
       data: {
         prerequisite: 'water_system',
         enablingTool,
+        ...(structureFailed
+          ? {
+              alternativeTool: 'manage_livestock',
+              alternativeArgs: { action: 'water', waterAction: 'repair' },
+            }
+          : {}),
         ...(enablingTool === 'manage_livestock'
           ? { action: 'water', waterAction: 'repair' }
           : {}),
         ...(structureFailed && assetFailure
-          ? { alternativeTool: 'repair_infrastructure_asset' }
+          ? { secondaryTool: 'repair_infrastructure_asset' }
           : {}),
-        ...(constructBound ? { alternativeTool: 'repair_structure' } : {}),
+        ...(constructBound && enablingTool !== 'repair_structure'
+          ? { alternativeTool: 'repair_structure' }
+          : {}),
         ...(waterSystem === undefined
           ? {
               reason: 'water_system structure is missing',
@@ -2565,8 +2865,8 @@ function waterLivestock(
           : structureFailed
             ? {
                 reason:
-                  'water_system structure condition is zero; repair it before watering',
-                hint: 'manage_livestock with waterAction: "repair" restores the water system',
+                  'water_system structure condition is at or below the failure threshold; repair it before watering',
+                hint: 'repair_structure with structureId "water_system", or manage_livestock with waterAction: "repair", restores the water system',
               }
             : {
                 hint: 'repair the failed pump or well asset; manage_livestock with waterAction: "repair" also restores the water system',
@@ -2911,6 +3211,36 @@ function waterLivestock(
       },
     };
   }
+  // Pumping fee: filling the stock-water reserve debits utilities/cash at the
+  // published per-litre rate, so water has a recurring operating cost like fuel.
+  const pumpingCents = Math.max(
+    1,
+    Math.round(quantityL * STOCK_WATER_PUMPING_CENTS_PER_L),
+  );
+  if (state.finance.cashCents < pumpingCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: pumpingCents,
+        cashCents: state.finance.cashCents,
+      },
+    };
+  }
+  const pumpingLedger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Stock water fill: ${herdId}`,
+    [
+      {
+        accountId: 'utilities',
+        direction: 'debit',
+        amountCents: pumpingCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: pumpingCents },
+    ],
+  );
   // Trough/flow sizing: precise sizing is rewarded with full production;
   // one trough for the whole mob discounts drinkability for shy drinkers.
   const troughSpaces = numberArg(
@@ -2965,13 +3295,22 @@ function waterLivestock(
           },
         }),
   };
-  const next = { ...state, livestock };
+  const next = {
+    ...state,
+    ledger: pumpingLedger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(pumpingLedger, 'cash'),
+    },
+    livestock,
+  };
   const cared = recordCareTask(next, herdId, 'water');
   return {
     state: cared,
     code: sizing === null || sizing.adequate ? 'OK' : sizing.code,
     data: {
       ...(cared.livestock[index] as object),
+      costCents: pumpingCents,
       ...(sizing === null ? {} : { waterSizing: sizing }),
       waterSizingCode: sizing === null || sizing.adequate ? null : sizing.code,
       ...(input['heated'] === undefined ? {} : { ignoredArgs: ['heated'] }),

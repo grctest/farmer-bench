@@ -12,6 +12,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { withManureSpreader } from '../../helpers/manure-spreader.ts';
 
 /** Adds the completed loader construct work order a structure repair needs. */
 function repairReady(state: FarmState, structureId: string): FarmState {
@@ -73,13 +74,13 @@ async function morningState(seed: string) {
   const run = await createRun({ seed });
   return createSession({
     ...run,
-    state: {
+    state: withManureSpreader({
       ...run.state,
       reputation: {
         ...(run.state.reputation ?? { counterparties: {} }),
         counterparties: {
           ...(run.state.reputation?.counterparties ?? {}),
-          input_supplier: {
+          'input_supplier:coop_standard': {
             score: 100,
             defaults: 0,
             violations: 0,
@@ -87,9 +88,18 @@ async function morningState(seed: string) {
             lastUpdateDay: 1,
             lastReason: 'trusted supplier fixture',
           },
+          'input_supplier:chemical_dealer': {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+
         },
       },
-    },
+    }),
   });
 }
 
@@ -373,11 +383,12 @@ describe('implementation-gaps closure', () => {
     expect(bought.code).toBe('INSUFFICIENT_FUNDS');
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing machine');
-    // CRP requires ownership: home place is leased.
+    // CRP requires ownership or an active lease: home place is leased and no
+    // leaseId was supplied.
     const crpFail = await invokeTool(session, 'enroll_crp', {
       parcelId: 'home_place_40',
     });
-    expect(crpFail.code).toBe('VALIDATION_ERROR');
+    expect(crpFail.code).toBe('LEASE_REQUIRED');
   });
 
   test('ARC/PLC election records and pays on shortfall', async () => {
